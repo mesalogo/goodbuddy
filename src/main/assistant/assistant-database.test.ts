@@ -8,10 +8,12 @@ import {
   builtInDefaultProjectSeedDescription,
   builtInDefaultProjectSeedName,
   conversationSnapshotSchema,
+  conversationSetOrderSchema,
   conversationSetPinnedSchema,
   localConversationHeaderSchema,
   isUntouchedBuiltInDefaultProject
 } from '../../shared/assistant-contracts'
+import { CONVERSATION_NOT_FOUND_CODE } from '../../shared/error-codes'
 import {
   AssistantDatabase,
   ASSISTANT_DATABASE_SCHEMA_VERSION,
@@ -211,6 +213,49 @@ it('includes older pinned conversations beyond the recent 100 and sorts pins by 
       headers[1]!.id, ...headers.slice(2).reverse().map(header => header.id), headers[0]!.id
     ])
     expect(database.getConversation(headers[0]!.id)).toMatchObject({ pinned: false, updatedAt: 1000 })
+  } finally {
+    database.close()
+  }
+})
+
+it('persists manual conversation order ahead of recency within each pin group and migrates from schema 67', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-conversation-order-'))
+  temporaryDirectories.push(directory)
+  const path = join(directory, 'assistant.sqlite')
+  const database = new AssistantDatabase(path)
+  database.initialize('C:\\Workspace')
+  const a = { id: randomUUID(), title: 'Order A', updatedAt: 1000 }
+  const b = { id: randomUUID(), title: 'Order B', updatedAt: 2000 }
+  const c = { id: randomUUID(), title: 'Order C', updatedAt: 3000 }
+  const p = { id: randomUUID(), title: 'Order Pinned', updatedAt: 500 }
+  try {
+    expect(conversationSetOrderSchema.safeParse({ conversationId: a.id, order: -1 }).success).toBe(false)
+    expect(conversationSetOrderSchema.safeParse({ conversationId: a.id, order: 1, extra: true }).success).toBe(false)
+    database.saveLocalConversations([a, b, c, p].map(header => ({ header, messages: [] })))
+    database.setConversationPinned({ conversationId: p.id, pinned: true })
+    database.setConversationOrder({ conversationId: a.id, order: 1 })
+    database.setConversationOrder({ conversationId: b.id, order: 2 })
+    // Manual order (> 0) sorts ascending ahead of unordered (0) conversations within the same pin group.
+    expect(database.listConversations().map(item => item.id)).toEqual([p.id, a.id, b.id, c.id])
+    expect(database.listConversationSummaries().map(item => [item.id, item.manualOrder])).toEqual([
+      [p.id, 0], [a.id, 1], [b.id, 2], [c.id, 0]
+    ])
+    expect(database.searchConversations('Order')).toEqual([p.id, a.id, b.id, c.id])
+    expect(() => database.setConversationOrder({ conversationId: randomUUID(), order: 1 })).toThrow(
+      expect.objectContaining({ code: CONVERSATION_NOT_FOUND_CODE })
+    )
+    database.close()
+    // Simulate reopening from schema 67 before manual_order existed.
+    const legacy = new DatabaseSync(path)
+    legacy.exec('ALTER TABLE conversations DROP COLUMN manual_order; PRAGMA user_version = 67;')
+    legacy.close()
+    database.initialize('C:\\Workspace')
+    expect(database.getConversation(a.id).manualOrder).toBe(0)
+    database.setConversationOrder({ conversationId: a.id, order: 1 })
+    database.close()
+    database.initialize('C:\\Workspace')
+    expect(database.getConversation(a.id).manualOrder).toBe(1)
+    expect(database.listConversations().map(item => item.id)).toEqual([p.id, a.id, c.id, b.id])
   } finally {
     database.close()
   }

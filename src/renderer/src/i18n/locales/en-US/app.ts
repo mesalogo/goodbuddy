@@ -995,6 +995,7 @@ export const app = {
     conversationPersistenceFailed:
       'Failed to save conversations. Check local storage.',
     conversationPinFailed: 'Could not update the conversation pin. Please try again.',
+    conversationOrderFailed: 'Could not update the conversation order. Please try again.',
     activityHistoryPersistenceFailed:
       'Failed to save run history. Check local storage.',
     activityHistoryReadFailed: 'Failed to read run history',

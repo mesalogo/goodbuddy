@@ -128,7 +128,7 @@ import {
 import type { Message } from "./ChatTimeline";
 import type { ChatScrollSnapshot } from "./ChatHistoryPane";
 import { usePaneOrder } from "./pane-order";
-import { getConversationDisplayTitle, isUnusedConversation, type Conversation } from "./chat-conversation";
+import { getConversationDisplayTitle, isUnusedConversation, persistConversationOrderChanges, planConversationMove, type Conversation } from "./chat-conversation";
 import {
   ConversationListView,
   ConversationStoreEffects,
@@ -5180,6 +5180,19 @@ function App(): React.JSX.Element {
         setConversationActionsId((current) =>
           current === conversationId ? "" : conversationId,
         );
+      },
+      openActions: (conversationId) => { setRenamingConversationId(""); setConfirmingConversationId(""); setConversationActionsId(conversationId); },
+      move: (conversationId, beforeConversationId) => {
+        const plan = planConversationMove(conversationStore.getState(), conversationId, beforeConversationId);
+        if (!plan) return;
+        setConversations(plan.next);
+        if (!conversationStoreReady) return;
+        void persistConversationOrderChanges({
+          orderedUpdates: plan.changed, acknowledged: conversationPersistence.acknowledged(), waitForIdle: () => conversationPersistence.idle(),
+          getConversations: () => conversationStore.getState(), setOrder: (id, order) => window.goodbuddy.conversations.setOrder({ conversationId: id, order }),
+          saveLocal: (drafts) => window.goodbuddy.conversations.saveLocal(drafts.map((d) => ({ header: toLocalConversationHeader(d), messages: d.messages.map(toConversationMessage) }))),
+          onError: () => notify({ tone: "error", message: t("notices.conversationOrderFailed") }),
+        });
       },
       // Ref callbacks run during commit, before the latest handlers are
       // published, so this only touches the lifetime-stable trigger map.
