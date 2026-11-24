@@ -45,6 +45,24 @@ different selected note or a newer detail revision. This changes desktop note
 rendering and the shared desktop storage implementation; there is no separate
 remote Agent save implementation to deploy.
 
+## Entry Pinning
+
+FR-18 extends the existing `magicNotes.update` schema and storage-owner operation
+with optional `pinnedEntryId` (an entry UUID; `null` clears it). Assistant schema 67
+adds nullable `magic_notes.pinned_entry_id`, referencing `magic_note_entries(id)`
+with `ON DELETE SET NULL`. Existing notes start unpinned; no body migration or
+history rewrite is needed. The owner validates entry membership inside the same
+transaction as the note revision check and update. One reference per note makes
+replacement atomic without updating multiple entry bodies or revisions.
+
+`MagicNoteDetail` returns the reference when set, including incremental entry
+responses. Stored entry order remains chronological; the workspace moves that one
+entry to the front of its reversed display list, shared by the stream and index.
+The composer remains before the stream. Existing Preload, trusted Main IPC,
+desktop storage port and change notifications carry the update; no new IPC
+channel or remote Agent implementation is introduced. Agent tool schemas retain
+their existing note-level pinning contract.
+
 ## Main IPC Ownership
 
 [magic-notes-ipc.ts](../../../src/main/magic-notes/magic-notes-ipc.ts) owns

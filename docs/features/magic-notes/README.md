@@ -14,7 +14,9 @@ between list and detail. Note detail contains a continuous record stream, a narr
 record index and independent AI comments. Both detail side panes can collapse. Index items show one real
 first-page canvas thumbnail with page count, or a text summary; clicking scrolls
 without replacing the editor or losing a draft. Opening a note shows a blank composer
-above the history, with text/canvas selection and Save. Creating a record resets
+above the history, with text/canvas selection and Save. One saved entry per note
+can be pinned beneath the composer; see [entry pinning](./ui-design.md#单条记录内容区编辑).
+Creating a record resets
 that composer; editing a saved record requires its explicit Edit action. The separate To-dos view
 keeps search, status filters and grouped tasks on one page, with direct completion
 and a stable left list/right detail layout for instructions, source content and AI

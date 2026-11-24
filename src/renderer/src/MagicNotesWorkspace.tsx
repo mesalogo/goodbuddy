@@ -1687,6 +1687,23 @@ function MagicNotesWorkspaceView({
     }
   }
 
+  const pinEntry = async (entry: MagicNoteEntry): Promise<void> => {
+    if (!detail || !beginBusy('pin-entry')) return
+    try {
+      const updated = await window.goodbuddy.magicNotes.update({
+        noteId: detail.id,
+        pinnedEntryId: detail.pinnedEntryId === entry.id ? null : entry.id,
+        expectedRevision: detail.revision
+      })
+      applyNoteSummary(updated)
+      setDetail((current) => current?.id === updated.id ? updated : current)
+    } catch (error) {
+      notifyError(error)
+    } finally {
+      endBusy('pin-entry')
+    }
+  }
+
   const deleteNote = async (note: MagicNoteSummary): Promise<void> => {
     const operation = 'delete-note'
     if (!beginBusy(operation)) return
@@ -1810,8 +1827,11 @@ function MagicNotesWorkspaceView({
   const displayedEntries = useMemo(() => {
     const entries = detail?.entries ?? []
     // Keep an externally deleted entry mounted until its draft is resolved.
-    return (editingEntry && !entries.some((entry) => entry.id === editingEntry.id)
+    const ordered = (editingEntry && !entries.some((entry) => entry.id === editingEntry.id)
       ? [...entries, editingEntry] : [...entries]).reverse()
+    const pinnedIndex = ordered.findIndex((entry) => entry.id === detail?.pinnedEntryId)
+    if (pinnedIndex > 0) ordered.unshift(...ordered.splice(pinnedIndex, 1))
+    return ordered
   }, [detail, editingEntry])
   // Detail tiers: >800 three columns; 601-800 editor + AI with a record drawer; <=600 AI stacks below.
   const isNarrowLayout = magicNotesLayoutWidth <= 800
@@ -2812,6 +2832,7 @@ function MagicNotesWorkspaceView({
         }}>
           <nav id="magic-notes-index" className="magic-note-records" aria-label={t('records.title')} hidden={!indexExpanded}>
             {displayedEntries.map((entry) => <button key={entry.id} type="button" className="magic-note-record" aria-current={selectedEntryId === entry.id ? 'true' : undefined} onClick={() => void requestDraftSwitch({ kind: 'select-entry', entry })}>
+              {detail?.pinnedEntryId === entry.id && <Pin size={13} aria-label={t('status.pinned')} />}
               {entry.content.version === 2 ? <MagicCanvasThumbnail content={entry.content} /> : <span className="magic-note-record__summary">{entry.plainText || t('notes.noPreview')}</span>}
               <span>{t(entry.content.version === 2 ? 'canvas.canvas' : 'canvas.text')}{entry.content.version === 2 && ` · ${t('records.pages', { count: entry.content.pages.length })}`}</span>
               <time dateTime={entry.createdAt}>{dateFormatter.format(new Date(entry.createdAt))}</time>
@@ -3121,21 +3142,26 @@ function MagicNotesWorkspaceView({
                       {entry.source && <MagicNoteSource source={entry.source} onOpen={onOpenSource} />}
                       <header>
                         <time dateTime={entry.createdAt}>
+                          {detail?.pinnedEntryId === entry.id && (
+                            <Pin className="magic-note-entry__pin" size={14} role="img" aria-label={t('status.pinned')}>
+                              <title>{t('status.pinned')}</title>
+                            </Pin>
+                          )}
                           {dateFormatter.format(new Date(entry.createdAt))}
                         </time>
                         <div className="magic-note-entry__actions">
-                          {(commentMode === 'after-save-manual' || entry.content.version === 2) && editingEntry?.id !== entry.id && (
-                            <button
-                              className="icon-button"
-                              aria-label={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
-                              title={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
-                              disabled={Boolean(busy)}
-                              type="button"
-                              onClick={() => void analyzeEntry(entry.id)}
-                            >
-                              <Bot aria-hidden="true" size={15} />
-                            </button>
-                          )}
+                          <button
+                            className="magic-note-entry__action-button"
+                            aria-label={t(detail?.pinnedEntryId === entry.id ? 'actions.unpinEntry' : 'actions.pinEntry')}
+                            title={t(detail?.pinnedEntryId === entry.id ? 'actions.unpinEntry' : 'actions.pinEntry')}
+                            aria-pressed={detail?.pinnedEntryId === entry.id}
+                            disabled={Boolean(busy) || Boolean(editingEntry)}
+                            type="button"
+                            onClick={() => void pinEntry(entry)}
+                          >
+                            {detail?.pinnedEntryId === entry.id ? <PinOff aria-hidden="true" size={14} /> : <Pin aria-hidden="true" size={14} />}
+                            <span>{t(detail?.pinnedEntryId === entry.id ? 'actions.unpinEntry' : 'actions.pinEntry')}</span>
+                          </button>
                           <button
                             className="magic-note-entry__action-button"
                             aria-label={t(entry.content.version === 2 ? 'canvas.edit' : 'actions.edit')}
@@ -3153,6 +3179,19 @@ function MagicNotesWorkspaceView({
                             <Pencil aria-hidden="true" size={14} />
                             <span>{t(entry.content.version === 2 ? 'canvas.edit' : 'actions.edit')}</span>
                           </button>
+                          {(commentMode === 'after-save-manual' || entry.content.version === 2) && editingEntry?.id !== entry.id && (
+                            <button
+                              className="magic-note-entry__action-button"
+                              aria-label={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
+                              title={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
+                              disabled={Boolean(busy)}
+                              type="button"
+                              onClick={() => void analyzeEntry(entry.id)}
+                            >
+                              <Bot aria-hidden="true" size={14} />
+                              <span>{t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}</span>
+                            </button>
+                          )}
                           <button
                             aria-label={t('actions.deleteEntry')}
                             title={t('actions.deleteEntry')}

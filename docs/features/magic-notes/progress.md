@@ -1,5 +1,54 @@
 # Magic Notes Progress
 
+## 2026-11-24: Persistent Pinned Record Icon
+
+Pinned records now show an accent-colored pin before their date, without visible
+label text. The SVG retains the localized “Pinned” tooltip and accessible name.
+Workspace and real Electron capture regressions verify that the icon appears,
+moves to the replacement record and disappears after unpinning. All 150 tests in
+those two suites passed, along with type checking and lint.
+
+## 2026-11-24: Consistent Record Action Buttons
+
+Record actions now remain visible in the header, ordered pin, edit, AI analysis
+and delete. AI analysis shares the icon/text button style and displays its running
+label. Actions participate in normal layout rather than overlaying the date or
+source. A record-width container query hides labels at 600px and below while
+retaining accessible names and tooltips. See [record actions](./ui-design.md#单条记录内容区编辑).
+
+The workspace, stylesheet and real Electron layout suites passed all 155 tests.
+The Electron regression checks all four labels, persistent visibility, tooltips,
+wide/narrow label display and non-overlapping date/record bounds at 640px and
+280px in both themes. Type checking and lint passed. This follow-up used focused
+validation; the preceding full-suite results remain recorded below.
+
+## 2026-11-24: One Pinned Entry per Note
+
+FR-18 is implemented through the existing workspace update action, Preload, Main
+IPC and desktop storage owner. The pin button replaces the previous pinned entry,
+and the stream and index show it first beneath the composer. Schema 67 stores one
+entry reference per note; details are in [entry pinning](./technical-design.md#entry-pinning).
+
+Validation on Windows:
+
+- Database regressions cover replacement, stale revisions, missing/foreign entry
+  rejection, unchanged entry bodies/order/revisions, independent notes, restart,
+  unpinning, deletion and schema 66 upgrade with retained content.
+- The workspace regression covers text and canvas entry buttons, ordering beneath
+  the composer, replacement, restored order and retained state after a failed save.
+- The real App Electron capture fixture passes UI → Preload → production IPC →
+  SQLite pin/replace/unpin, composer placement and database reopen checks. Its
+  evidence includes `entryPinning: true` and zero model attempts.
+- `npm.cmd run typecheck` and `npm.cmd run lint` passed.
+- `npm.cmd test`: 617 files passed, 3 failed, 22 skipped; 7,124 tests passed,
+  3 failed, 94 skipped. The three failures were App's Settings completion-state
+  test, OpenCode's late MCP connection test and supervisor's 390px model settings
+  overflow test. All three passed an isolated rerun without source changes. The
+  full suite was not repeated; this is not an all-green full-suite claim.
+
+No external model requests were needed for this feature. It changes desktop note
+storage and UI, with no separate deployed Agent path affected.
+
 ## 2026-11-23: Rich-Text Note Switch First Frame
 
 Moved Quill toolbar initialization and read-only content updates into layout

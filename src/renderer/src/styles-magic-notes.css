@@ -1483,6 +1483,17 @@
   border-bottom: 0;
 }
 
+.magic-note-entry > header > time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.magic-note-entry__pin {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
 .magic-note-entry > header > div {
   align-items: center;
   flex-wrap: wrap;
@@ -1499,21 +1510,14 @@
 
 .magic-note-entry {
   position: relative;
+  container: magic-note-record / inline-size;
 }
 
-/* Floats over the top-right corner so the actions never take their own row. */
+/* Keep actions visible and in flow so they cannot cover the date or source. */
 .magic-note-entry__actions {
   display: flex;
-  position: absolute;
-  z-index: 1;
-  top: var(--space-1);
-  right: var(--space-2);
+  justify-content: flex-end;
   gap: var(--space-1);
-}
-
-.magic-note-entry__actions .icon-button {
-  width: 28px;
-  height: 28px;
 }
 
 .magic-note-entry__action-button {
@@ -1550,11 +1554,15 @@
   color: var(--danger-strong);
 }
 
-/* Entry actions stay quiet until the entry is hovered or focused. */
-@media (hover: hover) and (pointer: fine) {
-  .magic-note-entry__actions { opacity: 0; transition: opacity var(--motion-fast) ease-out; }
-  .magic-note-entry:hover .magic-note-entry__actions,
-  .magic-note-entry:focus-within .magic-note-entry__actions { opacity: 1; }
+@container magic-note-record (max-width: 600px) {
+  .magic-note-entry__action-button {
+    width: 28px;
+    padding: 0;
+  }
+
+  .magic-note-entry__action-button > span {
+    display: none;
+  }
 }
 
 /* Idle composer keeps the original single prompt line. */

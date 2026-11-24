@@ -56,6 +56,8 @@ export const magicNotes = {
     hideAiComments: 'Hide AI comments',
     showAiComments: 'Show AI comments',
     pinNote: 'Pin note',
+    pinEntry: 'Pin entry',
+    unpinEntry: 'Unpin entry',
     unpinNote: 'Unpin note',
     continueEditing: 'Continue editing',
     discardAndSwitch: 'Discard and switch'

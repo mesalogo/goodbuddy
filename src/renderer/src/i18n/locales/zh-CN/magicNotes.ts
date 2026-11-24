@@ -52,6 +52,8 @@ export const magicNotes = {
     hideAiComments: '隐藏 AI 评论',
     showAiComments: '显示 AI 评论',
     pinNote: '置顶笔记',
+    pinEntry: '置顶记录',
+    unpinEntry: '取消置顶记录',
     unpinNote: '取消置顶',
     continueEditing: '继续编辑',
     discardAndSwitch: '放弃草稿并切换'

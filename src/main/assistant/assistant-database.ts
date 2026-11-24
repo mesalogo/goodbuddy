@@ -139,7 +139,7 @@ import {
   SUBAGENT_PROGRESS_STORAGE_SCHEMA_VERSION
 } from './subagent-progress-storage'
 
-export const ASSISTANT_DATABASE_SCHEMA_VERSION = 66
+export const ASSISTANT_DATABASE_SCHEMA_VERSION = 67
 const feishuChannelConstraint = "channel IN ('weixin', 'wecom', 'dingtalk', 'telegram', 'feishu')"
 
 function withoutHistoricalWorkMode(value: unknown): unknown {
@@ -299,6 +299,7 @@ type MagicNoteRow = {
   project_id: string | null
   title: string
   pinned: number
+  pinned_entry_id: string | null
   revision: number
   created_at: string
   updated_at: string
@@ -4367,6 +4368,7 @@ export class AssistantDatabase {
     const knownRevisions = new Map(knownEntries?.map(entry => [entry.id, entry.revision]))
     return {
       ...toMagicNoteSummary(row),
+      ...(row.pinned_entry_id ? { pinnedEntryId: row.pinned_entry_id } : {}),
       entries: entryRows.filter(entry => knownRevisions.get(entry.id) !== entry.revision).map((entry) => this.hydrateMagicNoteEntry(entry)),
       ...(knownEntries ? { entryOrder: entryRows.map(entry => entry.id) } : {})
     }
@@ -4470,6 +4472,7 @@ export class AssistantDatabase {
     noteId: string
     title?: string
     pinned?: boolean
+    pinnedEntryId?: string | null
     tags?: string[]
     expectedRevision: number
   }): MagicNoteDetail {
@@ -4477,11 +4480,17 @@ export class AssistantDatabase {
     const database = this.requireDatabase()
     database.exec('BEGIN IMMEDIATE')
     try {
+      if (input.pinnedEntryId != null && !database.prepare(
+        'SELECT id FROM magic_note_entries WHERE id = ? AND note_id = ?'
+      ).get(input.pinnedEntryId, input.noteId)) {
+        throw new Error('记录不存在或不属于此笔记')
+      }
       const result = database
         .prepare(
           `UPDATE magic_notes
            SET title = COALESCE(?, title),
                pinned = COALESCE(?, pinned),
+               pinned_entry_id = CASE WHEN ? THEN ? ELSE pinned_entry_id END,
                revision = revision + 1,
                updated_at = ?
            WHERE id = ? AND revision = ?`
@@ -4489,6 +4498,8 @@ export class AssistantDatabase {
         .run(
           input.title ?? null,
           input.pinned === undefined ? null : input.pinned ? 1 : 0,
+          input.pinnedEntryId !== undefined ? 1 : 0,
+          input.pinnedEntryId ?? null,
           now,
           input.noteId,
           input.expectedRevision
@@ -12428,6 +12439,20 @@ export class AssistantDatabase {
       } finally {
         database.exec('PRAGMA writable_schema = RESET')
         database.enableDefensive(true)
+      }
+    }
+    if (version.user_version < 67) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const columns = database.prepare('PRAGMA table_info(magic_notes)').all() as Array<{ name: string }>
+        if (!columns.some((column) => column.name === 'pinned_entry_id')) {
+          database.exec(`ALTER TABLE magic_notes ADD COLUMN pinned_entry_id TEXT
+            REFERENCES magic_note_entries(id) ON DELETE SET NULL`)
+        }
+        database.exec('PRAGMA user_version = 67; COMMIT;')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
       }
     }
   }

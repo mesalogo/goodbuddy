@@ -88,6 +88,37 @@ it('resizes record columns with native Electron input and preserves desktop widt
         await key('.magic-note-tag-manager', 'Escape');
         await wait('!document.querySelector(".magic-note-tag-manager")');
         await open(); await js('document.fonts.ready'); win.focus(); win.webContents.focus();
+        // Record actions remain discoverable without hover and fit the actual record width.
+        for (const theme of ['light', 'dark']) {
+          await js('document.documentElement.dataset.theme = ' + JSON.stringify(theme));
+          for (const width of [640, 280]) {
+            await js('document.querySelector(".magic-note-entry").style.width = "' + width + 'px"');
+            await settle();
+            const actions = await js(
+              '(() => { const entry = document.querySelector(".magic-note-entry");' +
+              'const group = entry.querySelector(".magic-note-entry__actions");' +
+              'const date = entry.querySelector("header time").getBoundingClientRect();' +
+              'const box = entry.getBoundingClientRect(), buttons = [...group.querySelectorAll("button")];' +
+              'return { opacity: getComputedStyle(group).opacity, position: getComputedStyle(group).position,' +
+              'buttons: buttons.map(button => { const r = button.getBoundingClientRect(); return {' +
+              'label: button.getAttribute("aria-label"), title: button.title, text: button.querySelector("span").textContent,' +
+              'textVisible: getComputedStyle(button.querySelector("span")).display !== "none",' +
+              'fits: r.left >= box.left && r.right <= box.right && r.bottom <= box.bottom,' +
+              'clearsDate: r.left >= date.right || r.top >= date.bottom || r.bottom <= date.top }; }) }; })()'
+            );
+            assert.equal(actions.opacity, '1', 'Actions are visible without hover');
+            assert.equal(actions.position, 'static', 'Actions participate in header layout');
+            assert.deepEqual(actions.buttons.map(button => button.label), ['Pin entry', 'Edit', 'Analyze with AI', 'Delete entry']);
+            for (const button of actions.buttons) {
+              assert.equal(button.title, button.label);
+              assert.equal(button.text, button.label);
+              assert.equal(button.textVisible, width > 600, theme + '/' + width + ': label visibility');
+              assert(button.fits && button.clearsDate, theme + '/' + width + ': action overlaps date or record bounds');
+            }
+          }
+        }
+        await js('document.querySelector(".magic-note-entry").style.removeProperty("width"); document.documentElement.dataset.theme = "light"');
+        await settle();
         const assertViewportHeight = async () => {
           const workspace = await rect('.magic-notes-workspace');
           const viewportHeight = await js('innerHeight');

@@ -8052,6 +8052,65 @@ describe('AssistantDatabase', () => {
     database.close()
   })
 
+  it('persists one pinned entry per note and clears it on deletion without changing entry order or revisions', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-entry-pin-'))
+    temporaryDirectories.push(directory)
+    const path = join(directory, 'assistant.sqlite')
+    const database = new AssistantDatabase(path)
+    database.initialize(directory)
+    const content = { version: 1 as const, ops: [{ insert: 'Entry\n' }] }
+    const first = database.createMagicNote({ title: 'First', content })
+    const second = database.createMagicNote({ title: 'Second', content })
+    const withEntries = database.createMagicNoteEntry({ noteId: first.id, content, plainText: 'Entry' })
+    const [older, newer] = withEntries.entries
+    let note = database.updateMagicNote({ noteId: first.id, pinnedEntryId: older!.id, expectedRevision: withEntries.revision })
+    expect(note.pinnedEntryId).toBe(older!.id)
+    expect(() => database.updateMagicNote({ noteId: first.id, pinnedEntryId: newer!.id, expectedRevision: withEntries.revision })).toThrow('笔记已被更新')
+    expect(() => database.updateMagicNote({ noteId: first.id, pinnedEntryId: second.entries[0]!.id, expectedRevision: note.revision })).toThrow('不属于此笔记')
+    expect(() => database.updateMagicNote({ noteId: first.id, pinnedEntryId: randomUUID(), expectedRevision: note.revision })).toThrow('记录不存在')
+    note = database.updateMagicNote({ noteId: first.id, pinnedEntryId: newer!.id, expectedRevision: note.revision })
+    expect(note.pinnedEntryId).toBe(newer!.id)
+    expect(note.entries).toEqual(withEntries.entries)
+    expect(database.getMagicNote(second.id).pinnedEntryId).toBeUndefined()
+    database.close()
+    const reopened = new AssistantDatabase(path)
+    reopened.initialize(directory)
+    try {
+      note = reopened.getMagicNote(first.id)
+      expect(note.pinnedEntryId).toBe(newer!.id)
+      note = reopened.updateMagicNote({ noteId: first.id, pinnedEntryId: null, expectedRevision: note.revision })
+      expect(note.pinnedEntryId).toBeUndefined()
+      expect(note.entries).toEqual(withEntries.entries)
+      reopened.updateMagicNote({ noteId: first.id, pinnedEntryId: older!.id, expectedRevision: note.revision })
+      reopened.deleteMagicNoteEntry(older!.id)
+      expect(reopened.getMagicNote(first.id).pinnedEntryId).toBeUndefined()
+      note = reopened.getMagicNote(first.id)
+      reopened.updateMagicNote({ noteId: first.id, pinnedEntryId: newer!.id, expectedRevision: note.revision })
+      reopened.deleteMagicNote(first.id)
+      expect(reopened.listMagicNotes().map((item) => item.id)).toEqual([second.id])
+    } finally { reopened.close() }
+  })
+
+  it('upgrades schema 66 notes with no pinned entry and preserves existing content', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-entry-pin-upgrade-'))
+    temporaryDirectories.push(directory)
+    const path = join(directory, 'assistant.sqlite')
+    const database = new AssistantDatabase(path)
+    database.initialize(directory)
+    const original = database.createMagicNote({ title: 'Released note', content: { version: 1, ops: [{ insert: 'Keep me\n' }] } })
+    const beforeUpgrade = database.getMagicNote(original.id)
+    database.close()
+    const sql = new DatabaseSync(path)
+    sql.exec('ALTER TABLE magic_notes DROP COLUMN pinned_entry_id; PRAGMA user_version = 66;')
+    sql.close()
+    const upgraded = new AssistantDatabase(path)
+    upgraded.initialize(directory)
+    try {
+      expect(upgraded.getMagicNote(original.id)).toEqual(beforeUpgrade)
+      expect(upgraded.updateMagicNote({ noteId: original.id, pinnedEntryId: original.entries[0]!.id, expectedRevision: original.revision }).pinnedEntryId).toBe(original.entries[0]!.id)
+    } finally { upgraded.close() }
+  })
+
   it('publishes committed note, entry, todo and analysis writes but not failed writes', async () => {
     const onMagicNotesChanged = vi.fn()
     const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-note-events-'))

@@ -96,7 +96,7 @@ app.whenReady().then(async () => {
     await run(`${panel}.querySelector('.magic-note-panel__note').click()`)
     await click('Add to note', panel)
     await wait(`${panel}.innerText.includes('Keep existing entry') && !document.querySelector('#compact-note-text')`, 'saved existing entry')
-    const saved = database.getMagicNote(existing.id)
+    let saved = database.getMagicNote(existing.id)
     assert.equal(saved.entries.length, 2)
     const captured = saved.entries.find(entry => entry.source)!
     assert.equal(captured.plainText, messages[501]!.content)
@@ -111,6 +111,28 @@ app.whenReady().then(async () => {
     await click('Open in full workspace', `document.getElementById('compact-note-entry-${captured.id}')`)
     await wait(`Boolean(document.getElementById('magic-note-entry-${captured.id}'))`, 'full workspace exact entry')
     evidence.workspaceOpened = true
+    const olderEntryId = saved.entries[0]!.id
+    const entryRoot = (id: string): string => `document.getElementById('magic-note-entry-${id}')`
+    const firstEntry = 'document.querySelector(".magic-note-entry-stream > article")'
+    await click('Pin entry', entryRoot(olderEntryId))
+    await wait(`${firstEntry}?.id === 'magic-note-entry-${olderEntryId}' && Boolean(${button('Unpin entry', entryRoot(olderEntryId))})`, 'older entry pinned below composer')
+    assert.equal(database.getMagicNote(existing.id).pinnedEntryId, olderEntryId)
+    assert.equal(await run(`${entryRoot(olderEntryId)}.querySelector('header time .magic-note-entry__pin').checkVisibility({checkOpacity: true})`), true)
+    assert.equal(await run(`Boolean(document.querySelector('.magic-note-composer').compareDocumentPosition(${firstEntry}) & Node.DOCUMENT_POSITION_FOLLOWING)`), true)
+    await click('Pin entry', entryRoot(captured.id))
+    await wait(`${firstEntry}?.id === 'magic-note-entry-${captured.id}' && Boolean(${button('Pin entry', entryRoot(olderEntryId))})`, 'pin replaced')
+    assert.equal(database.getMagicNote(existing.id).pinnedEntryId, captured.id)
+    assert.equal(await run(`document.querySelectorAll('.magic-note-entry__pin').length`), 1)
+    assert.equal(await run(`${entryRoot(captured.id)}.querySelector('header time .magic-note-entry__pin').getAttribute('aria-label')`), 'Pinned')
+    await click('Unpin entry', entryRoot(captured.id))
+    await wait(`Boolean(${button('Pin entry', entryRoot(captured.id))})`, 'entry unpinned')
+    assert.equal(database.getMagicNote(existing.id).pinnedEntryId, undefined)
+    assert.equal(await run(`document.querySelectorAll('.magic-note-entry__pin').length`), 0)
+    await click('Pin entry', entryRoot(olderEntryId))
+    await wait(`${firstEntry}?.id === 'magic-note-entry-${olderEntryId}'`, 'pin restored for restart verification')
+    saved = database.getMagicNote(existing.id)
+    assert.equal(saved.pinnedEntryId, olderEntryId)
+    evidence.entryPinning = true
     await click('View source message', `document.getElementById('magic-note-entry-${captured.id}')`)
     await wait('document.activeElement?.matches("article.message") && document.activeElement.textContent.includes("CAPTURE_HISTORY_501_END")', 'source message focus')
     evidence.sourceOpened = true

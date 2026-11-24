@@ -1108,6 +1108,49 @@ describe('MagicNotesWorkspace overview navigation', () => {
 })
 
 describe('MagicNotesWorkspace detail behavior', () => {
+  it('pins one entry below the composer, replaces it, restores order on unpin and retains state on failure', async () => {
+    const thirdEntryId = '00000000-0000-4000-8000-000000000614'
+    let current: MagicNoteDetail = { ...detail, entryCount: 3, entries: [
+      detail.entries[0]!,
+      { ...detail.entries[0]!, id: createdEntryId, content: canvasContent, plainText: 'Canvas entry' },
+      { ...detail.entries[0]!, id: thirdEntryId, plainText: 'Newest entry' }
+    ] }
+    get.mockImplementation(async () => current)
+    update.mockImplementation(async (input) => {
+      current = { ...current, pinnedEntryId: input.pinnedEntryId ?? undefined, revision: current.revision + 1 }
+      return current
+    })
+    render(<MagicNotesWorkspace onNotify={onNotify} />)
+    await openNote()
+    const order = (): string[] => [...document.querySelectorAll('.magic-note-entry-stream > article')].map((node) => node.id.replace('magic-note-entry-', ''))
+    const entry = (id: string): HTMLElement => document.getElementById(`magic-note-entry-${id}`)!
+    expect(order()).toEqual([thirdEntryId, createdEntryId, entryId])
+    fireEvent.click(within(entry(entryId)).getByRole('button', { name: '置顶记录' }))
+    await waitFor(() => {
+      expect(order()).toEqual([entryId, thirdEntryId, createdEntryId])
+      expect(within(entry(entryId)).getByRole('button', { name: '取消置顶记录' })).toHaveAttribute('aria-pressed', 'true')
+      expect(within(entry(entryId)).getByRole('img', { name: '已置顶' })).toBeVisible()
+    })
+    expect(update).toHaveBeenLastCalledWith({ noteId, pinnedEntryId: entryId, expectedRevision: 1 })
+    const composer = screen.getByTestId('magic-note-editor')
+    expect(composer.compareDocumentPosition(entry(entryId)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(within(entry(createdEntryId)).getByRole('button', { name: '置顶记录' }))
+    await waitFor(() => {
+      expect(order()).toEqual([createdEntryId, thirdEntryId, entryId])
+      expect(screen.getAllByRole('button', { name: '取消置顶记录' })).toHaveLength(1)
+      expect(within(entry(entryId)).queryByRole('img', { name: '已置顶' })).not.toBeInTheDocument()
+      expect(within(entry(createdEntryId)).getByRole('img', { name: '已置顶' })).toBeVisible()
+    })
+    update.mockRejectedValueOnce(new Error('Pin failed'))
+    fireEvent.click(within(entry(createdEntryId)).getByRole('button', { name: '取消置顶记录' }))
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.objectContaining({ message: 'Pin failed' })))
+    expect(order()).toEqual([createdEntryId, thirdEntryId, entryId])
+    fireEvent.click(within(entry(createdEntryId)).getByRole('button', { name: '取消置顶记录' }))
+    await waitFor(() => expect(order()).toEqual([thirdEntryId, createdEntryId, entryId]))
+    expect(document.querySelector('.magic-note-entry__pin')).not.toBeInTheDocument()
+    expect(update).toHaveBeenLastCalledWith({ noteId, pinnedEntryId: null, expectedRevision: 3 })
+  })
+
   it.each(['text', 'canvas'] as const)('exits %s editing after saving and stays out when automatic analysis completes', async (kind) => {
     getSettings.mockResolvedValue({ ...settings, magicNoteCommentMode: 'after-save-auto' })
     const originalContent = kind === 'canvas' ? canvasContent : detail.entries[0]!.content
