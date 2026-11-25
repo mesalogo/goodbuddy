@@ -10,7 +10,9 @@ Saved entries keep structured source information. Open a source to return to the
 
 ## Quick panel and full workspace
 
-Open + > Notes in the workbar to search notes, view summaries, and append text. The panel and full workspace share storage, so successful writes appear in both. Unsaved drafts stay in app memory and are protected when changing project, conversation, or workbar visibility. Leaving the panel asks whether to keep or discard a changed draft.
+Open + > Notes in the workbar to search, expand full entries, edit rich-text entries in place, and append text. Long notes have paged entry navigation. Select text inside an answer before choosing Add to note to capture that excerpt. Quote in conversation puts a note selection or an entire entry into the conversation input for you to edit and send.
+
+Changing menus, projects, conversations or notes, and hiding or closing the panel, preserves your edits without a save confirmation. Drafts are saved locally and restored when you return or restart. The editor shows draft status and offers retry on failure. Explicit Save publishes an entry; local draft saves do not trigger AI comments. Cancelling edits, replacing a capture, or deleting content still requires discarding the affected input.
 
 Tags are manual. A note can have up to 10 case-insensitive tags; filter by tags or rename, merge, and delete them in tag management. Deleting a tag does not delete notes.
 

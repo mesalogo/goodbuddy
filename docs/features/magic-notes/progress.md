@@ -1,5 +1,46 @@
 # Magic Notes Progress
 
+## 2026-11-24: Draft-preserving Navigation and Workbar Editing
+
+FR-19 and FR-20 are implemented through the production UI, Preload, trusted IPC
+and existing assistant storage owner. Ordinary menu/project/conversation navigation
+retains the mounted editor without a confirmation. Note switches retain separate
+drafts, and local draft files restore workspace and workbar input after restart.
+Draft writes do not publish entries, derive todos or invoke models. Failed writes
+retain input with Retry; restored edits keep their original revision. Startup with
+no published notes preserves a first-note draft, and explicit clear-local-data
+drains pending writes and clears both persisted drafts and the UI cache.
+
+The workbar now expands complete rich-text/canvas content, edits text records in
+place, pages through records in groups of 20, and quotes entry/selected text into
+the conversation input without sending. Answer-body selections can be captured
+through Add to note. Explicit discard, deletion and capture replacement keep their
+existing confirmation semantics.
+
+Validation on Windows:
+
+- Eight focused suites passed 255 tests (workspace, workbar, inline edit, draft
+  store, ChatTimeline, file storage and IPC). A subsequent six-suite filtered run
+  passed 79 tests covering final draft/cancellation/clear-data changes, the empty
+  library restart and answer selection.
+- Real Electron capture passed through production editors, Preload, IPC and
+  SQLite/files: menu navigation without a dialog, workspace draft restoration
+  after renderer reload, quick draft restoration immediately after typing and
+  reloading, workbar editing, quoting without sending, reading the tail of a
+  502-message entry, source navigation, and a 219px panel with native keyboard
+  input. SQLite reopening preserved published entries. External model calls: 0.
+- Electron navigation and canvas analysis regressions passed; analysis uses the
+  existing deterministic test model, not an external provider.
+- `npm run lint`, `npm run typecheck`, and `git diff --check` passed.
+- The full Vitest run completed with 7,112 passed tests. Its note-related failures
+  were corrected and the affected suites rerun successfully. Two unrelated Runtime
+  failures remain: `opencode-selection-isolation` cannot spawn `npm.cmd` on this
+  Windows environment (`EINVAL`), and `local-runtime-reuse` observed two embedded
+  launches instead of one. This is not a claim of a green full repository run.
+
+PRD, interaction rules, technical design and the Chinese/English usage guide were
+updated. Remote Runtime/Agent behavior and database schema are unchanged.
+
 ## 2026-11-24: Persistent Pinned Record Icon
 
 Pinned records now show an accent-colored pin before their date, without visible

@@ -43,6 +43,7 @@ beforeEach(async () => {
   })
   Object.defineProperty(window, 'goodbuddy', { configurable: true, value: {
     magicNotes: {
+      getDraft: async () => null, saveDraft: async () => undefined,
       list: vi.fn(async () => ({ notes, tags: [] })),
       listTodos: vi.fn(async () => ({ todos: [] })),
       get: vi.fn(async (id: string) => detailOf(id)),

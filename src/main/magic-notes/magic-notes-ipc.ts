@@ -16,12 +16,22 @@ import {
 } from '../../shared/magic-notes-contracts'
 import type { AssistantStoragePort } from '../assistant-storage-port'
 import { assertTrustedSender } from '../trusted-ipc-sender'
+import { magicNoteDraftKeySchema, magicNoteDraftWriteSchema } from '../../shared/magic-note-drafts'
 
 export function registerMagicNotesIpcHandlers(
   registerHandler: typeof ipcMain.handle,
   window: BrowserWindow,
   assistantDatabase: AssistantStoragePort
 ): void {
+  registerHandler(ipcChannels.magicNotesGetDraft, (event, input: unknown) => {
+    assertTrustedSender(event, window)
+    return assistantDatabase.getMagicNoteDraft(magicNoteDraftKeySchema.parse(input))
+  })
+  registerHandler(ipcChannels.magicNotesSaveDraft, (event, input: unknown) => {
+    assertTrustedSender(event, window)
+    const { key, draft } = magicNoteDraftWriteSchema.parse(input)
+    return assistantDatabase.saveMagicNoteDraft(key, draft)
+  })
   const resolveMagicNoteSource = async (source?: MagicNoteSource): Promise<MagicNoteSource | undefined> => {
     if (!source) return undefined
     const conversation = await assistantDatabase.getConversation(source.conversationId)

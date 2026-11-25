@@ -1,16 +1,17 @@
 import { ArrowLeft, ExternalLink, Pin, Plus } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type MagicNoteCommentFormat, type MagicNoteDetail, type MagicNoteRichContent, type MagicNoteSummary } from '../../shared/magic-notes-contracts'
 import type { MagicNoteCommentMode } from '../../shared/application-settings-contracts'
-import { MagicNoteSource, type OpenMagicNoteSource } from './MagicNoteSource'
+import { type OpenMagicNoteSource } from './MagicNoteSource'
 import type { useMagicNoteDraft } from './use-magic-note-draft'
 import type { AppNotificationInput } from './notifications'
 import { SegmentedControl } from './WorkspacePrimitives'
 import { InlineHelp } from './InlineHelp'
 import './magic-notes-panel.css'
-
-const MagicCanvasThumbnail = lazy(async () => ({ default: (await import('./MagicCanvasThumbnail')).MagicCanvasThumbnail }))
+import { MagicNotePanelEntry } from './MagicNotePanelEntry'
+import { MagicNotePanelComposer } from './MagicNotePanelComposer'
+import { MagicNoteDraftStatus } from './MagicNoteDraftStatus'
 
 export function capturedNoteContent(text: string): MagicNoteRichContent {
   const value = text.endsWith('\n') ? text : `${text}\n`
@@ -26,9 +27,10 @@ export type MagicNotesPanelProps = {
   onOpenWorkspace: (noteId: string, entryId?: string) => void
   onOpenSource: OpenMagicNoteSource
   onCancelCapture: () => void
+  onQuote?: (text: string) => void
 }
 
-export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'combined', onNotify, onOpenWorkspace, onOpenSource, onCancelCapture }: MagicNotesPanelProps): React.JSX.Element {
+export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'combined', onNotify, onOpenWorkspace, onOpenSource, onCancelCapture, onQuote }: MagicNotesPanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation('magicNotes')
   const { draft, setDraft, saving, setSaving, selectedNoteId, setSelectedNoteId, guard } = state
   const [query, setQuery] = useState('')
@@ -44,11 +46,22 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
   }
   const [refresh, setRefresh] = useState(0)
   const [highlight, setHighlight] = useState<string>()
+  const [entryPage, setEntryPage] = useState(0)
+  const [renaming, setRenaming] = useState(false)
+  const [previousNoteId, setPreviousNoteId] = useState(selectedNoteId)
+  if (previousNoteId !== selectedNoteId) { setPreviousNoteId(selectedNoteId); setEntryPage(0); setRenaming(false) }
   const submitting = useRef(false)
   const preview = useRef<HTMLTextAreaElement>(null)
   const title = useRef<HTMLInputElement>(null)
   const currentDetail = detail?.id === selectedNoteId ? detail : undefined
-  const quickDraft = Boolean(draft && !draft.source && !draft.newNote && draft.targetId === selectedNoteId)
+  // Same as the full workspace: the pinned record comes first.
+  const orderedEntries = useMemo(() => {
+    const entries = [...currentDetail?.entries ?? []]
+    const pinnedIndex = entries.findIndex(entry => entry.id === currentDetail?.pinnedEntryId)
+    if (pinnedIndex > 0) entries.unshift(...entries.splice(pinnedIndex, 1))
+    return entries
+  }, [currentDetail])
+  const captureDraft = Boolean(draft?.source || draft?.newNote)
   const content = useMemo(() => draft ? capturedNoteContent(draft.text) : undefined, [draft])
   const valid = Boolean(draft && (draft.newNote ? draft.title.trim().length > 0 : draft.targetId) && (draft.text.trim() || (draft.newNote && !draft.source)))
 
@@ -93,12 +106,12 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
   }, [highlight, active])
 
   const startNew = (): void => {
-    if (draft) { setDraft({ ...draft, newNote: true }); return }
+    if (draft?.source || draft?.newNote) { setDraft({ ...draft, newNote: true }); return }
     setDraft({ text: '', initialText: '', title: '', initialTitle: '', targetId: '', newNote: true })
   }
   const select = async (noteId: string): Promise<void> => {
-    if (draft) { setDraft({ ...draft, targetId: noteId, newNote: false }); setSelectedNoteId(noteId); setSaveError(''); return }
-    setSelectedNoteId(noteId)
+    if (draft?.source || draft?.newNote) { setDraft({ ...draft, targetId: noteId, newNote: false }); setSelectedNoteId(noteId); setSaveError(''); return }
+    state.restoreDraft(noteId)
   }
   const cancel = async (): Promise<void> => {
     if (!await guard(true)) return
@@ -119,7 +132,9 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
       setSelectedNoteId(saved.id)
       setDetail(saved)
       setDraft(undefined)
+      state.restoreDraft(saved.id)
       setHighlight(saved.createdEntryId)
+      if (saved.createdEntryId) setEntryPage(Math.floor(Math.max(0, saved.entries.findIndex(entry => entry.id === saved.createdEntryId)) / 20))
       setRefresh(value => value + 1)
       onNotify({ tone: 'success', message: t(saved.createdEntryId ? 'notifications.entrySaved' : 'notifications.noteCreated') })
       if (commentMode === 'after-save-auto' && saved.createdEntryId) {
@@ -130,14 +145,22 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
       setSaveError(reason instanceof Error && reason.message.includes('笔记不存在') ? t('capture.deletedTarget') : reason instanceof Error ? reason.message : t('errors.operationFailed'))
     } finally { submitting.current = false; setSaving(false) }
   }
+  const updateNote = async (patch: { title?: string; pinned?: boolean; pinnedEntryId?: string | null }): Promise<void> => {
+    if (!currentDetail) return
+    try {
+      const updated = await window.goodbuddy.magicNotes.update({ noteId: currentDetail.id, expectedRevision: currentDetail.revision, ...patch })
+      setDetail(updated)
+      setRefresh(value => value + 1)
+    } catch (reason) {
+      onNotify({ tone: 'error', message: reason instanceof Error ? reason.message : t('errors.operationFailed') })
+      setRefresh(value => value + 1)
+    }
+  }
   const openWorkspace = async (entryId?: string): Promise<void> => {
-    if (!currentDetail || !await guard()) return
-    setDraft(undefined)
+    if (!currentDetail) return
     onOpenWorkspace(currentDetail.id, entryId)
   }
   const backToList = async (): Promise<void> => {
-    if (!await guard()) return
-    setDraft(undefined)
     setSelectedNoteId('')
     requestAnimationFrame(() => document.getElementById('compact-note-search')?.focus())
   }
@@ -168,16 +191,38 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
       onKeyDown={event => {
         if (event.key !== 'Escape') return
         event.stopPropagation()
-        if (draft) void cancel()
+        if (draft?.source || draft?.newNote) void cancel()
         else if (currentDetail) void backToList()
       }}>
       <header className="magic-note-panel__header">
-        <strong>{draft?.source ? t('capture.add') : currentDetail?.title ?? t('page.title')}</strong>
-        {(!draft || quickDraft) && currentDetail && (
+        {!captureDraft && currentDetail && (
+          <button className="icon-button" type="button" title={t('capture.back')}
+            aria-label={t('capture.back')} disabled={saving} onClick={() => void backToList()}>
+            <ArrowLeft size={16} />
+          </button>
+        )}
+        {!captureDraft && currentDetail
+          ? renaming
+            ? <input className="magic-note-panel__title" aria-label={t('capture.title')} autoFocus
+              defaultValue={currentDetail.title} disabled={saving} maxLength={1000}
+              onBlur={event => {
+                const value = event.target.value.trim()
+                setRenaming(false)
+                if (value && value !== currentDetail.title) void updateNote({ title: value })
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Enter') event.currentTarget.blur()
+                else if (event.key === 'Escape') { event.currentTarget.value = currentDetail.title; event.stopPropagation(); event.currentTarget.blur() }
+              }} />
+            : <button className="magic-note-panel__title-button" type="button" title={t('panel.renameNote')}
+              aria-label={t('panel.renameNote')} disabled={saving} onClick={() => setRenaming(true)}>{currentDetail.title}</button>
+          : <strong>{draft?.source ? t('capture.add') : currentDetail?.title ?? t('page.title')}</strong>}
+        {!captureDraft && currentDetail && (
           <div className="magic-note-panel__actions">
-            <button className="icon-button" type="button" title={t('capture.back')}
-              aria-label={t('capture.back')} disabled={saving} onClick={() => void backToList()}>
-              <ArrowLeft size={16} />
+            <button className="icon-button" type="button" title={t(currentDetail.pinned ? 'actions.unpinNote' : 'actions.pinNote')}
+              aria-label={t(currentDetail.pinned ? 'actions.unpinNote' : 'actions.pinNote')} aria-pressed={currentDetail.pinned} disabled={saving}
+              onClick={() => void updateNote({ pinned: !currentDetail.pinned })}>
+              <Pin size={16} />
             </button>
             <button className="icon-button" type="button" title={t('capture.openWorkspace')}
               aria-label={t('capture.openWorkspace')} disabled={saving} onClick={() => void openWorkspace()}>
@@ -189,7 +234,7 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
       {error && <p role="alert">{error} <button className="secondary-button" type="button"
         onClick={() => setRefresh(value => value + 1)}>{t('actions.retry')}</button></p>}
       <div className="magic-note-panel__scroll">
-        {draft && !quickDraft ? (
+        {draft && (draft.source || draft.newNote) ? (
           <>
             {draft.source && <div className="magic-note-source">
               <div className="magic-note-panel__source-heading">
@@ -224,22 +269,20 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
         ) : currentDetail ? (
           <>
             {currentDetail.entries.length === 0 && <p>{t('notes.emptyEntries')}</p>}
-            {currentDetail.entries.map(entry => (
-              <article key={entry.id} id={`compact-note-entry-${entry.id}`} tabIndex={-1}
-                className={`magic-note-panel__entry${highlight === entry.id ? ' magic-note-panel__entry--highlight' : ''}`}>
-                <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString(i18n.language)}</time>
-                {entry.source && <MagicNoteSource source={entry.source} onOpen={onOpenSource} />}
-                {entry.content.version === 2 && <>
-                  <Suspense fallback={<span>{t('status.loading')}</span>}>
-                    <MagicCanvasThumbnail content={entry.content} />
-                  </Suspense>
-                  <span>{t('records.pages', { count: entry.content.pages.length })}</span>
-                </>}
-                <p className="magic-note-panel__preview">{entry.plainText.slice(0, 600)}{entry.plainText.length > 600 ? '…' : ''}</p>
-                <button className="secondary-button" type="button" disabled={saving}
-                  onClick={() => void openWorkspace(entry.id)}>{t('capture.openWorkspace')}</button>
-              </article>
+            {orderedEntries.slice(entryPage * 20, (entryPage + 1) * 20).map(entry => (
+              <MagicNotePanelEntry key={entry.id} entry={entry} noteTitle={currentDetail.title} onQuote={onQuote}
+                pinned={currentDetail.pinnedEntryId === entry.id} highlighted={highlight === entry.id}
+                onTogglePin={() => void updateNote({ pinnedEntryId: currentDetail.pinnedEntryId === entry.id ? null : entry.id })}
+                onOpenSource={onOpenSource}
+                onOpenWorkspace={entryId => void openWorkspace(entryId)}
+                onError={message => onNotify({ tone: 'error', message })}
+                onSaved={note => setDetail(current => current?.id === note.id ? note : current)} />
             ))}
+            {currentDetail.entries.length > 20 && <nav className="magic-note-panel__actions" aria-label={t('records.title')}>
+              <button type="button" className="secondary-button" disabled={entryPage === 0} onClick={() => setEntryPage(page => page - 1)}>{t('panel.previous')}</button>
+              <span>{entryPage + 1} / {Math.ceil(currentDetail.entries.length / 20)}</span>
+              <button type="button" className="secondary-button" disabled={(entryPage + 1) * 20 >= currentDetail.entries.length} onClick={() => setEntryPage(page => page + 1)}>{t('panel.next')}</button>
+            </nav>}
           </>
         ) : (
           <>{list}<button className="secondary-button" type="button" onClick={startNew}>
@@ -247,24 +290,27 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
           </button></>
         )}
       </div>
-      {(draft || currentDetail) && (
+      {(captureDraft || currentDetail) && (
         <footer className="magic-note-panel__footer">
-          {(!draft || quickDraft) && currentDetail && <>
-            <textarea id="compact-note-append" aria-label={t('capture.content')} value={draft?.text ?? ''} disabled={saving}
-              onChange={event => setDraft(draft ? { ...draft, text: event.target.value } : {
-                text: event.target.value, initialText: '', title: '', initialTitle: '', targetId: currentDetail.id, newNote: false
-              })} />
-          </>}
-          <div className="magic-note-panel__submit">
+          {captureDraft ? <div className="magic-note-panel__submit">
+            <MagicNoteDraftStatus />
             {saveError && <p role="alert" id="compact-note-save-error">{saveError}</p>}
             <div className="magic-note-panel__actions">
-              {draft && <button className="secondary-button" type="button" disabled={saving}
-                onClick={() => void cancel()}>{t('actions.cancel')}</button>}
+              <button className="secondary-button" type="button" disabled={saving}
+                onClick={() => void cancel()}>{t('actions.cancel')}</button>
               <button className="primary-button" type="button" disabled={saving || !valid} onClick={() => void save()}>
                 {t(saving ? 'capture.saving' : draft?.newNote && !draft.text.trim() && !draft.source ? 'actions.createNote' : 'capture.add')}
               </button>
             </div>
-          </div>
+          </div> : currentDetail && <MagicNotePanelComposer key={currentDetail.id} noteId={currentDetail.id}
+            onError={message => onNotify({ tone: 'error', message })}
+            onSaved={saved => {
+              setDetail(saved)
+              setHighlight(saved.createdEntryId)
+              if (saved.createdEntryId) setEntryPage(Math.floor(Math.max(0, saved.entries.findIndex(entry => entry.id === saved.createdEntryId)) / 20))
+              setRefresh(value => value + 1)
+              onNotify({ tone: 'success', message: t('notifications.entrySaved') })
+            }} />}
         </footer>
       )}
     </section>

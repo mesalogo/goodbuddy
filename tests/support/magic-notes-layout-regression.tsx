@@ -35,6 +35,7 @@ let streamChunk: (() => void) | undefined
 window.addEventListener('layout-stream', () => streamChunk?.())
 window.goodbuddy = {
   magicNotes: {
+    getDraft: async () => null, saveDraft: async () => undefined,
     list: async () => structuredClone({ notes, tags }), get: async (id: string) => structuredClone(notes.find(note => note.id === id)), listTodos: async () => ({ todos: [{
       id: 'layout-todo', noteId: note.id, noteTitle: note.title, entryId: 'layout-entry',
       title: 'Layout task', instructions: 'Task details', completed: false, revision: 1,

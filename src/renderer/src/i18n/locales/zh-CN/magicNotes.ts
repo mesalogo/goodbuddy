@@ -1,4 +1,6 @@
 export const magicNotes = {
+  drafts: { stale: '这条记录在草稿暂存后已被更新。继续保存会用你的版本覆盖较新的内容，如不需要请取消。', saved: '草稿已暂存', pending: '正在暂存草稿…', error: '草稿暂存失败，编辑内容仍保留' },
+  panel: { renameNote: '重命名笔记', expand: '展开全文', collapse: '收起', quote: '引用到对话', previous: '上一组', next: '下一组' },
   capture: {
     add: '加入笔记', quick: '快速笔记', conversation: '保存完整会话到笔记', menu: '会话操作',
     search: '搜索笔记', target: '保存到', title: '笔记标题', content: '待加入内容', global: '全局',
@@ -6,7 +8,7 @@ export const magicNotes = {
     empty: '还没有笔记，创建一篇开始记录。', noResults: '未找到相关笔记，请修改搜索词或新建笔记。',
     source: '来自会话', openSource: '返回原会话', openMessage: '查看来源消息',
     missingConversation: '原会话已不存在', missingMessage: '原消息已不存在',
-    messageScope: '保存范围：该回答的文字正文，不含推理、工具日志、图片和附件文件。',
+    messageScope: '保存范围：回答正文中的选中文字；未选择时保存整条回答的文字正文。不含推理、工具日志、图片和附件文件。',
     conversationScope: '保存范围：触发时完整对话的用户与助手文字正文，不含推理、工具日志、图片和附件文件。',
     incomplete: '这条回答尚未完成，预览保留已有正文。', wait: '请等待回答完成或停止生成后再保存。',
     scopeHelp: '保存内容说明',

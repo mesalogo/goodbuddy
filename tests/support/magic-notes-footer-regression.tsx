@@ -19,6 +19,7 @@ document.body.dataset.scope = i18n.t(`capture.${source.kind === 'message' ? 'mes
 document.body.dataset.saveCount = '0'
 window.goodbuddy = {
   magicNotes: {
+    getDraft: async () => null, saveDraft: async () => undefined,
     search: async () => [],
     onChanged: () => () => {},
     create: async () => {

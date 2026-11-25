@@ -3,6 +3,7 @@ import fs, { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } f
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { MagicNoteContent } from '../../shared/magic-notes-contracts'
+import { magicNoteDraftKeySchema, magicNoteDraftSchema, type MagicNoteLocalDraft } from '../../shared/magic-note-drafts'
 import { copyNoteValue, mapNoteMedia as mapMediaFields } from '../../shared/magic-note-media'
 
 export type MagicNoteStoredEntry = {
@@ -41,6 +42,18 @@ export class MagicNoteStorage {
 
   private entryPath(noteId: string, entryId: string): string {
     return join(this.rootPath, noteId, 'entries', `${entryId}.json`)
+  }
+
+  readDraft(key: string): MagicNoteLocalDraft | null {
+    const path = join(this.rootPath, 'drafts', `${magicNoteDraftKeySchema.parse(key)}.json`)
+    if (!existsSync(path)) return null
+    return magicNoteDraftSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
+  }
+
+  writeDraft(key: string, draft: MagicNoteLocalDraft | null): void {
+    const path = join(this.rootPath, 'drafts', `${magicNoteDraftKeySchema.parse(key)}.json`)
+    if (draft === null) fs.rmSync(path, { force: true })
+    else this.atomicWrite(path, JSON.stringify(magicNoteDraftSchema.parse(draft)))
   }
 
   inspect(noteId: string, entryId: string): { revision: number; referencedAssets?: Set<string> } {
@@ -124,7 +137,7 @@ export class MagicNoteStorage {
       for (const name of readdirSync(entriesPath)) {
         if (!retained.has(name)) {
           fs.rmSync(join(entriesPath, name), { force: true })
-          continue
+          this.removeDrafts(`panel-${name.replace(/\.json$/, '')}`)
         }
       }
     }
@@ -136,7 +149,17 @@ export class MagicNoteStorage {
     }
   }
 
+  /** Best-effort removal of unsaved drafts whose owner no longer exists. */
+  private removeDrafts(...keys: string[]): void {
+    for (const key of keys) {
+      if (magicNoteDraftKeySchema.safeParse(key).success) fs.rmSync(join(this.rootPath, 'drafts', `${key}.json`), { force: true })
+    }
+  }
+
   deleteNote(noteId: string): void {
+    const entriesPath = join(this.rootPath, noteId, 'entries')
+    const entryNames = existsSync(entriesPath) ? readdirSync(entriesPath) : []
+    this.removeDrafts(`workspace-${noteId}`, `panel-${noteId}`, ...entryNames.map(name => `panel-${name.replace(/\.json$/, '')}`))
     fs.rmSync(join(this.rootPath, noteId), { recursive: true, force: true })
   }
 

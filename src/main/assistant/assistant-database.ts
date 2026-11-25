@@ -2303,7 +2303,12 @@ export class AssistantDatabase {
       }
       this.reconcileMagicNoteFiles(note.id, referencedAssets)
     }
-    if (!noteIds) this.reconcileMagicNoteFiles()
+    if (!noteIds) {
+      // Startup with no published notes must retain a first-note capture draft.
+      // Explicit clear-local-data still uses reconcileMagicNoteFiles() to clear everything.
+      if (notes.length) this.reconcileMagicNoteFiles()
+      else this.noteStorage.reconcileNotes(new Set())
+    }
     this.dirtyMagicNotes.clear()
   }
 
@@ -4180,12 +4185,22 @@ export class AssistantDatabase {
     }))
   }
 
+  /** Local, unpublished editing progress; never creates records, todos or AI comments. */
+  getMagicNoteDraft(key: string): import('../../shared/magic-note-drafts').MagicNoteLocalDraft | null {
+    return this.noteStorage.readDraft(key)
+  }
+
+  saveMagicNoteDraft(key: string, draft: import('../../shared/magic-note-drafts').MagicNoteLocalDraft | null): void {
+    this.noteStorage.writeDraft(key, draft)
+  }
+
   /**
    * Lists notes, pinned first. `tags` keeps only notes carrying every listed tag
    * (compared by key), so selecting more tags narrows the result. Without an
    * explicit `limit` every matching note is returned, so the workspace list can
    * reach all notes; tools pass their own caps.
    */
+
   listMagicNotes(input: { tags?: string[]; limit?: number } = {}): MagicNoteSummary[] {
     const database = this.requireDatabase()
     const { clause, params } = magicNoteTagFilter(input.tags)

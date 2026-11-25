@@ -1,5 +1,28 @@
 # Magic Notes Technical Design
 
+## Local Editing Drafts
+
+FR-19 uses the existing desktop assistant storage owner and `MagicNoteStorage`.
+Validated `getDraft` / `saveDraft` IPC calls read or atomically replace a draft JSON
+file under `notes/drafts/`; no SQLite migration is needed. Workspace drafts are
+keyed by note ID; panel append drafts by note ID and inline edits by entry ID.
+Session records retain the last selection. These files contain unsaved input,
+including canvas/media content, and are separate from published entries and todos.
+
+The renderer draft store coalesces changes for 500 ms and serializes writes per key.
+An older read cannot replace new input; a write failure retains the latest value
+and exposes Retry. Navigation captures current state without publishing it. Canvas
+flush runs in the retained page when leaving the main route. Returning to another
+note restores its composer and edit with the original revision, so an external
+update still produces the existing save conflict. Successful saves and explicit
+discard clear their draft fields. No model requests are made by draft storage.
+
+FR-20 reads only a selection wholly inside the chosen answer body. The panel uses
+the existing rich-content reader/editor, paginates entries in groups of 20 and
+expands long bodies on demand. Quote appends titled text to the conversation input;
+it does not submit a message. These are desktop UI/storage paths; remote Runtime
+and Agent deployment are unaffected.
+
 ## Canvas Views and Media Saves
 
 FR-15–FR-17 retain the existing paged content format. The native `排版` select switches
@@ -184,12 +207,11 @@ The detail mounts every entry in a continuous newest-first stream. The left inde
 and AI source buttons scroll to an entry ID without changing the active editor,
 clearing a composer, flushing content or invoking the draft-switch guard. Opening
 a note shows a blank composer below the title and above the stream, without a New
-record button. Editing another entry or
-leaving the note still checks unsaved content after flushing canvas changes.
-`MagicNotesWorkspace.onBeforeLeave` registers this same check with the App navigation
-gate, including sidebar, application launcher and conversation jumps. The gate waits
-for canvas flush, then offers Continue editing or Discard draft and switch for dirty
-body or title content. Workspace cache eviction does not serve as draft protection.
+record button, or restores its local draft. Editing another entry and explicit
+discard still check unsaved content after flushing canvas changes. Ordinary note
+navigation retains the draft. `MagicNotesWorkspace.onBeforeLeave` captures editing
+state and allows sidebar, application launcher and conversation navigation immediately;
+the kept-alive page continues its canvas flush without a discard dialog.
 Non-title detail responses retain a dirty title. A title-save response acknowledges
 only the submitted input; text entered while that request runs remains a draft.
 The shared store returns `MagicNoteEntryCreateResult`, the existing detail shape
@@ -394,7 +416,8 @@ delete or reset into a failed operation or suppress its notifications. Body
 persistence and index-repair failures still propagate. Entry deletion, note
 deletion and assistant-data reset share this cleanup path; deferred whole-tree
 cleanup checks current membership so it preserves notes created after reset.
-There is no persistent retry journal, and renderer-only drafts create no files.
+There is no persistent retry journal. Unsaved input uses the separate local draft
+files described in [Local Editing Drafts](#local-editing-drafts).
 
 ## Schema 38 Migration
 
@@ -600,9 +623,9 @@ remains mounted but hidden, retaining scroll position and filters. The narrow
 notes view can reopen that list through the detail toolbar drawer toggle.
 Returning restores the initiating control's focus and
 invalidates outstanding detail requests. Initial loading fetches summaries and
-todos without selecting the first note or task. Navigation away from unsaved content or
-an unsaved title uses the existing draft confirmation; active writes finish
-before navigation. No new persistence or IPC contract is required.
+todos without selecting the first note or task; a saved session restores the last
+note. Ordinary navigation retains local drafts without confirmation. Explicit
+discard and destructive actions keep their confirmation behavior.
 
 `MagicNotesWorkspace` subscribes on mount and coalesces notifications with a
 100 ms debounce. Pending notifications wait for an active local save or analysis
@@ -788,12 +811,11 @@ nonempty user/assistant bodies with role headings. It excludes reasoning, tool
 logs and attachment binaries, and rejects streaming conversations.
 
 `useMagicNoteDraft` lives in App and owns the draft, selected note, saving state
-and one shared confirmation promise. Selection and drafts survive panel remounts
-and conversation/project switches, but are not persisted across app restarts.
-The guard rejects leaving while saving and confirms discarding pending input;
-explicit cancellation compares text/title with their initial preview values.
-Application disablement and tab closing call the same guard. Workspace navigation
-also passes through the full workspace's existing leave check.
+and one shared confirmation promise. Selection and drafts survive panel remounts,
+conversation/project switches and restarts through the local draft store.
+Explicit cancellation compares text/title with their initial preview values.
+Application disablement and capture replacement still use the discard guard;
+tab closing and workspace navigation retain input without confirmation.
 
 `capturedNoteContent` converts text into a v1 Quill string insert, preserving
 newlines and adding the terminal newline when needed. Capture, editing and saving
@@ -811,7 +833,7 @@ boundary in [File Storage and Writes](#file-storage-and-writes).
 `magicNotes.createEntry({ noteId, content, source? })` always returns the exact
 `createdEntryId`. The panel uses that ID to scroll, focus and briefly highlight the
 new record. Opening the full workspace passes `{noteId, entryId?, requestId}` into
-its existing guarded note-navigation path.
+its draft-preserving note-navigation path.
 
 `magicNotes.search({ query, limit? })` is exposed by `DesktopApi`, preload and
 `magic-notes:search`. Trusted-sender and shared-schema validation precede

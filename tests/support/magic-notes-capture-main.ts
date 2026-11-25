@@ -77,6 +77,10 @@ app.whenReady().then(async () => {
     await new Promise(resolve => setTimeout(resolve, 80))
   }
   const panel = 'document.querySelector(".magic-note-panel")'
+    // Record actions are header buttons, the same as in the full workspace.
+    const entryAction = async (entryId: string, label: string): Promise<void> => {
+      await click(label, `document.getElementById('compact-note-entry-${entryId}')`)
+    }
   const evidence: Record<string, unknown> = {}
   let closed = false
   try {
@@ -108,7 +112,7 @@ app.whenReady().then(async () => {
     assert.equal(captured.source?.conversationTitle, header.title)
     assert.equal(captured.source?.projectName, project.name)
     evidence.existingSaved = true
-    await click('Open in full workspace', `document.getElementById('compact-note-entry-${captured.id}')`)
+    await entryAction(captured.id, 'Open in full workspace')
     await wait(`Boolean(document.getElementById('magic-note-entry-${captured.id}'))`, 'full workspace exact entry')
     evidence.workspaceOpened = true
     const olderEntryId = saved.entries[0]!.id
@@ -133,6 +137,40 @@ app.whenReady().then(async () => {
     saved = database.getMagicNote(existing.id)
     assert.equal(saved.pinnedEntryId, olderEntryId)
     evidence.entryPinning = true
+    // Real editor -> IPC -> note storage, ordinary navigation and renderer restart.
+    await run(`document.querySelector('.magic-note-composer .ql-editor').focus()`)
+    await win.webContents.insertText('Retained workspace draft')
+    await run(`document.querySelector('[data-conversation-window-row="${header.id}"] .conversation-item').click()`)
+    await wait(`!document.querySelector('.magic-notes-page')?.checkVisibility()`, 'leave notes without confirmation')
+    assert.equal(await run(`Boolean(document.querySelector('[role="alertdialog"]'))`), false)
+    await wait(`window.goodbuddy.magicNotes.getDraft('workspace-${existing.id}').then(d => d?.content?.ops?.some(op => typeof op.insert === 'string' && op.insert.includes('Retained workspace draft')))`, 'workspace draft persisted')
+    assert.equal(database.getMagicNote(existing.id).entries.length, saved.entries.length)
+    await new Promise<void>(resolve => { win.webContents.once('did-finish-load', () => resolve()); win.webContents.reload() })
+    await wait(`Boolean(document.querySelector('.assistant-sidebar-toggle'))`, 'workbar toggle after reload')
+    if (await run(`document.querySelector('.assistant-sidebar-toggle').getAttribute('aria-expanded') === 'false'`)) await click('Toggle assistant workspace')
+    await wait(`Boolean(${panel}) && ${panel}.innerText.includes('Keep existing entry')`, 'panel restored after reload')
+    await entryAction(captured.id, 'Open in full workspace')
+    await wait(`document.querySelector('.magic-note-composer .ql-editor')?.innerText.includes('Retained workspace draft')`, 'workspace draft restored')
+    await click('Cancel', 'document.querySelector(".magic-note-composer")')
+    await click('Discard and switch')
+    await wait(`!document.querySelector('[role="alertdialog"]')`, 'explicit discard completed')
+    evidence.draftRestored = true
+    const panelEntry = `document.getElementById('compact-note-entry-${olderEntryId}')`
+    await entryAction(olderEntryId, 'Edit')
+    await wait(`${panelEntry}.querySelector('.ql-editor[contenteditable="true"]')`, 'workbar rich editor')
+    await run(`${panelEntry}.querySelector('.ql-editor[contenteditable="true"]').focus()`)
+    await win.webContents.insertText('Panel edit ')
+    await click('Save changes', panelEntry)
+    await wait(`!${panelEntry}.querySelector('.ql-editor[contenteditable="true"]') && ${panelEntry}.innerText.includes('Panel edit')`, 'workbar edit saved')
+    saved = database.getMagicNote(existing.id)
+    assert.ok(saved.entries.find(entry => entry.id === olderEntryId)!.plainText.includes('Panel edit'))
+    await entryAction(olderEntryId, 'Quote in conversation')
+    await wait(`document.querySelector('[aria-label="Message GoodBuddy"]')?.value?.includes('Panel edit')`, 'note quote in conversation input')
+    assert.equal(database.getConversation(header.id).messages.length, messages.length)
+    await entryAction(captured.id, 'Open in full workspace')
+    await wait(`document.getElementById('magic-note-entry-${captured.id}')?.checkVisibility()`, 'return after note quote')
+    evidence.panelEditing = true
+    evidence.noteQuoted = true
     await click('View source message', `document.getElementById('magic-note-entry-${captured.id}')`)
     await wait('document.activeElement?.matches("article.message") && document.activeElement.textContent.includes("CAPTURE_HISTORY_501_END")', 'source message focus')
     evidence.sourceOpened = true
@@ -160,6 +198,9 @@ app.whenReady().then(async () => {
     assert.equal(detail.entries[0]!.source?.projectName, project.name)
     assert.deepEqual(detail.entries[0]!.source?.messageIds, messages.map(message => message.id))
     evidence.newSaved = true
+    await click('Read full entry', panel)
+    await wait(`${panel}.innerText.includes('CAPTURE_HISTORY_501_END')`, 'full long entry readable in workbar')
+    evidence.fullEntryRead = true
     // Electron resize and the production sidebar transition settle asynchronously.
     win.setSize(760, 800)
     await wait('window.innerWidth < 900', 'narrow viewport after resize')
@@ -168,25 +209,28 @@ app.whenReady().then(async () => {
       await click('Toggle assistant workspace')
     }
     await wait(`document.querySelector(".assistant-sidebar-toggle").getAttribute("aria-expanded") === "true" && ${panel}.getBoundingClientRect().width > 100`, 'visible narrow panel after resize')
-    await run(`document.querySelector('#compact-note-append').focus()`)
-    await wait('document.activeElement?.id === "compact-note-append"', 'narrow append focus')
+    await click('New entry', panel)
+    await wait('document.activeElement?.classList.contains("ql-editor")', 'narrow append focus')
+    await key('Escape')
+    await wait('document.activeElement?.classList.contains("magic-note-composer__start")', 'Escape collapses empty composer')
     await key('Escape')
     await wait('document.activeElement?.id === "compact-note-search"', 'Escape returns to list and search')
     await key('Tab')
     assert.equal(await run('document.activeElement?.classList.contains("magic-note-panel__note")'), true)
     await key('Enter')
-    await wait('Boolean(document.querySelector("#compact-note-append"))', 'keyboard opens note')
+    await wait('Boolean(document.querySelector(".magic-note-composer__start"))', 'keyboard opens note')
     const bounds = await run<{ width: number; overflow: number }>(`(() => { const p=${panel};return {width:p.getBoundingClientRect().width,overflow:p.scrollWidth-p.clientWidth} })()`)
     assert.ok(bounds.width > 0 && bounds.width <= 480, JSON.stringify(bounds))
     assert.ok(bounds.overflow <= 1, JSON.stringify(bounds))
-    await run(`document.querySelector('#compact-note-append').focus()`)
+    await click('New entry', panel)
+    await wait('document.activeElement?.classList.contains("ql-editor")', 'composer expands with focus')
     await win.webContents.insertText('Keyboard append')
-    await wait(`${button('Add to note', panel)}.disabled === false`, 'keyboard draft ready')
-    await key('Tab')
-    await key('Tab')
-    assert.equal(await run('document.activeElement?.textContent.trim()'), 'Add to note')
+    await wait(`${button('Save entry', panel)}.disabled === false`, 'keyboard draft ready')
+    // Quill treats Tab as indentation inside the editor, so move focus to the button explicitly.
+    await run(`[...${panel}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save entry').focus()`)
+    assert.equal(await run('document.activeElement?.textContent.trim()'), 'Save entry')
     await key('Enter')
-    await wait(`${panel}.innerText.includes('Keyboard append') && document.querySelector('#compact-note-append').value === ''`, 'keyboard save')
+    await wait(`${panel}.innerText.includes('Keyboard append') && !document.querySelector('.magic-note-panel__composer .ql-editor')`, 'keyboard save')
     detail = database.getMagicNote(newNote.id)
     assert.equal(detail.entries.length, 2)
     assert.ok(detail.entries.some(entry => entry.plainText === 'Keyboard append' && !entry.source))
@@ -194,10 +238,15 @@ app.whenReady().then(async () => {
     evidence.narrowPanel = true
     evidence.panelWidth = bounds.width
     // Exercise the actual draft guard Portal outside the notes page ancestry.
-    await run(`document.querySelector('#compact-note-append').focus()`)
-    await win.webContents.insertText('Unsaved style regression draft')
-    await key('Escape')
-    await wait('Boolean(document.querySelector("#note-draft-title"))', 'draft discard Portal')
+    // Plain appends no longer prompt; a capture draft does when replaced.
+    const editor = `document.querySelector('.magic-note-panel__composer .ql-editor')`
+    const captureFullConversation = async (): Promise<void> => {
+      await run(`[...document.querySelectorAll('.message__actions button[aria-label="Add to note"]')].at(-1).click()`)
+    }
+    await captureFullConversation()
+    await wait('Boolean(document.querySelector("#compact-note-text"))', 'capture draft for guard')
+    await captureFullConversation()
+    await wait('Boolean(document.querySelector("#note-draft-title"))', 'explicit draft discard Portal')
     const danger = 'document.querySelector(".custom-task-dialog .danger-solid")'
     assert.equal(await run(`${danger}.closest('.magic-notes-page') === null`), true)
     const buttonStyles = []
@@ -264,7 +313,18 @@ app.whenReady().then(async () => {
     win.webContents.debugger.detach()
     await click('Continue editing')
     await wait('!document.querySelector("#note-draft-title")', 'continue editing retains draft')
-    assert.equal(await run('document.querySelector("#compact-note-append").value'), 'Unsaved style regression draft')
+    assert.equal(await run('document.querySelector("#compact-note-text").value'), 'CAPTURE_HISTORY_501_END')
+    await click('Cancel', panel)
+    await wait('!document.querySelector("#compact-note-text") && !document.querySelector("#note-draft-title")', 'unmodified capture cancelled without prompt')
+    await wait('Boolean(document.querySelector(".magic-note-composer__start"))', 'composer returns after capture')
+    await click('New entry', panel)
+    await wait('document.activeElement?.classList.contains("ql-editor")', 'composer expands after capture')
+    await win.webContents.insertText('Immediate restart draft')
+    await new Promise<void>(resolve => { win.webContents.once('did-finish-load', () => resolve()); win.webContents.reload() })
+    await wait(`Boolean(document.querySelector('.assistant-sidebar-toggle'))`, 'toggle after immediate restart')
+    if (await run(`document.querySelector('.assistant-sidebar-toggle').getAttribute('aria-expanded') === 'false'`)) await click('Toggle assistant workspace')
+    await wait(`${editor}?.innerText.includes('Immediate restart draft')`, 'panel draft restored after immediate restart')
+    evidence.quickDraftRestored = true
     await run('window.goodbuddy.magicNotes.get(' + JSON.stringify(newNote.id) + ')')
     await dispose()
     database.close()

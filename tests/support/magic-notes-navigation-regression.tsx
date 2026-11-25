@@ -26,6 +26,7 @@ async function notesNavigationRegression() {
   const errors: string[] = []
   window.goodbuddy = {
     magicNotes: {
+      getDraft: async () => null, saveDraft: async () => undefined,
       list: async () => ({ notes: [note] }), get: async () => note,
       listTodos: async () => ({ todos: [] }),
       analyze: (...[entryId, options]: Parameters<DesktopApi['magicNotes']['analyze']>) => {
@@ -64,8 +65,6 @@ async function notesNavigationRegression() {
   await frame()
   const titlePreserved = title.value === 'Title during AI'
   requestLeave!(() => { leaves++ })
-  await wait(() => host.querySelector('[role="alertdialog"]'))
-  button('Continue editing').click()
   await frame()
   const continuedTitle = title.value
   // Restore the title without saving, then exercise the actual canvas flush path.
@@ -79,14 +78,10 @@ async function notesNavigationRegression() {
   const quill = Quill.find(host.querySelector('.canvas-flow-quill')!) as Quill
   quill.setText('Pending canvas flow\n', 'user')
   requestLeave!(() => { leaves++ })
-  await wait(() => host.querySelector('[role="alertdialog"]'))
-  const canvasGuarded = leaves === 0
-  button('Continue editing').click()
+  const canvasGuarded = leaves === 2 && !host.querySelector('[role="alertdialog"]')
   await frame()
   const canvasPreserved = quill.getText().includes('Pending canvas flow')
   requestLeave!(() => { leaves++ })
-  await wait(() => host.querySelector('[role="alertdialog"]'))
-  button('Discard and switch').click()
   await frame()
   root.unmount()
   host.remove()

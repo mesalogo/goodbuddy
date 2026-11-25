@@ -130,10 +130,14 @@ async function notesAnalysisRegression() {
   await click('Analyze canvas draft', composer())
   await wait(() => button('Analyze canvas draft', composer())?.disabled === false)
   // Exercise new text creation through the same production UI/IPC with automatic analysis disabled.
+  await click('Cancel', composer())
+  await click('Discard and switch')
+  await wait(() => !host.querySelector('[role="alertdialog"]'))
+  const previousComposer = composer()
   root.render(<MagicNotesWorkspace navigation={{ noteId: note.id, requestId: 1 }}
     applicationSettings={{ ...initialSettings, magicNoteCommentMode: 'after-save-manual' }}
     onNotify={notification => { if (notification.tone === 'error') errors.push(notification.message) }} />)
-  await wait(() => composer()?.querySelector<HTMLElement>('.magic-note-editor__content .ql-editor')?.isContentEditable)
+  await wait(() => composer() !== previousComposer && composer()?.querySelector<HTMLElement>('.magic-note-editor__content .ql-editor')?.isContentEditable)
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   const textEditor = composer().querySelector<HTMLElement>('.magic-note-editor__content .ql-editor')!
   textEditor.focus()
