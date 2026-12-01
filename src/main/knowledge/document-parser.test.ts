@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildChunkContextPrefix,
   chunkDocumentAdvanced,
+  formatSpreadsheetNumber,
   parseDocument
 } from './document-parser'
 
@@ -103,6 +104,207 @@ describe('document parser', () => {
             : '幻灯片内容'
       )
     }
+  })
+
+  it('keeps DOCX body text when a paragraph anchors a text box', async () => {
+    const xml =
+      '<w:document xmlns:w="w" xmlns:mc="mc" xmlns:wp="wp"><w:body>' +
+      '<w:p><w:r><w:t>第一章 项目背景</w:t></w:r>' +
+      '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>' +
+      '<wp:anchor><wp:positionH><wp:posOffset>127000</wp:posOffset></wp:positionH>' +
+      '<wp:positionV><wp:posOffset>4165600</wp:posOffset></wp:positionV>' +
+      '<wps:txbx><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t></w:r></w:p>' +
+      '</w:txbxContent></wps:txbx></wp:anchor></w:drawing></mc:Choice>' +
+      '<mc:Fallback><w:pict><v:textbox><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t>' +
+      '</w:r></w:p></w:txbxContent></v:textbox></w:pict></mc:Fallback>' +
+      '</mc:AlternateContent></w:r><w:r><w:t xml:space="preserve"> 续写</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:instrText> TOC \\o "1-3" </w:instrText></w:r>' +
+      '<w:r><w:t>A&amp;B</w:t><w:tab/><w:t>C</w:t></w:r></w:p>' +
+      '</w:body></w:document>'
+    const parsed = await parseDocument(
+      'textbox.docx',
+      Buffer.from(zipSync({ 'word/document.xml': strToU8(xml) }))
+    )
+
+    expect(parsed.sections).toEqual([
+      {
+        locator: '正文 · 段落 1-2',
+        content: '第一章 项目背景\n文本框内容\n续写\nA&B\tC',
+        blockKind: 'text'
+      }
+    ])
+    expect(parsed.content).not.toContain('127000')
+    expect(parsed.content).not.toContain('TOC')
+    expect(parsed.content.match(/文本框内容/g)).toHaveLength(1)
+  })
+
+  it('recognizes DOCX tables after self-closing empty paragraphs', async () => {
+    const xml =
+      '<w:document><w:body>' +
+      '<w:p><w:r><w:t>前言</w:t></w:r></w:p>' +
+      '<w:p w:rsidR="00A1"/>' +
+      '<w:tbl><w:tblPr/><w:tr><w:tc><w:p><w:r><w:t>负责人</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>产品</w:t></w:r></w:p><w:p><w:r><w:t>团队</w:t></w:r></w:p></w:tc></w:tr>' +
+      '<w:tr><w:tc><w:p/></w:tc><w:tc><w:tbl><w:tr><w:tc><w:p><w:r><w:t>嵌套</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>表格</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr></w:tbl>' +
+      '<w:p/><w:p><w:r><w:t>结尾</w:t></w:r></w:p>' +
+      '<w:sectPr/></w:body></w:document>'
+    const parsed = await parseDocument(
+      'table.docx',
+      Buffer.from(zipSync({ 'word/document.xml': strToU8(xml) }))
+    )
+
+    expect(parsed.sections).toEqual([
+      { locator: '正文 · 段落 1', content: '前言', blockKind: 'text' },
+      {
+        locator: '正文 · 表格 1',
+        content: '负责人\t产品 团队\n\t嵌套 表格',
+        blockKind: 'table'
+      },
+      { locator: '正文 · 段落 4', content: '结尾', blockKind: 'text' }
+    ])
+  })
+
+  it('labels XLSX worksheets with workbook names and order', async () => {
+    const archive = zipSync({
+      'xl/workbook.xml': strToU8(
+        '<workbook xmlns:r="r"><sheets>' +
+        '<sheet name="汇总 &amp; 说明" sheetId="2" r:id="rId2"/>' +
+        '<sheet name="明细" sheetId="1" r:id="rId1"/>' +
+        '</sheets></workbook>'
+      ),
+      'xl/_rels/workbook.xml.rels': strToU8(
+        '<Relationships>' +
+        '<Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/>' +
+        '<Relationship Id="rId2" Type="worksheet" Target="/xl/worksheets/sheet2.xml"/>' +
+        '</Relationships>'
+      ),
+      'xl/worksheets/sheet1.xml': strToU8(
+        '<worksheet><sheetData><row><c t="inlineStr"><is><t>明细行</t></is></c></row></sheetData></worksheet>'
+      ),
+      'xl/worksheets/sheet2.xml': strToU8(
+        '<worksheet><sheetData><row><c t="inlineStr"><is><t>汇总行</t></is></c></row></sheetData></worksheet>'
+      )
+    })
+    const parsed = await parseDocument('book.xlsx', Buffer.from(archive))
+
+    expect(parsed.sections.map((section) => section.locator)).toEqual([
+      '工作表 1 · 汇总 & 说明',
+      '工作表 2 · 明细'
+    ])
+    expect(parsed.sections[0]?.content).toBe('汇总行')
+  })
+
+  it('formats XLSX numbers, dates and aligns sparse cells by column', async () => {
+    const archive = zipSync({
+      'xl/workbook.xml': strToU8('<workbook><workbookPr date1904="false"/></workbook>'),
+      'xl/styles.xml': strToU8(
+        '<styleSheet><numFmts><numFmt numFmtId="176" formatCode="yyyy\\-mm\\-dd"/>' +
+        '<numFmt numFmtId="177" formatCode="&quot;¥&quot;#,##0.00;[Red]\\-&quot;¥&quot;#,##0.00"/></numFmts>' +
+        '<cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="176"/><xf numFmtId="4"/>' +
+        '<xf numFmtId="177"/><xf numFmtId="10"/></cellXfs></styleSheet>'
+      ),
+      'xl/sharedStrings.xml': strToU8(
+        '<sst><si><t>合计</t></si>' +
+        '<si><r><t>销售</t></r><r><rPr><b/></rPr><t>汇总</t></r><rPh><t>ハンバイ</t></rPh></si></sst>'
+      ),
+      'xl/worksheets/sheet1.xml': strToU8(
+        '<worksheet><sheetData>' +
+        '<row r="1"><c r="A1" t="s"><v>1</v></c><c r="B1" s="1"/><c r="C1" s="1"/></row>' +
+        '<row r="2"><c r="A2" s="1"><v>46053</v></c><c r="B2" s="2"><v>1234.5</v></c>' +
+        '<c r="C2" s="3"><v>-2000</v></c><c r="D2" s="4"><v>0.125</v></c></row>' +
+        '<row r="3"/>' +
+        '<row r="4"><c r="A4" t="s"><v>0</v></c><c r="C4" s="2"><v>3234.5</v></c>' +
+        '<c r="D4" t="b"><v>1</v></c><c r="E4"><v>0.30000000000000004</v></c></row>' +
+        '</sheetData></worksheet>'
+      )
+    })
+    const parsed = await parseDocument('format.xlsx', Buffer.from(archive))
+
+    expect(parsed.sections[0]?.content).toBe(
+      '销售汇总\n' +
+      '2026-01-31\t1,234.50\t-¥2,000.00\t12.50%\n' +
+      '合计\t\t3,234.50\tTRUE\t0.3'
+    )
+  })
+
+  it('formats spreadsheet number codes', () => {
+    expect(formatSpreadsheetNumber('46053.5', 'yyyy/m/d h:mm')).toBe('2026-01-31 12:00')
+    expect(formatSpreadsheetNumber('0.75', 'h:mm:ss')).toBe('18:00:00')
+    expect(formatSpreadsheetNumber('1.5', '[h]:mm')).toBe('36:00')
+    expect(formatSpreadsheetNumber('46053', 'yyyy"年"m"月"d"日"')).toBe('2026-01-31')
+    expect(formatSpreadsheetNumber('0', '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-')).toBe('-')
+    expect(formatSpreadsheetNumber('-1234', '#,##0;(#,##0)')).toBe('(1,234)')
+    expect(formatSpreadsheetNumber('1234567', '#,##0,"K"')).toBe('1,235K')
+    expect(formatSpreadsheetNumber('3.5', '0.0 "days"')).toBe('3.5 days')
+    expect(formatSpreadsheetNumber('12345', '0.00E+00')).toBe('12345')
+    expect(formatSpreadsheetNumber('1', '[$-409]yyyy-mm-dd', true)).toBe('1904-01-02')
+    expect(formatSpreadsheetNumber('abc', '0.00')).toBe('abc')
+  })
+
+  it('extracts DOCX headers, footers, notes and comments', async () => {
+    const run = (text: string): string => `<w:r><w:t>${text}</w:t></w:r>`
+    const archive = zipSync({
+      'word/document.xml': strToU8(
+        '<w:document><w:body><w:p>' +
+        run('正文引用') +
+        '<w:r><w:footnoteReference w:id="2"/></w:r>' +
+        run('再引用') +
+        '<w:r><w:endnoteReference w:id="5"/></w:r></w:p></w:body></w:document>'
+      ),
+      'word/header1.xml': strToU8(`<w:hdr><w:p>${run('公司机密')}</w:p></w:hdr>`),
+      'word/header2.xml': strToU8(`<w:hdr><w:p>${run('公司机密')}</w:p></w:hdr>`),
+      'word/footer1.xml': strToU8(
+        `<w:ftr><w:p>${run('第 ')}<w:r><w:instrText>PAGE</w:instrText></w:r>${run(' 页')}</w:p></w:ftr>`
+      ),
+      'word/footnotes.xml': strToU8(
+        '<w:footnotes><w:footnote w:type="separator" w:id="0"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+        '<w:footnote w:type="continuationSeparator" w:id="1"><w:p/></w:footnote>' +
+        `<w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r>${run(' 脚注说明')}</w:p></w:footnote></w:footnotes>`
+      ),
+      'word/endnotes.xml': strToU8(
+        `<w:endnotes><w:endnote w:id="5"><w:p>${run('尾注说明')}</w:p></w:endnote></w:endnotes>`
+      ),
+      'word/comments.xml': strToU8(
+        `<w:comments><w:comment w:id="0" w:author="张三"><w:p>${run('请核对')}</w:p></w:comment></w:comments>`
+      )
+    })
+    const parsed = await parseDocument('notes.docx', Buffer.from(archive))
+
+    expect(parsed.sections).toEqual([
+      {
+        locator: '正文 · 段落 1',
+        content: '正文引用[1]再引用[尾注 1]',
+        blockKind: 'text'
+      },
+      { locator: '页眉', content: '公司机密', blockKind: 'text' },
+      { locator: '页脚', content: '第 页', blockKind: 'text' },
+      { locator: '脚注', content: '[1] 脚注说明', blockKind: 'text' },
+      { locator: '尾注', content: '[尾注 1] 尾注说明', blockKind: 'text' },
+      { locator: '批注', content: '张三：请核对', blockKind: 'text' }
+    ])
+  })
+
+  it('repeats single-column vertical merges but not title merges', async () => {
+    const cell = (reference: string, text?: string): string =>
+      text === undefined
+        ? `<c r="${reference}"/>`
+        : `<c r="${reference}" t="inlineStr"><is><t>${text}</t></is></c>`
+    const archive = zipSync({
+      'xl/worksheets/sheet1.xml': strToU8(
+        '<worksheet><sheetData>' +
+        `<row r="1">${cell('A1', '标题')}${cell('B1')}${cell('C1')}</row>` +
+        `<row r="2">${cell('A2', '华东')}${cell('B2', '上海')}${cell('C2', '10')}</row>` +
+        `<row r="3">${cell('A3')}${cell('B3', '杭州')}${cell('C3', '20')}</row>` +
+        `<row r="4">${cell('B4', '南京')}${cell('C4', '30')}</row>` +
+        '</sheetData><mergeCells count="2"><mergeCell ref="A1:C1"/><mergeCell ref="A2:A4"/></mergeCells></worksheet>'
+      )
+    })
+    const parsed = await parseDocument('merge.xlsx', Buffer.from(archive))
+
+    expect(parsed.sections[0]?.content).toBe(
+      '标题\n华东\t上海\t10\n华东\t杭州\t20\n华东\t南京\t30'
+    )
   })
 
   it('extracts page text and locators from PDF files', async () => {
