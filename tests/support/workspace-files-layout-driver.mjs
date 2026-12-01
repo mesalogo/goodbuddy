@@ -168,7 +168,7 @@ app.whenReady().then(async () => {
             for (let i = 0; i < 24; i++) {
               await new Promise(requestAnimationFrame);
               const r = indicator.getBoundingClientRect();
-              frames.push({ x: r.x, width: r.width });
+              frames.push({ x: r.x, width: r.width, overflow: root.scrollWidth - root.clientWidth });
             }
             const end = target.getBoundingClientRect();
             return { start, frames, end: { x: end.x, width: end.width } };
@@ -176,6 +176,7 @@ app.whenReady().then(async () => {
           assert(motion.frames.some(frame => frame.x > motion.start + 1 && frame.x < motion.end.x - 1), 'Selection must slide through intermediate frames')
           assert(Math.abs(motion.frames.at(-1).x - motion.end.x) < 1, 'Selection must align with the target')
           assert(Math.abs(motion.frames.at(-1).width - motion.end.width) < 1, 'Selection must match the target width')
+          assert(motion.frames.every(frame => frame.overflow === 0), `Selection must not create horizontal overflow: ${JSON.stringify(motion)}`)
           assert.equal(await js(`getComputedStyle(${viewport}).display`), 'none')
           await click('.workspace-files__view-switch button:first-of-type')
           assert.equal(await js(`${viewport}.scrollTop`), after.scrollTop, 'Git view return must retain files scroll')
@@ -192,6 +193,29 @@ app.whenReady().then(async () => {
         observations.push({ name, git, theme, sidebar, root, before, after, previewRetention: true, gitRetention: git, createDialogs: 2 })
       }
     }
+    for (const layout of ['classic', 'workbench']) for (const zoom of [1, 1.25, 1.5]) for (const fontSize of [11, 12, 13]) {
+      win.webContents.setZoomFactor(zoom)
+      await js(`document.documentElement.dataset.layout=${JSON.stringify(layout)}; document.documentElement.style.setProperty('--font-caption', '${fontSize}px'); window.showFilesLayout({name:'chinese-${layout}-${zoom}-${fontSize}',git:true,theme:'light',sidebar:300,locale:'zh-CN'})`)
+      await wait(`document.querySelector('.workspace-files__view-switch button:last-child')?.textContent === 'Git 工作区'`)
+      await js('document.fonts.ready')
+      await settle()
+      const overflow = await js(`(async () => {
+        const root = document.querySelector('.workspace-files__view-switch .page-tabs');
+        const frames = [];
+        for (const button of [root.querySelector('button:last-child'), root.querySelector('button:first-of-type')]) {
+          button.click();
+          for (let i = 0; i < 24; i++) {
+            await new Promise(requestAnimationFrame);
+            frames.push({width:root.clientWidth,scrollWidth:root.scrollWidth,height:root.clientHeight,scrollHeight:root.scrollHeight,scrollbar:root.offsetHeight-root.clientHeight});
+          }
+        }
+        return frames;
+      })()`)
+      const overflowing = overflow.filter(frame => frame.width !== frame.scrollWidth || frame.height !== frame.scrollHeight || frame.scrollbar !== 0)
+      assert.equal(overflowing.length, 0, `Chinese tabs overflow (${layout}, ${zoom}, ${fontSize}): ${JSON.stringify(overflowing)}`)
+    }
+    win.webContents.setZoomFactor(1)
+    await js(`document.documentElement.style.removeProperty('--font-caption')`)
     await js('window.showSegmentedMotion()')
     await wait('!!document.querySelector("#motion-tab-files")')
     win.webContents.debugger.attach('1.3')

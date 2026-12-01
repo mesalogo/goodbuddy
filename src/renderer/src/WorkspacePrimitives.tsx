@@ -53,10 +53,16 @@ function useSegmentedIndicator(enabled: boolean) {
         delete indicator.dataset.ready
         return
       }
-      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = selected
-      indicator.style.transform = `translate(${offsetLeft}px, ${offsetTop}px)`
-      indicator.style.width = `${offsetWidth}px`
-      indicator.style.height = `${offsetHeight}px`
+      // Integer offset metrics can round the background beyond a fractional tab
+      // edge and create a native scrollbar even when all labels fit.
+      const bounds = selected.getBoundingClientRect()
+      const rootBounds = root.getBoundingClientRect()
+      const style = getComputedStyle(root)
+      const left = bounds.left - rootBounds.left - parseFloat(style.borderLeftWidth) + root.scrollLeft
+      const top = bounds.top - rootBounds.top - parseFloat(style.borderTopWidth) + root.scrollTop
+      indicator.style.transform = `translate(${left}px, ${top}px)`
+      indicator.style.width = `${bounds.width}px`
+      indicator.style.height = `${bounds.height}px`
       indicator.hidden = false
       if (!indicator.dataset.ready) {
         cancelAnimationFrame(frame)

@@ -10,7 +10,7 @@ import type { DesktopApi } from '../../src/shared/contracts'
 import type { WorkspaceDirectoryListing } from '../../src/shared/assistant-contracts'
 import '../../src/renderer/src/styles.css'
 
-type LayoutScenario = { name: string; git: boolean; theme: 'light' | 'dark'; sidebar: number }
+type LayoutScenario = { name: string; git: boolean; theme: 'light' | 'dark'; sidebar: number; locale?: 'en-US' | 'zh-CN' }
 
 const listDirectory = async (path: string): Promise<WorkspaceDirectoryListing> => ({
   path, truncated: false, entries: [
@@ -28,9 +28,9 @@ Object.defineProperty(window, 'goodbuddy', { value: {
   } }
 } as unknown as DesktopApi })
 
-function Fixture({ name, git, sidebar }: LayoutScenario): React.JSX.Element {
+function Fixture({ name, git, sidebar, locale = 'en-US' }: LayoutScenario): React.JSX.Element {
   const [preview, setPreview] = useState<string>()
-  return <UiLocaleProvider initialPreference="en-US">
+  return <UiLocaleProvider initialPreference={locale}>
     <aside className="assistant-sidebar assistant-sidebar--open" data-files-scenario={name}
       style={{ width: sidebar, flexBasis: sidebar, height: '100vh' }}>
       <div className="assistant-sidebar__body">

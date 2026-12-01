@@ -41,7 +41,7 @@ it('docks workspace Files controls while long Git and non-Git directories scroll
       const parsed = JSON.parse(result)
       expect(parsed.passed).toBe(true)
       expect(parsed.observations).toHaveLength(16)
-      process.stdout.write('Workspace Files: 16 Electron geometry scenarios; Git/non-Git, light/dark, four sizes, native wheel/click, hide/show retention; model calls: 0\n')
+      process.stdout.write('Workspace Files: 16 Electron geometry scenarios; 18 Chinese tab layout/zoom/font scenarios without scrollbars; native wheel/click, hide/show retention and shared selection motion; model calls: 0\n')
     } finally { clearTimeout(timeout) }
   } finally {
     await server.close()
