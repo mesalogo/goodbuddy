@@ -4985,6 +4985,7 @@ export function registerIpcHandlers(
     runtime,
     selectedRuntimes,
     bundledRuntimePaths,
+    modelFetcher: net.fetch as unknown as typeof fetch,
     enqueueRuntimeSettingsUpdate,
     onRuntimeSettingsChanged,
     repairRuntimeSelections: async (savedSettings) => {

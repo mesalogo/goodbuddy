@@ -1,5 +1,4 @@
 export const minimumModelContextWindowTokens = 32_000
-export const maximumModelContextWindowTokens = 10_000_000
 export const contextOutputAndSafetyTokens = 12_000
 export const estimatedContextRequestOverheadTokens = 4_000
 

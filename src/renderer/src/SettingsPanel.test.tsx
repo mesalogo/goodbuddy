@@ -13,6 +13,8 @@ import type { AssistantExpert } from '../../shared/assistant-contracts'
 import type {
   CustomizableRuntimeProvider,
   DesktopApi,
+  ModelConnectionTestEvent,
+  ModelConnectionTestProgress,
   RuntimeSettings
 } from '../../shared/contracts'
 import {
@@ -260,6 +262,15 @@ const testModelConnection = vi.fn<
   supportsToolExecution: true,
   detail: 'Ready'
 }))
+const modelTestProgressListeners = new Set<
+  (progress: ModelConnectionTestProgress) => void
+>()
+const onModelConnectionTestProgress = vi.fn(
+  (listener: (progress: ModelConnectionTestProgress) => void) => {
+    modelTestProgressListeners.add(listener)
+    return () => modelTestProgressListeners.delete(listener)
+  }
+)
 const testRuntime = vi.fn<DesktopApi['settings']['testRuntime']>(
   async () => ({
     id: 'continue',
@@ -921,6 +932,7 @@ describe('SettingsPanel runtime files', () => {
           selectRuntimeFile,
           openRuntimeConfig,
           testModelConnection,
+          onModelConnectionTestProgress,
           testRuntime
         },
         sshHosts: {
@@ -1202,13 +1214,16 @@ describe('SettingsPanel runtime files', () => {
     const trigger = screen.getByLabelText('压缩触发阈值')
     const recent = screen.getByLabelText('最近原文预算')
     expect(enabled).not.toBeChecked()
-    expect(trigger).toHaveValue(200)
+    expect(trigger).toHaveValue(200000)
     expect(trigger).toBeDisabled()
-    expect(recent).toHaveValue(32)
+    expect(recent).toHaveValue(32000)
+    expect(screen.getByText(/达到约 200K tokens/)).toBeInTheDocument()
 
     fireEvent.click(enabled)
-    fireEvent.change(trigger, { target: { value: '240' } })
-    fireEvent.change(recent, { target: { value: '40' } })
+    fireEvent.change(trigger, { target: { value: '240000' } })
+    fireEvent.change(recent, { target: { value: '40000' } })
+    expect(screen.getByText(/达到约 240K tokens/)).toBeInTheDocument()
+    expect(screen.getByText(/最近 40K tokens/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -1248,14 +1263,14 @@ describe('SettingsPanel runtime files', () => {
     fireEvent.change(trigger, { target: { value: '' } })
     expect(trigger).toHaveValue(null)
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(200)
-    fireEvent.change(trigger, { target: { value: '8' } })
-    expect(trigger).toHaveValue(8)
-    expect(recent).toHaveValue(32)
-    expect(recent).toHaveAttribute('max', '7')
+    expect(trigger).toHaveValue(200000)
+    fireEvent.change(trigger, { target: { value: '8000' } })
+    expect(trigger).toHaveValue(8000)
+    expect(recent).toHaveValue(32000)
+    expect(recent).toHaveAttribute('max', '7999')
 
-    fireEvent.change(recent, { target: { value: '4' } })
-    expect(recent).toHaveValue(4)
+    fireEvent.change(recent, { target: { value: '4000' } })
+    expect(recent).toHaveValue(4000)
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -1292,18 +1307,18 @@ describe('SettingsPanel runtime files', () => {
 
     fireEvent.change(trigger, { target: { value: '2' } })
     expect(trigger).toHaveValue(2)
-    expect(recent).toHaveAttribute('max', '7')
+    expect(recent).toHaveAttribute('max', '7999')
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(8)
-    expect(recent).toHaveValue(7)
+    expect(trigger).toHaveValue(8000)
+    expect(recent).toHaveValue(7999)
 
-    fireEvent.change(trigger, { target: { value: '1200' } })
+    fireEvent.change(trigger, { target: { value: '1200000' } })
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(1000)
+    expect(trigger).toHaveValue(1000000)
 
-    fireEvent.change(recent, { target: { value: '999' } })
+    fireEvent.change(recent, { target: { value: '999000' } })
     fireEvent.blur(recent)
-    expect(recent).toHaveValue(256)
+    expect(recent).toHaveValue(256000)
   })
 
   it('stores an optional context window on direct text models', async () => {
@@ -1320,12 +1335,18 @@ describe('SettingsPanel runtime files', () => {
 
     const contextWindow = await screen.findByRole('spinbutton', { name: '上下文上限（可选）' })
     expect(contextWindow).toHaveValue(null)
-    expect(contextWindow).toHaveAttribute('min', '32')
-    fireEvent.change(contextWindow, { target: { value: '256' } })
+    expect(contextWindow).toHaveAttribute('min', '32000')
+    fireEvent.change(contextWindow, { target: { value: '256000' } })
+    expect(contextWindow).toHaveValue(256000)
+    expect(screen.getByText('256K tokens')).toBeInTheDocument()
+    fireEvent.change(contextWindow, { target: { value: '1500000' } })
+    expect(screen.getByText('1.5M tokens')).toBeInTheDocument()
     const maximumOutput = screen.getByRole('spinbutton', { name: 'Anthropic 最大输出' })
-    expect(maximumOutput).toHaveValue(32)
+    expect(maximumOutput).toHaveValue(32000)
     expect(maximumOutput).toHaveAttribute('min', '1')
-    fireEvent.change(maximumOutput, { target: { value: '48' } })
+    fireEvent.change(maximumOutput, { target: { value: '' } })
+    expect(maximumOutput).toHaveValue(null)
+    fireEvent.change(maximumOutput, { target: { value: '48000' } })
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -1334,7 +1355,7 @@ describe('SettingsPanel runtime files', () => {
           modelProfiles: expect.arrayContaining([
             expect.objectContaining({
               id: modelProfileId,
-              contextWindowTokens: 256_000,
+              contextWindowTokens: 1_500_000,
               maximumOutputTokens: 48_000
             })
           ])
@@ -4793,7 +4814,10 @@ describe('SettingsPanel runtime files', () => {
     )
 
     await waitFor(() =>
-      expect(testModelConnection).toHaveBeenCalledWith(modelProfileId)
+      expect(testModelConnection).toHaveBeenCalledWith(
+        modelProfileId,
+        expect.stringMatching(/^[0-9a-f-]{36}$/u)
+      )
     )
     expect(testRuntime).not.toHaveBeenCalled()
     await waitFor(() =>
@@ -4806,6 +4830,114 @@ describe('SettingsPanel runtime files', () => {
     expect(
       screen.queryByText('真实生成测试通过：sonnet-5')
     ).not.toBeInTheDocument()
+  })
+
+  it('shows a live, timestamped log while testing a model', async () => {
+    let finish: (() => void) | undefined
+    testModelConnection.mockImplementationOnce(async (_profileId, testId) => {
+      const emit = (event: ModelConnectionTestEvent): void => {
+        for (const listener of modelTestProgressListeners) {
+          listener({ testId: testId!, event })
+        }
+      }
+      emit({
+        type: 'request',
+        at: new Date(2026, 0, 1, 11, 22, 1, 123).getTime(),
+        protocol: 'anthropic-messages',
+        model: 'sonnet-5',
+        endpoint: 'https://bigtoken.ai/v1/messages',
+        prompt: 'Hi',
+        stream: true
+      })
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      emit({
+        type: 'response',
+        at: new Date(2026, 0, 1, 11, 22, 1, 845).getTime(),
+        elapsedMs: 722,
+        status: 200
+      })
+      emit({
+        type: 'first-token',
+        at: new Date(2026, 0, 1, 11, 22, 3, 12).getTime(),
+        elapsedMs: 1889,
+        kind: 'text'
+      })
+      emit({
+        type: 'complete',
+        at: new Date(2026, 0, 1, 11, 22, 3, 400).getTime(),
+        elapsedMs: 2277,
+        ttftMs: 1889,
+        outputPreview: 'Hello! How can I help?',
+        outputCharacters: 22,
+        reasoningCharacters: 0,
+        inputTokens: 8,
+        outputTokens: 12,
+        outputTokensPerSecond: 30.9
+      })
+      return {
+        id: 'model',
+        label: 'sonnet-5',
+        available: true,
+        supportsToolExecution: true,
+        detail: 'Ready'
+      }
+    })
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onNotify={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+
+    const log = await screen.findByRole('log')
+    expect(await within(log).findByText('11:22:01.123')).toBeInTheDocument()
+    expect(within(log).getByText(/POST https:\/\/bigtoken\.ai\/v1\/messages/u)).toBeInTheDocument()
+    expect(within(log).getByText('等待响应…')).toBeInTheDocument()
+    expect(screen.getByText('正在测试…')).toBeInTheDocument()
+
+    finish?.()
+    expect(await within(log).findByText(/TTFT 1,889 ms · 正文/u)).toBeInTheDocument()
+    expect(within(log).getByText(/HTTP 200 · TTFB 722 ms/u)).toBeInTheDocument()
+    expect(
+      within(log).getByText(/总耗时 2,277 ms · TTFT 1,889 ms · 输入 8 \/ 输出 12 tokens · 30.9 tokens\/s/u)
+    ).toBeInTheDocument()
+    expect(within(log).getByText('"Hello! How can I help?"')).toBeInTheDocument()
+    expect(await screen.findByText('测试通过')).toBeInTheDocument()
+    expect(modelTestProgressListeners.size).toBe(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭日志' }))
+    expect(screen.queryByRole('log')).not.toBeInTheDocument()
+  })
+
+  it('keeps the failure in the test log', async () => {
+    testModelConnection.mockRejectedValueOnce(new Error('HTTP 401：invalid x-api-key'))
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+
+    const log = await screen.findByRole('log')
+    expect(await within(log).findByText('HTTP 401：invalid x-api-key')).toBeInTheDocument()
+    expect(screen.getByText('测试失败')).toBeInTheDocument()
   })
 
   it('places the API Key directly after authentication and keeps it when the model URL changes', async () => {

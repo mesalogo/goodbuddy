@@ -6398,7 +6398,7 @@ describe("App", () => {
     await screen.findByRole("heading", { name: "设置中心" });
     fireEvent.click(screen.getByRole("tab", { name: "上下文控制" }));
     const trigger = await screen.findByLabelText("压缩触发阈值");
-    fireEvent.change(trigger, { target: { value: "12" } });
+    fireEvent.change(trigger, { target: { value: "12000" } });
     fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
     await waitFor(() =>
       expect(api.settings.updateRuntime).toHaveBeenCalledWith(

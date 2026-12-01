@@ -120,6 +120,8 @@ export const settings = {
       '模型连接“{{name}}”的自定义请求头无效',
     invalidModelRequestBody:
       '模型连接“{{name}}”的自定义请求体无效',
+    invalidModelTokenLimits:
+      '模型连接“{{name}}”的上下文上限需为不小于 32000 的整数，最大输出需为正整数',
     refreshEmbeddingAfterSave: '设置已保存，但刷新向量模型状态失败',
     speechModelsUnavailable: '当前版本未提供语音模型服务',
     saveSettings: '保存设置失败',
@@ -691,10 +693,10 @@ export const settings = {
         '启用后，GoodBuddy 可将图片上下文发送给此模型连接。',
       contextWindow: '上下文上限（可选）',
       contextWindowDescription:
-        '以 K tokens 填写，范围为 32K–10000K。留空表示未知；此值仅用于 GoodBuddy 本地预算计算。',
+        '直接填写 token 数，例如 200000，最小为 32000。留空表示未知；此值仅用于 GoodBuddy 本地预算计算。',
       maximumOutput: 'Anthropic 最大输出',
       maximumOutputDescription:
-        'Anthropic Messages 协议要求每次请求提供该值。填写 1K–10000K tokens；它只限制单次模型响应，不限制工具调用轮次或累计用量。',
+        'Anthropic Messages 协议要求每次请求提供该值。直接填写 token 数，例如 32000，需为正整数；留空时使用 32000。它只限制单次模型响应，不限制工具调用轮次或累计用量。',
       imageQuality: '图片质量',
       imageQualityAriaLabel: '图片质量 {{name}}',
       quality: {
@@ -726,6 +728,40 @@ export const settings = {
         '不兼容（需 Chat Completions、API Key 和 HTTP/HTTPS 地址）',
       secureStorageWarning:
         '当前系统密钥服务不可用。为了避免明文落盘，请使用环境变量提供 API Key。'
+    },
+    test: {
+      title: '模型连接测试日志',
+      status: {
+        running: '正在测试…',
+        succeeded: '测试通过',
+        failed: '测试失败'
+      },
+      request: '发送请求',
+      prompt: '提示词',
+      response: '收到响应',
+      firstToken: '首个 token',
+      kindText: '正文',
+      kindReasoning: '思考',
+      complete: '完成',
+      total: '总耗时 {{duration}}',
+      tokens: '输入 {{input}} / 输出 {{output}} tokens',
+      reply: '回复',
+      reasoning: '思考',
+      reasoningCharacters: '{{count}} 个字符',
+      failed: '失败',
+      phase: {
+        connect: '连接阶段',
+        'first-token': '等待首个 token',
+        stream: '接收输出'
+      },
+      waiting: {
+        request: '准备请求…',
+        response: '等待响应…',
+        'first-token': '等待首个 token…',
+        stream: '接收输出…'
+      },
+      copy: '复制日志',
+      dismiss: '关闭日志'
     },
     embedding: {
       title: '向量模型连接',

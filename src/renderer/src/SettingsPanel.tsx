@@ -42,6 +42,7 @@ import {
   defaultRuntimeSettings,
   isAgentRuntimeModelProtocol,
   isDeepSeekHarnessModelProfile,
+  minimumModelContextWindowTokens,
   MODEL_REQUEST_CUSTOMIZATION_LIMITS,
   modelConnectionUrlSchema,
   modelRequestBodySchema,
@@ -58,6 +59,12 @@ import { SpeechConnectionSettings, type SpeechConnectionSettingsHandle } from '.
 import { DocumentParsingSettingsSection } from './DocumentParsingSettingsSection'
 import { DshMarketplaceSection } from './DshMarketplaceSection'
 import { displayErrorMessage } from './error-message'
+import { formatTokenMagnitude } from './token-format'
+import {
+  ModelConnectionTestLog,
+  type ModelConnectionTestRun
+} from './ModelConnectionTestLog'
+import { runModelConnectionTest } from './model-connection-test'
 import {
   RuntimeCustomizationSection,
   type RuntimeCustomizationSectionHandle
@@ -136,11 +143,10 @@ function toEmbeddingConnectionDrafts(
     }))
 }
 
-const contextCompressionTokenScale = 1_000
-const minimumContextCompressionTriggerThousands = 8
-const maximumContextCompressionTriggerThousands = 1_000
-const minimumContextCompressionRecentRawThousands = 4
-const maximumContextCompressionRecentRawThousands = 256
+const minimumContextCompressionTriggerTokens = 8_000
+const maximumContextCompressionTriggerTokens = 1_000_000
+const minimumContextCompressionRecentRawTokens = 4_000
+const maximumContextCompressionRecentRawTokens = 256_000
 
 type ContextCompressionTokenDrafts = {
   trigger: string
@@ -151,12 +157,8 @@ function contextCompressionTokenDrafts(
   settings: ContextCompressionSettings
 ): ContextCompressionTokenDrafts {
   return {
-    trigger: String(
-      settings.triggerTokens / contextCompressionTokenScale
-    ),
-    recentRaw: String(
-      settings.recentRawTokens / contextCompressionTokenScale
-    )
+    trigger: String(settings.triggerTokens),
+    recentRaw: String(settings.recentRawTokens)
   }
 }
 
@@ -167,20 +169,16 @@ function parseContextCompressionTokenDraft(
     return undefined
   }
   const parsed = Number(value)
-  return Number.isFinite(parsed)
-    ? Math.round(parsed * contextCompressionTokenScale)
-    : undefined
+  return Number.isFinite(parsed) ? Math.round(parsed) : undefined
 }
 
-function maximumContextCompressionRecentRawThousandsFor(
+function maximumContextCompressionRecentRawTokensFor(
   triggerTokens: number
 ): number {
+  // The recent raw budget must stay strictly below the trigger threshold.
   return Math.max(
-    minimumContextCompressionRecentRawThousands,
-    Math.min(
-      maximumContextCompressionRecentRawThousands,
-      triggerTokens / contextCompressionTokenScale - 1
-    )
+    minimumContextCompressionRecentRawTokens,
+    Math.min(maximumContextCompressionRecentRawTokens, triggerTokens - 1)
   )
 }
 
@@ -189,23 +187,17 @@ function normalizeContextCompressionTokenDrafts(
   drafts: ContextCompressionTokenDrafts
 ): ContextCompressionSettings {
   const triggerTokens = Math.min(
-    maximumContextCompressionTriggerThousands *
-      contextCompressionTokenScale,
+    maximumContextCompressionTriggerTokens,
     Math.max(
-      minimumContextCompressionTriggerThousands *
-        contextCompressionTokenScale,
+      minimumContextCompressionTriggerTokens,
       parseContextCompressionTokenDraft(drafts.trigger) ??
         settings.triggerTokens
     )
   )
-  const maximumRecentRawTokens =
-    maximumContextCompressionRecentRawThousandsFor(triggerTokens) *
-    contextCompressionTokenScale
   const recentRawTokens = Math.min(
-    maximumRecentRawTokens,
+    maximumContextCompressionRecentRawTokensFor(triggerTokens),
     Math.max(
-      minimumContextCompressionRecentRawThousands *
-        contextCompressionTokenScale,
+      minimumContextCompressionRecentRawTokens,
       parseContextCompressionTokenDraft(drafts.recentRaw) ??
         settings.recentRawTokens
     )
@@ -765,6 +757,8 @@ function SettingsPanelView({
       : profile.name
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [modelTestRun, setModelTestRun] =
+    useState<ModelConnectionTestRun>()
   const [embeddingSnapshot, setEmbeddingSnapshot] =
     useState<EmbeddingSettingsSnapshot>()
   const [embeddingModelSnapshot, setEmbeddingModels] =
@@ -1459,6 +1453,27 @@ function SettingsPanelView({
             })
           )
         }
+        const contextWindowValid =
+          profile.contextWindowTokens === undefined ||
+          (Number.isInteger(profile.contextWindowTokens) &&
+            profile.contextWindowTokens >= minimumModelContextWindowTokens)
+        const maximumOutputValid =
+          profile.maximumOutputTokens === undefined ||
+          (Number.isInteger(profile.maximumOutputTokens) &&
+            profile.maximumOutputTokens >= 1)
+        if (
+          isAgentRuntimeModelProtocol(profile.protocol) &&
+          (!contextWindowValid || !maximumOutputValid)
+        ) {
+          setActiveTab('model')
+          setModelType('llm')
+          setSelectedModelProfileId(profile.id)
+          throw new Error(
+            t('errors.invalidModelTokenLimits', {
+              name: modelProfileDisplayName(profile)
+            })
+          )
+        }
         return {
           id: profile.id,
           name: profile.name,
@@ -1640,6 +1655,27 @@ function SettingsPanelView({
       setTesting(false)
       return
     }
+    const testId = testingModel ? crypto.randomUUID() : undefined
+    if (testId) {
+      setModelTestRun({
+        testId,
+        profileId,
+        status: 'running',
+        startedAt: performance.now(),
+        events: []
+      })
+    }
+    const finishModelTestRun = (
+      status: 'succeeded' | 'failed',
+      error?: string
+    ): void => {
+      if (!testId) return
+      setModelTestRun((current) =>
+        current?.testId === testId
+          ? { ...current, status, finishedAt: Date.now(), ...(error ? { error } : {}) }
+          : current
+      )
+    }
     try {
       const runtimeSource =
         agentRuntimeType === 'opencode'
@@ -1658,12 +1694,19 @@ function SettingsPanelView({
           : runtimeSource.kind === 'platform'
             ? { provider: agentRuntimeType, runtimeConfig: true as const }
             : { provider: agentRuntimeType }
-      const status = testingModel
-        ? await window.goodbuddy.settings.testModelConnection(profileId)
+      const status = testId
+        ? await runModelConnectionTest(profileId, testId, (event) =>
+            setModelTestRun((current) =>
+              current?.testId === testId
+                ? { ...current, events: [...current.events, event] }
+                : current
+            )
+          )
         : await window.goodbuddy.settings.testRuntime(runtimeSelection)
       if (!status.available) {
         throw new Error(status.detail)
       }
+      finishModelTestRun('succeeded')
       onNotify({
         tone: 'success',
         message: testingModel
@@ -1680,14 +1723,15 @@ function SettingsPanelView({
           : `runtime-connection-tested-${agentRuntimeType}`
       })
     } catch (reason) {
-      setError(
-        settingsErrorMessage(
-          reason,
-          testingModel
-            ? t('errors.testModel')
-            : t('errors.testRuntime')
-        )
+      const message = settingsErrorMessage(
+        reason,
+        testingModel
+          ? t('errors.testModel')
+          : t('errors.testRuntime')
       )
+      finishModelTestRun('failed', message)
+      // Model test failures are shown in the test log next to the connection.
+      if (!testId) setError(message)
     } finally {
       setTesting(false)
     }
@@ -3249,6 +3293,12 @@ function SettingsPanelView({
                       {t('actions.deleteConnection')}
                     </button>
                   </div>
+                  {modelTestRun?.profileId === profile.id && (
+                    <ModelConnectionTestLog
+                      onDismiss={() => setModelTestRun(undefined)}
+                      run={modelTestRun}
+                    />
+                  )}
                   <label className="field">
                     <span>{t('model.profile.name')}</span>
                     <input
@@ -3560,7 +3610,7 @@ function SettingsPanelView({
                       </div>
                       <div className="field">
                         <span className="inline-help-label">
-                          <label htmlFor={`model-context-window-${profile.id}`}>{t('model.profile.contextWindow')} (K tokens)</label>
+                          <label htmlFor={`model-context-window-${profile.id}`}>{t('model.profile.contextWindow')} (tokens)</label>
                           <InlineHelp label={t('model.profile.contextWindow')} id={`model-context-window-help-${profile.id}`}>
                             {t('model.profile.contextWindowDescription')}
                           </InlineHelp>
@@ -3570,29 +3620,30 @@ function SettingsPanelView({
                           aria-describedby={`model-context-window-help-${profile.id}`}
                           aria-label={t('model.profile.contextWindow')}
                           inputMode="numeric"
-                          max={10_000}
-                          min={32}
+                          min={minimumModelContextWindowTokens}
                           onChange={(event) => {
                             const value = event.target.valueAsNumber
                             updateModelProfile(profile.id, {
                               contextWindowTokens: Number.isFinite(value)
-                                ? Math.round(value * 1_000)
+                                ? Math.round(value)
                                 : undefined
                             })
                           }}
-                          placeholder="200"
+                          placeholder="200000"
+                          step={1}
                           type="number"
-                          value={
-                            profile.contextWindowTokens === undefined
-                              ? ''
-                              : profile.contextWindowTokens / 1_000
-                          }
+                          value={profile.contextWindowTokens ?? ''}
                         />
+                        {profile.contextWindowTokens !== undefined && (
+                          <small data-testid={`model-context-window-magnitude-${profile.id}`}>
+                            {formatTokenMagnitude(profile.contextWindowTokens)} tokens
+                          </small>
+                        )}
                       </div>
                       {profile.protocol === 'anthropic-messages' && (
                         <div className="field">
                           <span className="inline-help-label">
-                            <label htmlFor={`model-maximum-output-${profile.id}`}>{t('model.profile.maximumOutput')} (K tokens)</label>
+                            <label htmlFor={`model-maximum-output-${profile.id}`}>{t('model.profile.maximumOutput')} (tokens)</label>
                             <InlineHelp label={t('model.profile.maximumOutput')} id={`model-maximum-output-help-${profile.id}`}>
                               {t('model.profile.maximumOutputDescription')}
                             </InlineHelp>
@@ -3602,23 +3653,25 @@ function SettingsPanelView({
                             aria-describedby={`model-maximum-output-help-${profile.id}`}
                             aria-label={t('model.profile.maximumOutput')}
                             inputMode="numeric"
-                            max={10_000}
                             min={1}
                             onChange={(event) => {
                               const value = event.target.valueAsNumber
                               updateModelProfile(profile.id, {
                                 maximumOutputTokens: Number.isFinite(value)
-                                  ? Math.round(value * 1_000)
-                                  : defaultAnthropicMaximumOutputTokens
+                                  ? Math.round(value)
+                                  : undefined
                               })
                             }}
-                            placeholder="32"
+                            placeholder={String(defaultAnthropicMaximumOutputTokens)}
+                            step={1}
                             type="number"
-                            value={
-                              (profile.maximumOutputTokens ??
-                                defaultAnthropicMaximumOutputTokens) / 1_000
-                            }
+                            value={profile.maximumOutputTokens ?? ''}
                           />
+                          {profile.maximumOutputTokens !== undefined && (
+                            <small data-testid={`model-maximum-output-magnitude-${profile.id}`}>
+                              {formatTokenMagnitude(profile.maximumOutputTokens)} tokens
+                            </small>
+                          )}
                         </div>
                       )}
                     </>
@@ -4107,13 +4160,13 @@ function SettingsPanelView({
               </div>
               <div className="settings-section">
                 <label className="field">
-                  <span>{t('contextControl.triggerTokens')}</span>
+                  <span>{t('contextControl.triggerTokens')} (tokens)</span>
                   <input
                     aria-label={t('contextControl.triggerTokens')}
                     disabled={!contextCompression.enabled}
                     inputMode="numeric"
-                    max={maximumContextCompressionTriggerThousands}
-                    min={minimumContextCompressionTriggerThousands}
+                    max={maximumContextCompressionTriggerTokens}
+                    min={minimumContextCompressionTriggerTokens}
                     onBlur={commitContextCompressionTokenInput}
                     onChange={(event) =>
                       setContextCompressionTokenInput((current) => ({
@@ -4128,22 +4181,23 @@ function SettingsPanelView({
                   />
                   <small>
                     {t('contextControl.triggerTokensDescription', {
-                      tokens:
-                        normalizedContextCompression.triggerTokens
-                          .toLocaleString(i18n.language)
+                      tokens: formatTokenMagnitude(
+                        normalizedContextCompression.triggerTokens,
+                        { approximateMark: false }
+                      )
                     })}
                   </small>
                 </label>
                 <label className="field">
-                  <span>{t('contextControl.recentRawTokens')}</span>
+                  <span>{t('contextControl.recentRawTokens')} (tokens)</span>
                   <input
                     aria-label={t('contextControl.recentRawTokens')}
                     disabled={!contextCompression.enabled}
                     inputMode="numeric"
-                    max={maximumContextCompressionRecentRawThousandsFor(
+                    max={maximumContextCompressionRecentRawTokensFor(
                       normalizedContextCompression.triggerTokens
                     )}
-                    min={minimumContextCompressionRecentRawThousands}
+                    min={minimumContextCompressionRecentRawTokens}
                     onBlur={commitContextCompressionTokenInput}
                     onChange={(event) =>
                       setContextCompressionTokenInput((current) => ({
@@ -4158,9 +4212,10 @@ function SettingsPanelView({
                   />
                   <small>
                     {t('contextControl.recentRawTokensDescription', {
-                      tokens:
-                        normalizedContextCompression.recentRawTokens
-                          .toLocaleString(i18n.language)
+                      tokens: formatTokenMagnitude(
+                        normalizedContextCompression.recentRawTokens,
+                        { approximateMark: false }
+                      )
                     })}
                   </small>
                 </label>

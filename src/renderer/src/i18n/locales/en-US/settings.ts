@@ -133,6 +133,8 @@ export const settings = {
       'Custom request headers are invalid for “{{name}}”',
     invalidModelRequestBody:
       'The custom request body is invalid for “{{name}}”',
+    invalidModelTokenLimits:
+      'For “{{name}}”, the context window must be a whole number of at least 32000 and the maximum output a positive whole number',
     refreshEmbeddingAfterSave:
       'Settings were saved, but the vector model status could not be refreshed',
     speechModelsUnavailable:
@@ -745,10 +747,10 @@ export const settings = {
         'When enabled, GoodBuddy can send image context to this model connection.',
       contextWindow: 'Context window (optional)',
       contextWindowDescription:
-        'Enter 32K–10000K tokens. Leave blank when unknown. This value is used only for GoodBuddy local budget calculations.',
+        'Enter the token count directly, for example 200000, of at least 32000. Leave blank when unknown. This value is used only for GoodBuddy local budget calculations.',
       maximumOutput: 'Anthropic maximum output',
       maximumOutputDescription:
-        'The Anthropic Messages protocol requires this value on every request. Enter 1K–10000K tokens. It limits only one model response, not tool rounds or cumulative usage.',
+        'The Anthropic Messages protocol requires this value on every request. Enter the token count directly, for example 32000, as a positive whole number; leave blank to use 32000. It limits only one model response, not tool rounds or cumulative usage.',
       imageQuality: 'Image quality',
       imageQualityAriaLabel: 'Image quality for {{name}}',
       quality: {
@@ -782,6 +784,40 @@ export const settings = {
         'Incompatible (requires Chat Completions, an API key, and an HTTP/HTTPS endpoint)',
       secureStorageWarning:
         'Secure system key storage is unavailable. Use an environment variable to avoid storing an API Key in plaintext.'
+    },
+    test: {
+      title: 'Model connection test log',
+      status: {
+        running: 'Testing…',
+        succeeded: 'Test passed',
+        failed: 'Test failed'
+      },
+      request: 'Request',
+      prompt: 'Prompt',
+      response: 'Response',
+      firstToken: 'First token',
+      kindText: 'text',
+      kindReasoning: 'reasoning',
+      complete: 'Complete',
+      total: 'total {{duration}}',
+      tokens: 'in {{input}} / out {{output}} tokens',
+      reply: 'Reply',
+      reasoning: 'Reasoning',
+      reasoningCharacters: '{{count}} characters',
+      failed: 'Failed',
+      phase: {
+        connect: 'connecting',
+        'first-token': 'waiting for first token',
+        stream: 'receiving output'
+      },
+      waiting: {
+        request: 'Preparing request…',
+        response: 'Waiting for response…',
+        'first-token': 'Waiting for first token…',
+        stream: 'Receiving output…'
+      },
+      copy: 'Copy log',
+      dismiss: 'Close log'
     },
     embedding: {
       title: 'Embedding model connection',

@@ -5,6 +5,7 @@ import {
   type AgentRequest,
   type AgentRuntimeDetection,
   type AgentRuntimeStatus,
+  type ModelConnectionTestProgress,
   type AppInfo,
   type BrowserBackRequest,
   type BrowserClickRequest,
@@ -507,11 +508,26 @@ const desktopApi: DesktopApi = {
         input
       )
     },
-    testModelConnection: (profileId: string) =>
+    testModelConnection: (profileId: string, testId?: string) =>
       ipcRenderer.invoke(
         ipcChannels.runtimeSettingsTestModel,
-        profileId
+        profileId,
+        testId
       ) as Promise<AgentRuntimeStatus>,
+    onModelConnectionTestProgress: (
+      listener: (progress: ModelConnectionTestProgress) => void
+    ) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        progress: ModelConnectionTestProgress
+      ): void => listener(progress)
+      ipcRenderer.on(ipcChannels.runtimeSettingsTestModelProgress, handler)
+      return () =>
+        ipcRenderer.removeListener(
+          ipcChannels.runtimeSettingsTestModelProgress,
+          handler
+        )
+    },
     testRuntime: (selection: AgentRuntimeSelection) =>
       ipcRenderer.invoke(
         ipcChannels.runtimeSettingsTest,

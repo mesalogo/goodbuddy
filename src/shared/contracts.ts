@@ -6,10 +6,7 @@ import {
   type ModelRequestBody,
   type ModelRequestHeaders
 } from './model-request-customization'
-import {
-  maximumModelContextWindowTokens,
-  minimumModelContextWindowTokens
-} from './context-window'
+import { minimumModelContextWindowTokens } from './context-window'
 import type {
   BrowserProfileCreateInput,
   BrowserProfileRenameInput,
@@ -606,10 +603,7 @@ const modelApiKeyUpdateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('clear') }).strict()
 ])
 
-export {
-  maximumModelContextWindowTokens,
-  minimumModelContextWindowTokens
-} from './context-window'
+export { minimumModelContextWindowTokens } from './context-window'
 export {
   MODEL_REQUEST_CUSTOMIZATION_LIMITS,
   modelRequestBodySchema,
@@ -622,7 +616,6 @@ export {
 } from './model-request-customization'
 
 export const defaultAnthropicMaximumOutputTokens = 32_000
-export const maximumModelOutputTokens = 10_000_000
 
 export const modelConnectionUrlSchema = z
   .string()
@@ -659,13 +652,11 @@ export const modelProfileInputSchema = z
       .number()
       .int()
       .min(minimumModelContextWindowTokens)
-      .max(maximumModelContextWindowTokens)
       .optional(),
     maximumOutputTokens: z
       .number()
       .int()
       .min(1)
-      .max(maximumModelOutputTokens)
       .optional(),
     imageGenerationQuality: imageGenerationQualitySchema,
     requestHeaders: modelRequestHeadersSchema.optional(),
@@ -1230,6 +1221,66 @@ export type WindowCaptureOption = {
   id: string
   name: string
 }
+
+const modelTestTimestampSchema = z.number().finite().nonnegative()
+const modelTestDurationSchema = z.number().finite().nonnegative()
+
+/** One step of a model connection test, streamed to the renderer as it happens. */
+export const modelConnectionTestEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('request'),
+    at: modelTestTimestampSchema,
+    protocol: z.string().max(100),
+    model: z.string().max(500),
+    /** Endpoint without query string, so credentials in query parameters are never shown. */
+    endpoint: z.string().max(2_000),
+    prompt: z.string().max(500),
+    stream: z.boolean()
+  }).strict(),
+  z.object({
+    type: z.literal('response'),
+    at: modelTestTimestampSchema,
+    elapsedMs: modelTestDurationSchema,
+    status: z.number().int(),
+    contentType: z.string().max(200).optional()
+  }).strict(),
+  z.object({
+    type: z.literal('first-token'),
+    at: modelTestTimestampSchema,
+    elapsedMs: modelTestDurationSchema,
+    kind: z.enum(['text', 'reasoning'])
+  }).strict(),
+  z.object({
+    type: z.literal('complete'),
+    at: modelTestTimestampSchema,
+    elapsedMs: modelTestDurationSchema,
+    ttftMs: modelTestDurationSchema.optional(),
+    outputPreview: z.string().max(500),
+    outputCharacters: z.number().int().nonnegative(),
+    reasoningCharacters: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+    outputTokensPerSecond: z.number().finite().nonnegative().optional()
+  }).strict(),
+  z.object({
+    type: z.literal('error'),
+    at: modelTestTimestampSchema,
+    elapsedMs: modelTestDurationSchema,
+    phase: z.enum(['connect', 'first-token', 'stream']),
+    message: z.string().max(2_000)
+  }).strict()
+])
+export type ModelConnectionTestEvent = z.infer<typeof modelConnectionTestEventSchema>
+
+export const modelConnectionTestIdSchema = z.string().uuid()
+
+export const modelConnectionTestProgressSchema = z
+  .object({
+    testId: modelConnectionTestIdSchema,
+    event: modelConnectionTestEventSchema
+  })
+  .strict()
+export type ModelConnectionTestProgress = z.infer<typeof modelConnectionTestProgressSchema>
 
 export type AgentRuntimeStatus = {
   id:
@@ -1915,8 +1966,12 @@ export type DesktopApi = {
     ) => Promise<string | undefined>
     openRuntimeConfig: (input: RuntimeConfigActionInput) => Promise<void>
     testModelConnection: (
-      profileId: string
+      profileId: string,
+      testId?: string
     ) => Promise<AgentRuntimeStatus>
+    onModelConnectionTestProgress?: (
+      listener: (progress: ModelConnectionTestProgress) => void
+    ) => () => void
     testRuntime: (
       selection: AgentRuntimeSelection
     ) => Promise<AgentRuntimeStatus>
