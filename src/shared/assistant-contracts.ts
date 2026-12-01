@@ -684,7 +684,6 @@ export const conversationContextMetricsSchema = z
       .number()
       .int()
       .nonnegative()
-      .max(10_000_000)
       .optional(),
     contextWindowTokens: z
       .number()

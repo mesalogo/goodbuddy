@@ -939,6 +939,7 @@ export const settingsSections = {
       removeScreenshot: '移除截图',
       copyReference: '复制反馈编号',
       copied: '已复制',
+      copyFailed: '复制失败，请手动复制',
       done: '完成'
     },
     success: {

@@ -87,7 +87,7 @@ export function FeedbackDialog({
   const [submissionError, setSubmissionError] =
     useState<FeedbackSubmissionErrorCode>()
   const [reference, setReference] = useState<string>()
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<boolean | 'failed'>(false)
   const [clientRequestId] = useState(() => crypto.randomUUID())
 
   useEffect(
@@ -378,17 +378,20 @@ export function FeedbackDialog({
             <button
               className="secondary-button"
               onClick={() => {
-                void navigator.clipboard
+                // navigator.clipboard is blocked by the app's permission policy.
+                void window.goodbuddy.clipboard
                   .writeText(reference)
                   .then(() => setCopied(true))
-                  .catch(() => setCopied(false))
+                  .catch(() => setCopied('failed'))
               }}
               type="button"
             >
               <Copy aria-hidden="true" size={14} />
-              {copied
+              {copied === true
                 ? t('feedback.actions.copied')
-                : t('feedback.actions.copyReference')}
+                : copied === 'failed'
+                  ? t('feedback.actions.copyFailed')
+                  : t('feedback.actions.copyReference')}
             </button>
             <button
               className="primary-button"

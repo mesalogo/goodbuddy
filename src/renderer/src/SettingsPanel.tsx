@@ -61,9 +61,9 @@ import { DshMarketplaceSection } from './DshMarketplaceSection'
 import { displayErrorMessage } from './error-message'
 import { formatTokenMagnitude } from './token-format'
 import {
-  ModelConnectionTestLog,
+  ModelConnectionTestDialog,
   type ModelConnectionTestRun
-} from './ModelConnectionTestLog'
+} from './ModelConnectionTestDialog'
 import { runModelConnectionTest } from './model-connection-test'
 import {
   RuntimeCustomizationSection,
@@ -144,9 +144,7 @@ function toEmbeddingConnectionDrafts(
 }
 
 const minimumContextCompressionTriggerTokens = 8_000
-const maximumContextCompressionTriggerTokens = 1_000_000
 const minimumContextCompressionRecentRawTokens = 4_000
-const maximumContextCompressionRecentRawTokens = 256_000
 
 type ContextCompressionTokenDrafts = {
   trigger: string
@@ -169,30 +167,26 @@ function parseContextCompressionTokenDraft(
     return undefined
   }
   const parsed = Number(value)
-  return Number.isFinite(parsed) ? Math.round(parsed) : undefined
+  return Number.isFinite(parsed)
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.round(parsed))
+    : undefined
 }
 
 function maximumContextCompressionRecentRawTokensFor(
   triggerTokens: number
 ): number {
-  // The recent raw budget must stay strictly below the trigger threshold.
-  return Math.max(
-    minimumContextCompressionRecentRawTokens,
-    Math.min(maximumContextCompressionRecentRawTokens, triggerTokens - 1)
-  )
+  // No fixed ceiling: the recent raw budget only has to stay below the trigger threshold.
+  return Math.max(minimumContextCompressionRecentRawTokens, triggerTokens - 1)
 }
 
 function normalizeContextCompressionTokenDrafts(
   settings: ContextCompressionSettings,
   drafts: ContextCompressionTokenDrafts
 ): ContextCompressionSettings {
-  const triggerTokens = Math.min(
-    maximumContextCompressionTriggerTokens,
-    Math.max(
-      minimumContextCompressionTriggerTokens,
-      parseContextCompressionTokenDraft(drafts.trigger) ??
-        settings.triggerTokens
-    )
+  const triggerTokens = Math.max(
+    minimumContextCompressionTriggerTokens,
+    parseContextCompressionTokenDraft(drafts.trigger) ??
+      settings.triggerTokens
   )
   const recentRawTokens = Math.min(
     maximumContextCompressionRecentRawTokensFor(triggerTokens),
@@ -1455,11 +1449,11 @@ function SettingsPanelView({
         }
         const contextWindowValid =
           profile.contextWindowTokens === undefined ||
-          (Number.isInteger(profile.contextWindowTokens) &&
+          (Number.isSafeInteger(profile.contextWindowTokens) &&
             profile.contextWindowTokens >= minimumModelContextWindowTokens)
         const maximumOutputValid =
           profile.maximumOutputTokens === undefined ||
-          (Number.isInteger(profile.maximumOutputTokens) &&
+          (Number.isSafeInteger(profile.maximumOutputTokens) &&
             profile.maximumOutputTokens >= 1)
         if (
           isAgentRuntimeModelProtocol(profile.protocol) &&
@@ -2166,6 +2160,20 @@ function SettingsPanelView({
         }}
         role={presentation === 'modal' ? 'dialog' : 'region'}
       >
+        {modelTestRun && (
+          <ModelConnectionTestDialog
+            modelName={(() => {
+              const profile = modelProfiles.find(
+                (candidate) => candidate.id === modelTestRun.profileId
+              )
+              return profile
+                ? `${modelProfileDisplayName(profile)} · ${profile.modelName}`
+                : ''
+            })()}
+            onDismiss={() => setModelTestRun(undefined)}
+            run={modelTestRun}
+          />
+        )}
         <div className="settings-panel__header">
           <div>
             <PageHeader
@@ -3293,12 +3301,6 @@ function SettingsPanelView({
                       {t('actions.deleteConnection')}
                     </button>
                   </div>
-                  {modelTestRun?.profileId === profile.id && (
-                    <ModelConnectionTestLog
-                      onDismiss={() => setModelTestRun(undefined)}
-                      run={modelTestRun}
-                    />
-                  )}
                   <label className="field">
                     <span>{t('model.profile.name')}</span>
                     <input
@@ -4165,7 +4167,6 @@ function SettingsPanelView({
                     aria-label={t('contextControl.triggerTokens')}
                     disabled={!contextCompression.enabled}
                     inputMode="numeric"
-                    max={maximumContextCompressionTriggerTokens}
                     min={minimumContextCompressionTriggerTokens}
                     onBlur={commitContextCompressionTokenInput}
                     onChange={(event) =>

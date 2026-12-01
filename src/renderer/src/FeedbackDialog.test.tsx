@@ -24,13 +24,16 @@ class TestImage {
   }
 }
 
+const clipboardWriteText = vi.fn<(text: string) => Promise<void>>(async () => {})
+
 function installApi(
   submit: DesktopApi['feedback']['submit']
 ): void {
   Object.defineProperty(window, 'goodbuddy', {
     configurable: true,
     value: {
-      feedback: { submit }
+      feedback: { submit },
+      clipboard: { readText: vi.fn(async () => ''), writeText: clipboardWriteText }
     } as unknown as DesktopApi
   })
 }
@@ -127,6 +130,16 @@ describe('FeedbackDialog', () => {
     )
     expect(submit.mock.calls[0]![0].includeDiagnostics).toBe(true)
     expect(submit.mock.calls[1]![0].includeDiagnostics).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '复制反馈编号' }))
+    expect(await screen.findByRole('button', { name: '已复制' })).toBeInTheDocument()
+    expect(clipboardWriteText).toHaveBeenCalledWith('GOODBUDDY-000007')
+
+    clipboardWriteText.mockRejectedValueOnce(new Error('denied'))
+    fireEvent.click(screen.getByRole('button', { name: '已复制' }))
+    expect(
+      await screen.findByRole('button', { name: '复制失败，请手动复制' })
+    ).toBeInTheDocument()
   })
 
   it('keeps an over-budget diagnostics draft and shows a field error', () => {

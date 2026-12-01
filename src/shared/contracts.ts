@@ -482,8 +482,8 @@ export const contextCompressionModelSourceSchema =
 export const contextCompressionSettingsSchema = z
   .object({
     enabled: z.boolean(),
-    triggerTokens: z.number().int().min(8_000).max(1_000_000),
-    recentRawTokens: z.number().int().min(4_000).max(256_000),
+    triggerTokens: z.number().int().min(8_000),
+    recentRawTokens: z.number().int().min(4_000),
     modelSource: contextCompressionModelSourceSchema,
     summaryPrompt: z.string().trim().min(1).max(20_000)
   })

@@ -1,7 +1,9 @@
-import { Check, Copy, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, Copy } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { ModelConnectionTestEvent } from '../../shared/contracts'
+import { activateModalFocus, trapTabFocus } from './dialog-focus'
 
 export type ModelConnectionTestRun = {
   testId: string
@@ -147,24 +149,42 @@ function pendingPhase(run: ModelConnectionTestRun): 'request' | 'response' | 'fi
   return 'stream'
 }
 
-export function ModelConnectionTestLog({
+export function ModelConnectionTestDialog({
   run,
+  modelName,
   onDismiss
 }: {
   run: ModelConnectionTestRun
+  modelName: string
   onDismiss(): void
 }): React.JSX.Element {
   const { t } = useTranslation('settings')
   const lines = useLogLines(run)
+  const dialogRef = useRef<HTMLElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
   const [clock, setClock] = useState(() => ({
     elapsed: performance.now(),
     wall: Date.now()
   }))
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const running = run.status === 'running'
 
   useEffect(() => {
-    if (!running) return
+    if (copyState !== 'copied') return
+    const timer = window.setTimeout(() => setCopyState('idle'), 2_000)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
+
+  useEffect(
+    () => activateModalFocus(() => dialogRef.current),
+    []
+  )
+
+  useEffect(() => {
+    if (!running) {
+      closeRef.current?.focus()
+      return
+    }
     const timer = window.setInterval(
       () => setClock({ elapsed: performance.now(), wall: Date.now() }),
       100
@@ -178,69 +198,97 @@ export function ModelConnectionTestLog({
     )
     .join('\n')
 
-  return (
-    <section
-      aria-label={t('model.test.title')}
-      className={`model-test-log model-test-log--${run.status}`}
-    >
-      <header className="model-test-log__header">
-        <span className="model-test-log__title">
-          <span aria-hidden="true" className="model-test-log__indicator" />
-          {t(`model.test.status.${run.status}`)}
-        </span>
-        <span className="model-test-log__actions">
+  return createPortal(
+    <div className="model-test-dialog-backdrop" role="presentation">
+      <section
+        aria-labelledby="model-test-dialog-title"
+        aria-modal="true"
+        className={`model-test-dialog model-test-log--${run.status}`}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            if (!running) onDismiss()
+            return
+          }
+          trapTabFocus(event, event.currentTarget)
+        }}
+        ref={dialogRef}
+        role="dialog"
+        tabIndex={-1}
+      >
+        <header className="model-test-dialog__header">
+          <div>
+            <h2 id="model-test-dialog-title">{t('model.test.title')}</h2>
+            <p>{modelName}</p>
+          </div>
+          <span className="model-test-log__title" role="status">
+            <span aria-hidden="true" className="model-test-log__indicator" />
+            {t(`model.test.status.${run.status}`)}
+          </span>
+        </header>
+        <ol aria-live="polite" className="model-test-log__lines" role="log">
+          {lines.map((line, index) => (
+            <li className={`model-test-log__line model-test-log__line--${line.tone}`} key={index}>
+              <time className="model-test-log__time">
+                {line.at === undefined ? '' : formatLogTimestamp(line.at)}
+              </time>
+              <span className="model-test-log__label">{line.label}</span>
+              <span className="model-test-log__text">{line.text}</span>
+            </li>
+          ))}
+          {running && (
+            <li className="model-test-log__line model-test-log__line--pending">
+              <time className="model-test-log__time">
+                {formatLogTimestamp(clock.wall)}
+              </time>
+              <span className="model-test-log__label">
+                <span aria-hidden="true" className="model-test-log__spinner" />
+                {t(`model.test.waiting.${pendingPhase(run)}`)}
+              </span>
+              <span className="model-test-log__text">
+                {(Math.max(0, clock.elapsed - run.startedAt) / 1_000).toFixed(1)} s
+              </span>
+            </li>
+          )}
+        </ol>
+        <footer className="model-test-dialog__actions">
+          {copyState !== 'idle' && (
+            <span
+              className={`model-test-dialog__copy-status model-test-dialog__copy-status--${copyState}`}
+              role="status"
+            >
+              {t(copyState === 'copied' ? 'model.test.copied' : 'model.test.copyFailed')}
+            </span>
+          )}
           <button
-            aria-label={t('model.test.copy')}
-            className="icon-button"
+            className="secondary-button"
             disabled={running || lines.length === 0}
             onClick={() => {
-              void navigator.clipboard?.writeText(plainText).then(() => {
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 1_500)
-              })
+              // navigator.clipboard is blocked by the app's permission policy; use the
+              // main-process clipboard like the rest of the app.
+              void window.goodbuddy.clipboard.writeText(plainText).then(
+                () => setCopyState('copied'),
+                () => setCopyState('failed')
+              )
             }}
-            title={t('model.test.copy')}
             type="button"
           >
-            {copied ? <Check aria-hidden="true" size={13} /> : <Copy aria-hidden="true" size={13} />}
+            {copyState === 'copied' ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />}
+            {t('model.test.copy')}
           </button>
           <button
-            aria-label={t('model.test.dismiss')}
-            className="icon-button"
+            className="primary-button"
             disabled={running}
             onClick={onDismiss}
-            title={t('model.test.dismiss')}
+            ref={closeRef}
             type="button"
           >
-            <X aria-hidden="true" size={13} />
+            {t('model.test.dismiss')}
           </button>
-        </span>
-      </header>
-      <ol aria-live="polite" className="model-test-log__lines" role="log">
-        {lines.map((line, index) => (
-          <li className={`model-test-log__line model-test-log__line--${line.tone}`} key={index}>
-            <time className="model-test-log__time">
-              {line.at === undefined ? '' : formatLogTimestamp(line.at)}
-            </time>
-            <span className="model-test-log__label">{line.label}</span>
-            <span className="model-test-log__text">{line.text}</span>
-          </li>
-        ))}
-        {running && (
-          <li className="model-test-log__line model-test-log__line--pending">
-            <time className="model-test-log__time">
-              {formatLogTimestamp(clock.wall)}
-            </time>
-            <span className="model-test-log__label">
-              <span aria-hidden="true" className="model-test-log__spinner" />
-              {t(`model.test.waiting.${pendingPhase(run)}`)}
-            </span>
-            <span className="model-test-log__text">
-              {(Math.max(0, clock.elapsed - run.startedAt) / 1_000).toFixed(1)} s
-            </span>
-          </li>
-        )}
-      </ol>
-    </section>
+        </footer>
+      </section>
+    </div>,
+    document.body
   )
 }

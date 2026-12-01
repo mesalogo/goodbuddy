@@ -996,6 +996,7 @@ export const settingsSections = {
       removeScreenshot: 'Remove screenshot',
       copyReference: 'Copy feedback reference',
       copied: 'Copied',
+      copyFailed: 'Copy failed, copy it manually',
       done: 'Done'
     },
     success: {

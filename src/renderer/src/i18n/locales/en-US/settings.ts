@@ -786,7 +786,7 @@ export const settings = {
         'Secure system key storage is unavailable. Use an environment variable to avoid storing an API Key in plaintext.'
     },
     test: {
-      title: 'Model connection test log',
+      title: 'Model connection test',
       status: {
         running: 'Testing…',
         succeeded: 'Test passed',
@@ -817,7 +817,9 @@ export const settings = {
         stream: 'Receiving output…'
       },
       copy: 'Copy log',
-      dismiss: 'Close log'
+      copied: 'Copied to the clipboard',
+      copyFailed: 'Copy failed: the clipboard is unavailable',
+      dismiss: 'Close'
     },
     embedding: {
       title: 'Embedding model connection',

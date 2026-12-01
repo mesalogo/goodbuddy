@@ -265,6 +265,7 @@ const testModelConnection = vi.fn<
 const modelTestProgressListeners = new Set<
   (progress: ModelConnectionTestProgress) => void
 >()
+const clipboardWriteText = vi.fn<(text: string) => Promise<void>>(async () => {})
 const onModelConnectionTestProgress = vi.fn(
   (listener: (progress: ModelConnectionTestProgress) => void) => {
     modelTestProgressListeners.add(listener)
@@ -908,6 +909,10 @@ describe('SettingsPanel runtime files', () => {
     Object.defineProperty(window, 'goodbuddy', {
       configurable: true,
       value: {
+        clipboard: {
+          readText: vi.fn(async () => ''),
+          writeText: clipboardWriteText
+        },
         app: {
           getInfo: vi.fn(async () => ({
             name: 'GoodBuddy',
@@ -1312,13 +1317,21 @@ describe('SettingsPanel runtime files', () => {
     expect(trigger).toHaveValue(8000)
     expect(recent).toHaveValue(7999)
 
-    fireEvent.change(trigger, { target: { value: '1200000' } })
+    // No upper limit: large thresholds are kept as entered.
+    fireEvent.change(trigger, { target: { value: '5000000' } })
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(1000000)
+    expect(trigger).toHaveValue(5000000)
+    expect(trigger).not.toHaveAttribute('max')
+    expect(screen.getByText(/达到约 5M tokens/u)).toBeInTheDocument()
 
     fireEvent.change(recent, { target: { value: '999000' } })
     fireEvent.blur(recent)
-    expect(recent).toHaveValue(256000)
+    expect(recent).toHaveValue(999000)
+
+    // The recent raw budget still has to stay below the threshold.
+    fireEvent.change(recent, { target: { value: '9000000' } })
+    fireEvent.blur(recent)
+    expect(recent).toHaveValue(4999999)
   })
 
   it('stores an optional context window on direct text models', async () => {
@@ -4899,11 +4912,17 @@ describe('SettingsPanel runtime files', () => {
     await screen.findByDisplayValue('默认模型')
     fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
 
-    const log = await screen.findByRole('log')
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    expect(within(dialog).getByText('默认模型 · sonnet-5')).toBeInTheDocument()
+    const log = within(dialog).getByRole('log')
     expect(await within(log).findByText('11:22:01.123')).toBeInTheDocument()
     expect(within(log).getByText(/POST https:\/\/bigtoken\.ai\/v1\/messages/u)).toBeInTheDocument()
     expect(within(log).getByText('等待响应…')).toBeInTheDocument()
-    expect(screen.getByText('正在测试…')).toBeInTheDocument()
+    expect(within(dialog).getByText('正在测试…')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '关闭' })).toBeDisabled()
+    // Escape must not close the test dialog or the settings panel while running.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: '模型连接测试' })).toBeInTheDocument()
 
     finish?.()
     expect(await within(log).findByText(/TTFT 1,889 ms · 正文/u)).toBeInTheDocument()
@@ -4912,14 +4931,26 @@ describe('SettingsPanel runtime files', () => {
       within(log).getByText(/总耗时 2,277 ms · TTFT 1,889 ms · 输入 8 \/ 输出 12 tokens · 30.9 tokens\/s/u)
     ).toBeInTheDocument()
     expect(within(log).getByText('"Hello! How can I help?"')).toBeInTheDocument()
-    expect(await screen.findByText('测试通过')).toBeInTheDocument()
+    expect(await within(dialog).findByText('测试通过')).toBeInTheDocument()
     expect(modelTestProgressListeners.size).toBe(0)
 
-    fireEvent.click(screen.getByRole('button', { name: '关闭日志' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '复制日志' }))
+    expect(await within(dialog).findByText('已复制到剪贴板')).toBeInTheDocument()
+    const copied = clipboardWriteText.mock.calls.at(-1)?.[0] ?? ''
+    expect(copied).toContain('11:22:01.123  发送请求: POST https://bigtoken.ai/v1/messages')
+    expect(copied).toContain('TTFT 1,889 ms')
+
+    clipboardWriteText.mockRejectedValueOnce(new Error('denied'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '复制日志' }))
+    expect(await within(dialog).findByText('复制失败，无法访问剪贴板')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
+    // The connection detail itself no longer contains the log.
     expect(screen.queryByRole('log')).not.toBeInTheDocument()
   })
 
-  it('keeps the failure in the test log', async () => {
+  it('keeps the failure in the test dialog', async () => {
     testModelConnection.mockRejectedValueOnce(new Error('HTTP 401：invalid x-api-key'))
     render(
       <SettingsPanel
@@ -4935,9 +4966,11 @@ describe('SettingsPanel runtime files', () => {
     await screen.findByDisplayValue('默认模型')
     fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
 
-    const log = await screen.findByRole('log')
-    expect(await within(log).findByText('HTTP 401：invalid x-api-key')).toBeInTheDocument()
-    expect(screen.getByText('测试失败')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    expect(await within(dialog).findByText('HTTP 401：invalid x-api-key')).toBeInTheDocument()
+    expect(within(dialog).getByText('测试失败')).toBeInTheDocument()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
   })
 
   it('places the API Key directly after authentication and keeps it when the model URL changes', async () => {

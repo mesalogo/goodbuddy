@@ -730,7 +730,7 @@ export const settings = {
         '当前系统密钥服务不可用。为了避免明文落盘，请使用环境变量提供 API Key。'
     },
     test: {
-      title: '模型连接测试日志',
+      title: '模型连接测试',
       status: {
         running: '正在测试…',
         succeeded: '测试通过',
@@ -761,7 +761,9 @@ export const settings = {
         stream: '接收输出…'
       },
       copy: '复制日志',
-      dismiss: '关闭日志'
+      copied: '已复制到剪贴板',
+      copyFailed: '复制失败，无法访问剪贴板',
+      dismiss: '关闭'
     },
     embedding: {
       title: '向量模型连接',

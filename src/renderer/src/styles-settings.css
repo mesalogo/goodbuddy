@@ -1254,34 +1254,84 @@
   line-height: 1.5;
 }
 
-.model-test-log {
+.model-test-dialog-backdrop {
+  position: fixed;
+  z-index: calc(var(--z-dialog) + 1);
+  display: grid;
+  padding: var(--space-4);
+  background: rgb(5 12 24 / 58%);
+  inset: 0;
+  place-items: center;
+}
+
+.model-test-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: min(640px, calc(100vh - 32px));
   overflow: hidden;
+  padding: var(--space-4);
   border: 1px solid var(--border-default);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-dialog);
+  gap: var(--space-3);
+  outline: none;
   animation: model-test-log-enter 180ms ease-out;
 }
 
-.model-test-log--succeeded {
-  border-left-color: var(--success);
+.model-test-dialog.model-test-log--succeeded {
+  border-top-color: var(--success);
 }
 
-.model-test-log--failed {
-  border-left-color: var(--danger);
+.model-test-dialog.model-test-log--failed {
+  border-top-color: var(--danger);
 }
 
-.model-test-log__header {
+.model-test-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.model-test-dialog__header h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 15px;
+}
+
+.model-test-dialog__header p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  overflow-wrap: anywhere;
+}
+
+.model-test-dialog__actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-2);
-  padding: 4px 6px 4px 10px;
-  border-bottom: 1px solid var(--border-subtle);
+}
+
+.model-test-dialog__copy-status {
+  margin-right: auto;
+  font-size: var(--font-caption);
+}
+
+.model-test-dialog__copy-status--copied {
+  color: var(--success);
+}
+
+.model-test-dialog__copy-status--failed {
+  color: var(--danger);
 }
 
 .model-test-log__title {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   color: var(--text-primary);
@@ -1308,16 +1358,17 @@
   background: var(--danger);
 }
 
-.model-test-log__actions {
-  display: inline-flex;
-  gap: 2px;
-}
-
 .model-test-log__lines {
   display: grid;
+  min-height: 120px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
   gap: 3px;
+  align-content: start;
   list-style: none;
   font-family: var(--font-family-mono);
   font-size: 11.5px;
@@ -1396,7 +1447,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .model-test-log,
+  .model-test-dialog,
   .model-test-log__line,
   .model-test-log__indicator,
   .model-test-log__spinner {
