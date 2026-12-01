@@ -1783,6 +1783,8 @@ const desktopApi: DesktopApi = {
     }
   },
   magicNotes: {
+    getDraft: (key) => ipcRenderer.invoke(ipcChannels.magicNotesGetDraft, key),
+    saveDraft: (key, draft) => ipcRenderer.invoke(ipcChannels.magicNotesSaveDraft, { key, draft }),
     search: (input) =>
       ipcRenderer.invoke(ipcChannels.magicNotesSearch, input) as Promise<MagicNoteSummary[]>,
     list: () =>

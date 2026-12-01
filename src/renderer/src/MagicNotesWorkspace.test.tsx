@@ -8,6 +8,7 @@ import type { MagicNoteContent as NoteContent, MagicNoteCanvasContent, MagicNote
 import { magicNoteAnalyzeSchema, magicNoteDraftAnalyzeSchema, magicNoteQuestionSchema, magicTodoIdSchema } from '../../shared/magic-notes-contracts'
 import type { MagicCanvasEditorProps, MagicCanvasEditorHandle } from './MagicCanvasEditor'
 import { MagicNotesWorkspace } from './MagicNotesWorkspace'
+import { magicNoteDraftStore } from './magic-note-draft-store'
 
 vi.mock('./MagicNoteEditor', () => ({
   MagicNoteEditor: ({ onChange, onParagraphCommit }: {
@@ -116,6 +117,7 @@ let analysisListener: Parameters<DesktopApi['magicNotes']['onAnalysisEvent']>[0]
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
 
 beforeEach(async () => {
+  magicNoteDraftStore.dispose()
   vi.resetAllMocks()
   canvas.flush.mockResolvedValue(canvasContent)
   canvas.capture.mockResolvedValue(canvasImages)
@@ -151,6 +153,7 @@ beforeEach(async () => {
   getRuntime.mockResolvedValue({ supportsImageInput: true, defaultModelProfileId: 'default', modelProfiles: [{ id: 'default', supportsImageInput: true }] })
   Object.defineProperty(window, 'goodbuddy', { configurable: true, value: {
     magicNotes: { list, get, listTodos, create, remove, update, createEntry, updateEntry, removeEntry, updateTodo,
+      getDraft: vi.fn(async () => null), saveDraft: vi.fn(async () => undefined),
       ask: (...[input]: Parameters<typeof ask>) => { magicNoteQuestionSchema.parse(input); return ask(input) },
       analyze: (...[entryId, options]: Parameters<typeof analyze>) => { magicNoteAnalyzeSchema.parse({ entryId, ...options }); return analyze(entryId, options) },
       analyzeTodo: (...[todoId, options]: Parameters<typeof analyzeTodo>) => { magicTodoIdSchema.parse({ todoId, ...options }); return analyzeTodo(todoId, options) },
@@ -349,7 +352,7 @@ describe('MagicNotesWorkspace overview navigation', () => {
     expect(onOpenSource).toHaveBeenCalledWith(source, 'message-a')
     expect(document.getElementById(`magic-note-entry-${entryId}`)).toBeVisible()
   })
-  it('flushes pending canvas input before an App leave and retains it when continuing', async () => {
+  it('leaves immediately and flushes pending canvas input without a confirmation', async () => {
     let requestLeave: ((leave: () => void) => void) | undefined
     const leave = vi.fn()
     render(<MagicNotesWorkspace onNotify={onNotify} onBeforeLeave={(requester) => { requestLeave = requester }} />)
@@ -358,16 +361,12 @@ describe('MagicNotesWorkspace overview navigation', () => {
     let finish!: (content: NoteContent) => void
     canvas.flush.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     act(() => requestLeave!(leave))
-    expect(leave).not.toHaveBeenCalled()
+    expect(leave).toHaveBeenCalledOnce()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     await act(async () => finish(canvasContent))
-    expect(screen.getByRole('alertdialog')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }))
-    expect(leave).not.toHaveBeenCalled()
-    act(() => requestLeave!(leave))
-    await screen.findByRole('alertdialog')
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
-    expect(leave).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(magicNoteDraftStore.get(`workspace-${noteId}`)?.content).toEqual(canvasContent)
+    expect(screen.getByTestId('canvas-editor')).toBeVisible()
   })
 
   it('preserves a title typed during AI analysis and saves it with the returned revision', async () => {
@@ -415,7 +414,8 @@ describe('MagicNotesWorkspace overview navigation', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(document.getElementById(`magic-note-entry-${entryId}`)!.scrollIntoView).toHaveBeenCalled()
     back()
-    expect(screen.getByRole('alertdialog')).toBeVisible()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(magicNoteDraftStore.get(`workspace-${noteId}`)?.content).toEqual(content)
   })
 
   it('keeps the new-entry editor mounted and expanded until cancel, with actions in its header', async () => {
@@ -474,7 +474,8 @@ describe('MagicNotesWorkspace overview navigation', () => {
     expect(screen.getAllByRole('article')).toHaveLength(3)
     expect(document.getElementById(`magic-note-entry-${createdEntryId}`)).toBeVisible()
     back()
-    expect(screen.getByRole('alertdialog')).toBeVisible()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(magicNoteDraftStore.get(`workspace-${noteId}`)?.editing?.content).toEqual(content)
   })
 
   it.each([false, true])('resets the composer after creation and only edits a saved record explicitly (auto analysis %s)', async (auto) => {
@@ -653,7 +654,7 @@ describe('MagicNotesWorkspace overview navigation', () => {
     expect(screen.queryByRole('separator', { name: '调整笔记列表宽度' })).not.toBeInTheDocument()
     view.unmount()
     render(<MagicNotesWorkspace onNotify={onNotify} />)
-    await openNote()
+    await screen.findByDisplayValue(detail.title)
     expect(screen.getByRole('button', { name: '展开笔记列表' })).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(screen.getByRole('button', { name: '展开笔记列表' }))
     expect(screen.getByRole('separator', { name: '调整笔记列表宽度' })).toHaveAttribute('aria-valuenow', '160')
@@ -782,58 +783,46 @@ describe('MagicNotesWorkspace overview navigation', () => {
     expect(screen.getByTestId('magic-note-editor')).toBe(editor)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     back()
-    expect(screen.getByRole('alertdialog')).toBeVisible()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(magicNoteDraftStore.get(`workspace-${noteId}`)?.title).toBe('未保存标题')
   })
 
-  it.each(['composer', 'title'] as const)('guards direct note switching with a dirty %s', async (draft) => {
+  it.each(['composer', 'title'] as const)('retains a dirty %s across direct note switching', async (draft) => {
     render(<MagicNotesWorkspace onNotify={onNotify} />)
     await openNote()
     if (draft === 'title') fireEvent.change(screen.getByRole('textbox', { name: '笔记标题' }), { target: { value: '未保存标题' } })
     else fireEvent.click(screen.getByTestId('magic-note-editor'))
     fireEvent.click(document.getElementById(`magic-note-select-${secondNoteId}`)!)
-    expect(await screen.findByRole('alertdialog')).toBeVisible()
-    expect(get).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }))
-    expect(screen.getByRole('textbox', { name: '笔记标题' })).toHaveValue(draft === 'title' ? '未保存标题' : detail.title)
-    fireEvent.click(document.getElementById(`magic-note-select-${secondNoteId}`)!)
-    fireEvent.click(await screen.findByRole('button', { name: '放弃草稿并切换' }))
     await screen.findByDisplayValue(second.title)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    fireEvent.click(document.getElementById(`magic-note-select-${noteId}`)!)
+    await screen.findByDisplayValue(draft === 'title' ? '未保存标题' : detail.title)
+    expect(screen.getByRole('textbox', { name: '笔记标题' })).toHaveValue(draft === 'title' ? '未保存标题' : detail.title)
+    if (draft === 'composer') {
+      fireEvent.click(screen.getByRole('button', { name: '保存记录' }))
+      await waitFor(() => expect(createEntry).toHaveBeenCalledWith({ noteId, content }))
+    }
   })
 
-  it.each(['composer', 'entry', 'title'] as const)('guards returning with a dirty %s and cancels or discards through the existing dialog', async (draft) => {
+  it.each(['composer', 'entry', 'title'] as const)('retains a dirty %s when returning to the overview', async (draft) => {
     const { container } = render(<MagicNotesWorkspace onNotify={onNotify} />)
     await openNote()
     if (draft === 'composer') newEntry()
-    let editor: HTMLElement | null = null
     if (draft === 'entry') {
       fireEvent.click(screen.getByRole('button', { name: '编辑' }))
-      editor = document.querySelector<HTMLElement>('.magic-note-entry__editor [data-testid="magic-note-editor"]')!
     }
     if (draft === 'title') fireEvent.change(screen.getByLabelText('笔记标题'), { target: { value: '未保存标题' } })
-    else { editor = screen.getByTestId('magic-note-editor'); fireEvent.click(editor) }
+    else fireEvent.click(screen.getByTestId('magic-note-editor'))
     back()
-    const dialog = screen.getByRole('alertdialog', { name: '放弃当前未保存草稿？' })
-    expect(dialog).toHaveAttribute('aria-modal', 'true')
-    expect(dialog).toHaveAccessibleDescription('切换后，当前记录草稿中的文字和附件将被丢弃。')
-    expect(container.querySelector<HTMLElement>('.page-header')?.inert).toBe(true)
-    const cancel = screen.getByRole('button', { name: '继续编辑' })
-    const discard = screen.getByRole('button', { name: '放弃草稿并切换' })
-    expect(cancel).toHaveFocus()
-    discard.focus()
-    fireEvent.keyDown(discard, { key: 'Tab' })
-    expect(cancel).toHaveFocus()
-    fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true })
-    expect(discard).toHaveFocus()
-    fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(container.querySelector<HTMLElement>('.page-header')?.inert).toBe(false)
-    if (draft !== 'title') await waitFor(() => expect(editor).toHaveFocus())
-    back()
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
+    expect(container.querySelector<HTMLElement>('.page-header')?.inert).not.toBe(true)
     expect(screen.getByRole('button', { name: '切换到待办' })).toBeVisible()
     expect(createEntry).not.toHaveBeenCalled()
     expect(updateEntry).not.toHaveBeenCalled()
-    await openNote()
+    fireEvent.click(document.getElementById(`magic-note-select-${noteId}`)!)
+    await screen.findByDisplayValue(draft === 'title' ? '未保存标题' : detail.title)
+    if (draft === 'entry') expect(screen.getByRole('button', { name: '保存修改' })).toBeVisible()
+    if (draft === 'composer') expect(document.querySelector('.magic-note-composer')).toHaveClass('magic-note-composer--active')
     back()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
@@ -869,7 +858,7 @@ describe('MagicNotesWorkspace overview navigation', () => {
     fireEvent.click(screen.getByTestId('magic-note-editor'))
     fireEvent.click(document.querySelectorAll<HTMLButtonElement>('.magic-note-record')[1]!)
     back()
-    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }))
+    await openNote()
     expect(screen.getByTestId('magic-note-editor')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
     await waitFor(() => expect(updateEntry).toHaveBeenCalledWith({ entryId, content, expectedRevision: 1 }))
@@ -881,7 +870,6 @@ describe('MagicNotesWorkspace overview navigation', () => {
     fireEvent.click(screen.getByTestId('magic-note-editor'))
     fireEvent.click(document.querySelectorAll<HTMLButtonElement>('.magic-note-record')[1]!)
     back()
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: '笔记列表' })).toBeVisible()
   })
@@ -896,7 +884,7 @@ describe('MagicNotesWorkspace overview navigation', () => {
     back()
     expect(get).toHaveBeenCalledOnce()
     expect(create).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }))
+    await openNote()
     fireEvent.click(screen.getByRole('button', { name: '保存记录' }))
     await waitFor(() => expect(createEntry).toHaveBeenCalledWith({ noteId, content }))
   })
@@ -1108,6 +1096,49 @@ describe('MagicNotesWorkspace overview navigation', () => {
 })
 
 describe('MagicNotesWorkspace detail behavior', () => {
+  it('pins one entry below the composer, replaces it, restores order on unpin and retains state on failure', async () => {
+    const thirdEntryId = '00000000-0000-4000-8000-000000000614'
+    let current: MagicNoteDetail = { ...detail, entryCount: 3, entries: [
+      detail.entries[0]!,
+      { ...detail.entries[0]!, id: createdEntryId, content: canvasContent, plainText: 'Canvas entry' },
+      { ...detail.entries[0]!, id: thirdEntryId, plainText: 'Newest entry' }
+    ] }
+    get.mockImplementation(async () => current)
+    update.mockImplementation(async (input) => {
+      current = { ...current, pinnedEntryId: input.pinnedEntryId ?? undefined, revision: current.revision + 1 }
+      return current
+    })
+    render(<MagicNotesWorkspace onNotify={onNotify} />)
+    await openNote()
+    const order = (): string[] => [...document.querySelectorAll('.magic-note-entry-stream > article')].map((node) => node.id.replace('magic-note-entry-', ''))
+    const entry = (id: string): HTMLElement => document.getElementById(`magic-note-entry-${id}`)!
+    expect(order()).toEqual([thirdEntryId, createdEntryId, entryId])
+    fireEvent.click(within(entry(entryId)).getByRole('button', { name: '置顶记录' }))
+    await waitFor(() => {
+      expect(order()).toEqual([entryId, thirdEntryId, createdEntryId])
+      expect(within(entry(entryId)).getByRole('button', { name: '取消置顶记录' })).toHaveAttribute('aria-pressed', 'true')
+      expect(within(entry(entryId)).getByRole('img', { name: '已置顶' })).toBeVisible()
+    })
+    expect(update).toHaveBeenLastCalledWith({ noteId, pinnedEntryId: entryId, expectedRevision: 1 })
+    const composer = screen.getByTestId('magic-note-editor')
+    expect(composer.compareDocumentPosition(entry(entryId)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(within(entry(createdEntryId)).getByRole('button', { name: '置顶记录' }))
+    await waitFor(() => {
+      expect(order()).toEqual([createdEntryId, thirdEntryId, entryId])
+      expect(screen.getAllByRole('button', { name: '取消置顶记录' })).toHaveLength(1)
+      expect(within(entry(entryId)).queryByRole('img', { name: '已置顶' })).not.toBeInTheDocument()
+      expect(within(entry(createdEntryId)).getByRole('img', { name: '已置顶' })).toBeVisible()
+    })
+    update.mockRejectedValueOnce(new Error('Pin failed'))
+    fireEvent.click(within(entry(createdEntryId)).getByRole('button', { name: '取消置顶记录' }))
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.objectContaining({ message: 'Pin failed' })))
+    expect(order()).toEqual([createdEntryId, thirdEntryId, entryId])
+    fireEvent.click(within(entry(createdEntryId)).getByRole('button', { name: '取消置顶记录' }))
+    await waitFor(() => expect(order()).toEqual([thirdEntryId, createdEntryId, entryId]))
+    expect(document.querySelector('.magic-note-entry__pin')).not.toBeInTheDocument()
+    expect(update).toHaveBeenLastCalledWith({ noteId, pinnedEntryId: null, expectedRevision: 3 })
+  })
+
   it.each(['text', 'canvas'] as const)('exits %s editing after saving and stays out when automatic analysis completes', async (kind) => {
     getSettings.mockResolvedValue({ ...settings, magicNoteCommentMode: 'after-save-auto' })
     const originalContent = kind === 'canvas' ? canvasContent : detail.entries[0]!.content
@@ -1671,7 +1702,6 @@ describe('MagicNotesWorkspace detail behavior', () => {
     await act(() => vi.advanceTimersByTimeAsync(5000))
     expect(analyzeDraft).toHaveBeenCalledOnce()
     back()
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
     vi.useRealTimers()
     await openNote(second.title)
     expect(screen.queryByText(/正在生成 ·/)).not.toBeInTheDocument()
@@ -1693,7 +1723,6 @@ describe('MagicNotesWorkspace detail behavior', () => {
     expect(screen.getByText('这是最新的草稿评论。')).toBeVisible()
     fireEvent.click(screen.getByTestId('magic-note-editor'))
     back()
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
     await act(() => vi.advanceTimersByTimeAsync(6000))
     expect(analyzeDraft).toHaveBeenCalledOnce()
   })
@@ -1732,7 +1761,8 @@ describe('MagicNotesWorkspace canvas integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
     await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.objectContaining({ message: 'Write failed' })))
     back()
-    await screen.findByRole('alertdialog')
+    await waitFor(() => expect(screen.queryByRole('region', { name: '笔记记录' })).not.toBeInTheDocument())
+    expect(magicNoteDraftStore.get(`workspace-${noteId}`)?.editing?.content).toMatchObject({ flow: { ops: [{ insert: 'New edit\n' }] } })
     expect(updateEntry).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: 2 }))
   })
 
@@ -2476,7 +2506,8 @@ describe('MagicNotesWorkspace external refresh', () => {
     await screen.findByText(/这篇笔记已在其他入口删除/)
     expect(screen.getByLabelText('笔记标题')).toHaveValue('Unsaved title')
     back()
-    expect(screen.getByRole('alertdialog')).toBeVisible()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(magicNoteDraftStore.get(`workspace-${noteId}`)?.title).toBe('Unsaved title')
   })
 
   it('coalesces overview refreshes without opening a note', async () => {
@@ -2535,7 +2566,6 @@ describe('MagicNotesWorkspace external refresh', () => {
     await screen.findByText(/这篇笔记已在其他入口删除/)
     expect(screen.getByTestId('magic-note-editor')).toBe(editor)
     back()
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
     expect(screen.getByText(second.title)).toBeVisible()
     await waitFor(() => expect(screen.getByRole('button', { name: '新建笔记' })).toHaveFocus())
   })

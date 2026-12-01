@@ -392,6 +392,8 @@ export const ipcChannels = {
   magicNotesList: 'magic-notes:list',
   magicNotesSearch: 'magic-notes:search',
   magicNotesGet: 'magic-notes:get',
+  magicNotesGetDraft: 'magic-notes:get-draft',
+  magicNotesSaveDraft: 'magic-notes:save-draft',
   magicNotesCreate: 'magic-notes:create',
   magicNotesUpdate: 'magic-notes:update',
   magicNotesDelete: 'magic-notes:delete',

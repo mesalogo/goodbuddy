@@ -1,5 +1,8 @@
 import { compactNoteMedia, mergeNoteSaveResult, noteHasMedia } from '../../shared/magic-note-media'
 import { captureSavedPages } from './magic-canvas/capture-saved-pages'
+import { magicNoteDraftStore } from './magic-note-draft-store'
+import { MagicNoteDeleteConfirmation, MagicNoteDiscardDialog, MagicNoteEditActions, MagicNoteEntryActionButton, hasNoteContent, noteContentEqual } from './MagicNoteEditorChrome'
+import type { MagicNoteLocalDraft } from '../../shared/magic-note-drafts'
 import {
   ArrowLeft,
   ListTree,
@@ -27,7 +30,6 @@ import {
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -71,11 +73,10 @@ import './magic-notes-workspace.css'
 import { MagicTodoDirectory } from './MagicTodoDirectory'
 import { MagicNoteEditor } from './MagicNoteEditor'
 import { MagicNoteEntryConfirmation, MagicNoteEntryFocus } from './MagicNoteEntryFocus'
-import { MagicCanvasEditor, canvasHasContent, type MagicCanvasEditorHandle } from './MagicCanvasEditor'
+import { MagicCanvasEditor, type MagicCanvasEditorHandle } from './MagicCanvasEditor'
 import type { MagicCanvasContentHandle } from './MagicCanvasContent'
 import { MagicCanvasThumbnail } from './MagicCanvasThumbnail'
 import { MarkdownRenderer } from './MarkdownRenderer'
-import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { useGridListWindow } from './use-grid-columns'
 import type { AppNotificationInput } from './notifications'
 import { MagicNoteQuestions } from './MagicNoteQuestions'
@@ -239,22 +240,14 @@ function noteSummary(note: MagicNoteDetail): MagicNoteSummary {
 }
 
 function hasContent(content?: NoteContent): boolean {
-  if (content?.version === 2) return canvasHasContent(content)
-  return Boolean(
-    content?.ops.some((operation) =>
-      operation.attributes?.table !== undefined ||
-      (typeof operation.insert === 'string'
-        ? operation.insert.trim().length > 0
-        : true)
-    )
-  )
+  return hasNoteContent(content)
 }
 
 function richContentEqual(
   left: NoteContent | undefined,
   right: NoteContent | undefined
 ): boolean {
-  return JSON.stringify(left) === JSON.stringify(right)
+  return noteContentEqual(left, right)
 }
 
 // Geometry and paper changes do not require another automatic AI comment.
@@ -505,6 +498,8 @@ function MagicNotesWorkspaceView({
   const noteActionsRef = useRef<HTMLDivElement>(null)
   const noteActionTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [composerKey, setComposerKey] = useState(0)
+  const [composerInitialContent, setComposerInitialContent] = useState<NoteContent>()
+  const [editingInitialContent, setEditingInitialContent] = useState<NoteContent>()
   const [entryType, setEntryType] = useState<'text' | 'canvas'>('text')
   const entryTypeOptions = useMemo(() => ([
     { value: 'text' as const, label: t('canvas.text') },
@@ -593,7 +588,7 @@ function MagicNotesWorkspaceView({
   const hasLoadedRef = useRef(false)
   const busyRef = useRef('')
   const refreshContextRef = useRef({ detail, titleDraft, editingEntry })
-  useEffect(() => {
+  useLayoutEffect(() => {
     refreshContextRef.current = { detail, titleDraft, editingEntry }
   }, [detail, titleDraft, editingEntry])
   const composerContentRef = useRef<NoteContent | undefined>(
@@ -623,14 +618,34 @@ function MagicNotesWorkspaceView({
   const todoLayoutRef = useRef<HTMLDivElement>(null)
   const paneResizeRef = useRef<{ pane: 'ai' | 'index' | 'todo' | 'notes'; pointerId: number; width: number } | undefined>(undefined)
   const composerRef = useRef<HTMLDivElement>(null)
-  const continueEditingRef = useRef<HTMLButtonElement>(null)
-  const discardDraftRef = useRef<HTMLButtonElement>(null)
-  const discardDraftDialogRef = useRef<HTMLDivElement>(null)
-  const discardDraftTitleId = useId()
-  const discardDraftDescriptionId = useId()
   const runDraftAnalysisRef = useRef<
     (content: NoteContent) => Promise<void>
   >(async () => undefined)
+
+  const retainWorkspaceDraft = useCallback((): void => {
+    const current = refreshContextRef.current
+    if (!current.detail) return
+    const draft: MagicNoteLocalDraft = {
+      noteId: current.detail.id,
+      title: current.titleDraft !== current.detail.title ? current.titleDraft : undefined,
+      entryType: composerContentRef.current?.version === 2 ? 'canvas' : 'text',
+      content: composerContentRef.current,
+      editing: current.editingEntry && editingContentRef.current ? {
+        id: current.editingEntry.id, revision: current.editingEntry.revision,
+        original: current.editingEntry.content, content: editingContentRef.current
+      } : undefined,
+      selectedEntryId,
+      scrollTop: noteScrollPositions.current.get(current.detail.id) ?? 0
+    }
+    magicNoteDraftStore.set(`workspace-${current.detail.id}`, draft)
+    if (magicNoteDraftStore.get('workspace-session')?.noteId !== current.detail.id) magicNoteDraftStore.set('workspace-session', { noteId: current.detail.id })
+  }, [selectedEntryId])
+
+  useEffect(() => {
+    const flush = () => { void magicNoteDraftStore.flushAll().catch(() => undefined) }
+    window.addEventListener('beforeunload', flush)
+    return () => { window.removeEventListener('beforeunload', flush); flush() }
+  }, [])
 
   const createAnalysisOptions = useCallback(
     async (canvas?: Pick<MagicCanvasContentHandle, 'capturePages'> | null): Promise<MagicNoteAnalysisOptions> => {
@@ -1015,18 +1030,32 @@ function MagicNotesWorkspaceView({
       requestedEntryIdRef.current = entryId
       setDetailLoadError(undefined)
       try {
-        const nextDetail = await window.goodbuddy.magicNotes.get(noteId)
+        const [nextDetail, draft] = await Promise.all([
+          window.goodbuddy.magicNotes.get(noteId), magicNoteDraftStore.load(`workspace-${noteId}`)
+        ])
         if (detailRequestRef.current === requestId) {
           clearDraftAnalysis()
-          composerContentRef.current = undefined
+          composerContentRef.current = draft?.content
+          setComposerInitialContent(draft?.content)
+          setEntryType(draft?.entryType ?? 'text')
           setComposerKey((current) => current + 1)
-          setComposerHasDraft(false)
-          setComposerOpen(false)
-          setEditingEntry(undefined)
-          setSelectedEntryId(nextDetail.entries.find((entry) => entry.id === entryId)?.id ?? nextDetail.entries.at(-1)?.id ?? '')
-          editingContentRef.current = undefined
+          setComposerHasDraft(hasContent(draft?.content))
+          setComposerOpen(hasContent(draft?.content))
+          const originalEntry = nextDetail.entries.find(entry => entry.id === draft?.editing?.id)
+          const stale = Boolean(originalEntry && draft?.editing && originalEntry.revision !== draft.editing.revision)
+          const restoredEntry = originalEntry && draft?.editing
+            ? stale ? originalEntry : { ...originalEntry, revision: draft.editing.revision, content: draft.editing.original } : undefined
+          if (stale) notifyInfo(tRef.current('drafts.stale'))
+          setEditingEntry(restoredEntry)
+          setEditingInitialContent(restoredEntry ? draft?.editing?.content : undefined)
+          editingContentRef.current = restoredEntry ? draft?.editing?.content : undefined
+          editingBaselineRef.current = restoredEntry?.content
+          setSelectedEntryId(nextDetail.entries.find((entry) => entry.id === (entryId ?? draft?.selectedEntryId))?.id ?? nextDetail.entries.at(-1)?.id ?? '')
+          if (draft?.scrollTop !== undefined) noteScrollPositions.current.set(noteId, draft.scrollTop)
           setSelectedNoteId(noteId)
           applyDetail(nextDetail)
+          if (draft?.title !== undefined) setTitleDraft(draft.title)
+          magicNoteDraftStore.set('workspace-session', { noteId })
         }
       } catch (loadError) {
         if (detailRequestRef.current === requestId) {
@@ -1040,7 +1069,7 @@ function MagicNotesWorkspaceView({
         }
       }
     },
-    [applyDetail, clearDraftAnalysis]
+    [applyDetail, clearDraftAnalysis, notifyInfo]
   )
 
   const composerTypeFocusFrameRef = useRef<number | undefined>(undefined)
@@ -1057,6 +1086,7 @@ function MagicNotesWorkspaceView({
     }
     clearDraftAnalysis()
     composerContentRef.current = undefined
+    setComposerInitialContent(undefined)
     setComposerKey((current) => current + 1)
     setComposerHasDraft(false)
     setComposerOpen(false)
@@ -1066,6 +1096,7 @@ function MagicNotesWorkspaceView({
     clearDraftAnalysis()
     setEditingEntry(undefined)
     editingContentRef.current = undefined
+    setEditingInitialContent(undefined)
     clearValidation('edit-entry')
   }, [clearValidation, clearDraftAnalysis])
 
@@ -1166,9 +1197,6 @@ function MagicNotesWorkspaceView({
         return
       }
       if (target.kind === 'leave') {
-        discardComposerDraft()
-        discardEditingDraft()
-        setTitleDraft(detail?.title ?? '')
         target.leave()
         return
       }
@@ -1182,6 +1210,7 @@ function MagicNotesWorkspaceView({
       }
       if (target.kind === 'entry-type') {
         discardComposerDraft()
+        if (detail) magicNoteDraftStore.set(`workspace-${detail.id}`, { ...magicNoteDraftStore.get(`workspace-${detail.id}`), content: undefined, entryType: target.value })
         setComposerOpen(true)
         setEntryType(target.value)
         // The composer remounts with the new type; move focus into the new editor.
@@ -1194,6 +1223,7 @@ function MagicNotesWorkspaceView({
       }
       if (target.kind === 'cancel-new-entry') {
         discardComposerDraft()
+        if (detail) magicNoteDraftStore.set(`workspace-${detail.id}`, { ...magicNoteDraftStore.get(`workspace-${detail.id}`), content: undefined })
         setEntryType('text')
         clearValidation('new-entry')
         // Move focus out of the composer after any confirmation restores it, so the
@@ -1211,6 +1241,7 @@ function MagicNotesWorkspaceView({
       if (target.kind === 'cancel-edit') {
         const editedEntryId = editingEntry?.id
         discardEditingDraft()
+        if (detail) magicNoteDraftStore.set(`workspace-${detail.id}`, { ...magicNoteDraftStore.get(`workspace-${detail.id}`), editing: undefined })
         setSelectedEntryId((current) => detail?.entries.some((entry) => entry.id === current) ? current : detail?.entries.at(-1)?.id ?? '')
         // The inline editor unmounts; return focus to the entry that was being edited.
         requestAnimationFrame(() => {
@@ -1252,11 +1283,13 @@ function MagicNotesWorkspaceView({
       }
       if (target.kind === 'edit-entry') {
         editingReturnPosition.current = { entryId: target.entry.id, scrollTop: streamRef.current?.scrollTop ?? 0 }
+        if (detail) magicNoteDraftStore.set(`workspace-${detail.id}`, { ...magicNoteDraftStore.get(`workspace-${detail.id}`), content: undefined, editing: undefined })
         discardComposerDraft()
         setSelectedEntryId(target.entry.id)
         discardEditingDraft()
         setDeletingEntryId('')
         setEditingEntry(target.entry)
+        setEditingInitialContent(undefined)
         editingBaselineRef.current = target.entry.content
         editingContentRef.current = target.entry.content
         focusSwitchTarget(target)
@@ -1296,6 +1329,26 @@ function MagicNotesWorkspaceView({
 
   const requestDraftSwitch = useCallback(
     async (target: DraftSwitchTarget): Promise<void> => {
+      if (target.kind === 'leave') {
+        retainWorkspaceDraft()
+        const composer = composerCanvasRef.current
+        const editor = editingCanvasRef.current
+        const noteId = refreshContextRef.current.detail?.id
+        const beforeFlush = noteId ? magicNoteDraftStore.get(`workspace-${noteId}`) : undefined
+        if (composer || editor) void Promise.all([composer?.flush(), editor?.flush()]).then(([content, edited]) => {
+          if (!noteId) return
+          const retained = magicNoteDraftStore.get(`workspace-${noteId}`)
+          if (!retained || retained !== beforeFlush) return
+          magicNoteDraftStore.set(`workspace-${noteId}`, {
+            ...retained, content: content ?? retained.content,
+            editing: edited && retained.editing ? { ...retained.editing, content: edited } : retained.editing
+          })
+          return magicNoteDraftStore.flush(`workspace-${noteId}`).catch(() => undefined)
+        }).catch(notifyError)
+        void magicNoteDraftStore.flushAll().catch(() => undefined)
+        target.leave()
+        return
+      }
       if (pendingDraftSwitch) {
         return
       }
@@ -1331,12 +1384,17 @@ function MagicNotesWorkspaceView({
       if (!changesContext) {
         return
       }
+      if (target.kind === 'note' || target.kind === 'overview' || target.kind === 'library-view' || target.kind === 'create-note') {
+        retainWorkspaceDraft()
+        performDraftSwitch(target)
+        return
+      }
       const wouldClearComposer = target.kind !== 'cancel-edit'
       const current = refreshContextRef.current
       if (
         (wouldClearComposer && hasContent(composerContentRef.current)) ||
         (target.kind !== 'entry-type' && hasDirtyEditingDraft()) ||
-        ((target.kind === 'overview' || target.kind === 'leave' || target.kind === 'library-view' || target.kind === 'note' || target.kind === 'create-note' || target.kind === 'delete-note') && current.detail && current.titleDraft !== current.detail.title)
+        (target.kind === 'delete-note' && current.detail && current.titleDraft !== current.detail.title)
       ) {
         setPendingDraftSwitch(target)
         return
@@ -1351,6 +1409,7 @@ function MagicNotesWorkspaceView({
       libraryView,
       pendingDraftSwitch,
       performDraftSwitch,
+      retainWorkspaceDraft,
        selectedNoteId, beginBusy, endBusy, notifyError
     ]
   )
@@ -1384,13 +1443,6 @@ function MagicNotesWorkspaceView({
       editor?.focus()
     })
   }, [editingEntry])
-
-  useEffect(() => {
-    if (!pendingDraftSwitch) {
-      return
-    }
-    return activateModalFocus(() => continueEditingRef.current)
-  }, [pendingDraftSwitch])
 
   const refreshNotes = useCallback(
     async (preferredId?: string, background = false): Promise<void> => {
@@ -1508,14 +1560,21 @@ function MagicNotesWorkspaceView({
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
-      void refreshNotes()
+      void refreshNotes().then(async () => {
+        if (handledNavigation.current || requestedNoteIdRef.current) return
+        const session = await magicNoteDraftStore.load('workspace-session')
+        if (session?.noteId && !requestedNoteIdRef.current) {
+          setDetailView('notes')
+          await loadDetail(session.noteId)
+        }
+      }).catch(notifyError)
     }, 0)
     return () => {
       window.clearTimeout(timeout)
       refreshRequestRef.current += 1
       detailRequestRef.current += 1
     }
-  }, [refreshNotes])
+  }, [refreshNotes, loadDetail, notifyError])
 
   useEffect(() => {
     let timeout: number | undefined
@@ -1687,11 +1746,31 @@ function MagicNotesWorkspaceView({
     }
   }
 
+  const pinEntry = async (entry: MagicNoteEntry): Promise<void> => {
+    if (!detail || !beginBusy('pin-entry')) return
+    try {
+      const updated = await window.goodbuddy.magicNotes.update({
+        noteId: detail.id,
+        pinnedEntryId: detail.pinnedEntryId === entry.id ? null : entry.id,
+        expectedRevision: detail.revision
+      })
+      applyNoteSummary(updated)
+      setDetail((current) => current?.id === updated.id ? updated : current)
+    } catch (error) {
+      notifyError(error)
+    } finally {
+      endBusy('pin-entry')
+    }
+  }
+
   const deleteNote = async (note: MagicNoteSummary): Promise<void> => {
     const operation = 'delete-note'
     if (!beginBusy(operation)) return
     try {
       await window.goodbuddy.magicNotes.remove(note.id)
+      magicNoteDraftStore.set(`workspace-${note.id}`, null)
+      magicNoteDraftStore.set(`panel-${note.id}`, null)
+      if (magicNoteDraftStore.get('workspace-session')?.noteId === note.id) magicNoteDraftStore.set('workspace-session', null)
       notifySuccess(t('notifications.noteDeleted'))
       closeNoteActions()
       if (note.id === requestedNoteIdRef.current) {
@@ -1810,8 +1889,11 @@ function MagicNotesWorkspaceView({
   const displayedEntries = useMemo(() => {
     const entries = detail?.entries ?? []
     // Keep an externally deleted entry mounted until its draft is resolved.
-    return (editingEntry && !entries.some((entry) => entry.id === editingEntry.id)
+    const ordered = (editingEntry && !entries.some((entry) => entry.id === editingEntry.id)
       ? [...entries, editingEntry] : [...entries]).reverse()
+    const pinnedIndex = ordered.findIndex((entry) => entry.id === detail?.pinnedEntryId)
+    if (pinnedIndex > 0) ordered.unshift(...ordered.splice(pinnedIndex, 1))
+    return ordered
   }, [detail, editingEntry])
   // Detail tiers: >800 three columns; 601-800 editor + AI with a record drawer; <=600 AI stacks below.
   const isNarrowLayout = magicNotesLayoutWidth <= 800
@@ -2073,6 +2155,7 @@ function MagicNotesWorkspaceView({
         expectedRevision: detail.revision
       })
       applyDetail(updated, titleDraft)
+      if (refreshContextRef.current.titleDraft === titleDraft) magicNoteDraftStore.set(`workspace-${detail.id}`, { ...magicNoteDraftStore.get(`workspace-${detail.id}`), title: undefined })
       await reloadTodos()
     } catch (updateError) {
       notifyError(updateError)
@@ -2153,6 +2236,9 @@ function MagicNotesWorkspaceView({
         if (editingReturnPosition.current) editingReturnPosition.current.entryId = createdEntry.id
       }
       composerContentRef.current = undefined
+      setComposerInitialContent(undefined)
+      magicNoteDraftStore.set(`workspace-${detail.id}`, { ...magicNoteDraftStore.get(`workspace-${detail.id}`), content: undefined })
+      void magicNoteDraftStore.flush(`workspace-${detail.id}`).catch(() => undefined)
       setPendingDraftSwitch(undefined)
       clearDraftAnalysis()
       setComposerKey((current) => current + 1)
@@ -2211,6 +2297,9 @@ function MagicNotesWorkspaceView({
       setEditingEntry(undefined)
       editingBaselineRef.current = undefined
       editingContentRef.current = undefined
+      setEditingInitialContent(undefined)
+      magicNoteDraftStore.set(`workspace-${previousDetail.id}`, { ...magicNoteDraftStore.get(`workspace-${previousDetail.id}`), editing: undefined })
+      void magicNoteDraftStore.flush(`workspace-${previousDetail.id}`).catch(() => undefined)
       clearDraftAnalysis()
       notifySuccess(t('notifications.entryUpdated'))
       endBusy(operation)
@@ -2812,6 +2901,7 @@ function MagicNotesWorkspaceView({
         }}>
           <nav id="magic-notes-index" className="magic-note-records" aria-label={t('records.title')} hidden={!indexExpanded}>
             {displayedEntries.map((entry) => <button key={entry.id} type="button" className="magic-note-record" aria-current={selectedEntryId === entry.id ? 'true' : undefined} onClick={() => void requestDraftSwitch({ kind: 'select-entry', entry })}>
+              {detail?.pinnedEntryId === entry.id && <Pin size={13} aria-label={t('status.pinned')} />}
               {entry.content.version === 2 ? <MagicCanvasThumbnail content={entry.content} /> : <span className="magic-note-record__summary">{entry.plainText || t('notes.noPreview')}</span>}
               <span>{t(entry.content.version === 2 ? 'canvas.canvas' : 'canvas.text')}{entry.content.version === 2 && ` · ${t('records.pages', { count: entry.content.pages.length })}`}</span>
               <time dateTime={entry.createdAt}>{dateFormatter.format(new Date(entry.createdAt))}</time>
@@ -2927,6 +3017,8 @@ function MagicNotesWorkspaceView({
                   }}
                   onChange={(event) => {
                     setTitleDraft(event.target.value)
+                    refreshContextRef.current = { ...refreshContextRef.current, titleDraft: event.target.value }
+                    retainWorkspaceDraft()
                     clearValidation('note-title')
                   }}
                   onKeyDown={(event) => {
@@ -2996,26 +3088,28 @@ function MagicNotesWorkspaceView({
                     onChange={(value) => { if (value !== entryType) void requestDraftSwitch({ kind: 'entry-type', value }) }} />
                 </div>
                 </div>
-                <div className="magic-note-canvas-actions">
+                <MagicNoteEditActions className="magic-note-canvas-actions" saveLabel={t('actions.saveEntry')} disabled={Boolean(busy)}
+                  onCancel={() => void requestDraftSwitch({ kind: 'cancel-new-entry' })} onSave={() => void saveEntry()}>
                   {entryType === 'canvas' && <button type="button" className="secondary-button magic-note-entry-focus__analyze" aria-label={t('canvas.analyzeDraft')} title={t('canvas.analyzeDraft')} disabled={Boolean(busy)} onClick={() => void analyzeCanvasDraft(false)}><Sparkles size={16} aria-hidden="true" /><span>{t('canvas.analyzeDraft')}</span></button>}
-                  <button type="button" className="secondary-button" disabled={Boolean(busy)} onClick={() => void requestDraftSwitch({ kind: 'cancel-new-entry' })}>{t('actions.cancel')}</button>
-                  <button type="button" className="primary-button" disabled={Boolean(busy)} onClick={() => void saveEntry()}>{t('actions.saveEntry')}</button>
-                </div>
+                </MagicNoteEditActions>
                 </div>
                 {!composerExpanded && entryType === 'canvas' && <button type="button" className="magic-note-composer__start"
                   onClick={() => { setComposerOpen(true); requestAnimationFrame(() => composerCanvasRef.current?.focus()) }}>{t('notes.newEntryTitle')}</button>}
                 {entryType === 'canvas' ? <MagicCanvasEditor
                   key={`${detail.id}-${composerKey}-canvas`}
                   ref={composerCanvasRef}
+                  initialContent={composerInitialContent?.version === 2 ? composerInitialContent : undefined}
                   disabled={Boolean(busy)}
                   onChange={(content) => {
                     if (!richContentEqual(composerContentRef.current, content)) clearCanvasDraftAnalysis()
                     composerContentRef.current = content
+                    retainWorkspaceDraft()
                     clearValidation('new-entry')
                   }}
                   onError={notifyError}
                 /> : <MagicNoteEditor
                   key={`${detail.id}-${composerKey}`}
+                  initialContent={composerInitialContent?.version === 1 ? composerInitialContent : undefined}
                   ariaDescribedBy={
                     validation?.target === 'new-entry'
                       ? 'magic-note-entry-create-error'
@@ -3025,6 +3119,7 @@ function MagicNotesWorkspaceView({
                   ariaLabel={t('notes.newEntryLabel')}
                   onChange={(content) => {
                     composerContentRef.current = content
+                    retainWorkspaceDraft()
                     setComposerHasDraft(hasContent(content))
                     clearValidation('new-entry')
                     if (
@@ -3058,50 +3153,11 @@ function MagicNotesWorkspaceView({
                 )}
               </div>}
                 {pendingDraftSwitch && <MagicNoteEntryConfirmation>
-                  <div
-                    aria-describedby={discardDraftDescriptionId}
-                    aria-labelledby={discardDraftTitleId}
-                    aria-modal="true"
-                    className="magic-note-draft-confirmation"
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        event.preventDefault()
-                        continueEditing()
-                        return
-                      }
-                      trapTabFocus(event, discardDraftDialogRef.current)
-                    }}
-                    ref={discardDraftDialogRef}
-                    role="alertdialog"
-                    tabIndex={-1}
-                  >
-                    <strong id={discardDraftTitleId}>
-                      {t('confirmations.discardDraftTitle')}
-                    </strong>
-                    <span id={discardDraftDescriptionId}>
-                      {t(entryType === 'canvas' || editingEntry?.content.version === 2 ? 'canvas.discardDescription' : 'confirmations.discardDraftDescription')}
-                    </span>
-                    <div>
-                      <button
-                        className="secondary-button"
-                        onClick={continueEditing}
-                        ref={continueEditingRef}
-                        type="button"
-                      >
-                        {t('actions.continueEditing')}
-                      </button>
-                      <button
-                        className="danger-solid"
-                        onClick={() =>
-                          performDraftSwitch(pendingDraftSwitch)
-                        }
-                        ref={discardDraftRef}
-                        type="button"
-                      >
-                        {t('actions.discardAndSwitch')}
-                      </button>
-                    </div>
-                  </div>
+                  <MagicNoteDiscardDialog
+                    description={t(entryType === 'canvas' || editingEntry?.content.version === 2 ? 'canvas.discardDescription' : 'confirmations.discardDraftDescription')}
+                    onContinue={continueEditing}
+                    onDiscard={() => performDraftSwitch(pendingDraftSwitch)}
+                  />
                 </MagicNoteEntryConfirmation>}
               <div className="magic-note-entry-stream">
                 {displayedEntries.length === 0 ? (
@@ -3121,70 +3177,54 @@ function MagicNotesWorkspaceView({
                       {entry.source && <MagicNoteSource source={entry.source} onOpen={onOpenSource} />}
                       <header>
                         <time dateTime={entry.createdAt}>
+                          {detail?.pinnedEntryId === entry.id && (
+                            <Pin className="magic-note-entry__pin" size={14} role="img" aria-label={t('status.pinned')}>
+                              <title>{t('status.pinned')}</title>
+                            </Pin>
+                          )}
                           {dateFormatter.format(new Date(entry.createdAt))}
                         </time>
                         <div className="magic-note-entry__actions">
-                          {(commentMode === 'after-save-manual' || entry.content.version === 2) && editingEntry?.id !== entry.id && (
-                            <button
-                              className="icon-button"
-                              aria-label={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
-                              title={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
-                              disabled={Boolean(busy)}
-                              type="button"
-                              onClick={() => void analyzeEntry(entry.id)}
-                            >
-                              <Bot aria-hidden="true" size={15} />
-                            </button>
-                          )}
-                          <button
-                            className="magic-note-entry__action-button"
-                            aria-label={t(entry.content.version === 2 ? 'canvas.edit' : 'actions.edit')}
-                            title={t(entry.content.version === 2 ? 'canvas.edit' : 'actions.edit')}
+                          <MagicNoteEntryActionButton
+                            icon={detail?.pinnedEntryId === entry.id ? <PinOff aria-hidden="true" size={14} /> : <Pin aria-hidden="true" size={14} />}
+                            label={t(detail?.pinnedEntryId === entry.id ? 'actions.unpinEntry' : 'actions.pinEntry')}
+                            aria-pressed={detail?.pinnedEntryId === entry.id}
+                            disabled={Boolean(busy) || Boolean(editingEntry)}
+                            onClick={() => void pinEntry(entry)}
+                          />
+                          <MagicNoteEntryActionButton
+                            icon={<Pencil aria-hidden="true" size={14} />}
+                            label={t(entry.content.version === 2 ? 'canvas.edit' : 'actions.edit')}
                             disabled={Boolean(busy) || editingEntry?.id === entry.id}
                             data-entry-edit=""
-                            type="button"
-                            onClick={() =>
-                              requestDraftSwitch({
-                                kind: 'edit-entry',
-                                entry
-                              })
-                            }
-                          >
-                            <Pencil aria-hidden="true" size={14} />
-                            <span>{t(entry.content.version === 2 ? 'canvas.edit' : 'actions.edit')}</span>
-                          </button>
-                          <button
-                            aria-label={t('actions.deleteEntry')}
-                            title={t('actions.deleteEntry')}
-                            className="magic-note-entry__action-button magic-note-entry__delete-button"
+                            onClick={() => requestDraftSwitch({ kind: 'edit-entry', entry })}
+                          />
+                          {(commentMode === 'after-save-manual' || entry.content.version === 2) && editingEntry?.id !== entry.id && (
+                            <MagicNoteEntryActionButton
+                              icon={<Bot aria-hidden="true" size={14} />}
+                              label={t(busy === `analyze-${entry.id}` ? 'actions.analyzing' : entry.analyzedAt ? 'actions.analyzeAgain' : 'actions.analyze')}
+                              disabled={Boolean(busy)}
+                              onClick={() => void analyzeEntry(entry.id)}
+                            />
+                          )}
+                          <MagicNoteEntryActionButton
+                            danger
+                            icon={<Trash2 aria-hidden="true" size={14} />}
+                            label={t('actions.deleteEntry')}
                             disabled={Boolean(busy) || Boolean(editingEntry)}
-                            type="button"
                             onClick={() => {
                               setEditingEntry(undefined)
                               editingContentRef.current = undefined
                               clearValidation('edit-entry')
                               setDeletingEntryId(entry.id)
                             }}
-                          >
-                            <Trash2 aria-hidden="true" size={14} />
-                            <span>{t('actions.deleteEntry')}</span>
-                          </button>
+                          />
                         </div>
                       </header>
                       {deletingEntryId === entry.id && (
-                        <div className="magic-note-entry__delete">
-                          <span>{t('confirmations.deleteEntry')}</span>
-                          <button
-                            className="secondary-button"
-                            type="button"
-                            onClick={() => setDeletingEntryId('')}
-                          >
-                            {t('actions.cancel')}
-                          </button>
-                          <button
-                            className="danger-solid"
-                            type="button"
-                            onClick={() => {
+                        <MagicNoteDeleteConfirmation
+                          onCancel={() => setDeletingEntryId('')}
+                          onConfirm={() => {
                               const operation = `delete-${entry.id}`
                               if (!beginBusy(operation)) {
                                 return
@@ -3205,23 +3245,17 @@ function MagicNotesWorkspaceView({
                                 )
                                 .finally(() => endBusy(operation))
                             }}
-                          >
-                            {t('actions.deleteEntry')}
-                          </button>
-                        </div>
+                        />
                       )}
                       {editingEntry?.id === entry.id && (
                         <MagicNoteEntryFocus entryId={entry.id} label={t('notes.editEntryLabel')}
                           onCancel={() => void requestDraftSwitch({ kind: 'cancel-edit' })}>
                         <header className="magic-note-entry-focus__header">
                           <strong>{detail.title}</strong>
-                          <div className="magic-note-entry__editor-actions">
+                          <MagicNoteEditActions className="magic-note-entry__editor-actions" saveLabel={t('actions.saveChanges')} disabled={Boolean(busy)}
+                            onCancel={() => void requestDraftSwitch({ kind: 'cancel-edit' })} onSave={() => void saveEditedEntry()}>
                             {editingEntry.content.version === 2 && <button type="button" className="secondary-button magic-note-entry-focus__analyze" aria-label={t('canvas.analyzeDraft')} title={t('canvas.analyzeDraft')} disabled={Boolean(busy)} onClick={() => void analyzeCanvasDraft(true)}><Sparkles size={16} aria-hidden="true" /><span>{t('canvas.analyzeDraft')}</span></button>}
-                            <button className="secondary-button" disabled={Boolean(busy)} type="button"
-                              onClick={() => void requestDraftSwitch({ kind: 'cancel-edit' })}>{t('actions.cancel')}</button>
-                            <button className="primary-button" disabled={Boolean(busy)} type="button"
-                              onClick={() => void saveEditedEntry()}>{t('actions.saveChanges')}</button>
-                          </div>
+                          </MagicNoteEditActions>
                         </header>
                         {refreshError && <p className="magic-notes-field-error" role="alert">{t('errors.refreshFailed', { error: refreshError })}</p>}
                         <div className="magic-note-entry__editor" inert={Boolean(busy)}>
@@ -3229,12 +3263,13 @@ function MagicNotesWorkspaceView({
                             <MagicCanvasEditor
                               key={`${editingEntry.id}-${editingEntry.revision}`}
                               ref={editingCanvasRef}
-                              initialContent={editingEntry.content}
-                              onReady={(content) => { editingBaselineRef.current = content; editingContentRef.current = content }}
+                              initialContent={editingInitialContent?.version === 2 ? editingInitialContent : editingEntry.content}
+                              onReady={(content) => { if (!editingInitialContent) editingBaselineRef.current = content; editingContentRef.current = content }}
                               disabled={Boolean(busy)}
                               onChange={(content) => {
                                 if (!richContentEqual(editingContentRef.current, content)) clearCanvasDraftAnalysis()
                                 editingContentRef.current = content
+                                retainWorkspaceDraft()
                                 clearValidation('edit-entry')
                               }}
                               onError={notifyError}
@@ -3250,10 +3285,11 @@ function MagicNotesWorkspaceView({
                               validation?.target === 'edit-entry'
                             }
                             ariaLabel={t('notes.editEntryLabel')}
-                            initialContent={editingEntry.content}
-                            onReady={(content) => { editingBaselineRef.current = content; editingContentRef.current = content }}
+                            initialContent={editingInitialContent?.version === 1 ? editingInitialContent : editingEntry.content}
+                            onReady={(content) => { if (!editingInitialContent) editingBaselineRef.current = content; editingContentRef.current = content }}
                             onChange={(content) => {
                               editingContentRef.current = content
+                              retainWorkspaceDraft()
                               clearValidation('edit-entry')
                               if (
                                 commentMode === 'immediate' &&

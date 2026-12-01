@@ -1349,7 +1349,7 @@ function ChatMessageRowView({
           Boolean(message.content.trim()) && (
             <div className="message__actions">
               {message.role === 'user' && onEditMessage && <button type="button" className="icon-button" aria-label={t('messageEdit.title')} title={t('messageEdit.title')} onClick={() => onEditMessage(conversationId, message.id)}><Pencil aria-hidden="true" size={15} /></button>}
-              {message.role === 'assistant' && !greeting && onAddToNote && <button type="button" className="icon-button" aria-label={t('magicNotes:capture.add')} title={t('magicNotes:capture.add')} onClick={event => onAddToNote(conversationId, message, event.currentTarget)}><FileText aria-hidden="true" size={15} /></button>}
+              {message.role === 'assistant' && !greeting && onAddToNote && <button type="button" className="icon-button" aria-label={t('magicNotes:capture.add')} title={t('magicNotes:capture.add')} onMouseDown={event => event.preventDefault()} onClick={event => onAddToNote(conversationId, message, event.currentTarget)}><FileText aria-hidden="true" size={15} /></button>}
               <button
                 aria-label={t(copied ? 'notices.messageCopied' : message.role === 'user' ? 'messageEdit.copy' : 'chat.copyMessage')}
                 className="icon-button"

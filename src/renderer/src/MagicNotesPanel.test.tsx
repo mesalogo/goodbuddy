@@ -8,6 +8,11 @@ import { capturedNoteContent, MagicNotesPanel } from './MagicNotesPanel'
 import { useMagicNoteDraft } from './use-magic-note-draft'
 import { MagicNoteSource as SourceBar } from './MagicNoteSource'
 import i18n from './i18n'
+import { magicNoteDraftStore } from './magic-note-draft-store'
+
+vi.mock('./MagicNoteEditor', () => ({ MagicNoteEditor: ({ initialContent, ariaLabel, onChange }: { initialContent?: { ops: { insert: string }[] }; ariaLabel: string; onChange: (value: unknown) => void }) =>
+  <textarea aria-label={ariaLabel} defaultValue={initialContent?.ops.map(op => op.insert).join('').replace(/\n$/, '') ?? ''} onChange={event => onChange({ version: 1, ops: [{ insert: event.target.value }] })} /> }))
+vi.mock('./MagicNoteContent', () => ({ MagicNoteContent: ({ content }: { content: { ops: { insert: string }[] } }) => <div>{content.ops[0]?.insert}</div> }))
 
 const note: MagicNoteDetail = { id: '00000000-0000-4000-8000-000000000601', title: 'Release decisions', preview: 'Existing text', entryCount: 0, entries: [], pinned: true, tags: [], revision: 1, createdAt: '2026-09-26T00:00:00Z', updatedAt: '2026-09-26T00:00:00Z' }
 const source: MagicNoteSource = { kind: 'message', conversationId: 'conversation-a', messageIds: ['message-a'], capturedAt: '2026-09-26T00:00:00Z', conversationTitle: 'Discussion A', projectName: 'Project A' }
@@ -17,9 +22,19 @@ const get = vi.fn<DesktopApi['magicNotes']['get']>()
 const create = vi.fn<DesktopApi['magicNotes']['create']>()
 const createEntry = vi.fn<DesktopApi['magicNotes']['createEntry']>()
 const analyze = vi.fn<DesktopApi['magicNotes']['analyze']>()
+const update = vi.fn<DesktopApi['magicNotes']['update']>()
+const removeEntry = vi.fn<DesktopApi['magicNotes']['removeEntry']>()
 const onNotify = vi.fn()
 const onOpenWorkspace = vi.fn()
 let onChanged: () => void
+
+async function findRecord(entryId: string): Promise<HTMLElement> {
+  return waitFor(() => {
+    const record = document.getElementById(`compact-note-entry-${entryId}`)
+    if (!record) throw new Error(`record ${entryId} not rendered`)
+    return record
+  })
+}
 
 function Harness({ mode = 'immediate' }: { mode?: 'immediate' | 'after-save-auto' | 'after-save-manual' }): React.JSX.Element {
   const state = useMagicNoteDraft()
@@ -34,6 +49,7 @@ function Harness({ mode = 'immediate' }: { mode?: 'immediate' | 'after-save-auto
 }
 
 beforeEach(async () => {
+  magicNoteDraftStore.dispose()
   vi.resetAllMocks()
   await i18n.changeLanguage('en-US')
   search.mockResolvedValue([note])
@@ -42,9 +58,13 @@ beforeEach(async () => {
   create.mockImplementation(async () => { get.mockResolvedValue(saved); return saved })
   createEntry.mockImplementation(async () => { get.mockResolvedValue(saved); return saved })
   analyze.mockResolvedValue(note)
-  Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { magicNotes: { search, get, create, createEntry, analyze, onChanged: (listener: () => void) => { onChanged = listener; return vi.fn() } } } })
+  Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { magicNotes: { getDraft: vi.fn(async () => null), saveDraft: vi.fn(async () => undefined), search, get, create, createEntry, analyze, update, removeEntry, onChanged: (listener: () => void) => { onChanged = listener; return vi.fn() } } } })
 })
 afterEach(cleanup)
+async function composer(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: 'New entry' }))
+  return screen.findByLabelText('New entry content')
+}
 
 describe('compact notes', () => {
   it('creates the note and captured entry in one explicit submit and focuses the returned entry', async () => {
@@ -109,54 +129,132 @@ describe('compact notes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard and switch' }))
     fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
-    fireEvent.change(await screen.findByLabelText('Text to add'), { target: { value: 'Quick draft' } })
+    fireEvent.change(await composer(), { target: { value: 'Quick draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Open in full workspace' }))
-    expect(onOpenWorkspace).not.toHaveBeenCalled()
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard and switch' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('New entry content')).toHaveValue('Quick draft')
     await waitFor(() => expect(onOpenWorkspace).toHaveBeenCalledWith(note.id, undefined))
   })
 
-  it.each(['immediate', 'after-save-manual', 'after-save-auto'] as const)('respects %s without analyzing the capture draft', async mode => {
-    render(<Harness mode={mode} />)
-    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
-    fireEvent.change(await screen.findByLabelText('Text to add'), { target: { value: 'Quick text' } })
-    expect(analyze).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to note' }))
-    await waitFor(() => expect(createEntry).toHaveBeenCalledOnce())
-    expect(createEntry).toHaveBeenCalledWith({ noteId: note.id, content: capturedNoteContent('Quick text'), source: undefined })
-    await waitFor(() => expect(onNotify).toHaveBeenCalled())
-    expect(analyze).toHaveBeenCalledTimes(mode === 'after-save-auto' ? 1 : 0)
-  })
-
-  it('keeps a successful save when automatic comments fail', async () => {
-    analyze.mockRejectedValue(new Error('Model offline'))
+  it('appends rich entries from the panel without requesting AI comments, whatever the comment mode', async () => {
     render(<Harness mode="after-save-auto" />)
     fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
-    fireEvent.change(await screen.findByLabelText('Text to add'), { target: { value: 'Quick text' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add to note' }))
-    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', message: expect.stringContaining('Model offline') })))
-    expect(createEntry).toHaveBeenCalledOnce()
-    expect(screen.getByLabelText('Text to add')).toHaveValue('')
+    fireEvent.change(await composer(), { target: { value: 'Quick text' } })
+    expect(screen.getByRole('button', { name: 'Save entry' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+    await waitFor(() => expect(createEntry).toHaveBeenCalledOnce())
+    expect(createEntry).toHaveBeenCalledWith({ noteId: note.id, content: { version: 1, ops: [{ insert: 'Quick text' }] } })
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Entry saved' }))
+    expect(analyze).not.toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: 'New entry' })).toBeVisible()
   })
 
-  it('locks duplicate submission, cancellation, and closing until the save completes', async () => {
+  it('restores an unsaved panel entry after leaving and returning', async () => {
+    const view = render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    fireEvent.change(await composer(), { target: { value: 'Half written' } })
+    view.unmount()
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    expect(await screen.findByLabelText('New entry content')).toHaveValue('Half written')
+  })
+
+  it('renames and pins the open note from the panel header', async () => {
+    update.mockResolvedValue({ ...note, title: 'Renamed', revision: 2 })
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename note' }))
+    const title = await screen.findByRole('textbox', { name: 'Note title' })
+    fireEvent.change(title, { target: { value: 'Renamed' } })
+    fireEvent.blur(title)
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ noteId: note.id, expectedRevision: 1, title: 'Renamed' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin note' }))
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ noteId: note.id, expectedRevision: 2, pinned: false }))
+  })
+
+  it('deletes a record only after confirmation', async () => {
+    get.mockResolvedValue({ ...note, entries: [entry], entryCount: 1 })
+    removeEntry.mockResolvedValue({ ...note, entries: [], entryCount: 0, revision: 2 })
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    const record = within(await findRecord(entry.id))
+    fireEvent.click(record.getByRole('button', { name: 'Delete entry' }))
+    expect(removeEntry).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Delete entry' })).getByRole('button', { name: 'Delete entry' }))
+    await waitFor(() => expect(removeEntry).toHaveBeenCalledWith(entry.id))
+  })
+
+  it('pins a record from its header button and lists it first', async () => {
+    const older = { ...entry, id: '00000000-0000-4000-8000-000000000603', plainText: 'Older text', content: capturedNoteContent('Older text') }
+    get.mockResolvedValue({ ...note, entries: [entry, older], entryCount: 2 })
+    update.mockResolvedValue({ ...note, entries: [entry, older], entryCount: 2, pinnedEntryId: older.id, revision: 2 })
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    const record = within(await findRecord(older.id))
+    fireEvent.click(record.getByRole('button', { name: 'Pin entry' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ noteId: note.id, expectedRevision: 1, pinnedEntryId: older.id }))
+    await waitFor(() => expect(document.querySelector('.magic-note-entry')?.id).toBe(`compact-note-entry-${older.id}`))
+    expect(within(document.getElementById(`compact-note-entry-${older.id}`)!).getByRole('button', { name: 'Unpin entry' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('keeps the composer collapsed until used and confirms before discarding written text', async () => {
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    await screen.findByRole('button', { name: 'New entry' })
+    expect(screen.queryByLabelText('New entry content')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save entry' })).not.toBeInTheDocument()
+    fireEvent.change(await composer(), { target: { value: 'Keep me' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const group = await screen.findByRole('alertdialog', { name: 'Discard this unsaved draft?' })
+    fireEvent.click(within(group).getByRole('button', { name: 'Continue editing' }))
+    expect(screen.getByLabelText('New entry content')).toHaveValue('Keep me')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Discard this unsaved draft?' })).getByRole('button', { name: 'Discard and switch' }))
+    expect(await screen.findByRole('button', { name: 'New entry' })).toBeVisible()
+    expect(screen.queryByLabelText('New entry content')).not.toBeInTheDocument()
+  })
+
+  it('opens the full workspace at a record from its header button', async () => {
+    get.mockResolvedValue({ ...note, entries: [entry], entryCount: 1 })
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    const record = within(await findRecord(entry.id))
+    fireEvent.click(record.getByRole('button', { name: 'Open in full workspace' }))
+    await waitFor(() => expect(onOpenWorkspace).toHaveBeenCalledWith(note.id, entry.id))
+  })
+
+  it('shows the capture flow, not the composer, while a capture draft is open', async () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByText('Capture'))
+    await screen.findByDisplayValue('Captured text')
+    expect(screen.queryByLabelText('New entry content')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New entry' })).not.toBeInTheDocument()
+  })
+
+  it('keeps a successful save when the panel composer is retried after a failure', async () => {
+    createEntry.mockRejectedValueOnce(new Error('Disk full'))
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
+    fireEvent.change(await composer(), { target: { value: 'Quick text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Disk full')
+    expect(screen.getByLabelText('New entry content')).toHaveValue('Quick text')
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+    await waitFor(() => expect(createEntry).toHaveBeenCalledTimes(2))
+  })
+
+  it('locks duplicate submission until the save completes', async () => {
     let finish!: (result: Awaited<ReturnType<DesktopApi['magicNotes']['createEntry']>>) => void
     createEntry.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     render(<Harness />)
     fireEvent.click(await screen.findByRole('button', { name: /Release decisions/ }))
-    fireEvent.change(await screen.findByLabelText('Text to add'), { target: { value: 'In-flight text' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add to note' }))
+    fireEvent.change(await composer(), { target: { value: 'In-flight text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }))
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
-    expect(screen.getByLabelText('Text to add')).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-    fireEvent.click(screen.getByText('Close tab'))
-    await act(async () => {})
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Text to add')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Saving...' }))
     expect(createEntry).toHaveBeenCalledOnce()
     await act(async () => finish({ ...note, entries: [entry], entryCount: 1, createdEntryId: entry.id }))
-    expect(screen.getByLabelText('Text to add')).toHaveValue('')
+    expect(await screen.findByRole('button', { name: 'New entry' })).toBeVisible()
   })
 
   it('saves a captured preview beyond the former text cap unchanged', async () => {

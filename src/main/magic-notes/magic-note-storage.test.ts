@@ -60,6 +60,42 @@ function canvas(size = 40): MagicNoteCanvasContent {
 }
 
 describe('Magic note SQLite and filesystem storage', () => {
+  it('retains the first-note draft when starting with no published notes', () => {
+    const { database, path } = setup()
+    database.saveMagicNoteDraft('panel-session', { capture: {
+      text: 'First note', initialText: '', title: 'New', initialTitle: '', targetId: '', newNote: true
+    } })
+    const reopened = new AssistantDatabase(path)
+    connections.push(reopened)
+    reopened.initialize('Empty notes restart')
+    expect(reopened.getMagicNoteDraft('panel-session')?.capture?.text).toBe('First note')
+    expect(reopened.listMagicNotes()).toEqual([])
+  })
+  it('removes drafts owned by deleted notes and entries', () => {
+    const { database, directory } = setup()
+    const note = database.createMagicNote({ title: 'Owner', content: rich })
+    const entryId = note.entries[0]!.id
+    database.saveMagicNoteDraft(`panel-${entryId}`, { expanded: true })
+    database.saveMagicNoteDraft(`workspace-${note.id}`, { title: 'x' })
+    database.saveMagicNoteDraft('panel-session', { noteId: note.id })
+    database.deleteMagicNote(note.id)
+    expect(readdirSync(join(directory, 'notes', 'drafts'))).toEqual(['panel-session.json'])
+  })
+  it('restores rich and canvas drafts across restart without publishing entries or todos', () => {
+    const { database, path } = setup()
+    const note = database.createMagicNote({ title: 'Draft owner' })
+    database.saveMagicNoteDraft(`workspace-${note.id}`, { noteId: note.id, content: canvas(), title: 'Unpublished title' })
+    database.saveMagicNoteDraft('panel-session', { content: rich })
+    const reopened = new AssistantDatabase(path)
+    connections.push(reopened)
+    reopened.initialize('Draft restart test')
+    expect(reopened.getMagicNoteDraft(`workspace-${note.id}`)).toEqual({ noteId: note.id, content: canvas(), title: 'Unpublished title' })
+    expect(reopened.getMagicNoteDraft('panel-session')?.content).toEqual(rich)
+    expect(reopened.getMagicNote(note.id)).toEqual(note)
+    expect(reopened.listMagicTodos()).toEqual([])
+    reopened.saveMagicNoteDraft('panel-session', null)
+    expect(database.getMagicNoteDraft('panel-session')).toBeNull()
+  })
   it('keeps unknown attachment extensions and omits a made-up extension when absent', () => {
     const { database, directory } = setup()
     const content: MagicNoteContent = { version: 1, ops: [{ insert: {

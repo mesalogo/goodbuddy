@@ -2,7 +2,6 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -11,7 +10,7 @@ import react from '@vitejs/plugin-react'
 import { expect, it } from 'vitest'
 
 it('captures messages and full history from App through real Electron preload, IPC and SQLite', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-notes-capture-'))
+  const directory = await mkdtemp(join(resolve('temp'), 'goodbuddy-notes-capture-'))
   const server = await createServer({ configFile: false, root: resolve('.'), cacheDir: join(directory, 'vite'),
     plugins: [react(), { name: 'notes-capture', configureServer(server) {
       server.middlewares.use('/capture.html', async (_request, response) => {
@@ -60,7 +59,8 @@ it('captures messages and full history from App through real Electron preload, I
     expect(result.error, output).toBeUndefined()
     expect(result.dangerButtonStyles.map((style: { theme: string }) => style.theme)).toEqual(['light', 'dark'])
     expect(result).toMatchObject({ sidebarSearch: 6, existingSaved: true, newSaved: true, fullHistoryCount: 502,
-      sourceOpened: true, workspaceOpened: true, keyboard: true, narrowPanel: true,
+      sourceOpened: true, workspaceOpened: true, entryPinning: true, keyboard: true, narrowPanel: true,
+      draftRestored: true, quickDraftRestored: true, panelEditing: true, noteQuoted: true, fullEntryRead: true,
       sqliteReopened: true, sourceSurvivesDeletion: true, notFoundTransport: true, modelAttempts: 0 })
   } finally {
     await server.close()

@@ -2427,6 +2427,8 @@ export type DesktopApi = {
     remove: (contextId: string) => Promise<void>
   }
   magicNotes: {
+    getDraft: (key: string) => Promise<import('./magic-note-drafts').MagicNoteLocalDraft | null>
+    saveDraft: (key: string, draft: import('./magic-note-drafts').MagicNoteLocalDraft | null) => Promise<void>
     list: () => Promise<MagicNotesSnapshot>
     search: (input: MagicNoteSearchInput) => Promise<MagicNoteSummary[]>
     get: (noteId: string) => Promise<MagicNoteDetail>

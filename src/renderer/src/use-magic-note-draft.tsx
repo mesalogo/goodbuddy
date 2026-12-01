@@ -1,10 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 import type { MagicNoteSource } from '../../shared/magic-notes-contracts'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
+import { magicNoteDraftStore } from './magic-note-draft-store'
 
 export type MagicNoteDraft = {
   text: string
@@ -18,13 +19,48 @@ export type MagicNoteDraft = {
 }
 
 export function useMagicNoteDraft() {
-  const [draft, setDraft] = useState<MagicNoteDraft>()
+  const [draft, updateDraft] = useState<MagicNoteDraft>()
   const [saving, setSaving] = useState(false)
-  useWorkspaceUnsavedChanges(saving || Boolean(draft && (draft.text || draft.title || draft.source)))
+  useWorkspaceUnsavedChanges(saving)
   const [selectedNoteId, setSelectedNoteId] = useState('')
   const [confirmation, setConfirmation] = useState<{ resolve: (discard: boolean) => void }>()
   const pendingGuard = useRef<Promise<boolean> | undefined>(undefined)
   const current = useRef({ draft, saving })
+  const changed = useRef(false)
+  const setDraft = useCallback((update: SetStateAction<MagicNoteDraft | undefined>) => {
+    changed.current = true
+    const next = typeof update === 'function' ? update(current.current.draft) : update
+    const previous = current.current.draft
+    current.current = { ...current.current, draft: next }
+    updateDraft(next)
+    magicNoteDraftStore.set('panel-session', { noteId: next?.targetId || selectedNoteId, capture: next })
+    const targetId = next && !next.source && !next.newNote ? next.targetId
+      : !next && previous && !previous.source && !previous.newNote ? previous.targetId : undefined
+    if (targetId) magicNoteDraftStore.set(`panel-${targetId}`, {
+      ...magicNoteDraftStore.get(`panel-${targetId}`), capture: next
+    })
+  }, [selectedNoteId])
+  const restoreDraft = useCallback((noteId: string, value?: MagicNoteDraft): void => {
+    changed.current = true
+    current.current = { ...current.current, draft: value }
+    updateDraft(value)
+    setSelectedNoteId(noteId)
+    magicNoteDraftStore.set('panel-session', { noteId, capture: value })
+  }, [])
+  useEffect(() => {
+    let mounted = true
+    const flush = () => { void magicNoteDraftStore.flushAll().catch(() => undefined) }
+    window.addEventListener('beforeunload', flush)
+    void magicNoteDraftStore.load('panel-session').then(value => {
+      if (!mounted || changed.current) return
+      // Quick appends now live in the panel composer; only capture drafts belong here.
+      const capture = value?.capture && (value.capture.source || value.capture.newNote) ? value.capture : undefined
+      updateDraft(capture)
+      current.current = { ...current.current, draft: capture }
+      setSelectedNoteId(value?.noteId ?? '')
+    }).catch(() => undefined)
+    return () => { mounted = false; window.removeEventListener('beforeunload', flush); flush() }
+  }, [])
   useLayoutEffect(() => { current.current = { draft, saving } }, [draft, saving])
   const guard = useCallback(async (onlyModified = false): Promise<boolean> => {
     const { draft: value, saving: busy } = current.current
@@ -38,14 +74,14 @@ export function useMagicNoteDraft() {
   // receive it (the notes panel) can skip re-rendering with their parent.
   return useMemo(() => {
     const finishGuard = (discard: boolean): void => {
-      if (discard) { current.current = { ...current.current, draft: undefined }; setDraft(undefined) }
+      if (discard) setDraft(undefined)
       confirmation?.resolve(discard)
       setConfirmation(undefined)
       pendingGuard.current = undefined
     }
-    return { draft, setDraft, saving, setSaving, selectedNoteId, setSelectedNoteId, guard,
+    return { draft, setDraft, restoreDraft, saving, setSaving, selectedNoteId, setSelectedNoteId, guard,
       confirmation: confirmation ? <MagicNoteDraftConfirmation onResolve={finishGuard} /> : null }
-  }, [confirmation, draft, guard, saving, selectedNoteId])
+  }, [confirmation, draft, guard, saving, selectedNoteId, setDraft, restoreDraft])
 }
 
 function MagicNoteDraftConfirmation({ onResolve }: { onResolve: (discard: boolean) => void }): React.JSX.Element {

@@ -273,12 +273,13 @@ export const magicNoteUpdateSchema = z
     noteId: magicNoteIdSchema,
     title: z.string().trim().min(1).optional(),
     pinned: z.boolean().optional(),
+    pinnedEntryId: magicNoteIdSchema.nullable().optional(),
     tags: magicNoteTagListSchema.optional(),
     expectedRevision: z.number().int().nonnegative()
   })
   .strict()
   .refine(
-    (input) => input.title !== undefined || input.pinned !== undefined || input.tags !== undefined,
+    (input) => input.title !== undefined || input.pinned !== undefined || input.tags !== undefined || input.pinnedEntryId !== undefined,
     { message: '没有可更新的笔记字段' }
   )
 export type MagicNoteUpdateInput = z.infer<typeof magicNoteUpdateSchema>
@@ -481,6 +482,8 @@ export type MagicNoteTagRenameResult = {
 }
 
 export type MagicNoteDetail = MagicNoteSummary & {
+  /** At most one entry is pinned within this note. Absent means none. */
+  pinnedEntryId?: string
   entries: MagicNoteEntry[]
   /** Mutation responses may omit entries whose ID and revision the caller supplied. */
   entryOrder?: string[]

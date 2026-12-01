@@ -3,6 +3,8 @@ import { CONVERSATION_NOT_FOUND_CODE, isNotFoundError } from "../../shared/error
 import { directoryStorageKey, readDirectories } from './conversation-directories';
 import { resolveWorkspaceLink } from './workspace-link';
 import { MagicNotesPanel } from './MagicNotesPanel';
+import { selectedNoteExcerpt } from './magic-note-selection';
+import { magicNoteDraftStore } from './magic-note-draft-store';
 import { WecomWorkbarPanel } from './WecomWorkbarPanel';
 import { useWecomSnapshot } from './wecom-snapshot';
 import { FeishuWorkbarPanel } from './FeishuWorkbarPanel';
@@ -6048,7 +6050,7 @@ function App(): React.JSX.Element {
       const conversation = message ? snapshot : await ensureConversationHistory(conversationId);
       const messages = message ? [message] : conversation.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && item.content.trim());
       if (!message && messages.some(item => item.state === 'streaming')) throw new Error(t('magicNotes:capture.wait'));
-      const text = message ? message.content : messages.map(item => `## ${t(item.role === 'user' ? 'magicNotes:capture.user' : 'magicNotes:capture.assistant')}\n\n${item.content}`).join('\n\n');
+      const text = message ? selectedNoteExcerpt(trigger) ?? message.content : messages.map(item => `## ${t(item.role === 'user' ? 'magicNotes:capture.user' : 'magicNotes:capture.assistant')}\n\n${item.content}`).join('\n\n');
       if (!text.trim()) return;
       // Main validates source IDs against persisted messages, including newly completed replies.
       persistLocalConversationChanges();
@@ -6411,7 +6413,11 @@ function App(): React.JSX.Element {
       for (const library of knowledgeSnapshot.libraries) {
         await window.goodbuddy.knowledge.deleteLibrary(library.id);
       }
+      await magicNoteDraftStore.flushAll().catch(() => undefined);
       await window.goodbuddy.app.clearLocalData();
+      noteDraft.restoreDraft('');
+      magicNoteDraftStore.dispose();
+      setCachedWorkspaceViews(current => current.filter(entry => entry.key !== 'magic-notes'));
       const conversation = createConversation(
         activeProjectId || undefined,
         undefined,
@@ -6440,7 +6446,7 @@ function App(): React.JSX.Element {
       });
       updateAttachments([]);
       setInput("");
-      setView("chat");
+      commitView("chat");
       notify({
         tone: "success",
         message: t("notices.localDataCleared"),
@@ -6620,6 +6626,11 @@ function App(): React.JSX.Element {
     onUpdate: updateProject,
   });
   const magicNotesActions = useStableHandlers({
+    onQuote: (text: string) => {
+      setConversationInput(activeConversationIdRef.current, current => current.trim() ? `${current.trimEnd()}\n\n${text}` : text);
+      setView('chat');
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
     onOpenSource: openNoteSource,
     onCancelNoteCapture: () => requestAnimationFrame(() => {
       const trigger = noteCaptureTrigger.current;
@@ -6673,8 +6684,6 @@ function App(): React.JSX.Element {
   });
   const rightSidebarActions = useStableHandlers<RightSidebarHandlers>({
     onBeforeCloseNotes: async () => {
-      if (!await guardNoteDraft()) return false;
-      setNoteDraft(undefined);
       return true;
     },
     onOpenSupervisionGraph: (resultId) => {
@@ -6722,6 +6731,7 @@ function App(): React.JSX.Element {
         onOpenSource={magicNotesActions.onOpenSource}
         onCancelCapture={magicNotesActions.onCancelNoteCapture}
         onOpenWorkspace={magicNotesActions.onOpenNoteWorkspace}
+        onQuote={magicNotesActions.onQuote}
       />
     ),
     [

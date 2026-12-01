@@ -2,6 +2,8 @@ import type { TranslationShape } from '../../resource-types'
 import type { magicNotes as chineseMagicNotes } from '../zh-CN/magicNotes'
 
 export const magicNotes = {
+  drafts: { stale: 'This entry was updated after your draft was saved. Saving will overwrite the newer content with your version; cancel if you do not want that.', saved: 'Draft saved locally', pending: 'Saving draft…', error: 'Draft could not be saved; your edits are retained' },
+  panel: { renameNote: 'Rename note', expand: 'Read full entry', collapse: 'Collapse', quote: 'Quote in conversation', previous: 'Previous entries', next: 'Next entries' },
   capture: {
     add: 'Add to note', quick: 'Quick note', conversation: 'Save full conversation to note', menu: 'Conversation actions',
     search: 'Search notes', target: 'Save to', title: 'Note title', content: 'Text to add', global: 'Global',
@@ -9,7 +11,7 @@ export const magicNotes = {
     empty: 'No notes yet. Create one to start writing.', noResults: 'No matching notes. Change your search or create a note.',
     source: 'From conversation', openSource: 'Return to conversation', openMessage: 'View source message',
     missingConversation: 'The original conversation no longer exists', missingMessage: 'The original message no longer exists',
-    messageScope: 'Saves this reply as text, excluding reasoning, tool logs, images, and attachment files.',
+    messageScope: 'Saves selected answer text, or the full reply when nothing is selected, excluding reasoning, tool logs, images, and attachment files.',
     conversationScope: 'Saves all user and assistant text at capture time, including earlier history, excluding reasoning, tool logs, images, and attachment files.',
     incomplete: 'This reply is incomplete. The preview includes its available text.', wait: 'Wait for the reply to finish or stop generation before saving.',
     scopeHelp: 'What gets saved',
@@ -56,6 +58,8 @@ export const magicNotes = {
     hideAiComments: 'Hide AI comments',
     showAiComments: 'Show AI comments',
     pinNote: 'Pin note',
+    pinEntry: 'Pin entry',
+    unpinEntry: 'Unpin entry',
     unpinNote: 'Unpin note',
     continueEditing: 'Continue editing',
     discardAndSwitch: 'Discard and switch'

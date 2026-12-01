@@ -970,6 +970,8 @@ const api: DesktopApi & RuntimeNativeClientApi = {
     remove: vi.fn(async () => {}),
   },
   magicNotes: {
+    getDraft: vi.fn(async () => null),
+    saveDraft: vi.fn(async () => undefined),
     search: vi.fn(async () => []),
     list: vi.fn(async () => ({ notes: [], tags: [] })),
     createTag: vi.fn(async () => ({ id: 'unused-tag', name: 'unused', noteCount: 0 })),
@@ -1298,8 +1300,11 @@ function installRemoteProjectsSetting(enabled: boolean): {
   return { updateSettings };
 }
 
+import { magicNoteDraftStore } from './magic-note-draft-store';
+
 describe("App", () => {
   beforeEach(() => {
+    magicNoteDraftStore.dispose();
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     document.documentElement.style.colorScheme = "";
@@ -15700,7 +15705,7 @@ describe("App", () => {
     expect(screen.queryByRole('button', { name: '应用设置' })).not.toBeInTheDocument()
   })
 
-  it.each(['sidebar', 'project', 'enter project', 'new conversation'] as const)('opens chat after a single guarded Magic Notes discard from %s', async (entry) => {
+  it.each(['sidebar', 'project', 'enter project', 'new conversation'] as const)('opens chat without discarding Magic Notes from %s', async (entry) => {
     await api.updates!.updateSettings({ magicNotesEnabled: true })
     const note = {
       id: '00000000-0000-4000-8000-000000000602', title: 'Focus note', preview: '',
@@ -15726,13 +15731,6 @@ describe("App", () => {
         fireEvent.click(screen.getByRole('button', { name: entry === 'enter project' ? '进入项目 Guarded workspace' : '新建会话' }))
       }
     }
-    const discard = await screen.findByRole('button', { name: '放弃草稿并切换' })
-    expect(title).toBeVisible()
-    expect(screen.getByRole('button', { name: '当前项目' })).not.toHaveTextContent(targetProject.name)
-    await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)) })
-    // A real pointer click moves focus to the confirmation button before the leave completes.
-    discard.focus()
-    fireEvent.click(discard)
     await waitFor(() => {
       const composer = screen.getByRole('textbox', { name: '向 GoodBuddy 提问' })
       expect(composer).toBeVisible()
@@ -15742,9 +15740,11 @@ describe("App", () => {
       expect(title).not.toBeVisible()
       if (entry !== 'sidebar') expect(screen.getByRole('button', { name: '当前项目' })).toHaveTextContent(targetProject.name)
     })
+    fireEvent.click(screen.getByRole('button', { name: '魔法笔记' }))
+    expect(await screen.findByDisplayValue('Unsaved focus title')).toBeVisible()
   })
 
-  it.each(['title', 'text'])('guards real App navigation to multiple apps and discards only after confirmation (%s)', async (draft) => {
+  it.each(['title', 'text'])('retains notes through real App navigation without confirmation (%s)', async (draft) => {
     await api.updates!.updateSettings({ magicNotesEnabled: true })
     const note = {
       id: '00000000-0000-4000-8000-000000000601', title: 'Navigation note', preview: '',
@@ -15765,29 +15765,29 @@ describe("App", () => {
     }
     for (const name of ['知识库', '监督者', '运行记录', '对话']) {
       fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name }))
-      expect(await screen.findByRole('alertdialog')).toBeVisible()
-      expect(title).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: '继续编辑' }))
+      await waitFor(() => expect(title).not.toBeVisible())
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '魔法笔记' }))
+      await waitFor(() => expect(screen.getByLabelText('笔记标题')).toBeVisible())
       if (draft === 'title') expect(title).toHaveValue('Unsaved navigation title')
       else expect(document.querySelector('.magic-note-composer .ql-editor')).toHaveTextContent('Unsaved body')
     }
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     await screen.findByRole('button', { name: '关闭设置' })
     fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '知识库' }))
-    expect(await screen.findByRole('alertdialog')).toBeVisible()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '关闭设置' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '魔法笔记' }))
     fireEvent.click(screen.getByRole('button', { name: '应用' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '知识库' }))
-    expect(await screen.findByRole('alertdialog')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '放弃草稿并切换' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(await screen.findByLabelText('知识工作区')).toBeVisible()
     for (const name of ['监督者', '运行记录', '对话', '魔法笔记']) {
       fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name }))
       await act(async () => {})
     }
-    expect(screen.queryByDisplayValue('Unsaved navigation title')).not.toBeInTheDocument()
-    expect(screen.queryByText('Unsaved body')).not.toBeInTheDocument()
+    if (draft === 'title') expect(await screen.findByDisplayValue('Unsaved navigation title')).toBeVisible()
+    else await waitFor(() => expect(document.querySelector('.magic-note-composer .ql-editor')).toHaveTextContent('Unsaved body'))
     expect(api.magicNotes.update).not.toHaveBeenCalled()
   }, 15_000)
 

@@ -2,14 +2,13 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { expect, it } from 'vitest'
 
 it('guards real canvas input and preserves titles during AI in Electron', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-notes-navigation-'))
+  const directory = await mkdtemp(join(resolve('temp'), 'goodbuddy-notes-navigation-'))
   const server = await createServer({
     configFile: false, root: resolve('.'), cacheDir: join(directory, 'vite'),
     plugins: [react(), { name: 'notes-navigation-regression', configureServer(server) {
@@ -56,7 +55,7 @@ it('guards real canvas input and preserves titles during AI in Electron', async 
     } finally { clearTimeout(timeout) }
     const result = JSON.parse(await readFile(join(directory, 'result.json'), 'utf8'))
     console.info('Notes navigation Electron regression:', JSON.stringify(result))
-    expect(result).toEqual({ errors: [], titlePreserved: true, continuedTitle: 'Title during AI', canvasGuarded: true, canvasPreserved: true, leaves: 1 })
+    expect(result).toEqual({ errors: [], titlePreserved: true, continuedTitle: 'Title during AI', canvasGuarded: true, canvasPreserved: true, leaves: 3 })
   } finally {
     await server.close()
     await rm(directory, { recursive: true, force: true })
