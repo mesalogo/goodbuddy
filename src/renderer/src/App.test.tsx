@@ -1216,7 +1216,7 @@ function pickRuntime(
     fireEvent.click(item);
     return;
   }
-  fireEvent.mouseEnter(item);
+  fireEvent.pointerMove(item);
   fireEvent.click(within(models).getByRole("menuitemradio", { name: model }));
 }
 
@@ -11627,7 +11627,7 @@ describe("App", () => {
     await screen.findByRole("button", { name: /sonnet-5/u });
     fireEvent.click(screen.getByRole("button", { name: /sonnet-5/u }));
     const { providers, models } = runtimeMenuColumns();
-    fireEvent.mouseEnter(within(providers).getByRole("menuitemradio", { name: "Continue" }));
+    fireEvent.pointerMove(within(providers).getByRole("menuitemradio", { name: "Continue" }));
     expect(
       within(models).getByRole("menuitemradio", {
         name: "默认（自有配置） · 全局 · 使用 Continue 自有配置",
@@ -11643,6 +11643,34 @@ describe("App", () => {
     expect(
       await screen.findByRole("button", { name: /^Continue · 自有配置/u }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the model list while the pointer aims diagonally at it", async () => {
+    render(<App />);
+
+    await screen.findByRole("button", { name: /sonnet-5/u });
+    fireEvent.click(screen.getByRole("button", { name: /sonnet-5/u }));
+    const { providers, models } = runtimeMenuColumns();
+    vi.spyOn(models, "getBoundingClientRect").mockReturnValue(
+      { left: 200, right: 480, top: 0, bottom: 300, width: 280, height: 300, x: 200, y: 0, toJSON: () => ({}) } as DOMRect,
+    );
+    const direct = within(providers).getByRole("menuitemradio", { name: "直连模型" });
+    const continueItem = within(providers).getByRole("menuitemradio", { name: "Continue" });
+    fireEvent.pointerMove(direct, { pointerType: "mouse", clientX: 40, clientY: 60 });
+    expect(direct).toHaveClass("runtime-picker__focused");
+
+    // Heading right toward the model column: crossing Continue must not swap the list yet.
+    fireEvent.pointerMove(continueItem, { pointerType: "mouse", clientX: 90, clientY: 80 });
+    expect(direct).toHaveClass("runtime-picker__focused");
+    expect(continueItem).not.toHaveClass("runtime-picker__focused");
+
+    // Resting there lets the hovered mode win.
+    await waitFor(() => expect(continueItem).toHaveClass("runtime-picker__focused"));
+
+    // Straight vertical movement switches immediately.
+    fireEvent.pointerMove(direct, { pointerType: "mouse", clientX: 90, clientY: 50 });
+    fireEvent.pointerMove(direct, { pointerType: "mouse", clientX: 90, clientY: 40 });
+    expect(direct).toHaveClass("runtime-picker__focused");
   });
 
   it("persists metadata-only retrieval and Runtime changes without rewriting messages", async () => {
