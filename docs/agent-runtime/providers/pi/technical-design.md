@@ -147,7 +147,10 @@ Pi 默认无子代理工具，不注册 `goodbuddy_subagent`，不加载官方 s
   也不交给 electron-vite 重新打包）。由 `build/runtime-hooks.cjs` 的准备步骤复制，
   `build/verify-desktop-runtimes.cjs` 校验文件存在与版本。
 - 宿主 bootstrap 由 electron-vite 构建为稳定文件名（同 DSH，`electron.vite.config.ts:62-74`）。
-- 若 PRD D-1 选择应用市场，则同一组文件作为可选资源包，宿主路径由安装管理提供，其余设计不变。
+- **PRD D-1 已选择应用市场（2026-12-03）**：上述随包方式不再采用。同一组文件作为
+  `.gbruntime` 资源包，安装到 `<userData>/runtimes/pi/<version>/`，宿主 bootstrap 与适配代码
+  仍随主包构建；入口路径由已安装 Runtime 注册表提供。见
+  [首个市场 Runtime：Pi](../../design/marketplace-delivery.md#首个市场-runtimepi)。
 - 与 DSH 的 `pi-ai`：官方 bundle 内已包含 Pi 自身依赖，不与 DSH 共享，体积数据已按此计算。
 
 ## 9. 注册改动清单

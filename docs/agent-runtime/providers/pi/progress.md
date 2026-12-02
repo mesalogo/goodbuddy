@@ -1,5 +1,45 @@
 # Pi Runtime 验证进度
 
+## 2026-12-02：Pi 1.7.0 原生范围复测
+
+**范围**：上游探针，不是产品接入验收。只加载 Pi 自带工具和官方 MCP 扩展
+（`createMcpExtension()`，需宿主显式装配），不注册探针的 Ask/Todo/Subagent 工具。
+产品代码未修改。
+
+| 项 | 值 |
+| --- | --- |
+| Pi | `@earendil-works/pi-coding-agent@1.7.0`（npm latest），官方 `dist/bundle`，已拆分为 chunks |
+| 宿主 | 同 2026-11-16，Electron UtilityProcess，Windows x64 |
+| 运行资源 | 精简候选 **17.13 MiB**（1.5.2 为 14.56 MiB）；1.6+ 的 bundle 将 `typebox`、`quickjs-wasi` 留作外部依赖，探针已一并复制 |
+| 压缩后 | 7z LZMA（主包 NSIS 使用 `compression: maximum`）：Pi **3.49 MiB**，Continue 现有 4 个文件 **2.39 MiB**；gzip 分别为 4.79 / 3.77 MiB。为资源单独压缩的估算，不是整包构建结果 |
+| 命令 | `node scripts/validate-pi.mjs --native`；`node scripts/validate-pi.mjs --native --live --max-calls=12` |
+
+1.7.0 变化：上游移除了安装遥测与 `PI_TELEMETRY`；bundle 内含 `pi-ai 1.7.0`，与 DSH 当前
+锁定的 `pi-ai 1.5.0` 不共享，体积不能按复用计算。
+
+### 确定性模型（外部请求 0 次）
+
+15 项通过，19 次本地模拟请求：宿主启动（约 0.2–0.24 秒，RSS 约 90 MiB）、流式文本、多轮、
+PowerShell、文件读写、Skill、HTTP MCP、原生工具面、上游 HTTP 400 与恢复、在途命令取消、
+取消后继续、**手动 compact 后仍能回忆早先信息**、宿主重启恢复。
+
+原生工具面为 `read,powershell,edit,write,grep,find,ls`，加 MCP 工具；没有 Todo、子代理或提问工具。
+
+compact 首次失败为 `Nothing to compact (session too small)`，原因是上游默认保留最近
+20000 tokens；探针把 `keepRecentTokens` 调到 20 后通过。产品接入需按 D-3 定义压缩参数。
+
+取消测试累计运行 13 次，出现 1 次失败，当时未保留错误文本。复核发现探针可能在 PID 文件
+写完前读取到空值，已改为等待完整 PID；修改后又跑 3 次全部通过。该次失败不能确认是否为
+Pi 问题，记为未解释的偶发失败。
+
+### 真实模型（GoodBuddy 默认 `gpt-6-astra` / OpenAI Responses）
+
+7 项全部通过，**9 次真实上游请求，均为 HTTP 200**：文本、PowerShell、Skill、MCP、
+多轮回忆，以及原生提问行为。要求模型向用户提问时，Pi 用普通文本提出问题，
+未产生结构化交互请求（0 次），与“无默认提问工具”的结论一致。
+
+任务目录已删除，用户 GoodBuddy 设置文件未变化。
+
 ## 2026-11-21：接入范围修正
 
 用户确认以 Pi 原生能力为边界，不为对齐其他 Runtime 补扩展。以下历史测试中的

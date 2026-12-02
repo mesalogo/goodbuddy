@@ -4635,13 +4635,16 @@ export function registerIpcHandlers(
           shouldRecoverSubmittedRemoteOperation
         if (
           remoteConversationRecovery !== undefined &&
-          error instanceof RemotePromptCancelledError &&
+          !shouldRecoverSubmittedRemoteOperation &&
           !runtimeErrorPersistedRemotely
         ) {
+          // Renderer saves skip recoverable remote messages, so the task and
+          // its assistant message must end together here or the message
+          // stays streaming after the task has already failed or cancelled.
           await assistantDatabase.endRecoverableRemoteTask(
             request.requestId,
             errorMessage,
-            'cancelled'
+            terminalStatus
           )
           publishConversationChange()
         } else {

@@ -1,6 +1,7 @@
 // Electron UtilityProcess host for the Pi SDK validation. Started by validate-pi-main.mjs.
 // It loads only the official Pi bundle, owns one AgentSession and reports simplified events.
 // Ask/Todo/Subagent below are historical probe-only extensions, not native Pi or planned product tools.
+// With config.native they are not registered; only Pi tools and the official MCP extension load.
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -114,14 +115,15 @@ async function start(value) {
   config.modelRuntime = modelRuntime
   const model = modelRuntime.getModel('goodbuddy', config.model)
   if (!model) throw new Error('GoodBuddy model missing from Pi runtime')
-  const settingsManager = pi.SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, defaultTools: config.tools })
+  // keepRecentTokens is tiny so manual compaction has history to summarize in the small fixture session.
+  const settingsManager = pi.SettingsManager.inMemory({ compaction: { enabled: false, keepRecentTokens: 20 }, retry: { enabled: false }, defaultTools: config.tools })
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd: config.workspace, agentDir: config.agentDir, settingsManager,
     noContextFiles: true, noPromptTemplates: true, noThemes: true, noExtensions: config.noDiscoveredExtensions,
     additionalSkillPaths: [config.skillDirectory],
     skillsOverride: base => ({ skills: base.skills.filter(skill => skill.filePath.startsWith(config.skillDirectory)), diagnostics: base.diagnostics }),
     appendSystemPrompt: [config.instructions],
-    extensionFactories: [{ name: 'goodbuddy', factory: goodbuddyExtension }, pi.createMcpExtension()]
+    extensionFactories: config.native ? [pi.createMcpExtension()] : [{ name: 'goodbuddy', factory: goodbuddyExtension }, pi.createMcpExtension()]
   })
   await resourceLoader.reload()
   const sessionManager = config.sessionFile ? pi.SessionManager.open(config.sessionFile, config.sessionDirectory) : pi.SessionManager.create(config.workspace, config.sessionDirectory)
@@ -142,6 +144,11 @@ port.on('message', async ({ data }) => {
       try { await session.prompt(data.text) } catch (error) { post({ type: 'prompt-error', id: data.id, message: String(error?.message ?? error).slice(0, 300) }) }
       const last = session.messages.findLast(message => message.role === 'assistant')
       post({ type: 'prompt-done', id: data.id, stopReason: last?.stopReason, error: last?.errorMessage?.slice(0, 300), text: (session.getLastAssistantText() ?? '').slice(0, 300), rss: process.memoryUsage().rss })
+    } else if (data.type === 'compact') {
+      try {
+        const result = await session.compact()
+        post({ type: 'compacted', ok: true, tokensBefore: result?.tokensBefore, summaryChars: String(result?.summary ?? '').length, messages: session.messages.length })
+      } catch (error) { post({ type: 'compacted', ok: false, message: String(error?.message ?? error).slice(0, 300) }) }
     } else if (data.type === 'abort') { await session.abort(); post({ type: 'aborted' }) }
     else if (data.type === 'answer') { const resolve = questions.get(data.id); questions.delete(data.id); resolve?.(data.value) }
     else if (data.type === 'dispose') { session?.dispose(); post({ type: 'disposed' }); setTimeout(() => process.exit(0), 50) }

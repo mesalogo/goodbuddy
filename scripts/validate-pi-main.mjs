@@ -17,6 +17,7 @@ import { createOpenAIResponsesUrl, createOpenAIChatCompletionsUrl } from '../src
 
 const directory = process.env.GB_PI_DIRECTORY
 const live = process.env.GB_PI_LIVE === 'true'
+const native = process.env.GB_PI_NATIVE === 'true'
 const maxCalls = Number(process.env.GB_PI_MAX_CALLS ?? 0)
 const bundle = process.env.GB_PI_BUNDLE
 const workspace = join(directory, 'workspace')
@@ -26,7 +27,7 @@ const sessionDirectory = join(directory, 'sessions')
 const skillDirectory = join(directory, 'skills')
 const mcpToken = `probe-${process.pid}-${Date.now()}`
 app.setPath('userData', join(directory, 'electron'))
-const report = { live, stages: [], requests: [], paidAttempts: 0, networkIsolationProven: false }
+const report = { live, native, stages: [], requests: [], paidAttempts: 0, networkIsolationProven: false }
 const output = value => console.log(`PI_REPORT ${JSON.stringify(value)}`)
 let profile
 let host
@@ -69,7 +70,7 @@ async function startHost(extra = {}) {
   host.on('message', onHostMessage)
   const ready = waitFor(message => message.type === 'ready' || message.type === 'fatal', 60000)
   host.postMessage({ type: 'start', config: {
-    bundle, workspace, agentDir, sessionDirectory, skillDirectory, model: profile?.modelName ?? 'goodbuddy-script', noDiscoveredExtensions: true,
+    bundle, workspace, agentDir, sessionDirectory, skillDirectory, model: profile?.modelName ?? 'goodbuddy-script', noDiscoveredExtensions: true, native,
     tools: process.platform === 'win32' ? ['read', 'powershell', 'edit', 'write', 'grep', 'find', 'ls'] : ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'],
     instructions: 'GoodBuddy validation session. Use only the fixture workspace.', ...extra
   } })
@@ -112,6 +113,7 @@ function script(body) {
   const last = messages.at(-1)
   const toolResult = last?.role === 'tool' ? contentText(last.content) : undefined
   const call = (name, args) => ({ tool: { name, args } })
+  if (!(body.tools ?? []).length && /summar/i.test(`${system}\n${contentText(lastUser?.content)}`)) return { text: 'Summary: the user asked to remember PI-TOKEN-41.' }
   if (system.includes('read-only child agent')) return { text: 'CHILD-OK' }
   if (marker === 'remember') return { text: 'READY-41' }
   if (marker === 'recall') return { text: messages.some(m => m.role === 'user' && contentText(m.content).includes('PI-TOKEN-41')) ? 'PI-TOKEN-41' : 'MISSING' }
@@ -231,18 +233,30 @@ async function main() {
       await run('files', async () => { const r = await prompt('SCENARIO:files'); assert.equal((await readFile(join(workspace, 'output.txt'), 'utf8')).trim(), 'fixture-value: PI-41'); return r })
       await run('skill', async () => { const r = await prompt('SCENARIO:skill'); assert.equal(r.text, 'SKILL-MARKER-4127'); return r })
       await run('mcp', async () => { const r = await prompt('SCENARIO:mcp'); assert.equal(r.text, 'MCP=MCP-ECHO:blue-41'); return { ...r, mcpRejected: report.mcpRejected ?? 0 } })
+      if (native) {
+        await run('native-tool-surface', async () => {
+          const tools = readyMessage.tools
+          assert(!tools.some(name => name.startsWith('goodbuddy_')), 'probe tools loaded')
+          assert(!tools.some(name => /^(todo|task|subagent|ask|question)/i.test(name)), 'unexpected native workflow tool')
+          return { tools: tools.join(',') }
+        })
+      }
+      if (!native) {
       await run('question-answer', async () => { pendingQuestions = []; answerWith = 'blue'; const r = await prompt('SCENARIO:question'); assert.equal(r.text, 'COLOR=blue'); return { ...r, questions: pendingQuestions.map(q => ({ title: q.title, options: q.options })) } })
       await run('question-skip', async () => { answerWith = 'skip'; const r = await prompt('SCENARIO:question'); assert.match(r.text, /skipped/i); return r })
       answerWith = 'blue'
       await run('todo', async () => { todos = []; const r = await prompt('SCENARIO:todo'); assert.equal(todos.length, 1); assert.deepEqual(todos[0].items.map(i => i.status), ['completed', 'in_progress']); return { ...r, todo: todos[0].items } })
       await run('subagent', async () => { subagents = []; const r = await prompt('SCENARIO:subagent'); assert.equal(r.text, 'PARENT-SAW=CHILD-OK'); assert(r.childEvents > 0); return { ...r, subagentStates: subagents.map(s => s.state) } })
+      }
       await run('upstream-error', async () => { const r = await prompt('SCENARIO:error'); assert.equal(r.stopReason, 'error'); return r })
       await run('error-recovery', async () => { const r = await prompt('SCENARIO:recall again'); assert.equal(r.text, 'PI-TOKEN-41'); return r })
       await run('cancel-command', async () => {
         await unlink(join(workspace, 'pid.txt')).catch(() => {})
         const pending = prompt('SCENARIO:cancel')
-        for (let i = 0; i < 100 && !existsSync(join(workspace, 'pid.txt')); i++) await delay(100)
-        const pid = Number(await readFile(join(workspace, 'pid.txt'), 'utf8'))
+        // Wait for a complete positive PID; an empty read would make alive(0) a false failure.
+        let pid = 0
+        for (let i = 0; i < 100 && !(pid > 0); i++) { pid = Number(await readFile(join(workspace, 'pid.txt'), 'utf8').catch(() => '')); if (!(pid > 0)) await delay(100) }
+        assert(pid > 0, 'command did not report its PID')
         const aborted = waitFor(m => m.type === 'aborted', 15000)
         host.postMessage({ type: 'abort' })
         await aborted
@@ -253,6 +267,16 @@ async function main() {
         return { ...r, descendantExited: true }
       })
       await run('cancel-recovery', async () => { const r = await prompt('SCENARIO:recall after cancel'); assert.equal(r.text, 'PI-TOKEN-41'); return r })
+      if (native) {
+        await run('manual-compaction', async () => {
+          const done = waitFor(m => m.type === 'compacted', 60000)
+          host.postMessage({ type: 'compact' })
+          const result = await done
+          assert(result.ok, result.message)
+          return result
+        })
+        await run('recall-after-compaction', async () => { const r = await prompt('SCENARIO:recall after compaction'); assert.equal(r.text, 'PI-TOKEN-41'); return r })
+      }
       await run('restart-resume', async () => {
         const file = readyMessage.sessionFile
         await stopHost()
@@ -267,8 +291,17 @@ async function main() {
       await run('live-shell', async () => { const r = await prompt(`Use the ${process.platform === 'win32' ? 'powershell' : 'bash'} tool to run: Write-Output PI-SHELL-OK . Then reply only with the command output line.`); assert.match(r.text, /PI-SHELL-OK/); return r })
       await run('live-skill', async () => { const r = await prompt('Read the gb-probe-skill skill file and reply only with its probe marker.'); assert.match(r.text, /SKILL-MARKER-4127/); return r })
       await run('live-mcp', async () => { const r = await prompt('Call the mcp__probe__echo tool with value "live-41" and reply only with its exact output.'); assert.match(r.text, /MCP-ECHO:live-41/); return r })
+      if (native) {
+        await run('live-multiturn', async () => { const r = await prompt('Earlier in this conversation a shell command printed a marker. Reply only with that marker.'); assert.match(r.text, /PI-SHELL-OK/); return r })
+        await run('live-native-question', async () => {
+          pendingQuestions = []
+          const r = await prompt('Before doing anything, you need the user to choose a fixture color (red or blue). Ask the user now and stop.')
+          return { ...r, structuredQuestions: pendingQuestions.length }
+        })
+      } else {
       await run('live-question', async () => { pendingQuestions = []; answerWith = 'blue'; const r = await prompt('Call goodbuddy_ask_user with question "Which fixture color?" and options ["red","blue"]. Then reply exactly COLOR=<answer>.'); assert.equal(r.text.trim(), 'COLOR=blue'); return { ...r, questions: pendingQuestions.length } })
       await run('live-todo-subagent', async () => { todos = []; subagents = []; const r = await prompt('First call goodbuddy_todo_write with two items: "Ask child" in_progress and "Report" pending. Then call goodbuddy_subagent with task "Reply exactly CHILD-LIVE-OK". Finally reply only with the child answer.'); assert.match(r.text, /CHILD-LIVE-OK/); assert(todos.length >= 1); return { ...r, todoUpdates: todos.length, subagentStates: subagents.map(s => s.state) } })
+      }
     }
   } finally {
     await stopHost()
