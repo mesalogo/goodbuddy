@@ -9229,18 +9229,36 @@ describe('registerIpcHandlers agent terminal state', () => {
         '00000000-0000-4000-8000-000000000764'
     })
 
-    await vi.waitFor(() =>
-      expect(
-        harness.assistantDatabase.updateTaskStatus
-      ).toHaveBeenCalledWith(
-        requestId,
-        submitted ? 'interrupted' : 'failed',
-        'prompt start response was lost'
+    if (submitted) {
+      await vi.waitFor(() =>
+        expect(
+          harness.assistantDatabase.updateTaskStatus
+        ).toHaveBeenCalledWith(
+          requestId,
+          'interrupted',
+          'prompt start response was lost'
+        )
       )
-    )
-    if (!submitted) expect(harness.webContents.send).not.toHaveBeenCalledWith(
-      ipcChannels.remoteProjectRecoveryProgress, expect.anything()
-    )
+      expect(harness.assistantDatabase.endRecoverableRemoteTask).not.toHaveBeenCalled()
+    } else {
+      // An unsubmitted turn will never be recovered, so its assistant
+      // message must end with the task instead of staying streaming.
+      await vi.waitFor(() =>
+        expect(
+          harness.assistantDatabase.endRecoverableRemoteTask
+        ).toHaveBeenCalledWith(
+          requestId,
+          'prompt start response was lost',
+          'failed'
+        )
+      )
+      expect(harness.assistantDatabase.updateTaskStatus).not.toHaveBeenCalledWith(
+        requestId, 'failed', expect.anything()
+      )
+      expect(harness.webContents.send).not.toHaveBeenCalledWith(
+        ipcChannels.remoteProjectRecoveryProgress, expect.anything()
+      )
+    }
     await harness.dispose()
   })
 
