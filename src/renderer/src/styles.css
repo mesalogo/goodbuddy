@@ -41,6 +41,7 @@ textarea:focus-visible {
   .feedback-dialog-backdrop,
   .document-parsing-diagnostic-backdrop,
   .mcp-editor-backdrop,
+  .model-test-dialog-backdrop,
   .knowledge-confirm-dialog-backdrop,
   .knowledge-citation-dialog,
   .knowledge-library-dialog-backdrop,

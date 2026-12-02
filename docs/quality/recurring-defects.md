@@ -105,6 +105,7 @@ DOM／展开状态断言。
 2026-09-27 复查发现自动发现仍依赖 `backdrop/modal` 后缀，漏掉知识引用的
 `.knowledge-citation-dialog`。补入共享规则并移除后缀限制；真实 App 的 Windows
 `WM_NCHITTEST` 回归验证修复后为 `HTCLIENT`，临时清除该规则的对照为 `HTCAPTION`。
+2026-12 模型连接测试对话框 `.model-test-dialog-backdrop` 新增后未登记到共享规则，被自动发现测试拦下，补入共享选择器即修复。
 
 ## 共享控件样式依赖页面祖先
 
