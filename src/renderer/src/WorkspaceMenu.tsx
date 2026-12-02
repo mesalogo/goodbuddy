@@ -11,6 +11,7 @@ import { displayErrorMessage } from './error-message'
 import type { AppNotificationInput } from './notifications'
 import { getProjectDisplayText } from './project-display'
 import { useListWindow } from './use-list-window'
+import { useMenuAim } from './use-menu-aim'
 import { PageTabs, SegmentedControl } from './WorkspacePrimitives'
 import { useWorkspaceConversations, useWorkspaceConversationTime, workspaceConversationRows, type WorkspaceFilter } from './workspace-menu-selectors'
 import './workspace-menu.css'
@@ -60,6 +61,7 @@ export function WorkspaceMenu({
   const conversationListRef = useRef<HTMLDivElement>(null)
   const categoriesRef = useRef<HTMLDivElement>(null)
   const archiveButtonRef = useRef<HTMLButtonElement>(null)
+  const activityRef = useRef<HTMLElement>(null)
   const [category, setCategory] = useState<ProjectCategory>('allProjects')
   if (category === 'remote' && !remoteProjectsEnabled) setCategory('allProjects')
   const [scope, setScope] = useState<string | null>(null)
@@ -134,6 +136,15 @@ export function WorkspaceMenu({
   const newProject = projectById.get(scope ?? activeProjectId)
   const scopeName = scope === null ? t('workspaceMenu.allProjects')
     : projectById.has(scope) ? getProjectDisplayText(projectById.get(scope)!, t).name : t('projectActivity.unassigned')
+  // Safe-triangle hover: heading diagonally for the conversation pane must not
+  // preview every project the pointer crosses on the way.
+  const projectAim = useMenuAim<string>({ targetRef: activityRef, onActivate: setScope })
+
+  function trackProjectPointer(event: React.PointerEvent, row: ProjectRow): void {
+    if (event.pointerType === 'touch') return
+    const onProject = row.kind === 'project' && Boolean((event.target as HTMLElement).closest('[role="menuitemradio"]'))
+    projectAim.track(event, onProject ? row.id : null)
+  }
 
   async function loadArchives(): Promise<void> {
     if (archivePending.current) return
@@ -273,6 +284,7 @@ export function WorkspaceMenu({
             aria-label={archivedView ? t('workspaceMenu.archived') : query.trim() ? t('workspaceMenu.search') : undefined}>
           <div className="workspace-menu__project-list" ref={projectListRef} role="menu" aria-label={t('projectSwitcher.selector.ariaLabel')}
             onScroll={projectWindow.onScroll} onFocus={projectWindow.onFocus} onBlur={projectWindow.onBlur}
+            onPointerLeave={projectAim.leave}
             onKeyDown={(event) => moveFocus(event, 'projects')}>
             {projectWindow.segments.map((segment) => {
               if (segment.kind === 'spacer') return <div key={segment.key} data-list-window-spacer aria-hidden="true" style={{ height: segment.height }} />
@@ -282,9 +294,9 @@ export function WorkspaceMenu({
                const previousCategory = !previous ? undefined : previous.kind === 'host' ? 'remote' : previous.project.kind === 'channel' ? 'channels' : previous.project.executionSpace.kind === 'ssh' ? 'remote' : 'local'
                return <div key={row.id} data-list-window-row={row.id} ref={projectWindow.rowRef(row.id)} role="presentation"
                 data-preview={row.kind === 'project' && scope === row.project.id ? 'true' : undefined}
-                onPointerOver={(event) => {
-                  if (row.kind === 'project' && event.pointerType !== 'touch' && (event.target as HTMLElement).closest('[role="menuitemradio"]')) setScope(row.project.id)
-                }} onFocus={(event) => {
+                onPointerOver={(event) => trackProjectPointer(event, row)}
+                onPointerMove={(event) => trackProjectPointer(event, row)}
+                onFocus={(event) => {
                   if (row.kind === 'project' && (event.target as HTMLElement).matches('[role="menuitemradio"]')) setScope(row.project.id)
                  }}>
                   {(archivedView || category === 'allProjects' || query.trim()) && rowCategory !== previousCategory &&
@@ -320,7 +332,7 @@ export function WorkspaceMenu({
             <Archive size={14} aria-hidden="true" />{t('workspaceMenu.archived')}
           </button></footer>
         </section>
-        <section className="workspace-menu__activity" aria-label={scopeName}>
+        <section className="workspace-menu__activity" aria-label={scopeName} ref={activityRef} onPointerEnter={projectAim.cancel}>
           <div className="workspace-menu__toolbar">
             <SegmentedControl ariaLabel={t('workspaceMenu.filter')} value={filter} onChange={setFilter}
               options={(['all', 'attention', 'running', 'completed'] as const).map((value) => ({ value, label: t(`workspaceMenu.filters.${value}`) }))} />
