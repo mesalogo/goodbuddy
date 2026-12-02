@@ -57,9 +57,140 @@ UI 留待实现设计确定，本次不新增通用插件框架或独立更新�
 [v2.1.4 源码](https://github.com/anomalyco/opencode/tree/v2.1.4)、
 [SDK 说明](https://github.com/anomalyco/opencode/blob/v2.1.4/packages/sdk/README.md)。
 
-Pi 是 Continue 的替代候选，交付方式尚未决定（[Pi PRD D-1](../providers/pi/prd.md#待决事项)）：
-精简运行资源约 14.6 MiB，与当前 Continue 资源接近，建议随主包携带；若改为市场交付，
-沿用本文流程。
+2026-12-03 用户确定：**Continue 保持内置不变，Pi 作为应用市场的第一个 Runtime**。
+实施方案见下文“首个市场 Runtime：Pi”。
+
+## 首个市场 Runtime：Pi
+
+### 为什么从 Pi 开始
+
+| 条件 | Pi 1.7.0 | 对比 Droid／OpenCode v2 |
+| --- | --- | --- |
+| 资源形态 | 纯 JS bundle＋WASM，单一跨平台包 | 按平台的原生二进制 |
+| 下载量 | 约 3.5 MiB（7z），安装后 17.13 MiB | Droid 约 283 MiB |
+| 许可 | 全部 MIT／Apache-2.0，可由 GoodBuddy 镜像分发 | Droid 需核实分发条件 |
+| 宿主 | 复用 Electron UtilityProcess，无需另带 Node | 需管理外部可执行文件 |
+| 已有证据 | SDK 宿主探针确定性 15 项、真实模型 7 项通过 | Droid 协议测试通过，未产品接入 |
+
+依赖许可：`pi-coding-agent`、`jiti`、`typebox`、`quickjs-wasi` 为 MIT，`photon-node` 为
+Apache-2.0。包内含 `photon_rs_bg.wasm`、`quickjs.wasm`，以及 `quickjs-wasi` 下若干 `.so`
+文件；实现前须确认这些 `.so` 是 WASM 模块而非原生库（macOS 主进程以
+`allowLoadingUnsignedLibraries:false` 启动 UtilityProcess，原生库会被拒绝）。
+
+Pi 以最小代价验证完整的“市场 → 下载 → 校验 → 安装 → 选择 → 运行 → 更新 → 卸载”链路，
+格式从一开始保留按平台目标的字段，之后 Droid、OpenCode v2 复用同一套安装层。
+
+### 可复用的现有机制（2026-12-03 源码核对）
+
+仓库没有通用下载器，但远程 Agent 包管理已有几乎完整的安装流水线：
+
+| 现有机制 | 位置 | 复用方式 |
+| --- | --- | --- |
+| 签名目录、镜像／GitHub 双下载源 | `src/main/remote-agent/agent-package-manager.ts`（目录加载、Ed25519 验签、`updateSource`） | 抽出通用部分，新增 `runtime` 目录类型；沿用 `resources/agent-release-keys.json` 与吊销列表 |
+| 下载、限长、sha256、`.partial` | 同上 `#downloadArchive`；`model-download-transport.ts` 的 HTTPS 与重定向白名单 | 直接复用 |
+| 暂存 → 原子发布 → 回滚 → 清理旧版本 → 租约 | `#installArchive`、`#publishInstalled`、`#removeOtherVersions`、lease 计数、启动时清理中断产物 | 泛化后复用 |
+| 离线导入／导出 | 同上 import/export | 复用，供内网部署 |
+| 进度与状态 UI | `AgentPackageInventoryPanel.tsx`、`agent-package-contracts.ts`（`not-downloaded/verified/invalid`、`updateAvailable`、四阶段进度） | 作为市场条目的模板 |
+| 安装状态持久化 | `runtime-extension-store.ts`（`store.json`＋变更日志） | 参照其崩溃安全写法 |
+| UtilityProcess 宿主 | `deepseek-harness-utility-launcher.ts`、`forkDeepSeekHarness`（`index.ts`） | 已接受任意绝对入口路径，下载目录可直接使用 |
+| 可用性展示 | `runtime-discovery.ts` `detectRuntimeBinary`、`getStatus()` → 设置页 | 新增“未安装”状态与安装入口 |
+
+需要新做的部分：
+
+- 现有下载器都用 `globalThis.fetch`，不走系统代理。市场下载改用 Electron `net.fetch`，
+  否则企业代理环境下无法安装；这一项同时修正现有缺口，需单独回归 Agent 包下载。
+- 没有断点续传。Pi 只有几 MiB，首版不做；Droid 等大包上市场前补齐。
+- 应用中心当前只有内置应用开关，没有安装、版本概念，需要新增 Runtime 分类。
+- 设计里的 `stale-runtime-cache-cleanup.ts` 当前未在生产中调用，市场版本清理不依赖它。
+
+### 资源包与目录
+
+- 构建：新增 `build/marketplace-runtime-package.cjs`，从 npm 下载固定版本并按
+  `package-lock` 校验 sha512，裁剪为探针验证过的文件集合，生成 `manifest.json`
+  （逐文件 sha256、包 ID、版本、适配的宿主协议版本、平台 `universal`），用发布私钥签名，
+  打包为 `.gbruntime` 压缩档。发布到 OSS 镜像与 GitHub Release，与 Agent 包同一流程。
+- 目录：签名的 `runtime-catalog.json` 列出每个 Runtime 的已验证版本、下载地址、大小、
+  sha256、最低 GoodBuddy 版本与宿主协议版本。目录只列 GoodBuddy 已测过的精确组合，
+  不跟随 npm latest。
+- 本地布局：`<userData>/runtimes/<id>/<version>/`（只读资源）；Pi 的 `agent/`、`sessions/`
+  放在 `<userData>/runtimes/pi/` 下、版本目录之外（与 Pi 技术设计一致），卸载资源时保留。
+  便携版 userData 位于 exe 旁，路径随之移动。
+- 适配代码在主包：Pi 的 UtilityProcess 宿主、协议和 `PiRuntime` 随 GoodBuddy 构建；市场
+  只下发 Pi 本身。宿主协议版本不匹配时，条目显示“需要更新 GoodBuddy”或“需要更新 Runtime”。
+
+### 用户流程
+
+1. 应用中心新增“Runtime”分类，Pi 卡片显示版本、下载量、安装占用、能力声明（无 Todo、
+   子代理、结构化问答）和仅限本地执行。
+2. 安装：下载 → 验签与逐文件校验 → 原子发布 → 启动自检（加载 bundle、创建内存会话、
+   列出工具，不调用模型）。自检通过才标为“已安装”。
+3. 离线导入：选择 `.gbruntime` 文件，走同一套验签和自检。未签名文件拒绝。
+4. 选择：Runtime 选择器始终列出 Pi；未安装时显示“未安装”，点选后引导到市场，不报错也
+   不回退。已保存为 Pi 的项目、会话、定时任务在卸载后保留选择，执行前提示安装。
+5. 更新：目录出现新验证版本时提示，用户确认后下载新版本；运行中的会话继续使用旧版本
+   （租约），全部释放后清理旧目录。不自动更新。
+6. 卸载：有运行中的 Pi 请求时阻止；删除版本目录，保留会话文件和聊天历史。
+
+### 产品接入改动
+
+在 [Pi 技术设计](../providers/pi/technical-design.md#9-注册改动清单) 的注册清单之外，增加：
+
+| 范围 | 改动 |
+| --- | --- |
+| 合同 | `src/shared/marketplace-runtime-contracts.ts`：目录、清单、安装状态（`not-installed/downloading/verifying/installed/update-available/incompatible/broken`）、进度 |
+| Main | `src/main/marketplace/runtime-install-manager.ts`：由 Agent 包管理抽出的通用下载、验签、发布、租约、导入；`net.fetch` 下载 |
+| 解析 | `bundled-runtimes.ts` 增加“已安装 Runtime 注册表”查询，Pi 只从注册表取入口 |
+| IPC／preload | `marketplace-runtime:{catalog,install,import,uninstall,progress}` |
+| Renderer | `ApplicationCenter.tsx` 新增 Runtime 分类；选择器“未安装”状态与入口 |
+| 发布 | 构建、签名、上传 `.gbruntime` 与目录；Agent 包流程复用同一私钥 |
+
+### 分阶段交付
+
+| 阶段 | 内容 | 验收 |
+| --- | --- | --- |
+| M1 安装层 | 通用安装管理、目录与签名、`net.fetch` 下载、离线导入、Pi 资源包构建 | 下载、断网导入、损坏包、签名错误、中断恢复、更新与卸载的单元与集成测试 |
+| M2 Pi Runtime | provider 注册、能力分配上限改为 5、UtilityProcess 宿主、事件映射、模型桥、Skills、MCP 经网关 | 确定性模型集成测试；三种模型协议；取消回收进程树；重启恢复 |
+| M3 市场 UI | 应用中心 Runtime 分类、进度、选择器未安装状态 | 真实 UI 从安装到对话、卸载后选择保留 |
+| M4 验收 | Windows/macOS/Linux 本地路径、代理环境下载、主包增量与安装占用测量 | 结果写入 Pi 验证进度与能力矩阵 |
+
+### 待定
+
+- MCP 暴露方式：GoodBuddy 网关工具按 `direct` 注册（与探针一致）还是采用 Pi 默认的
+  codemode。建议 `direct`，与其他 Runtime 的工具可见性一致。
+- 压缩参数：Pi 默认保留最近 20000 tokens，需与 GoodBuddy 压缩策略对齐（Pi PRD D-3）。
+- 首版目录是否只放 Pi；Droid 需先确认分发授权，OpenCode v2 需先完成兼容验证。
+
+## Continue、Codex、Claude Code 与内置 Pi 评估（2026-12-02，已被 12-03 决定取代）
+
+保留作为历史评估。2026-12-03 用户确定 Continue 不替换、Pi 进入市场，本节“内置位切换”
+相关要求暂不执行；Codex、Claude Code 的市场评估仍可作为后续参考。
+
+2026-12-02 用户提出：Continue、Codex、Claude Code 作为市场 Runtime 由用户自行接入；
+内置 Runtime 中以 Pi 替换 Continue。以下为评估，尚未确认或实现。说明：当前全局默认
+Runtime 是 OpenCode（`defaultRuntimeSettings.provider`），本方案改变的是“随主包内置的
+Runtime 组合”，不改变默认选择。
+
+| Runtime | 版本／许可（npm，2026-12-02） | 市场交付评估 |
+| --- | --- | --- |
+| Continue | `@continuedev/cli@1.5.47`；当前随包 12.70 MiB | 适配层绑定精确版本并补丁打包代码，可原样作为市场包。已有本地与远程 Host 路径，迁出成本最高 |
+| Codex | `@openai/codex@0.173.0`，Apache-2.0 | 许可允许再分发；按平台的原生二进制适合市场下载。宿主协议、模型连接方式及子代理、问答、后台能力本轮未验证 |
+| Claude Code | `@anthropic-ai/claude-agent-sdk@0.3.334`，许可见其 README（非开源许可） | 市场只做“识别已有安装／用户导入”，未获授权前不托管下载。只用 API Key 或企业网关，不提供 claude.ai 登录。2026-10 真实模型测试阻塞在网络连接，协议需 Anthropic Messages |
+| Pi（内置） | `@earendil-works/pi-coding-agent@1.7.0`，MIT | 见 [Pi 验证进度](../providers/pi/progress.md)；原生工具面与取消、恢复、compact 已在探针中通过 |
+
+替换后用户可见的能力变化：GoodBuddy 当前为 Continue 适配了结构化问答和 Checklist 顶部
+清单，Pi 原生没有这两项，按既定原则不补扩展。需要这两项的用户继续使用 OpenCode，或从
+市场安装 Continue。
+
+内置位切换前必须处理：
+
+1. 已存的 `provider: 'continue'` 选择（全局、项目、会话、定时任务、队列）在未安装时显示
+   “需从市场安装”，不静默改写为 Pi。
+2. Agent 包合同（`agent-package-contracts.ts`）、远程托管 Runtime 枚举与
+   `remote-runtime-lock.json`、Continue presets、内置 MCP 的 Runtime 分配都包含 `continue`，
+   需要支持“已声明但未安装”的状态。
+3. 远程 Host 目前通过控制面安装 Continue；Pi 首版只支持本地，切换后远程用户需改用
+   OpenCode 或市场 Continue。
+4. 统一以同条件构建测量主包增量；Pi 1.7.0 资源比 Continue 多约 4.4 MiB（未压缩）。
 
 Droid 沿用[现有设计和验证记录](../providers/factory-droid/README.md)，已测组合为
 Droid `0.245.1` 与 SDK `0.10.0`。市场分发前核实官方资源来源及分发条件。

@@ -1,7 +1,8 @@
-// Run: node scripts/validate-pi.mjs [--live --max-calls=8]
+// Run: node scripts/validate-pi.mjs [--native] [--live --max-calls=8]
 // Validates the Pi coding-agent SDK bundle inside an Electron UtilityProcess.
+// --native loads only Pi's own tools plus the official MCP extension (no probe Ask/Todo/Subagent tools).
 // GB_PI_CANDIDATE may point to an existing trimmed candidate root (containing node_modules);
-// otherwise @earendil-works/pi-coding-agent@1.5.2 is installed into the task directory.
+// otherwise @earendil-works/pi-coding-agent@<GB_PI_VERSION|1.7.0> is installed into the task directory.
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs/promises'
@@ -11,7 +12,8 @@ import console from 'node:console'
 import { setTimeout, clearTimeout } from 'node:timers'
 import electron from 'electron'
 
-const version = '1.5.2'
+const version = process.env.GB_PI_VERSION ?? '1.7.0'
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid GB_PI_VERSION')
 async function install(directory) {
   const target = path.join(directory, 'install')
   await fs.mkdir(target)
@@ -24,8 +26,10 @@ async function install(directory) {
 async function copyCandidate(source, target) {
   const pi = path.join('node_modules', '@earendil-works', 'pi-coding-agent')
   const keep = [path.join(pi, 'package.json'), path.join(pi, 'dist', 'bundle'), path.join(pi, 'dist', 'core', 'export-html'), path.join(pi, 'dist', 'modes', 'interactive'),
-    path.join('node_modules', 'jiti'), path.join('node_modules', '@silvia-odwyer', 'photon-node')]
-  for (const entry of keep) await fs.cp(path.join(source, entry), path.join(target, entry), { recursive: true, filter: file => !/\.(map|d\.[cm]?ts)$/.test(file) })
+    path.join('node_modules', 'jiti'), path.join('node_modules', '@silvia-odwyer', 'photon-node'),
+    // 1.6+ bundles leave these packages external.
+    path.join('node_modules', 'typebox'), path.join('node_modules', 'quickjs-wasi')]
+  for (const entry of keep) if (await fs.stat(path.join(source, entry)).catch(() => null)) await fs.cp(path.join(source, entry), path.join(target, entry), { recursive: true, filter: file => !/\.(map|d\.[cm]?ts)$/.test(file) })
 }
 async function size(directory) {
   let bytes = 0
@@ -54,7 +58,7 @@ async function main() {
     }
     const maxCalls = process.argv.find(arg => arg.startsWith('--max-calls='))?.split('=')[1] ?? '0'
     if (!/^\d+$/.test(maxCalls) || Number(maxCalls) > 16) throw new Error('Invalid call budget')
-    const env = { ...process.env, GB_PI_DIRECTORY: directory, GB_PI_LIVE: String(process.argv.includes('--live')), GB_PI_MAX_CALLS: maxCalls, GB_PI_BUNDLE: path.join(candidate, 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'index.js'), TEMP: directory, TMP: directory }
+    const env = { ...process.env, GB_PI_DIRECTORY: directory, GB_PI_LIVE: String(process.argv.includes('--live')), GB_PI_NATIVE: String(process.argv.includes('--native')), GB_PI_MAX_CALLS: maxCalls, GB_PI_BUNDLE: path.join(candidate, 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'index.js'), TEMP: directory, TMP: directory }
     delete env.ELECTRON_RUN_AS_NODE
     child = spawn(electron, [path.join(directory, 'main.cjs')], { cwd: directory, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let buffer = ''

@@ -70,7 +70,7 @@ Pi 达到以下条件后，才评估将 Continue 从默认可选项中移除：
 
 | 编号 | 问题 | 选项与建议 |
 | --- | --- | --- |
-| D-1 | 交付方式 | A. 随主包携带（精简 bundle 约 14.6 MiB，替换 Continue 后基本持平）；B. 与 OpenCode v2、Droid 一样通过应用市场。建议 A：作为 Continue 的直接替代，不应让用户先下载 |
+| D-1 | 交付方式 | **已决定（2026-12-03）**：Pi 作为应用市场第一个 Runtime，不随主包携带；适配代码在主包，Pi 资源按需下载或离线导入。方案见[首个市场 Runtime：Pi](../../design/marketplace-delivery.md#首个市场-runtimepi) |
 | D-2 | 是否加载项目 `AGENTS.md` 等上下文文件 | 需与其他 Runtime 对齐；验证中关闭以避免仓库指令进入探针 |
-| D-3 | 自动压缩 | 跟随 GoodBuddy 现有压缩策略，或启用 Pi 自动压缩；需确定用量归属 |
-| D-4 | Continue 退场 | 并存一段时间后决定；收购影响以官方版本变化为依据 |
+| D-3 | 自动压缩 | 跟随 GoodBuddy 现有压缩策略，或启用 Pi 自动压缩；需确定用量归属。上游默认保留最近 20000 tokens，短会话手动 compact 会返回无可压缩 |
+| D-4 | Continue 退场 | **已决定（2026-12-03）**：Continue 保持内置不变，Pi 与其并存 |
