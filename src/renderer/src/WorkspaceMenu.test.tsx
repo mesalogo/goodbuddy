@@ -54,6 +54,31 @@ describe('production workspace menu', () => {
     expect(actions.onSelect).not.toHaveBeenCalled()
   })
 
+  it('keeps the previewed conversations while the pointer aims diagonally at them', async () => {
+    await i18n.changeLanguage('en-US')
+    const third = { ...local, id: 'third', name: 'Third workspace', rootPath: 'C:/third' }
+    setup({ projects: [local, other, third], conversations: [conversation('Local chat'), conversation('Other chat', other.id), conversation('Third chat', third.id)] })
+    fireEvent.click(screen.getByRole('button', { name: 'Current project' }))
+    vi.spyOn(document.querySelector<HTMLElement>('.workspace-menu__activity')!, 'getBoundingClientRect').mockReturnValue(
+      { left: 300, right: 680, top: 0, bottom: 500, width: 380, height: 500, x: 300, y: 0, toJSON: () => ({}) } as DOMRect)
+    const otherItem = screen.getByRole('menuitemradio', { name: /Other workspace/ })
+    const thirdItem = screen.getByRole('menuitemradio', { name: /Third workspace/ })
+    fireEvent.pointerMove(otherItem, { pointerType: 'mouse', clientX: 40, clientY: 100 })
+    expect(screen.getByRole('region', { name: other.name })).toBeVisible()
+
+    // Crossing Third workspace on the way to the conversation pane keeps Other's conversations.
+    fireEvent.pointerMove(thirdItem, { pointerType: 'mouse', clientX: 120, clientY: 140 })
+    expect(screen.getByRole('region', { name: other.name })).toBeVisible()
+    fireEvent.pointerEnter(document.querySelector('.workspace-menu__activity')!)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(screen.getByRole('region', { name: other.name })).toBeVisible()
+
+    // Resting over a project inside the triangle previews it after the delay.
+    fireEvent.pointerMove(thirdItem, { pointerType: 'mouse', clientX: 130, clientY: 150 })
+    expect(screen.getByRole('region', { name: other.name })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('region', { name: third.name })).toBeVisible())
+  })
+
   it('enters the previewed project explicitly and uses the current project in all-project scope', async () => {
     await i18n.changeLanguage('en-US')
     const { actions } = setup()

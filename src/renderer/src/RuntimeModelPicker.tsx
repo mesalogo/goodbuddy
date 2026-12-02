@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RuntimeSettings } from '../../shared/contracts'
 import {
@@ -22,6 +22,7 @@ import {
   runtimeProviderLabel,
   sourceLabel
 } from './runtime-selection'
+import { useMenuAim } from './use-menu-aim'
 
 type RuntimeModelPickerProps = {
   runtimeSettings: RuntimeSettings
@@ -34,25 +35,6 @@ type RuntimeModelPickerProps = {
 }
 
 const VIEWPORT_MARGIN = 8
-/** How long a pointer may rest inside the aim triangle before the hovered mode wins. */
-const AIM_DELAY_MS = 300
-/** Extra room above and below the model column so near-miss diagonals still count. */
-const AIM_TOLERANCE_PX = 16
-/** Pointer samples kept to estimate the movement direction. */
-const AIM_TRAIL_LENGTH = 3
-
-type Point = { x: number; y: number }
-
-function pointInTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
-  const side = (u: Point, v: Point, w: Point): number =>
-    (u.x - w.x) * (v.y - w.y) - (v.x - w.x) * (u.y - w.y)
-  const d1 = side(p, a, b)
-  const d2 = side(p, b, c)
-  const d3 = side(p, c, a)
-  const hasNegative = d1 < 0 || d2 < 0 || d3 < 0
-  const hasPositive = d1 > 0 || d2 > 0 || d3 > 0
-  return !(hasNegative && hasPositive)
-}
 
 /** The nearest ancestor that clips overflow, whose edges the menu must stay within. */
 function clippingBounds(element: HTMLElement): { left: number; right: number } {
@@ -146,63 +128,20 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
     // Safe-triangle hover: while the pointer heads diagonally toward the model
     // column, crossing other modes must not swap the model list under it.
     const modelColumnRef = useRef<HTMLDivElement | null>(null)
-    const pointerTrail = useRef<Point[]>([])
-    const hoveredProvider = useRef<AgentRuntimeProvider | null>(null)
-    const aimTimer = useRef<number | undefined>(undefined)
-    const clearAimTimer = useCallback((): void => {
-      if (aimTimer.current !== undefined) {
-        window.clearTimeout(aimTimer.current)
-        aimTimer.current = undefined
-      }
-    }, [])
-    useEffect(() => clearAimTimer, [clearAimTimer])
-
-    const aimingAtModels = (): boolean => {
-      const column = modelColumnRef.current
-      const trail = pointerTrail.current
-      if (!column) return false
-      const origin = trail[0]
-      const point = trail.at(-1)
-      // Only rightward movement can be heading for the model column.
-      if (!origin || !point || point.x <= origin.x) return false
-      const rect = column.getBoundingClientRect()
-      return pointInTriangle(
-        point,
-        origin,
-        { x: rect.left, y: rect.top - AIM_TOLERANCE_PX },
-        { x: rect.left, y: rect.bottom + AIM_TOLERANCE_PX }
-      )
-    }
+    const providerAim = useMenuAim<AgentRuntimeProvider>({
+      targetRef: modelColumnRef,
+      onActivate: setFocusedProvider
+    })
 
     const trackProviderPointer = (event: React.PointerEvent<HTMLDivElement>): void => {
       const target = (event.target as HTMLElement).closest<HTMLElement>('[data-provider]')
-      const provider = target?.dataset.provider as AgentRuntimeProvider | undefined
-      hoveredProvider.current = provider ?? null
+      const provider = (target?.dataset.provider as AgentRuntimeProvider | undefined) ?? null
       if (event.pointerType !== 'mouse') {
-        clearAimTimer()
+        providerAim.cancel()
         if (provider) setFocusedProvider(provider)
         return
       }
-      const trail = pointerTrail.current
-      trail.push({ x: event.clientX, y: event.clientY })
-      if (trail.length > AIM_TRAIL_LENGTH) trail.shift()
-      if (!provider) return
-      if (aimingAtModels()) {
-        // Restart on every move: the hovered mode applies once the pointer rests.
-        clearAimTimer()
-        aimTimer.current = window.setTimeout(() => {
-          aimTimer.current = undefined
-          if (hoveredProvider.current) setFocusedProvider(hoveredProvider.current)
-        }, AIM_DELAY_MS)
-        return
-      }
-      clearAimTimer()
-      setFocusedProvider(provider)
-    }
-
-    const leaveProviderColumn = (): void => {
-      hoveredProvider.current = null
-      pointerTrail.current = []
+      providerAim.track(event, provider)
     }
     // What this conversation gets for the focused mode if it does not pick a model itself.
     const inheritedForFocused = resolveRuntimeChoice(
@@ -345,7 +284,7 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
           aria-label={t('runtimeSelection.providerListLabel')}
           className="runtime-picker__column"
           data-runtime-column="provider"
-          onPointerLeave={leaveProviderColumn}
+          onPointerLeave={providerAim.leave}
           onPointerMove={trackProviderPointer}
           role="group"
         >
@@ -370,7 +309,7 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
           aria-label={t('runtimeSelection.modelListLabel')}
           className="runtime-picker__column runtime-picker__column--models"
           data-runtime-column="model"
-          onPointerEnter={clearAimTimer}
+          onPointerEnter={providerAim.cancel}
           ref={modelColumnRef}
           role="group"
           style={{ '--runtime-model-rows': modelRows } as React.CSSProperties}
