@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   app: { getName: () => 'Canvas integration', getVersion: () => '0.0.0' },
   BrowserWindow: class {},
   Notification: class { static isSupported() { return false } },
-  nativeImage: {}, clipboard: {}, dialog: {}, shell: {}, webUtils: {},
+  nativeImage: {}, clipboard: {}, dialog: {}, shell: {}, webUtils: {}, net: { fetch: vi.fn() },
   ipcMain: {
     handle: (channel: string, handler: (...args: unknown[]) => unknown) => bridge.handlers.set(channel, handler),
     removeHandler: (channel: string) => bridge.handlers.delete(channel)
