@@ -1,7 +1,7 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout } from 'node:timers/promises'
 import { DeviceSharingService } from '../../src/main/device-sharing-service'
 import { registerDeviceSharingIpc } from '../../src/main/device-sharing-ipc'
@@ -13,8 +13,9 @@ app.setPath('userData', join(directory, 'profile'))
 app.commandLine.appendSwitch('force-device-scale-factor', '1')
 void app.whenReady().then(async () => {
   const file = join(directory, 'sharing-settings.json')
+  // Reversible test cipher: the device gateway key must be stored as an encrypted profile key.
   const modelSettings = new RuntimeSettingsStore(join(directory, 'models.json'), {
-    isAvailable: () => false, encrypt: () => { throw new Error('No credential writes in this fixture') }, decrypt: () => { throw new Error('No stored credentials') }
+    isAvailable: () => true, encrypt: value => Buffer.from(value).reverse(), decrypt: value => Buffer.from(value).reverse().toString('utf8')
   }, {})
   const service = new DeviceSharingService(file, 'electron-smoke', 10000, modelSettings)
   await service.saveSettings({ name: 'Sharing smoke device', serverUrl: process.env.GB_SHARING_URL! })
@@ -80,32 +81,35 @@ void app.whenReady().then(async () => {
     assert.deepEqual(await new DeviceSharingService(file, 'restart').getSettings(), await service.getSettings())
     const keys = await publishSharingModels(directory, process.env.GB_SHARING_URL!, (await service.getSettings()).deviceId)
     const before = await modelSettings.getPublicSettings()
-    await click('Get model configurations')
-    await wait(`document.querySelector('[aria-labelledby="sharing-models"]').querySelectorAll('article').length === 2`)
-    for (let index = 0; index < 2; index++) {
-      await js(`document.querySelector('[aria-labelledby="sharing-models"]').querySelectorAll('article')[${index}].querySelector('button').click()`)
-      await wait(`document.documentElement.dataset.notification === 'Model imported. Enter an API key and test the connection in model settings.' && document.querySelector('[aria-labelledby="sharing-models"]').getAttribute('aria-busy') === 'false'`)
-    }
-    await click('Import model')
-    await wait(`document.documentElement.dataset.notification === 'This model is already imported. Local settings were preserved.'`)
+    // The device connects out: "Check now" in the real UI runs the same check as the background timer.
+    await click('Check now')
+    await wait(`(() => { const section = document.querySelector('[aria-labelledby="sharing-models"]'); return section.querySelectorAll('article').length === 2 && [...section.querySelectorAll('article')].every(e => e.textContent.includes('Applied')) && [...section.querySelectorAll('button')].map(e => e.textContent).join() === 'Check now' })()`, 1200)
+    const status = await service.getDistributionStatus()
+    assert.deepEqual(status?.items.map(item => [item.routeType, item.status]).sort(), [['custom', 'applied'], ['gateway', 'applied']], JSON.stringify(status))
     const after = await modelSettings.getPublicSettings()
     assert.equal(after.defaultModelProfileId, before.defaultModelProfileId)
     assert.equal(after.modelProfiles.length, before.modelProfiles.length + 2)
-    const imported = after.modelProfiles.filter(item => !before.modelProfiles.some(old => old.id === item.id))
+    await service.syncDistribution()
+    assert.equal((await modelSettings.getPublicSettings()).modelProfiles.length, after.modelProfiles.length)
+    const resolved = await modelSettings.getResolvedSettings()
+    const imported = resolved.modelProfiles.filter(item => !before.modelProfiles.some(old => old.id === item.id))
+    const gatewayProfile = imported.find(profile => profile.name.startsWith('Gateway import'))!
+    assert.ok(gatewayProfile.apiKey, 'device gateway key stored in the managed profile')
+    assert.equal((await readFile(join(directory, 'models.json'), 'utf8')).includes(gatewayProfile.apiKey!), false)
     let calls = 0
     for (const profile of imported) {
-      const key = [...keys].find(([name]) => profile.name.startsWith(name))?.[1]
+      const key = profile === gatewayProfile ? (keys.size ? profile.apiKey : undefined) : keys.get('Custom import')
       if (!key) continue
       calls++
       const response = await fetch(`${profile.baseUrl.replace(/\/$/, '')}/chat/completions`, { method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({ model: profile.modelName, messages: [{ role: 'user', content: 'Reply with OK only.' }], max_tokens: 16, stream: false }),
         signal: AbortSignal.timeout(60000) })
-      assert.equal(response.ok, true, `Imported model HTTP ${response.status}`)
+      assert.equal(response.ok, true, `Distributed model HTTP ${response.status}`)
       const result = await response.json() as { choices?: { message?: { content?: string } }[] }
       assert.ok(result.choices?.[0]?.message?.content)
     }
-    console.log(`SHARING_MODEL_IMPORT_OK: real UI -> preload -> Main -> authenticated Server -> persistent model settings; duplicate preserved; real text calls=${calls}`)
+    console.log(`SHARING_MODEL_DISTRIBUTION_OK: heartbeat -> model-configs -> device gateway key -> managed profiles -> receipt -> pushed read-only UI; unchanged revision is a no-op; real text calls=${calls}`)
     const account = await prepareAccountRegistration(process.env.GB_SHARING_URL!)
     await click('Register this device')
     await wait(`document.documentElement.dataset.notification.includes('Sharing HTTP 403')`)
@@ -125,21 +129,36 @@ void app.whenReady().then(async () => {
     console.log('SHARING_ACCOUNT_REGISTRATION_OK: anonymous policy denial -> invalid password -> account binding -> password cleared -> persisted device proof and owner')
     if (process.env.GOODBUDDY_SHARING_MODEL_ENV) {
       win.setContentSize(1100, 850)
-      await click('数字分身')
-      await click('创建共享分身')
-      await field('分身名称', 'Hosted GB persona')
-      await field('角色与回答规则', 'You are a clearly labeled AI assistant. Reply with OK only.', 'textarea')
+      await click('Digital personas')
+      await click('Create shared persona')
+      await field('Persona name', 'Hosted GB persona')
+      await field('Role and answering rules', 'You are a clearly labeled AI assistant. Answer only from the provided material, in one short sentence.', 'textarea')
       const models = (await service.getPersonas()).models
       assert.ok(models.length)
-      await field('服务器执行模型', models[0]!.id, 'select')
-      await field('发布状态', 'published', 'select')
-      await click('保存分身配置')
-      await wait(`document.documentElement.dataset.notification === '分身配置已保存到服务器'`)
-      await click('与分身对话')
-      await field('向分身提问', 'Reply with OK only.', 'textarea')
-      await click('发送问题')
-      await wait(`document.querySelector('[aria-label="分身对话"]').textContent.includes('AI 回答')`, 2400)
-      const personas = (await new DeviceSharingService(file, 'restart').getPersonas()).personas
+      await field('Server model', models[0]!.id, 'select')
+      await field('Publishing status', 'published', 'select')
+      // Test Host stand-in for the system file dialog; the upload itself is real.
+      const knowledgeFile = join(directory, 'partner-support.md')
+      await writeFile(knowledgeFile, '# Partner support\n\nThe partner support code is ORCHID-58.\n')
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [knowledgeFile] })) as typeof dialog.showOpenDialog
+      await click('Add local files')
+      await wait(`document.body.textContent.includes('partner-support.md')`)
+      await click('Review and save')
+      await wait(`document.body.textContent.includes('Local files to upload') && document.body.textContent.includes('partner-support.md · Persona answers only')`)
+      assert.equal((await service.getPersonas()).sources.some(item => item.name === 'partner-support'), false, 'nothing is uploaded before confirmation')
+      await click('Confirm and save')
+      await wait(`document.documentElement.dataset.notification === 'Persona configuration saved to the server'`, 600)
+      await click('Chat with persona')
+      await field('Ask the persona', 'What is the partner support code?', 'textarea')
+      await click('Send question')
+      await wait(`document.querySelector('[aria-label="Persona chat"]').textContent.includes('AI answer')`, 2400)
+      assert.match(await js(`document.querySelector('[aria-label="Persona chat"] .device-sharing__answer').textContent`), /ORCHID-58/)
+      assert.match(await js(`document.querySelector('[aria-label="Persona chat"]').textContent`), /partner-support\.md/)
+      const catalog = await new DeviceSharingService(file, 'restart').getPersonas()
+      const uploaded = catalog.sources.find(item => item.name === 'partner-support')
+      assert.equal(uploaded?.owned, true)
+      assert.deepEqual(catalog.personas[0]!.sourceAccess, { [uploaded!.id]: 'answer' })
+      const personas = catalog.personas
       assert.equal(personas.length, 1)
       assert.equal(personas[0]!.origin, 'device')
       assert.equal(personas[0]!.execution, 'server')
@@ -150,11 +169,11 @@ void app.whenReady().then(async () => {
         await wait('window.innerWidth === 480')
         assert.equal(await js('document.documentElement.scrollWidth <= window.innerWidth'), true, 'persona narrow overflow')
       }
-      await click('撤回共享'); await click('确认撤回分身')
-      await wait(`document.documentElement.dataset.notification === '分身已撤回'`)
+      await click('Withdraw sharing'); await click('Confirm withdrawal')
+      await wait(`document.documentElement.dataset.notification === 'Persona withdrawn'`)
       assert.equal((await service.getPersonas()).personas[0]!.status, 'revoked')
       await assert.rejects(service.chatPersona({ id: personas[0]!.id, message: 'Hello', requestId: crypto.randomUUID() }), /409/)
-      console.log('SHARING_PERSONAS_OK: real UI -> preload -> Main -> server-hosted publication -> real model answer -> restarted client reads provenance -> withdrawal rejects chat; light/dark 480px; real text calls=1')
+      console.log('SHARING_PERSONAS_OK: real UI -> local file picked -> preview -> Main multipart upload -> answer-only source -> server-hosted publication -> real model answer from uploaded file -> restarted client reads provenance -> withdrawal rejects chat; light/dark 480px; real text calls=1')
     }
     assert.equal(errors.length, 0, errors.join('\n'))
     console.log('SHARING_ELECTRON_OK: application center -> register -> knowledge/server metadata (search=true, read=false, download=true) -> revoke -> refresh; persisted identity; light/dark 480px; real ShareServer')

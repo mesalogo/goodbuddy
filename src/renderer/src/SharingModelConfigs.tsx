@@ -1,39 +1,32 @@
-import { useRef, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SharingModelCatalog } from '../../shared/device-sharing-contracts'
-import type { AppNotificationInput } from './notifications'
+import { EmptyState } from './WorkspacePrimitives'
+import { createSharingDistributionStore } from './sharing-distribution-store'
 
-export function SharingModelConfigs({ serverUrl, disabled, notify }: {
-  serverUrl: string; disabled: boolean; notify: (input: AppNotificationInput) => void
-}): React.JSX.Element {
+/** Read-only status of model configurations distributed by ShareServer and applied by Main. */
+export function SharingModelConfigs(): React.JSX.Element {
   const { t } = useTranslation('app')
-  const [catalog, setCatalog] = useState<SharingModelCatalog>()
-  const [busy, setBusy] = useState(false)
-  const pending = useRef(false)
-  const run = async (action: () => Promise<void>): Promise<void> => {
-    if (pending.current) return
-    pending.current = true; setBusy(true)
-    try { await action() }
-    catch (error) { notify({ tone: 'error', message: String(error), dedupeKey: 'sharing-models' }) }
-    finally { pending.current = false; setBusy(false) }
-  }
-  return <section className="device-sharing__section" aria-labelledby="sharing-models" aria-busy={busy}>
-    <h2 id="sharing-models">{t('sharing.models.title')}</h2>
+  const [store] = useState(() => createSharingDistributionStore(window.goodbuddy.sharing))
+  const { status, loaded, error, checking, checkError } = useSyncExternalStore(store.subscribe, store.getState)
+  useEffect(() => store.start(), [store])
+  const items = status?.items ?? []
+  return <section className="device-sharing__section" aria-labelledby="sharing-models" aria-busy={!loaded}>
+    <div className="device-sharing__section-heading">
+      <h2 id="sharing-models">{t('sharing.models.title')}</h2>
+      <button type="button" className="secondary-button" disabled={checking} onClick={() => void store.checkNow()}>{checking ? t('sharing.models.checking') : t('sharing.models.checkNow')}</button>
+    </div>
     <p>{t('sharing.models.help')}</p>
-    <button className="secondary-button" disabled={disabled || busy} onClick={() => void run(async () => {
-      setCatalog(undefined)
-      setCatalog(await window.goodbuddy.sharing.getModelConfigs())
-    })}>{t('sharing.models.fetch')}</button>
-    {busy && <p role="status">{t('sharing.working')}</p>}
-    {catalog?.items.length === 0 && <p>{t('sharing.models.empty')}</p>}
-    {catalog?.items.map(item => <article key={item.id}>
+    {checkError && <p role="alert">{t('sharing.models.checkFailed', { message: checkError })}</p>}
+    {error && <p role="alert">{t('sharing.models.loadFailed', { message: error })}</p>}
+    {loaded && !error && !status && <EmptyState title={t('sharing.models.waitingTitle')} description={t('sharing.models.waiting')} />}
+    {status && <p>{t('sharing.models.lastSync', { time: new Date(status.checkedAt).toLocaleString() })}</p>}
+    {status?.message && <p role="status">{t('sharing.models.syncFailed', { message: status.message })}</p>}
+    {status && items.length === 0 && <EmptyState title={t('sharing.models.emptyTitle')} description={t('sharing.models.empty')} />}
+    {items.map(item => <article key={item.id}>
       <h3>{item.name} · {item.model}</h3>
-      <p>{t(`sharing.models.${item.routeType}`)} · {item.version}</p>
-      <p>{item.baseURL}</p>
-      <button className="secondary-button" disabled={disabled || busy} onClick={() => void run(async () => {
-        const result = await window.goodbuddy.sharing.importModelConfig({ serverUrl, id: item.id, releaseId: item.releaseId })
-        notify({ tone: result.imported ? 'success' : 'info', message: t(result.imported ? 'sharing.models.imported' : 'sharing.models.exists') })
-      })}>{t('sharing.models.import')}</button>
+      <p>{t(`sharing.models.${item.routeType}`)} · {t(`sharing.models.${item.status}`)}</p>
+      {item.message && <p>{item.message}</p>}
     </article>)}
+    {items.some(item => item.routeType === 'custom') && <p>{t('sharing.models.customKey')}</p>}
   </section>
 }

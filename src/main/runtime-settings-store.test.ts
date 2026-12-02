@@ -22,17 +22,75 @@ import {
 
 const temporaryDirectories: string[] = []
 
-it('imports models atomically without changing defaults or overwriting local settings', async () => {
-  const { store, filePath } = await createStore()
-  const before = await store.getPublicSettings()
-  const profile = { id: 'a0000000-0000-5000-a000-000000000001', name: 'Imported', baseUrl: 'http://192.168.0.2:8787/v1',
-    modelName: 'chat', protocol: 'openai-chat-completions', authentication: 'api-key', imageGenerationQuality: 'auto', apiKey: { action: 'keep' } }
-  expect(await Promise.all([store.importModelProfile(profile), store.importModelProfile(profile)])).toEqual([{ imported: true }, { imported: false }])
-  expect(await store.importModelProfile({ ...profile, baseUrl: 'https://changed.example/v1' })).toEqual({ imported: false })
-  const restored = await new RuntimeSettingsStore(filePath, cipher, {}).getPublicSettings()
-  expect(restored.defaultModelProfileId).toBe(before.defaultModelProfileId)
-  expect(restored.modelProfiles).toHaveLength(before.modelProfiles.length + 1)
-  expect(restored.modelProfiles.find(item => item.id === profile.id)).toMatchObject({ baseUrl: profile.baseUrl, apiKeyConfigured: false })
+describe('managed model profiles', () => {
+  const managed = (id: string, overrides: Record<string, unknown> = {}) => ({ id, name: `Managed ${id.slice(-1)}`, baseUrl: 'http://192.168.0.2:8787/v1',
+    modelName: 'chat', protocol: 'openai-chat-completions', apiKey: { action: 'keep' as const }, ...overrides })
+  const first = 'a0000000-0000-5000-a000-000000000001'
+  const second = 'a0000000-0000-5000-a000-000000000002'
+
+  it('inserts and updates distributed fields, keeps local tuning and user keys, and replaces the gateway key', async () => {
+    const { store, filePath } = await createStore()
+    const before = await store.getPublicSettings()
+    expect(await store.applyManagedModelProfiles({ upserts: [managed(first, { apiKey: { action: 'replace', value: 'device-key' } }), managed(second)], removeIds: [] }))
+      .toEqual({ errors: {}, profileIds: [...before.modelProfiles.map(item => item.id), first, second], changed: true })
+    const saved = await store.getPublicSettings()
+    await store.update(settings({
+      modelBaseUrl: before.modelBaseUrl, modelName: before.modelName,
+      modelProfiles: saved.modelProfiles.map(profile => ({ ...profile, contextWindowTokens: profile.id === second ? 64_000 : profile.contextWindowTokens,
+        apiKey: profile.id === second ? { action: 'replace' as const, value: 'user-key' } : { action: 'keep' as const } })),
+      defaultModelProfileId: before.defaultModelProfileId
+    }))
+    expect((await store.applyManagedModelProfiles({ upserts: [managed(first, { apiKey: { action: 'replace', value: 'device-key' } }), managed(second)], removeIds: [] })).errors).toEqual({})
+    expect(await store.applyManagedModelProfiles({ upserts: [managed(second, { baseUrl: 'http://192.168.0.3/v1/', modelName: 'chat-2', name: 'Renamed' })], removeIds: [] }))
+      .toMatchObject({ errors: {}, changed: true })
+    const resolved = await new RuntimeSettingsStore(filePath, cipher, {}).getResolvedSettings()
+    expect(resolved.modelProfiles.find(item => item.id === first)).toMatchObject({ apiKey: 'device-key' })
+    expect(resolved.modelProfiles.find(item => item.id === second)).toMatchObject({ name: 'Renamed', baseUrl: 'http://192.168.0.3/v1', modelName: 'chat-2', apiKey: 'user-key', contextWindowTokens: 64_000 })
+    expect(resolved.defaultModelProfileId).toBe(before.defaultModelProfileId)
+    expect(await readFile(filePath, 'utf8')).not.toContain('device-key')
+    expect((await store.applyManagedModelProfiles({ upserts: [managed(second, { baseUrl: 'http://192.168.0.3/v1/', modelName: 'chat-2', name: 'Renamed' })], removeIds: [] })).changed).toBe(false)
+  })
+
+  it('reports per-profile failures without blocking other profiles', async () => {
+    const { filePath } = await createStore()
+    const unavailable = new RuntimeSettingsStore(filePath, { ...cipher, isAvailable: () => false }, {})
+    const result = await unavailable.applyManagedModelProfiles({ upserts: [managed(first, { apiKey: { action: 'replace', value: 'device-key' } }), managed(second, { modelName: 'bad model' }),
+      managed('a0000000-0000-5000-a000-000000000003')], removeIds: [] })
+    expect(Object.keys(result.errors)).toEqual([first, second])
+    expect(result.errors[first]).toContain('安全存储不可用')
+    expect(result.profileIds).toContain('a0000000-0000-5000-a000-000000000003')
+    expect(result.profileIds).not.toContain(first)
+  })
+
+  it('removes managed profiles like a user deletion, repairing the default and role references', async () => {
+    const { store } = await createStore()
+    const before = await store.getPublicSettings()
+    await store.applyManagedModelProfiles({ upserts: [managed(first), managed(second)], removeIds: [] })
+    const saved = await store.getPublicSettings()
+    await store.update(settings({
+      modelBaseUrl: 'http://192.168.0.2:8787/v1', modelName: 'chat', modelProtocol: 'openai-chat-completions',
+      modelProfiles: saved.modelProfiles.map(profile => ({ ...profile, apiKey: { action: 'keep' as const } })),
+      defaultModelProfileId: first, roleSelectionModelProfileId: first,
+      continueModelSource: { kind: 'profile', profileId: first },
+      deepseekHarnessModelSource: { kind: 'profile', profileId: first }
+    }))
+    expect(await store.applyManagedModelProfiles({ upserts: [], removeIds: [first] })).toMatchObject({ changed: true, profileIds: [...before.modelProfiles.map(item => item.id), second] })
+    const after = await store.getPublicSettings()
+    expect(after.defaultModelProfileId).toBe(before.modelProfiles.find(item => item.protocol !== 'openai-images-generations')!.id)
+    expect(after.roleSelectionModelProfileId).toBeNull()
+    expect(after.continueModelSource).toEqual({ kind: 'profile', profileId: after.defaultModelProfileId })
+    expect(after.deepseekHarnessModelSource).toEqual({ kind: 'platform' })
+    expect(after.modelProfiles.map(item => item.id)).not.toContain(first)
+  })
+
+  it('keeps the last remaining connection as a local profile', async () => {
+    const { store } = await createStore()
+    const before = await store.getPublicSettings()
+    await store.applyManagedModelProfiles({ upserts: [managed(first)], removeIds: [] })
+    const result = await store.applyManagedModelProfiles({ upserts: [], removeIds: [...before.modelProfiles.map(item => item.id), first] })
+    expect(result.profileIds).toEqual([first])
+    expect((await store.getPublicSettings()).defaultModelProfileId).toBe(first)
+  })
 })
 
 const cipher: CredentialCipher = {

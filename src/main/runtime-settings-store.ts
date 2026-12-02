@@ -2066,23 +2066,76 @@ export class RuntimeSettingsStore {
     }
   }
 
-  importModelProfile(input: unknown): Promise<{ imported: boolean }> {
-    const profile = modelProfileInputSchema.parse(input)
+  /**
+   * Reconciles server-distributed model profiles in one write. Upserts update only the
+   * distributed connection fields and keep local tuning; `apiKey: keep` preserves the
+   * user's key. Removal repairs references like a user deletion in model settings.
+   * Per-profile validation failures are returned and leave that profile unchanged.
+   */
+  applyManagedModelProfiles(input: {
+    upserts: Array<{ id: string; name: string; baseUrl: string; modelName: string; protocol: string; apiKey: { action: 'keep' } | { action: 'replace'; value: string } }>
+    removeIds: string[]
+  }): Promise<{ errors: Record<string, string>; profileIds: string[]; changed: boolean }> {
     const operation = this.updateQueue.then(async () => {
       const current = await this.load()
-      if (current.modelProfiles.some(item => item.id === profile.id)) return { imported: false }
-      const names = new Set(current.modelProfiles.map(item => item.name.toLowerCase()))
-      let name = profile.name
-      for (let suffix = 2; names.has(name.toLowerCase()); suffix++) name = `${profile.name.slice(0, 55)} (${suffix})`
-      const next = { ...current, modelProfiles: [...current.modelProfiles, {
-        id: profile.id, name, baseUrl: normalizeModelBaseUrl(profile.baseUrl), modelName: profile.modelName,
-        protocol: profile.protocol, authentication: profile.authentication, imageGenerationQuality: profile.imageGenerationQuality,
-        supportsImageInput: false, allowConversationInvocation: false,
-        requestHeaders: {}, requestBody: {}
-      }] }
-      await writeJsonFileAtomically(this.filePath, next)
-      this.settings = next
-      return { imported: true }
+      const errors: Record<string, string> = {}
+      let modelProfiles = [...current.modelProfiles]
+      for (const upsert of input.upserts) {
+        try {
+          const index = modelProfiles.findIndex(item => item.id === upsert.id)
+          const existing = modelProfiles[index]
+          const profile = modelProfileInputSchema.parse({
+            id: upsert.id, name: upsert.name, baseUrl: upsert.baseUrl, modelName: upsert.modelName, protocol: upsert.protocol,
+            authentication: 'api-key', imageGenerationQuality: existing?.imageGenerationQuality ?? 'auto', apiKey: upsert.apiKey
+          })
+          if (profile.apiKey.action === 'replace' && !this.cipher.isAvailable()) {
+            throw new Error('当前系统安全存储不可用，无法保存网关密钥。请启用系统密钥服务。')
+          }
+          const names = new Set(modelProfiles.filter(item => item.id !== profile.id).map(item => item.name.toLowerCase()))
+          let name = profile.name
+          for (let suffix = 2; names.has(name.toLowerCase()); suffix++) name = `${profile.name.slice(0, 55)} (${suffix})`
+          const credential = profile.apiKey.action === 'replace'
+            ? encryptSavedApiKey(this.cipher, profile.apiKey.value)
+            : existing?.credential
+          const next: StoredSettings['modelProfiles'][number] = {
+            supportsImageInput: false, allowConversationInvocation: false, requestHeaders: {}, requestBody: {},
+            ...existing,
+            id: profile.id, name, baseUrl: normalizeModelBaseUrl(profile.baseUrl), modelName: profile.modelName,
+            protocol: profile.protocol, authentication: profile.authentication, imageGenerationQuality: profile.imageGenerationQuality,
+            credential
+          }
+          if (!credential) delete next.credential
+          modelProfiles = existing ? modelProfiles.map((item, position) => position === index ? next : item) : [...modelProfiles, next]
+        } catch (error) {
+          errors[upsert.id] = error instanceof z.ZodError
+            ? error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')
+            : error instanceof Error ? error.message : String(error)
+        }
+      }
+      const removeIds = new Set(input.removeIds)
+      let remaining = modelProfiles.filter(item => !removeIds.has(item.id))
+      // Settings require one connection; the last one stays as an ordinary local profile.
+      if (remaining.length === 0) remaining = modelProfiles.slice(-1)
+      const removed = new Set(modelProfiles.filter(item => !remaining.includes(item)).map(item => item.id))
+      const changed = removed.size > 0 || JSON.stringify(remaining) !== JSON.stringify(current.modelProfiles)
+      if (changed) {
+        // Same choices as deleting a connection in model settings; normalizeStoredSettings
+        // repairs Runtime, DeepSeek Harness and context-compression references.
+        const defaultModelProfileId = removed.has(current.defaultModelProfileId)
+          ? (remaining.find(item => isAgentRuntimeModelProtocol(item.protocol)) ?? remaining[0]!).id
+          : current.defaultModelProfileId
+        const next = normalizeStoredSettings({
+          ...current,
+          version: CURRENT_SETTINGS_VERSION,
+          modelProfiles: remaining,
+          defaultModelProfileId,
+          defaultImageModelProfileId: current.defaultImageModelProfileId && removed.has(current.defaultImageModelProfileId) ? null : current.defaultImageModelProfileId,
+          roleSelectionModelProfileId: current.roleSelectionModelProfileId && removed.has(current.roleSelectionModelProfileId) ? null : current.roleSelectionModelProfileId
+        })
+        await writeJsonFileAtomically(this.filePath, next)
+        this.settings = next
+      }
+      return { errors, profileIds: remaining.map(item => item.id), changed }
     })
     this.updateQueue = operation.then(() => undefined, () => undefined)
     return operation

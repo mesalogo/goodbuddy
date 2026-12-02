@@ -48,16 +48,33 @@ export const sharingModelConfigSchema = z.object({
   protocol: z.literal('openai-chat-completions'),
   routeType: z.enum(['gateway', 'custom']), authentication: z.literal('client-supplied-api-key')
 })
-export const sharingModelCatalogSchema = z.object({ items: z.array(sharingModelConfigSchema) })
-export const sharingModelImportSchema = z.object({
-  serverUrl: sharingSettingsInputSchema.shape.serverUrl,
-  id: sharingModelConfigSchema.shape.id, releaseId: sharingIdSchema
-}).strict()
-export type SharingModelCatalog = z.infer<typeof sharingModelCatalogSchema>
-export type SharingModelImport = z.infer<typeof sharingModelImportSchema>
+/** `GET /model-configs`; `revision` and `gatewayKeyActive` match the heartbeat definitions. */
+export const sharingModelDistributionSchema = z.object({
+  revision: z.string().min(1).max(200), gatewayKeyActive: z.boolean(), items: z.array(sharingModelConfigSchema)
+})
+export const sharingHeartbeatSchema = z.object({ configRevision: z.string().min(1).max(200), gatewayKeyActive: z.boolean(), at: z.string(),
+  /** Server-chosen seconds until the next check; absent on older ShareServers. */
+  checkIntervalSeconds: z.number().finite().positive().optional() })
+export const sharingGatewayKeySchema = z.object({ key: z.string().min(1).max(4096), keyId: z.string(), modelIds: z.array(z.string()) })
+export type SharingModelDistribution = z.infer<typeof sharingModelDistributionSchema>
+export type SharingDistributionItem = Pick<z.infer<typeof sharingModelConfigSchema>, 'id' | 'releaseId' | 'name' | 'model' | 'routeType'> & {
+  status: 'applied' | 'failed'; message?: string
+}
+/** In-memory result of the latest distribution check for the saved server; not persisted. */
+export type SharingDistributionStatus = {
+  serverUrl: string
+  /** Last successful heartbeat. */
+  checkedAt: string
+  status: 'applied' | 'failed'
+  /** Whole-run failure (catalog, gateway key, local save or receipt). */
+  message?: string
+  items: SharingDistributionItem[]
+}
 export type DeviceSharingApi = SharingPersonasApi & {
-  getModelConfigs: () => Promise<SharingModelCatalog>
-  importModelConfig: (input: SharingModelImport) => Promise<{ imported: boolean }>
+  getDistributionStatus: () => Promise<SharingDistributionStatus | null>
+  onDistributionChanged: (listener: (status: SharingDistributionStatus | null) => void) => () => void
+  /** Checks ShareServer now (the device always connects out); rejects when the server is unreachable. */
+  checkDistributionNow: () => Promise<SharingDistributionStatus | null>
   getSettings: () => Promise<SharingSettings>
   saveSettings: (input: SharingSettingsInput) => Promise<SharingSettings>
   registerDevice: (input?: SharingRegistrationInput) => Promise<SharingDevice>

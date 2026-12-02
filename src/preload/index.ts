@@ -874,8 +874,15 @@ const desktopApi: DesktopApi = {
     transitionPersona: input => ipcRenderer.invoke(ipcChannels.sharingPersonaTransition, input),
     chatPersona: input => ipcRenderer.invoke(ipcChannels.sharingPersonaChat, input),
     cancelPersonaChat: requestId => ipcRenderer.invoke(ipcChannels.sharingPersonaCancel, requestId),
-    getModelConfigs: () => ipcRenderer.invoke(ipcChannels.sharingModelConfigs),
-    importModelConfig: input => ipcRenderer.invoke(ipcChannels.sharingModelImport, input),
+    pickPersonaKnowledge: () => ipcRenderer.invoke(ipcChannels.sharingPersonaKnowledgePick),
+    uploadPersonaKnowledge: token => ipcRenderer.invoke(ipcChannels.sharingPersonaKnowledgeUpload, token),
+    getDistributionStatus: () => ipcRenderer.invoke(ipcChannels.sharingDistributionStatus),
+    checkDistributionNow: () => ipcRenderer.invoke(ipcChannels.sharingDistributionCheck),
+    onDistributionChanged: listener => {
+      const handler = (_event: Electron.IpcRendererEvent, status: import('../shared/device-sharing-contracts').SharingDistributionStatus | null): void => listener(status)
+      ipcRenderer.on(ipcChannels.sharingDistributionChanged, handler)
+      return () => ipcRenderer.removeListener(ipcChannels.sharingDistributionChanged, handler)
+    },
     getSettings: () => ipcRenderer.invoke(ipcChannels.sharingSettingsGet),
     saveSettings: input => ipcRenderer.invoke(ipcChannels.sharingSettingsSave, input),
     registerDevice: input => ipcRenderer.invoke(ipcChannels.sharingRegister, input),
