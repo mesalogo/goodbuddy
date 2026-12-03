@@ -638,6 +638,115 @@ describe('WorkspaceFilesPanel', () => {
     expect(screen.queryByRole('button', { name: /系统应用|资源管理器/ })).not.toBeInTheDocument()
   })
 
+  it.each(['manual', 'automatic'])('prunes moved expanded directories during %s refresh and does not reload them again', async (mode) => {
+    let moved = false
+    const notify = vi.fn()
+    const onListDirectory = vi.fn(async (path: string) => {
+      if (moved && path.startsWith('tools/downloader')) throw new Error('ENOENT: no such file or directory')
+      return { path, truncated: false, entries: path === ''
+        ? [{ name: 'tools', path: 'tools', type: 'directory' as const }]
+        : path === 'tools'
+          ? moved ? [] : [{ name: 'downloader', path: 'tools/downloader', type: 'directory' as const }]
+          : [{ name: 'app.py', path: 'tools/downloader/app.py', type: 'file' as const }] }
+    })
+    const props = { projectId: 'project', changedFiles: [], notify, onListDirectory, onLoadDiff: vi.fn(), onOpenFile: vi.fn() }
+    const { rerender } = render(<WorkspaceFilesPanel {...props} refreshToken={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'tools' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'downloader' }))
+    await screen.findByRole('button', { name: 'app.py' })
+    moved = true
+    onListDirectory.mockClear()
+    if (mode === 'manual') fireEvent.click(screen.getByRole('button', { name: '刷新工作区文件' }))
+    else rerender(<WorkspaceFilesPanel {...props} refreshToken={1} />)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'downloader' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '刷新工作区文件' })).toBeEnabled()
+    })
+    expect(onListDirectory.mock.calls).toEqual([[''], ['tools']])
+    expect(notify).not.toHaveBeenCalled()
+    onListDirectory.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '刷新工作区文件' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '刷新工作区文件' })).toBeEnabled())
+    expect(onListDirectory.mock.calls).toEqual([[''], ['tools']])
+    // Recreating the same path must not restore its previous expansion/cache.
+    moved = false
+    fireEvent.click(screen.getByRole('button', { name: '刷新工作区文件' }))
+    expect(await screen.findByRole('button', { name: 'downloader' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('app.py')).not.toBeInTheDocument()
+  })
+
+  it('returns a removed browsed directory to its surviving parent and updates the creation target', async () => {
+    let moved = false
+    const notify = vi.fn()
+    const onListDirectory = vi.fn(async (path: string) => ({ path, truncated: false, entries: path === ''
+      ? [{ name: 'tools', path: 'tools', type: 'directory' as const }]
+      : path === 'tools'
+        ? moved ? [] : [{ name: 'downloader', path: 'tools/downloader', type: 'directory' as const }]
+        : [{ name: 'app.py', path: 'tools/downloader/app.py', type: 'file' as const }] }))
+    render(<WorkspaceFilesPanel projectId="project" changedFiles={[]} notify={notify}
+      onListDirectory={onListDirectory} onLoadDiff={vi.fn()} onOpenFile={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'tools' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'downloader 的更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '浏览此目录' }))
+    await screen.findByRole('button', { name: 'app.py' })
+    moved = true
+    fireEvent.click(screen.getByRole('button', { name: '刷新工作区文件' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'tools' })).toHaveAttribute('aria-current', 'location')
+      expect(screen.queryByText('app.py')).not.toBeInTheDocument()
+    })
+    expect(notify).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '导入文件' })).toHaveAttribute('title', '导入文件: tools')
+  })
+
+  it.each([false, true])('confirms a directory disappearing during a read without swallowing permission failures (missing: %s)', async (missing) => {
+    let failing = false
+    let childFailed = false
+    const notify = vi.fn()
+    const onListDirectory = vi.fn(async (path: string) => {
+      if (path && failing) {
+        childFailed = true
+        throw new Error(missing ? "Error invoking remote method: ENOENT: realpath 'docs'" : 'EACCES: permission denied')
+      }
+      return { path, truncated: false, entries: path
+        ? [{ name: 'guide.md', path: 'docs/guide.md', type: 'file' as const }]
+        : missing && childFailed ? [] : [{ name: 'docs', path: 'docs', type: 'directory' as const }] }
+    })
+    render(<WorkspaceFilesPanel projectId="project" changedFiles={[]} notify={notify}
+      onListDirectory={onListDirectory} onLoadDiff={vi.fn()} onOpenFile={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'docs' }))
+    await screen.findByText('guide.md')
+    failing = true
+    fireEvent.click(screen.getByRole('button', { name: '刷新工作区文件' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '刷新工作区文件' })).toBeEnabled())
+    if (missing) {
+      expect(screen.queryByText('guide.md')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'docs' })).not.toBeInTheDocument()
+      expect(notify).not.toHaveBeenCalled()
+    } else {
+      expect(screen.getByText('guide.md')).toBeInTheDocument()
+      expect(notify).toHaveBeenCalledWith({ tone: 'error', message: 'docs: EACCES: permission denied' })
+    }
+  })
+
+  it('does not infer removal from a truncated parent listing', async () => {
+    let truncated = false
+    const notify = vi.fn()
+    const onListDirectory = vi.fn(async (path: string) => ({ path, truncated: !path && truncated, entries: path
+      ? [{ name: 'guide.md', path: 'docs/guide.md', type: 'file' as const }]
+      : truncated ? [] : [{ name: 'docs', path: 'docs', type: 'directory' as const }] }))
+    render(<WorkspaceFilesPanel projectId="project" changedFiles={[]} notify={notify}
+      onListDirectory={onListDirectory} onLoadDiff={vi.fn()} onOpenFile={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'docs' }))
+    await screen.findByText('guide.md')
+    truncated = true
+    onListDirectory.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '刷新工作区文件' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '刷新工作区文件' })).toBeEnabled())
+    expect(onListDirectory.mock.calls).toEqual([[''], ['docs']])
+    expect(notify).not.toHaveBeenCalled()
+  })
+
   it('opens a deleted file diff rather than reading the missing file', async () => {
     const onLoadDiff = vi.fn(async () => ({ rootPath: '/project', available: true, files: [], status: '', patch: '-deleted content', stagedPatch: '-staged content', truncated: true }))
     const onOpenFile = vi.fn()

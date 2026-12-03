@@ -225,6 +225,7 @@ export function WorkspaceFilesPanel({
   const returnContext = useRef<{ scrollTop: number; scrollLeft: number; trigger: HTMLButtonElement } | undefined>(undefined)
   const requestGeneration = useRef(0)
   const inFlightPaths = useRef(new Set<string>())
+  const removedPaths = useRef(new Set<string>())
   const [diffState, setDiff] = useState<{ projectId?: string; path: string; value?: WorkspaceChanges; error?: string }>()
   const diff = diffState?.projectId === projectId ? diffState : undefined
   useErrorNotification(notify, diff?.error)
@@ -270,9 +271,31 @@ export function WorkspaceFilesPanel({
     }
   }
 
+  const discardDirectory = useCallback((path: string, parent: string) => {
+    removedPaths.current.add(path)
+    const inside = (candidate: string): boolean => candidate === path || candidate.startsWith(`${path}/`)
+    setListingState(current => ({ projectId, value: Object.fromEntries(
+      Object.entries(current.projectId === projectId ? current.value : {}).filter(([key]) => !inside(key))
+    ) }))
+    setErrorState(current => ({ projectId, value: Object.fromEntries(
+      Object.entries(current.projectId === projectId ? current.value : {}).filter(([key]) => !inside(key))
+    ) }))
+    setExpandedState(current => ({ projectId, value: new Set(
+      [...(current.projectId === projectId ? current.value : [])].filter(key => !inside(key))
+    ) }))
+    setLoadingState(current => ({ projectId, value: new Set(
+      [...(current.projectId === projectId ? current.value : [])].filter(key => !inside(key))
+    ) }))
+    setBrowsedPath(current => inside(current) ? parent : current)
+    setCreateTarget(current => inside(current) ? parent : current)
+    setSelected(current => current && current.projectId === projectId && inside(current.path) ? undefined : current)
+    setMenu(current => current && inside(current.entry.path) ? undefined : current)
+  }, [projectId])
+
   const loadDirectory = useCallback(
-    async (path: string, generation: number): Promise<void> => {
-      if (!projectId || inFlightPaths.current.has(path)) {
+    async (path: string, generation: number): Promise<WorkspaceDirectoryListing | undefined> => {
+      const removed = (): boolean => [...removedPaths.current].some(root => path === root || path.startsWith(`${root}/`))
+      if (!projectId || requestGeneration.current !== generation || removed() || inFlightPaths.current.has(path)) {
         return
       }
       inFlightPaths.current.add(path)
@@ -285,7 +308,7 @@ export function WorkspaceFilesPanel({
       })
       try {
         const listing = await onListDirectory(path)
-        if (requestGeneration.current !== generation) {
+        if (requestGeneration.current !== generation || removed()) {
           return
         }
         setListingState((current) => ({
@@ -298,8 +321,27 @@ export function WorkspaceFilesPanel({
         setErrorState((current) => ({ projectId, value: {
           ...(current.projectId === projectId ? current.value : {}), [path]: undefined
         } }))
+        return listing
       } catch (reason) {
-        if (requestGeneration.current === generation) {
+        // A failed child read can mean a move between the parent listing and
+        // this request. Confirm disappearance from a complete ancestor listing;
+        // never infer deletion from a permission/network error or a truncated page.
+        let child = path
+        while (child && requestGeneration.current === generation && !removed()) {
+          const parent = child.includes('/') ? child.slice(0, child.lastIndexOf('/')) : ''
+          let listing: WorkspaceDirectoryListing
+          try { listing = await onListDirectory(parent) } catch { child = parent; continue }
+          if (requestGeneration.current !== generation || removed()) return
+          if (!listing.truncated && !listing.entries.some(entry => entry.path === child && entry.type === 'directory')) {
+            discardDirectory(child, parent)
+            setListingState(current => ({ projectId, value: {
+              ...(current.projectId === projectId ? current.value : {}), [parent]: listing
+            } }))
+            return
+          }
+          break
+        }
+        if (requestGeneration.current === generation && !removed()) {
           const message = reason instanceof Error ? reason.message : tRef.current('files.errors.read')
           notify?.({ tone: 'error', message: `${path || '/'}: ${message}` })
           setErrorState((current) => ({
@@ -320,19 +362,50 @@ export function WorkspaceFilesPanel({
         }
       }
     },
-    [onListDirectory, projectId, notify]
+    [onListDirectory, projectId, notify, discardDirectory]
   )
 
-  const refreshDirectories = useEffectEvent((generation: number) => {
+  const refreshDirectoryPaths = async (generation: number): Promise<void> => {
     const paths = new Set(['', browsedPath, ...(expandedState.projectId === projectId ? expandedState.value : [])])
+    // Include ancestors of the browsed directory even if their tree rows are collapsed.
+    for (const path of paths) {
+      let parent = path
+      while (parent.includes('/')) {
+        parent = parent.slice(0, parent.lastIndexOf('/'))
+        paths.add(parent)
+      }
+    }
+    const fresh = new Map<string, WorkspaceDirectoryListing>()
+    const levels = new Map<number, string[]>()
+    for (const path of paths) {
+      const depth = path ? path.split('/').length : 0
+      levels.set(depth, [...(levels.get(depth) ?? []), path])
+    }
+    for (const [, level] of [...levels].sort(([a], [b]) => a - b)) {
+      if (requestGeneration.current !== generation) return
+      await Promise.all(level.map(async path => {
+        if ([...removedPaths.current].some(root => path === root || path.startsWith(`${root}/`))) return
+        const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+        const listing = fresh.get(parent)
+        if (path && listing && !listing.truncated && !listing.entries.some(entry => entry.path === path && entry.type === 'directory')) {
+          discardDirectory(path, parent)
+          return
+        }
+        const result = await loadDirectory(path, generation)
+        if (result) fresh.set(path, result)
+      }))
+    }
+  }
+  const refreshDirectories = useEffectEvent((generation: number) => {
     setLoadingState({ projectId, value: new Set() })
-    for (const path of paths) void loadDirectory(path, generation)
+    void refreshDirectoryPaths(generation)
     if (diff) openDiff(diff.path)
   })
   useEffect(() => {
     requestGeneration.current += 1
     const generation = requestGeneration.current
     inFlightPaths.current.clear()
+    removedPaths.current.clear()
     if (!projectId) {
       return
     }
@@ -414,9 +487,11 @@ export function WorkspaceFilesPanel({
     setRefreshing(true)
     try {
       await onRefresh?.()
-      await loadDirectory('', requestGeneration.current)
-      if (browsedPath) await loadDirectory(browsedPath, requestGeneration.current)
-      for (const path of expandedPaths) await loadDirectory(path, requestGeneration.current)
+      const generation = ++requestGeneration.current
+      inFlightPaths.current.clear()
+      removedPaths.current.clear()
+      setLoadingState({ projectId, value: new Set() })
+      await refreshDirectoryPaths(generation)
     } catch (reason) { setActionError(String(reason)) }
     finally { setRefreshing(false) }
   }

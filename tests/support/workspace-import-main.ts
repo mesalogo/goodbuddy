@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog } from 'electron'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerIpcHandlers } from '../../src/main/ipc'
 import { AssistantDatabase } from '../../src/main/assistant/assistant-database'
@@ -87,7 +87,27 @@ app.whenReady().then(async () => {
     await wait('Boolean(document.querySelector(".message-generated-image img"))')
     await run('document.querySelector(".message-generated-image img").scrollIntoView({block:"center"})')
     await wait('document.querySelector(".message-generated-image img").naturalWidth===1')
-    await writeFile(join(directory, 'result.json'), JSON.stringify({ passed: true, picks, bytes: bytes.length, workspaceImageFromChatAndList: true, imageAfterReload: true, artifactCount: database.listArtifacts().length, modelCalls: 0 }))
+    if (await run('document.querySelector(".assistant-sidebar-toggle").getAttribute("aria-expanded")==="false"')) await click('Toggle assistant workspace')
+    await click('Files')
+    await click('selected')
+    await wait(`Boolean(document.querySelector('.workspace-files__row[title="selected/import.bin"]'))`)
+    await rename(join(project.rootPath, 'selected'), join(source, 'moved'))
+    await click('Refresh workspace files')
+    await wait(`!document.querySelector('.workspace-files__row span[title="selected"]') && ${ready('Refresh workspace files')}`)
+    assert.equal(await run('document.body.innerText.includes("ENOENT")'), false)
+    await rename(join(source, 'moved'), join(project.rootPath, 'selected'))
+    await click('Refresh workspace files')
+    await wait(`Boolean(document.querySelector('.workspace-files__row span[title="selected"]'))`)
+    assert.equal(await run(`document.querySelector('.workspace-files__row span[title="selected"]').closest('button').getAttribute('aria-expanded')`), 'false')
+    await run(`document.querySelector('.workspace-files__row span[title="selected"]').closest('.workspace-files__entry').querySelector('.workspace-files__more').click()`)
+    await click('Browse directory')
+    await wait('Boolean(document.querySelector(".workspace-files__breadcrumbs [aria-current=location]"))')
+    await rename(join(project.rootPath, 'selected'), join(source, 'moved'))
+    await click('Refresh workspace files')
+    await wait(`!document.querySelector('.workspace-files__breadcrumbs [aria-current="location"]') && ${ready('Refresh workspace files')}`)
+    assert.equal(await run('document.body.innerText.includes("ENOENT")'), false)
+    assert.equal(await run(`Boolean(document.querySelector('.workspace-files__row[title="selected/import.bin"]'))`), false)
+    await writeFile(join(directory, 'result.json'), JSON.stringify({ passed: true, picks, bytes: bytes.length, workspaceImageFromChatAndList: true, imageAfterReload: true, movedDirectoryRefresh: true, artifactCount: database.listArtifacts().length, modelCalls: 0 }))
     await dispose(); database.close(); win.destroy(); app.exit(0)
   } catch (error) {
     await writeFile(join(directory, 'result.json'), JSON.stringify({ error: String(error) }))

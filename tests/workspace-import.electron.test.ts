@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -11,7 +10,8 @@ import react from '@vitejs/plugin-react'
 import { expect, it } from 'vitest'
 
 it('imports from App through production preload and IPC without copying conversation images into the project', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-workspace-import-app-'))
+  await mkdir(resolve('temp'), { recursive: true })
+  const directory = await mkdtemp(resolve('temp/goodbuddy-workspace-import-app-'))
   const server = await createServer({ configFile: false, root: resolve('.'), cacheDir: join(directory, 'vite'),
     plugins: [react(), { name: 'workspace-import', configureServer(server) {
       server.middlewares.use('/import.html', async (_request, response) => {
@@ -50,7 +50,7 @@ it('imports from App through production preload and IPC without copying conversa
     try { expect(await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject) }), output).toBe(0) }
     finally { clearTimeout(timeout) }
     const result = JSON.parse(await readFile(join(directory, 'result.json'), 'utf8'))
-    expect(result).toMatchObject({ passed: true, picks: 3, bytes: 700001, workspaceImageFromChatAndList: true, imageAfterReload: true, artifactCount: 1, modelCalls: 0 })
+    expect(result).toMatchObject({ passed: true, picks: 3, bytes: 700001, workspaceImageFromChatAndList: true, imageAfterReload: true, movedDirectoryRefresh: true, artifactCount: 1, modelCalls: 0 })
     process.stdout.write(`Workspace import App evidence: ${JSON.stringify(result)}\n`)
   } finally { await server.close(); await rm(directory, { recursive: true, force: true }) }
 }, 120000)
