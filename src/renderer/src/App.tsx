@@ -1332,6 +1332,7 @@ function App(): React.JSX.Element {
   const [appInfo, setAppInfo] = useState<AppInfo>();
   const [savedShortcut, setSavedShortcut] = useState<GlobalShortcutSettingsSnapshot>();
   const shortcutPlatform = savedShortcut?.platform ?? appInfo?.platform ?? "";
+  const inAppShortcuts = savedShortcut?.inApp ?? appInfo?.inAppShortcuts;
   // A settings save is newer than the startup app-info request, even if it finishes first.
   const composerShortcut = savedShortcut
     ? savedShortcut.registered ? savedShortcut.displayAccelerator : ""
@@ -1340,7 +1341,7 @@ function App(): React.JSX.Element {
     pasteShortcut: formatShortcutForDisplay("CommandOrControl+V", shortcutPlatform),
   });
   const composerConversationHint = t("composer.newConversationHint", {
-    shortcut: formatShortcutForDisplay("CommandOrControl+N", shortcutPlatform),
+    shortcut: formatShortcutForDisplay(inAppShortcuts?.newConversation ?? "CommandOrControl+N", shortcutPlatform),
   }) + (composerShortcut ? ` · ${t("composer.shortcut", { shortcut: composerShortcut })}` : "");
   const [narrowWindow, setNarrowWindow] = useState(
     () => window.innerWidth < 900,
@@ -4301,15 +4302,18 @@ function App(): React.JSX.Element {
     [startNewConversation],
   );
 
-  const { searchLabel: searchShortcutLabel, sidebarLabel: sidebarShortcutLabel, settingsLabel: settingsShortcutLabel } =
-    useGlobalShortcuts({
+  const { labels: inAppShortcutLabels } = useGlobalShortcuts({
       platform: shortcutPlatform,
+      shortcuts: inAppShortcuts,
       newConversation: () => startNewConversation(activeProjectIdRef.current || undefined),
       openConversationSearch: () => setSearchOpen(true),
       toggleSidebar: () => setSidebarOpen((open) => !open),
       openSettings: () => setView("settings"),
       conversationColumnAvailable,
     });
+  const searchShortcutLabel = inAppShortcutLabels.searchConversations;
+  const sidebarShortcutLabel = inAppShortcutLabels.toggleSidebar;
+  const settingsShortcutLabel = inAppShortcutLabels.openSettings;
 
   const commitProjectSelection = (
     selected: AssistantProject,

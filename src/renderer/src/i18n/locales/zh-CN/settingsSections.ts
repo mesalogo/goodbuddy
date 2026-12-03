@@ -561,7 +561,8 @@ export const settingsSections = {
     label: '平台功能选项',
     tabs: {
       ariaLabel: '平台功能设置',
-      general: '通用设置'
+      general: '通用设置',
+      shortcuts: '快捷键'
     },
     groups: {
       conversation: '会话与通知',
@@ -660,8 +661,32 @@ export const settingsSections = {
         readFailed: '读取快捷键设置失败，请重试',
         invalidAccelerator: '快捷键无效，请按下包含修饰键的组合键后重试',
         conflict: '该快捷键已被其他应用占用，请录制其他组合键后重试',
+        inAppConflict: '该快捷键已用作应用内快捷键，请录制其他组合键，或先修改应用内快捷键',
         registrationFailed: '系统未能注册该快捷键，请更换组合键或检查系统快捷键设置',
         saveFailed: '快捷键未能保存，原有可用快捷键已保留，请重试'
+      }
+    },
+    inAppShortcuts: {
+      title: '应用内快捷键',
+      actions: {
+        newConversation: '新建对话',
+        searchConversations: '搜索对话',
+        toggleSidebar: '显示或隐藏侧栏',
+        openSettings: '打开设置'
+      },
+      recorderHelp:
+        '点击快捷键后按下新的组合键。应用内快捷键必须包含 Ctrl（macOS 为 Command 或 Control），且不能占用复制、粘贴、剪切、全选、撤销、重做。按 Esc 退出录制，完成后点击“保存应用内快捷键”。',
+      note: '在 GoodBuddy 窗口内生效，光标在输入框中时也可使用；输入法组字时不会触发。工作台布局下，搜索对话和切换侧栏仅在对话页可用。',
+      reset: '全部恢复默认',
+      save: '保存应用内快捷键',
+      saved: '应用内快捷键已更新',
+      unavailable: '快捷键设置服务不可用，当前使用默认的应用内快捷键。',
+      errors: {
+        modifierRequired: '“{{action}}”需要包含 Ctrl 或 Command，避免与输入冲突',
+        reserved: '“{{action}}”占用了文本编辑快捷键（复制、粘贴、剪切、全选、撤销、重做），请换一个组合键',
+        duplicate: '“{{action}}”与其他应用内快捷键重复，请换一个组合键',
+        globalConflict: '“{{action}}”与全局快捷唤起相同，请换一个组合键',
+        saveFailed: '应用内快捷键未能保存，原有设置已保留，请重试'
       }
     },
     modelDownloadSource: {

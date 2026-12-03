@@ -145,6 +145,7 @@ import {
   resolveWindowsAppUserModelId
 } from './windows-notification-identity'
 import { ShortcutSettingsStore } from './shortcut-settings-store'
+import { InAppShortcutSettingsStore } from './in-app-shortcut-settings-store'
 import { ShortcutSettingsService } from './shortcut-settings-service'
 import { SshHostStore } from './ssh/ssh-host-store'
 import { Ssh2Transport } from './ssh/ssh-transport'
@@ -1402,7 +1403,10 @@ if (hasSingleInstanceLock) {
           toggleWindow(mainWindow)
         }
       },
-      process.platform
+      process.platform,
+      new InAppShortcutSettingsStore(
+        join(app.getPath('userData'), 'in-app-shortcut-settings.json')
+      )
     )
     await startupSpan('main:shortcuts-init', () => shortcutSettingsService.initialize())
 

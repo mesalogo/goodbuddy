@@ -33,7 +33,8 @@ import { conversationMessageOutputHandles, conversationMessageResourceIds } from
 import { readConversationOutput } from './agent/conversation-output'
 import {
   formatShortcutForDisplay,
-  globalShortcutSettingsUpdateSchema
+  globalShortcutSettingsUpdateSchema,
+  inAppShortcutSettingsSchema
 } from '../shared/shortcut'
 import { readBoundedFile } from './workspace-file-access'
 import {
@@ -3274,7 +3275,7 @@ export function registerIpcHandlers(
           ? ''
           : formatShortcutForDisplay(shortcut, process.platform),
       ...(shortcutSnapshot
-        ? { shortcutStatus: shortcutSnapshot.status }
+        ? { shortcutStatus: shortcutSnapshot.status, inAppShortcuts: shortcutSnapshot.inApp }
         : {})
     }
   })
@@ -5454,6 +5455,19 @@ export function registerIpcHandlers(
       }
       return shortcutSettingsService.update(
         globalShortcutSettingsUpdateSchema.parse(input)
+      )
+    }
+  )
+
+  registerHandler(
+    ipcChannels.shortcutInAppSettingsUpdate,
+    (event, input: unknown) => {
+      assertTrustedSender(event, window)
+      if (!shortcutSettingsService) {
+        throw new Error('快捷键设置服务不可用')
+      }
+      return shortcutSettingsService.updateInApp(
+        inAppShortcutSettingsSchema.parse(input)
       )
     }
   )

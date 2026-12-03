@@ -591,7 +591,8 @@ export const settingsSections = {
     label: 'Platform feature options',
     tabs: {
       ariaLabel: 'Platform feature settings',
-      general: 'General'
+      general: 'General',
+      shortcuts: 'Shortcuts'
     },
     groups: {
       conversation: 'Conversations & notifications',
@@ -702,10 +703,35 @@ export const settingsSections = {
           'Enter a valid key combination that includes a modifier.',
         conflict:
           'Another application is using this shortcut. Record a different combination and try again.',
+        inAppConflict:
+          'This combination is already an in-app shortcut. Record a different combination or change the in-app shortcut first.',
         registrationFailed:
           'The system could not register this shortcut. Choose another combination or check system shortcut settings.',
         saveFailed:
           'The shortcut could not be saved. The previous working shortcut is still active. Try again.'
+      }
+    },
+    inAppShortcuts: {
+      title: 'In-app shortcuts',
+      actions: {
+        newConversation: 'New conversation',
+        searchConversations: 'Search conversations',
+        toggleSidebar: 'Show or hide sidebar',
+        openSettings: 'Open settings'
+      },
+      note: 'These work inside the GoodBuddy window, including while typing in a text field, but not while an input method is composing. In the workbench layout, search and sidebar toggle are available only on the chat page.',
+      recorderHelp:
+        'Click a shortcut, then press the new combination. In-app shortcuts must include Ctrl (Command or Control on macOS) and cannot take copy, paste, cut, select all, undo or redo. Press Esc to leave recording, then click Save in-app shortcuts.',
+      reset: 'Reset all to defaults',
+      save: 'Save in-app shortcuts',
+      saved: 'In-app shortcuts updated',
+      unavailable: 'Shortcut settings are unavailable; the default in-app shortcuts are in use.',
+      errors: {
+        modifierRequired: '“{{action}}” must include Ctrl or Command so it does not interfere with typing.',
+        reserved: '“{{action}}” uses a text-editing shortcut (copy, paste, cut, select all, undo or redo). Choose another combination.',
+        duplicate: '“{{action}}” duplicates another in-app shortcut. Choose another combination.',
+        globalConflict: '“{{action}}” is the same as the global quick access shortcut. Choose another combination.',
+        saveFailed: 'In-app shortcuts could not be saved. The previous shortcuts are still in use. Try again.'
       }
     },
     modelDownloadSource: {

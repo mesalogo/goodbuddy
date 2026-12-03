@@ -121,7 +121,9 @@ import type {
   GlobalShortcutRegistrationStatus,
   GlobalShortcutSettings,
   GlobalShortcutSettingsSnapshot,
-  GlobalShortcutSettingsUpdateResult
+  GlobalShortcutSettingsUpdateResult,
+  InAppShortcutSettings,
+  InAppShortcutSettingsUpdateResult
 } from './shortcut'
 import type { ReleaseNotesSnapshot } from './release-notes-contracts'
 import type {
@@ -1495,6 +1497,7 @@ export type AppInfo = {
   arch: string
   shortcut: string
   shortcutStatus?: GlobalShortcutRegistrationStatus
+  inAppShortcuts?: InAppShortcutSettings
 }
 
 export const browserTabIdSchema = z.string().uuid().brand<'BrowserTabId'>()
@@ -2089,6 +2092,9 @@ export type DesktopApi = {
     updateSettings: (
       input: GlobalShortcutSettings
     ) => Promise<GlobalShortcutSettingsUpdateResult>
+    updateInAppSettings: (
+      input: InAppShortcutSettings
+    ) => Promise<InAppShortcutSettingsUpdateResult>
   }
   releaseNotes?: {
     getPending: () => Promise<ReleaseNotesSnapshot>

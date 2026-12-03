@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   areShortcutAcceleratorsEquivalent,
-  type GlobalShortcutSettings
+  defaultInAppShortcutSettings,
+  type GlobalShortcutSettings,
+  type InAppShortcutSettings
 } from '../shared/shortcut'
 import { ShortcutSettingsService } from './shortcut-settings-service'
 
@@ -212,5 +214,89 @@ describe('ShortcutSettingsService', () => {
     })
     expect(fixture.getPersisted().enabled).toBe(false)
     expect(fixture.registered).toEqual(new Set())
+  })
+
+  describe('in-app shortcuts', () => {
+    function createInAppFixture(platform = 'win32') {
+      const fixture = createFixture(undefined, platform)
+      let persisted: InAppShortcutSettings = { ...defaultInAppShortcutSettings }
+      const inAppStore = {
+        get: vi.fn(async () => ({ ...persisted })),
+        update: vi.fn(async (input: unknown) => {
+          persisted = input as InAppShortcutSettings
+          return { ...persisted }
+        })
+      }
+      const service = new ShortcutSettingsService(fixture.store, fixture.registry, vi.fn(), platform, inAppStore)
+      return { ...fixture, service, inAppStore, getInApp: () => persisted }
+    }
+
+    it('loads saved in-app shortcuts at startup and falls back to defaults when unreadable', async () => {
+      const fixture = createInAppFixture()
+      fixture.inAppStore.get.mockResolvedValueOnce({ ...defaultInAppShortcutSettings, toggleSidebar: 'Control+J' })
+      await expect(fixture.service.initialize()).resolves.toMatchObject({
+        inApp: { toggleSidebar: 'Control+J' },
+        defaultInApp: defaultInAppShortcutSettings
+      })
+
+      const broken = createInAppFixture()
+      broken.inAppStore.get.mockRejectedValueOnce(new Error('read failed'))
+      await expect(broken.service.initialize()).resolves.toMatchObject({
+        inApp: defaultInAppShortcutSettings,
+        status: 'registered'
+      })
+    })
+
+    it('saves valid in-app shortcuts', async () => {
+      const fixture = createInAppFixture()
+      await fixture.service.initialize()
+      const next = { ...defaultInAppShortcutSettings, searchConversations: 'CommandOrControl+Shift+F' }
+      await expect(fixture.service.updateInApp(next)).resolves.toMatchObject({ ok: true, snapshot: { inApp: next } })
+      expect(fixture.getInApp()).toEqual(next)
+    })
+
+    it.each([
+      ['modifier-required', { toggleSidebar: 'Alt+B' }, 'toggleSidebar'],
+      ['modifier-required', { toggleSidebar: 'Shift+B' }, 'toggleSidebar'],
+      ['reserved', { searchConversations: 'CommandOrControl+V' }, 'searchConversations'],
+      ['reserved', { searchConversations: 'Control+Shift+Z' }, 'searchConversations'],
+      ['duplicate', { openSettings: 'Control+K' }, 'openSettings'],
+      ['global-conflict', { openSettings: 'Control+Shift+Space' }, 'openSettings']
+    ] as const)('rejects %s shortcuts without saving', async (error, change, action) => {
+      const fixture = createInAppFixture()
+      await fixture.service.initialize()
+      await expect(
+        fixture.service.updateInApp({ ...defaultInAppShortcutSettings, ...change })
+      ).resolves.toMatchObject({ ok: false, error, action, snapshot: { inApp: defaultInAppShortcutSettings } })
+      expect(fixture.inAppStore.update).not.toHaveBeenCalled()
+    })
+
+    it('allows an in-app shortcut equal to a disabled global shortcut', async () => {
+      const fixture = createInAppFixture()
+      await fixture.service.initialize()
+      await fixture.service.update({ enabled: false, accelerator: 'CommandOrControl+Shift+Space' })
+      await expect(
+        fixture.service.updateInApp({ ...defaultInAppShortcutSettings, openSettings: 'CommandOrControl+Shift+Space' })
+      ).resolves.toMatchObject({ ok: true })
+    })
+
+    it('rejects a global shortcut that an in-app shortcut already uses', async () => {
+      const fixture = createInAppFixture()
+      await fixture.service.initialize()
+      await expect(
+        fixture.service.update({ enabled: true, accelerator: 'Control+K' })
+      ).resolves.toMatchObject({ ok: false, error: 'in-app-conflict' })
+      expect(fixture.store.update).not.toHaveBeenCalled()
+      expect(fixture.registered).toEqual(new Set(['CommandOrControl+Shift+Space']))
+    })
+
+    it('keeps the previous in-app shortcuts when saving fails', async () => {
+      const fixture = createInAppFixture()
+      await fixture.service.initialize()
+      fixture.inAppStore.update.mockRejectedValueOnce(new Error('disk full'))
+      await expect(
+        fixture.service.updateInApp({ ...defaultInAppShortcutSettings, toggleSidebar: 'Control+J' })
+      ).resolves.toMatchObject({ ok: false, error: 'save-failed', snapshot: { inApp: defaultInAppShortcutSettings } })
+    })
   })
 })

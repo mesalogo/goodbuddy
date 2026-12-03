@@ -33,8 +33,9 @@ import {
 import type {
   AgentPackageInventory
 } from '../../shared/agent-package-contracts'
-import type {
-  GlobalShortcutSettingsSnapshot
+import {
+  defaultInAppShortcutSettings,
+  type GlobalShortcutSettingsSnapshot
 } from '../../shared/shortcut'
 import type {
   EmbeddingDiagnosticResult,
@@ -661,6 +662,8 @@ let shortcutSettingsSnapshot: GlobalShortcutSettingsSnapshot = {
     enabled: true,
     accelerator: 'CommandOrControl+Shift+Space'
   },
+  inApp: { ...defaultInAppShortcutSettings },
+  defaultInApp: { ...defaultInAppShortcutSettings },
   platform: 'win32',
   displayAccelerator: 'Ctrl+Shift+Space',
   registered: true,
@@ -683,6 +686,9 @@ const updateShortcutSettings = vi.fn<
   }
   return { ok: true, snapshot: shortcutSettingsSnapshot }
 })
+const updateInAppShortcutSettings = vi.fn<
+  NonNullable<DesktopApi['shortcuts']>['updateInAppSettings']
+>()
 const speechCatalog: SpeechModelSnapshot['catalog'] = [
   {
     id: 'sensevoice-small-int8',
@@ -884,6 +890,8 @@ describe('SettingsPanel runtime files', () => {
         enabled: true,
         accelerator: 'CommandOrControl+Shift+Space'
       },
+      inApp: { ...defaultInAppShortcutSettings },
+      defaultInApp: { ...defaultInAppShortcutSettings },
       platform: 'win32',
       displayAccelerator: 'Ctrl+Shift+Space',
       registered: true,
@@ -893,6 +901,11 @@ describe('SettingsPanel runtime files', () => {
     getShortcutSettings.mockImplementation(
       async () => shortcutSettingsSnapshot
     )
+    updateInAppShortcutSettings.mockReset()
+    updateInAppShortcutSettings.mockImplementation(async (input) => {
+      shortcutSettingsSnapshot = { ...shortcutSettingsSnapshot, inApp: input }
+      return { ok: true, snapshot: shortcutSettingsSnapshot }
+    })
     updateShortcutSettings.mockImplementation(async (input) => {
       shortcutSettingsSnapshot = {
         ...shortcutSettingsSnapshot,
@@ -1058,7 +1071,8 @@ describe('SettingsPanel runtime files', () => {
         },
         shortcuts: {
           getSettings: getShortcutSettings,
-          updateSettings: updateShortcutSettings
+          updateSettings: updateShortcutSettings,
+          updateInAppSettings: updateInAppShortcutSettings
         }
       } as unknown as DesktopApi
     })
@@ -1840,6 +1854,7 @@ describe('SettingsPanel runtime files', () => {
     expect(
       screen.queryByText('当前选择：ModelScope')
     ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
     expect(
       await screen.findByText('全局快捷唤起')
     ).toBeInTheDocument()
@@ -2480,6 +2495,11 @@ describe('SettingsPanel runtime files', () => {
     expect(
       screen.getByRole('tab', { name: '平台功能' })
     ).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '通用设置' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('全局快捷唤起')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
+    expect(screen.getByRole('tabpanel', { name: '快捷键' })).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: '桌面通知' })).not.toBeInTheDocument()
     await waitFor(() =>
       expect(getShortcutSettings).toHaveBeenCalled()
     )
@@ -2494,6 +2514,15 @@ describe('SettingsPanel runtime files', () => {
     expect(
       screen.queryByText('读取快捷键设置失败，请重试')
     ).not.toBeInTheDocument()
+    const inAppShortcuts = screen.getByRole('article', { name: '应用内快捷键' })
+    for (const [action, keys] of [
+      ['新建对话', 'Ctrl+N'],
+      ['搜索对话', 'Ctrl+K'],
+      ['显示或隐藏侧栏', 'Ctrl+B'],
+      ['打开设置', 'Ctrl+,']
+    ] as const) {
+      expect(within(inAppShortcuts).getByRole('textbox', { name: action })).toHaveValue(keys)
+    }
     const accelerator = await screen.findByRole('textbox', { name: '快捷键' })
     expect(accelerator).toHaveValue(
       'Ctrl+Shift+Space'
@@ -2536,6 +2565,59 @@ describe('SettingsPanel runtime files', () => {
     ).toBeInTheDocument()
   })
 
+  it('records and saves in-app shortcuts and reports server-side rejections', async () => {
+    const onShortcutSettingsChanged = vi.fn()
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onShortcutSettingsChanged={onShortcutSettingsChanged}
+      />
+    )
+
+    await screen.findByText('GoodBuddy 内置 OpenCode')
+    fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
+    fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
+    const sidebar = await screen.findByRole('textbox', { name: '显示或隐藏侧栏' })
+    const save = screen.getByRole('button', { name: '保存应用内快捷键' })
+    expect(save).toBeDisabled()
+
+    fireEvent.focus(sidebar)
+    fireEvent.keyDown(sidebar, { key: 'j', ctrlKey: true, shiftKey: true })
+    expect(sidebar).toHaveValue('Ctrl+Shift+J')
+    expect(save).toBeEnabled()
+
+    updateInAppShortcutSettings.mockResolvedValueOnce({
+      ok: false,
+      error: 'global-conflict',
+      action: 'toggleSidebar',
+      snapshot: shortcutSettingsSnapshot
+    })
+    fireEvent.click(save)
+    expect(await screen.findByRole('alert')).toHaveTextContent('“显示或隐藏侧栏”与全局快捷唤起相同')
+    expect(sidebar).toHaveAttribute('aria-invalid', 'true')
+    expect(sidebar).toHaveValue('Ctrl+Shift+J')
+
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(updateInAppShortcutSettings).toHaveBeenLastCalledWith({
+        ...defaultInAppShortcutSettings,
+        toggleSidebar: 'CommandOrControl+Shift+J'
+      })
+    )
+    await waitFor(() => expect(onShortcutSettingsChanged).toHaveBeenCalledWith(
+      expect.objectContaining({ inApp: expect.objectContaining({ toggleSidebar: 'CommandOrControl+Shift+J' }) })
+    ))
+    expect(save).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '全部恢复默认' }))
+    expect(sidebar).toHaveValue('Ctrl+B')
+    expect(save).toBeEnabled()
+  })
+
   it('records physical Control separately from Command on macOS', async () => {
     shortcutSettingsSnapshot = {
       ...shortcutSettingsSnapshot,
@@ -2554,6 +2636,7 @@ describe('SettingsPanel runtime files', () => {
 
     await screen.findByText('GoodBuddy 内置 OpenCode')
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
+    fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
     const accelerator = await screen.findByRole('textbox', { name: '快捷键' })
     fireEvent.keyDown(accelerator, {
       key: 'k',
@@ -2722,6 +2805,7 @@ describe('SettingsPanel runtime files', () => {
 
     await screen.findByText('GoodBuddy 内置 OpenCode')
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
+    fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
     await waitFor(() =>
       expect(getShortcutSettings).toHaveBeenCalled()
     )

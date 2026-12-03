@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { formatShortcutForDisplay } from '../../shared/shortcut'
+import {
+  defaultInAppShortcutSettings,
+  formatShortcutForDisplay,
+  inAppShortcutActions,
+  keyboardEventMatchesShortcut,
+  type InAppShortcutAction,
+  type InAppShortcutSettings
+} from '../../shared/shortcut'
 
 type GlobalShortcutActions = {
   platform: string
+  shortcuts?: InAppShortcutSettings
   newConversation: () => void
   openConversationSearch: () => void
   toggleSidebar: () => void
@@ -11,21 +19,13 @@ type GlobalShortcutActions = {
   conversationColumnAvailable: boolean
 }
 
-const isEditing = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement)
-
-// Ctrl/Cmd+N keeps working anywhere, as before. The other shortcuts yield to
-// text fields and to an active input method, so typing never moves focus or
-// changes the layout. The labels are for the tooltips of the controls the
-// shortcuts trigger.
+// In-app shortcuts work everywhere in the window, including text fields: every
+// configurable shortcut needs Ctrl/Command and may not take a text-editing key
+// (see validateInAppShortcuts), so they never collide with typing. They yield
+// to an active input method, to AltGr characters, and to handlers that already
+// consumed the key (such as the shortcut recorder).
 export function useGlobalShortcuts(actions: GlobalShortcutActions): {
-  searchLabel: string
-  sidebarLabel: string
-  settingsLabel: string
+  labels: Record<InAppShortcutAction, string>
 } {
   const latest = useRef(actions)
   useLayoutEffect(() => {
@@ -33,34 +33,36 @@ export function useGlobalShortcuts(actions: GlobalShortcutActions): {
   })
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if ((!event.ctrlKey && !event.metaKey) || event.altKey) return
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if ((!event.ctrlKey && !event.metaKey) || event.getModifierState?.('AltGraph')) return
       const current = latest.current
-      const key = event.key.toLocaleLowerCase()
-      if (!event.shiftKey && key === 'n') {
-        event.preventDefault()
-        current.newConversation()
+      const shortcuts = current.shortcuts ?? defaultInAppShortcutSettings
+      const action = inAppShortcutActions.find((candidate) =>
+        keyboardEventMatchesShortcut(event, shortcuts[candidate], current.platform)
+      )
+      if (!action) return
+      if (
+        (action === 'searchConversations' || action === 'toggleSidebar') &&
+        !current.conversationColumnAvailable
+      ) {
         return
       }
-      if (event.isComposing || event.shiftKey || isEditing(event.target)) return
-      if (key === 'k') {
-        if (!current.conversationColumnAvailable) return
-        event.preventDefault()
-        current.openConversationSearch()
-      } else if (key === 'b') {
-        if (!current.conversationColumnAvailable) return
-        event.preventDefault()
-        current.toggleSidebar()
-      } else if (key === ',') {
-        event.preventDefault()
-        current.openSettings()
-      }
+      event.preventDefault()
+      if (action === 'newConversation') current.newConversation()
+      else if (action === 'searchConversations') current.openConversationSearch()
+      else if (action === 'toggleSidebar') current.toggleSidebar()
+      else current.openSettings()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
+  const shortcuts = actions.shortcuts ?? defaultInAppShortcutSettings
   return {
-    searchLabel: formatShortcutForDisplay('CommandOrControl+K', actions.platform),
-    sidebarLabel: formatShortcutForDisplay('CommandOrControl+B', actions.platform),
-    settingsLabel: formatShortcutForDisplay('CommandOrControl+,', actions.platform),
+    labels: Object.fromEntries(
+      inAppShortcutActions.map((action) => [
+        action,
+        formatShortcutForDisplay(shortcuts[action], actions.platform)
+      ])
+    ) as Record<InAppShortcutAction, string>
   }
 }

@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { ipcChannels } from '../shared/ipc-channels'
+import { defaultInAppShortcutSettings } from '../shared/shortcut'
 import type {
   AssistantProject,
   AssistantSchedule,
@@ -564,6 +565,8 @@ describe('registerIpcHandlers computer capabilities', () => {
         enabled: true,
         accelerator: 'CommandOrControl+Shift+Space'
       },
+      inApp: { ...defaultInAppShortcutSettings, openSettings: 'Control+;' },
+      defaultInApp: { ...defaultInAppShortcutSettings },
       displayAccelerator: 'Ctrl + Alt + K',
       registered: true,
       registeredAccelerator: 'Control+Alt+K',
@@ -572,6 +575,10 @@ describe('registerIpcHandlers computer capabilities', () => {
     const shortcutSettingsService = {
       getSnapshot: vi.fn(() => shortcutSnapshot),
       update: vi.fn(async () => ({
+        ok: true as const,
+        snapshot: shortcutSnapshot
+      })),
+      updateInApp: vi.fn(async () => ({
         ok: true as const,
         snapshot: shortcutSnapshot
       }))
@@ -641,7 +648,8 @@ describe('registerIpcHandlers computer capabilities', () => {
       await electronMocks.handlers.get(ipcChannels.appInfo)?.(event)
     ).toMatchObject({
       shortcut: 'Ctrl + Alt + K',
-      shortcutStatus: 'registered'
+      shortcutStatus: 'registered',
+      inAppShortcuts: shortcutSnapshot.inApp
     })
     for (const status of ['disabled', 'conflict', 'failed'] as const) {
       shortcutSettingsService.getSnapshot.mockReturnValueOnce({
@@ -673,6 +681,24 @@ describe('registerIpcHandlers computer capabilities', () => {
       enabled: true,
       accelerator: 'Control+Alt+K'
     })
+    await expect(
+      electronMocks.handlers.get(ipcChannels.shortcutInAppSettingsUpdate)?.(
+        event,
+        { ...defaultInAppShortcutSettings, openSettings: 'ctrl+;' }
+      )
+    ).resolves.toEqual({ ok: true, snapshot: shortcutSnapshot })
+    expect(shortcutSettingsService.updateInApp).toHaveBeenCalledWith({
+      ...defaultInAppShortcutSettings,
+      openSettings: 'Control+;'
+    })
+    await expect(
+      Promise.resolve().then(() =>
+        electronMocks.handlers.get(ipcChannels.shortcutInAppSettingsUpdate)?.(
+          event,
+          { ...defaultInAppShortcutSettings, extra: 'Control+J' }
+        )
+      )
+    ).rejects.toThrow()
 
     await expect(
       electronMocks.handlers.get(ipcChannels.contextSelectFiles)?.(event)

@@ -204,7 +204,9 @@ import type {
 import type {
   GlobalShortcutSettings,
   GlobalShortcutSettingsSnapshot,
-  GlobalShortcutSettingsUpdateResult
+  GlobalShortcutSettingsUpdateResult,
+  InAppShortcutSettings,
+  InAppShortcutSettingsUpdateResult
 } from '../shared/shortcut'
 import type {
   FeedbackSubmitInput,
@@ -848,7 +850,12 @@ const desktopApi: DesktopApi = {
       ipcRenderer.invoke(
         ipcChannels.shortcutSettingsUpdate,
         input
-      ) as Promise<GlobalShortcutSettingsUpdateResult>
+      ) as Promise<GlobalShortcutSettingsUpdateResult>,
+    updateInAppSettings: (input: InAppShortcutSettings) =>
+      ipcRenderer.invoke(
+        ipcChannels.shortcutInAppSettingsUpdate,
+        input
+      ) as Promise<InAppShortcutSettingsUpdateResult>
   },
   releaseNotes: {
     getPending: () =>

@@ -175,6 +175,7 @@ export const ipcChannels = {
   localToolEnvironmentProgress: 'settings:local-tools:progress',
   shortcutSettingsGet: 'settings:shortcut:get',
   shortcutSettingsUpdate: 'settings:shortcut:update',
+  shortcutInAppSettingsUpdate: 'settings:shortcut:in-app:update',
   versionCheck: 'application:update:check',
   desktopUpdateGet: 'application:update:download:get',
   desktopUpdateDownload: 'application:update:download:start',

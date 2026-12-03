@@ -1,12 +1,18 @@
 import {
   areShortcutAcceleratorsEquivalent,
   defaultGlobalShortcutSettings,
+  defaultInAppShortcutSettings,
   formatShortcutForDisplay,
   globalShortcutSettingsSchema,
+  inAppShortcutActions,
+  inAppShortcutSettingsSchema,
+  validateInAppShortcuts,
   type GlobalShortcutRegistrationStatus,
   type GlobalShortcutSettings,
   type GlobalShortcutSettingsSnapshot,
-  type GlobalShortcutSettingsUpdateResult
+  type GlobalShortcutSettingsUpdateResult,
+  type InAppShortcutSettings,
+  type InAppShortcutSettingsUpdateResult
 } from '../shared/shortcut'
 
 export interface GlobalShortcutRegistry {
@@ -19,10 +25,16 @@ export interface ShortcutSettingsPersistence {
   update(input: unknown): Promise<GlobalShortcutSettings>
 }
 
+export interface InAppShortcutSettingsPersistence {
+  get(): Promise<InAppShortcutSettings>
+  update(input: unknown): Promise<InAppShortcutSettings>
+}
+
 export class ShortcutSettingsService {
   private settings: GlobalShortcutSettings = {
     ...defaultGlobalShortcutSettings
   }
+  private inApp: InAppShortcutSettings = { ...defaultInAppShortcutSettings }
   private registeredAccelerator?: string
   private status: GlobalShortcutRegistrationStatus = 'disabled'
   private updateQueue: Promise<void> = Promise.resolve()
@@ -31,10 +43,19 @@ export class ShortcutSettingsService {
     private readonly store: ShortcutSettingsPersistence,
     private readonly registry: GlobalShortcutRegistry,
     private readonly callback: () => void,
-    private readonly platform: string
+    private readonly platform: string,
+    private readonly inAppStore?: InAppShortcutSettingsPersistence
   ) {}
 
   async initialize(): Promise<GlobalShortcutSettingsSnapshot> {
+    if (this.inAppStore) {
+      try {
+        this.inApp = await this.inAppStore.get()
+      } catch {
+        // Unreadable in-app shortcuts must not block startup; defaults apply.
+        this.inApp = { ...defaultInAppShortcutSettings }
+      }
+    }
     this.settings = await this.store.get()
     if (!this.settings.enabled) {
       this.status = 'disabled'
@@ -67,6 +88,8 @@ export class ShortcutSettingsService {
     return {
       settings: { ...this.settings },
       defaultSettings: { ...defaultGlobalShortcutSettings },
+      inApp: { ...this.inApp },
+      defaultInApp: { ...defaultInAppShortcutSettings },
       platform: this.platform,
       displayAccelerator: formatShortcutForDisplay(
         this.settings.accelerator,
@@ -118,6 +141,18 @@ export class ShortcutSettingsService {
             next.accelerator,
             this.platform
           )
+        // A registered global shortcut would swallow the in-app one.
+        if (
+          inAppShortcutActions.some((action) =>
+            areShortcutAcceleratorsEquivalent(this.inApp[action], next.accelerator, this.platform)
+          )
+        ) {
+          return {
+            ok: false,
+            error: 'in-app-conflict',
+            snapshot: this.snapshot()
+          }
+        }
         if (!keepsWorkingRegistration) {
           const registration = this.tryRegister(next.accelerator)
           if (registration !== 'registered') {
@@ -161,6 +196,37 @@ export class ShortcutSettingsService {
           ? previousRegistered
           : next.accelerator
         this.status = 'registered'
+        return { ok: true, snapshot: this.snapshot() }
+      }
+    )
+    this.updateQueue = operation.then(
+      () => undefined,
+      () => undefined
+    )
+    return operation
+  }
+
+  updateInApp(input: unknown): Promise<InAppShortcutSettingsUpdateResult> {
+    const operation = this.updateQueue.then(
+      async (): Promise<InAppShortcutSettingsUpdateResult> => {
+        const next = inAppShortcutSettingsSchema.parse(input)
+        const invalid = validateInAppShortcuts(next, this.platform)
+        if (invalid) {
+          return { ok: false, ...invalid, snapshot: this.snapshot() }
+        }
+        if (this.settings.enabled) {
+          const action = inAppShortcutActions.find((candidate) =>
+            areShortcutAcceleratorsEquivalent(next[candidate], this.settings.accelerator, this.platform)
+          )
+          if (action) {
+            return { ok: false, error: 'global-conflict', action, snapshot: this.snapshot() }
+          }
+        }
+        try {
+          this.inApp = this.inAppStore ? await this.inAppStore.update(next) : next
+        } catch {
+          return { ok: false, error: 'save-failed', snapshot: this.snapshot() }
+        }
         return { ok: true, snapshot: this.snapshot() }
       }
     )

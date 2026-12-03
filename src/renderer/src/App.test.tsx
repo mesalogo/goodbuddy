@@ -22,7 +22,7 @@ import {
   defaultApplicationNavigation,
   type ApplicationSettings,
 } from "../../shared/application-settings-contracts";
-import type { GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
+import { defaultInAppShortcutSettings, type GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
 import { cancelledResponseMarker } from "../../shared/runtime-history";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import type { RuntimeNativeClientApi } from "./RuntimeNativeClientActions";
@@ -3254,7 +3254,7 @@ describe("App", () => {
     render(<App />);
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
     expect(await screen.findByLabelText("搜索对话")).toHaveFocus();
-    fireEvent.keyDown(document, { key: "b", metaKey: true });
+    fireEvent.keyDown(document, { key: "b", ctrlKey: true });
     expect(screen.getByRole("button", { name: "切换侧栏" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -3265,18 +3265,49 @@ describe("App", () => {
     ).toBeVisible();
   });
 
-  it("ignores the new global shortcuts while typing in the composer", async () => {
+  it("runs in-app shortcuts while typing in the composer, but not during IME composition", async () => {
     render(<App />);
     const composer = await screen.findByLabelText("向 GoodBuddy 提问");
-    fireEvent.keyDown(composer, { key: "k", ctrlKey: true });
-    expect(
-      screen.queryByPlaceholderText("搜索标题或消息"),
-    ).not.toBeInTheDocument();
-    fireEvent.keyDown(composer, { key: "b", ctrlKey: true });
+    fireEvent.change(composer, { target: { value: "草稿" } });
+    fireEvent.keyDown(composer, { key: "b", ctrlKey: true, isComposing: true });
     expect(screen.getByRole("button", { name: "切换侧栏" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
+    fireEvent.keyDown(composer, { key: "b", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "切换侧栏" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(composer).toHaveValue("草稿");
+    fireEvent.keyDown(composer, { key: "k", ctrlKey: true });
+    expect(await screen.findByLabelText("搜索对话")).toHaveFocus();
+  });
+
+  it("uses customized in-app shortcuts from the main process", async () => {
+    const getInfo = vi.mocked(api.app.getInfo);
+    const original = getInfo.getMockImplementation();
+    getInfo.mockImplementation(async () => ({
+      name: "GoodBuddy",
+      version: "0.0.0",
+      platform: "win32",
+      arch: "x64",
+      shortcut: "Ctrl+Shift+Space",
+      inAppShortcuts: { ...defaultInAppShortcutSettings, openSettings: "CommandOrControl+Shift+," },
+    }));
+    try {
+      render(<App />);
+      const composer = await screen.findByLabelText("向 GoodBuddy 提问");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "设置" })).toHaveAttribute("title", expect.stringContaining("Ctrl+Shift+,")),
+      );
+      fireEvent.keyDown(composer, { key: ",", ctrlKey: true });
+      expect(screen.queryByRole("heading", { name: "设置中心" })).not.toBeInTheDocument();
+      fireEvent.keyDown(composer, { key: "<", code: "Comma", ctrlKey: true, shiftKey: true });
+      expect(await screen.findByRole("heading", { name: "设置中心" })).toBeVisible();
+    } finally {
+      getInfo.mockImplementation(original!);
+    }
   });
 
   it("shows the conversation column only on the chat page in the workbench layout", async () => {
@@ -6584,6 +6615,8 @@ describe("App", () => {
         enabled: true,
         accelerator: "CommandOrControl+Shift+Space",
       },
+      inApp: { ...defaultInAppShortcutSettings },
+      defaultInApp: { ...defaultInAppShortcutSettings },
       platform: "win32",
       displayAccelerator: "Ctrl+Shift+Space",
       registered: true,
@@ -6617,6 +6650,10 @@ describe("App", () => {
         };
         return { ok: true as const, snapshot: shortcutSnapshot };
       }),
+      updateInAppSettings: vi.fn(async (input) => {
+        shortcutSnapshot = { ...shortcutSnapshot, inApp: input };
+        return { ok: true as const, snapshot: shortcutSnapshot };
+      }),
     };
     try {
       render(<App />);
@@ -6629,6 +6666,7 @@ describe("App", () => {
       fireEvent.click(await screen.findByRole('button', { name: '设置' }));
       await screen.findByRole("heading", { name: "设置中心" });
       fireEvent.click(screen.getByRole("tab", { name: "平台功能" }));
+      fireEvent.click(screen.getByRole("tab", { name: "快捷键" }));
       const shortcutInput = await screen.findByRole("textbox", { name: "快捷键" });
       fireEvent.keyDown(shortcutInput, { key: "k", ctrlKey: true, altKey: true });
       expect(shortcutInput).toHaveValue("Ctrl+Alt+K");
@@ -6647,6 +6685,7 @@ describe("App", () => {
       fireEvent.click(await screen.findByRole('button', { name: '设置' }));
       await screen.findByRole("heading", { name: "设置中心" });
       fireEvent.click(screen.getByRole("tab", { name: "平台功能" }));
+      fireEvent.click(screen.getByRole("tab", { name: "快捷键" }));
       const shortcutSwitch = await screen.findByRole("switch", {
         name: "启用全局快捷键",
       });

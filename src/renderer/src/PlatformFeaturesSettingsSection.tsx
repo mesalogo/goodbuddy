@@ -14,10 +14,13 @@ import type {
 } from '../../shared/application-settings-contracts'
 import {
   canonicalizeShortcutAccelerator,
-  formatShortcutForDisplay,
+  inAppShortcutActions,
   type GlobalShortcutSettings,
   type GlobalShortcutSettingsSnapshot,
-  type GlobalShortcutUpdateErrorCode
+  type GlobalShortcutUpdateErrorCode,
+  type InAppShortcutAction,
+  type InAppShortcutSettings,
+  type InAppShortcutUpdateErrorCode
 } from '../../shared/shortcut'
 import type { AppNotificationInput } from './notifications'
 import {
@@ -25,6 +28,10 @@ import {
   SettingsWarningList
 } from './SettingsPrimitives'
 import { displayErrorMessage } from './error-message'
+import { ShortcutRecorderInput } from './ShortcutRecorderInput'
+import { PageTabs } from './WorkspacePrimitives'
+
+type PlatformFeaturesPanel = 'general' | 'shortcuts'
 
 type PlatformFeaturesSettingsSectionProps = {
   onConversationHtmlRenderingEnabledChange: (
@@ -46,13 +53,30 @@ type PlatformFeaturesSettingsSectionProps = {
 const shortcutErrorTranslationKeys: Record<
   GlobalShortcutUpdateErrorCode,
   | 'platformFeatures.shortcut.errors.conflict'
+  | 'platformFeatures.shortcut.errors.inAppConflict'
   | 'platformFeatures.shortcut.errors.registrationFailed'
   | 'platformFeatures.shortcut.errors.saveFailed'
 > = {
   conflict: 'platformFeatures.shortcut.errors.conflict',
+  'in-app-conflict': 'platformFeatures.shortcut.errors.inAppConflict',
   'registration-failed':
     'platformFeatures.shortcut.errors.registrationFailed',
   'save-failed': 'platformFeatures.shortcut.errors.saveFailed'
+}
+
+const inAppErrorTranslationKeys: Record<
+  InAppShortcutUpdateErrorCode,
+  | 'platformFeatures.inAppShortcuts.errors.modifierRequired'
+  | 'platformFeatures.inAppShortcuts.errors.reserved'
+  | 'platformFeatures.inAppShortcuts.errors.duplicate'
+  | 'platformFeatures.inAppShortcuts.errors.globalConflict'
+  | 'platformFeatures.inAppShortcuts.errors.saveFailed'
+> = {
+  'modifier-required': 'platformFeatures.inAppShortcuts.errors.modifierRequired',
+  reserved: 'platformFeatures.inAppShortcuts.errors.reserved',
+  duplicate: 'platformFeatures.inAppShortcuts.errors.duplicate',
+  'global-conflict': 'platformFeatures.inAppShortcuts.errors.globalConflict',
+  'save-failed': 'platformFeatures.inAppShortcuts.errors.saveFailed'
 }
 
 export function PlatformFeaturesSettingsSection({
@@ -70,13 +94,15 @@ export function PlatformFeaturesSettingsSection({
   const { t } = useTranslation('settingsSections')
   const { t: settingsT } = useTranslation('settings')
   const [settings, setSettings] = useState<ApplicationSettings>()
+  const [panel, setPanel] = useState<PlatformFeaturesPanel>('general')
   const [shortcutSnapshot, setShortcutSnapshot] =
     useState<GlobalShortcutSettingsSnapshot>()
   const [shortcutDraft, setShortcutDraft] =
     useState<GlobalShortcutSettings>()
   const [shortcutSaving, setShortcutSaving] = useState(false)
-  const [recordingShortcut, setRecordingShortcut] = useState(false)
-  const [shortcutPreview, setShortcutPreview] = useState('')
+  const [inAppDraft, setInAppDraft] = useState<InAppShortcutSettings>()
+  const [inAppSaving, setInAppSaving] = useState(false)
+  const [inAppError, setInAppError] = useState<{ message: string; action?: InAppShortcutAction }>()
   const [shortcutError, setShortcutError] = useState<string | undefined>(
     () =>
       window.goodbuddy.shortcuts
@@ -129,6 +155,7 @@ export function PlatformFeaturesSettingsSection({
         if (active) {
           setShortcutSnapshot(snapshot)
           setShortcutDraft(snapshot.settings)
+          setInAppDraft(snapshot.inApp)
         }
       })
       .catch(() => {
@@ -149,10 +176,14 @@ export function PlatformFeaturesSettingsSection({
     (shortcutSnapshot.settings.enabled !== shortcutDraft.enabled ||
       shortcutSnapshot.settings.accelerator !==
         shortcutDraft.accelerator)
+  const inAppDirty =
+    shortcutSnapshot !== undefined &&
+    inAppDraft !== undefined &&
+    inAppShortcutActions.some((action) => shortcutSnapshot.inApp[action] !== inAppDraft[action])
 
   useEffect(() => {
-    onDirtyChange?.(shortcutDirty)
-  }, [onDirtyChange, shortcutDirty])
+    onDirtyChange?.(shortcutDirty || inAppDirty)
+  }, [onDirtyChange, shortcutDirty, inAppDirty])
 
   const saveShortcut = async (): Promise<void> => {
     const shortcuts = window.goodbuddy.shortcuts
@@ -199,50 +230,34 @@ export function PlatformFeaturesSettingsSection({
     }
   }
 
-  const recordShortcut = (
-    event: React.KeyboardEvent<HTMLInputElement>
-  ): void => {
-    if (event.key === 'Tab') return
-    event.preventDefault()
-    event.stopPropagation()
-    if (event.key === 'Escape') {
-      setRecordingShortcut(false)
-      event.currentTarget.blur()
-      return
-    }
-    const isMac = shortcutSnapshot?.platform === 'darwin'
-    const modifierOnly = ['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)
-    const parts = [
-      event.ctrlKey
-        ? isMac
-          ? 'Control'
-          : 'CommandOrControl'
-        : undefined,
-      event.metaKey
-        ? isMac
-          ? 'Command'
-          : 'Super'
-        : undefined,
-      event.altKey ? 'Alt' : undefined,
-      event.shiftKey ? 'Shift' : undefined,
-      modifierOnly ? undefined : event.key === ' ' ? 'Space' : event.key
-    ].filter((part): part is string => Boolean(part))
-    setShortcutPreview(formatShortcutForDisplay(parts.join('+'), shortcutSnapshot?.platform ?? ''))
-    setRecordingShortcut(true)
-    if (modifierOnly) return
+  const saveInAppShortcuts = async (): Promise<void> => {
+    const shortcuts = window.goodbuddy.shortcuts
+    if (!shortcuts || !inAppDraft) return
+    setInAppSaving(true)
+    setInAppError(undefined)
     try {
-      const accelerator = canonicalizeShortcutAccelerator(
-        parts.join('+')
-      )
-      setShortcutDraft((current) =>
-        current ? { ...current, accelerator } : current
-      )
-      setShortcutError(undefined)
-      setRecordingShortcut(false)
+      const result = await shortcuts.updateInAppSettings(inAppDraft)
+      setShortcutSnapshot(result.snapshot)
+      if (!result.ok) {
+        setInAppError({
+          message: t(inAppErrorTranslationKeys[result.error], {
+            action: result.action ? t(`platformFeatures.inAppShortcuts.actions.${result.action}`) : ''
+          }),
+          action: result.action
+        })
+        return
+      }
+      setInAppDraft(result.snapshot.inApp)
+      onShortcutSettingsChanged?.(result.snapshot)
+      onNotify?.({
+        tone: 'success',
+        message: t('platformFeatures.inAppShortcuts.saved'),
+        dedupeKey: 'in-app-shortcuts-saved'
+      })
     } catch {
-      setShortcutError(
-        t('platformFeatures.shortcut.errors.invalidAccelerator')
-      )
+      setInAppError({ message: t('platformFeatures.inAppShortcuts.errors.saveFailed') })
+    } finally {
+      setInAppSaving(false)
     }
   }
 
@@ -300,7 +315,7 @@ export function PlatformFeaturesSettingsSection({
   return (
     <>
       <SettingsCategoryHeader
-        actions={(
+        actions={panel === 'general' ? (
           <button
             className="primary-button"
             disabled={!workspaceDirty || workspaceSaving}
@@ -310,67 +325,84 @@ export function PlatformFeaturesSettingsSection({
             <Save aria-hidden="true" size={13} />
             {settingsT(workspaceSaving ? 'actions.saving' : 'actions.saveSettings')}
           </button>
-        )}
+        ) : undefined}
         category="platform-features"
         error={workspaceError ?? error}
         headingId="platform-features-heading"
+        navigation={(
+          <div className="model-type-navigation">
+            <PageTabs
+              ariaLabel={t('platformFeatures.tabs.ariaLabel')}
+              idPrefix="platform-features"
+              onChange={setPanel}
+              tabs={[
+                { id: 'general', label: t('platformFeatures.tabs.general') },
+                { id: 'shortcuts', label: t('platformFeatures.tabs.shortcuts') }
+              ]}
+              value={panel}
+              variant="segmented"
+            />
+          </div>
+        )}
       />
       <SettingsWarningList warnings={settings?.warnings} />
 
+      {panel === 'shortcuts' && (
       <section
-        aria-labelledby="platform-features-heading"
+        aria-labelledby="platform-features-tab-shortcuts"
         className="settings-section"
-        id="platform-features-panel-general"
+        id="platform-features-panel-shortcuts"
+        role="tabpanel"
       >
-        <article className="capability-card">
+        <article
+          aria-labelledby="platform-global-shortcut-heading"
+          className="capability-card"
+        >
           <div className="capability-card__header">
-            <strong>{t('platformFeatures.shortcut.title')}</strong>
+            <span className="inline-help-label">
+              <strong id="platform-global-shortcut-heading">{t('platformFeatures.shortcut.title')}</strong>
+              <InlineHelp label={t('platformFeatures.shortcut.title')} id="global-shortcut-recorder-help">
+                {`${t('platformFeatures.shortcut.description')} ${t('platformFeatures.shortcut.recorderHelp')}`}
+              </InlineHelp>
+            </span>
           </div>
           {shortcutDraft && shortcutSnapshot ? (
             <>
-              <div className="toggle-row">
-                <span className="inline-help-label">
+              <div className="shortcut-reference">
+                <div className="shortcut-reference__row">
                   <label htmlFor="platform-shortcut-enabled">{t('platformFeatures.shortcut.enabled')}</label>
-                  <InlineHelp label={t('platformFeatures.shortcut.title')}>
-                    {t('platformFeatures.shortcut.description')}
-                  </InlineHelp>
-                </span>
-                <input
-                  id="platform-shortcut-enabled"
-                  checked={shortcutDraft.enabled}
-                  disabled={shortcutSaving}
-                  onChange={(event) =>
-                    setShortcutDraft({
-                      ...shortcutDraft,
-                      enabled: event.target.checked
-                    })
-                  }
-                  role="switch"
-                  type="checkbox"
-                />
-              </div>
-              <div className="field">
-                <span className="inline-help-label">
+                  <input
+                    id="platform-shortcut-enabled"
+                    checked={shortcutDraft.enabled}
+                    disabled={shortcutSaving}
+                    onChange={(event) =>
+                      setShortcutDraft({
+                        ...shortcutDraft,
+                        enabled: event.target.checked
+                      })
+                    }
+                    role="switch"
+                    type="checkbox"
+                  />
+                </div>
+                <div className="shortcut-reference__row">
                   <label htmlFor="platform-shortcut-accelerator">{t('platformFeatures.shortcut.accelerator')}</label>
-                  <InlineHelp label={t('platformFeatures.shortcut.accelerator')} id="global-shortcut-recorder-help">
-                    {t('platformFeatures.shortcut.recorderHelp')}
-                  </InlineHelp>
-                </span>
-                <input
-                  id="platform-shortcut-accelerator"
-                  aria-label={t(
-                    'platformFeatures.shortcut.accelerator'
-                  )}
-                  aria-describedby="global-shortcut-recorder-help"
-                  disabled={!shortcutDraft.enabled || shortcutSaving}
-                  readOnly
-                  onFocus={() => { setShortcutPreview(''); setRecordingShortcut(true) }}
-                  onClick={() => { setShortcutPreview(''); setRecordingShortcut(true) }}
-                  onBlur={() => setRecordingShortcut(false)}
-                  onKeyDown={recordShortcut}
-                  placeholder={t('platformFeatures.shortcut.recording')}
-                  value={recordingShortcut ? shortcutPreview : formatShortcutForDisplay(shortcutDraft.accelerator, shortcutSnapshot.platform)}
-                />
+                  <ShortcutRecorderInput
+                    id="platform-shortcut-accelerator"
+                    label={t('platformFeatures.shortcut.accelerator')}
+                    describedBy="global-shortcut-recorder-help"
+                    disabled={!shortcutDraft.enabled || shortcutSaving}
+                    invalid={shortcutError !== undefined}
+                    accelerator={shortcutDraft.accelerator}
+                    platform={shortcutSnapshot.platform}
+                    placeholder={t('platformFeatures.shortcut.recording')}
+                    onChange={(accelerator) => {
+                      setShortcutDraft((current) => current ? { ...current, accelerator } : current)
+                      setShortcutError(undefined)
+                    }}
+                    onInvalid={() => setShortcutError(t('platformFeatures.shortcut.errors.invalidAccelerator'))}
+                  />
+                </div>
               </div>
               <div className="update-settings__actions">
                 <button
@@ -431,6 +463,91 @@ export function PlatformFeaturesSettingsSection({
             </p>
           )}
         </article>
+        <article
+          aria-labelledby="platform-in-app-shortcuts-heading"
+          className="capability-card"
+        >
+          <div className="capability-card__header">
+            <span className="inline-help-label">
+              <strong id="platform-in-app-shortcuts-heading">{t('platformFeatures.inAppShortcuts.title')}</strong>
+              <InlineHelp label={t('platformFeatures.inAppShortcuts.title')} id="in-app-shortcut-recorder-help">
+                {t('platformFeatures.inAppShortcuts.recorderHelp')}
+              </InlineHelp>
+            </span>
+          </div>
+          {inAppDraft && shortcutSnapshot ? (
+            <>
+              <div className="shortcut-reference">
+                {inAppShortcutActions.map((action) => (
+                  <div className="shortcut-reference__row" key={action}>
+                    <label htmlFor={`platform-in-app-shortcut-${action}`}>
+                      {t(`platformFeatures.inAppShortcuts.actions.${action}`)}
+                    </label>
+                    <ShortcutRecorderInput
+                      id={`platform-in-app-shortcut-${action}`}
+                      label={t(`platformFeatures.inAppShortcuts.actions.${action}`)}
+                      describedBy="in-app-shortcut-recorder-help"
+                      disabled={inAppSaving}
+                      invalid={inAppError?.action === action}
+                      accelerator={inAppDraft[action]}
+                      platform={shortcutSnapshot.platform}
+                      placeholder={t('platformFeatures.shortcut.recording')}
+                      onChange={(accelerator) => {
+                        setInAppDraft((current) => current ? { ...current, [action]: accelerator } : current)
+                        setInAppError(undefined)
+                      }}
+                      onInvalid={() => setInAppError({ message: t('platformFeatures.shortcut.errors.invalidAccelerator'), action })}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="update-settings__actions">
+                <button
+                  className="secondary-button"
+                  disabled={inAppSaving}
+                  onClick={() => {
+                    setInAppDraft({ ...shortcutSnapshot.defaultInApp })
+                    setInAppError(undefined)
+                  }}
+                  type="button"
+                >
+                  <RotateCcw aria-hidden="true" size={13} />
+                  {t('platformFeatures.inAppShortcuts.reset')}
+                </button>
+                <button
+                  className="primary-button"
+                  disabled={!inAppDirty || inAppSaving}
+                  onClick={() => void saveInAppShortcuts()}
+                  type="button"
+                >
+                  <Save aria-hidden="true" size={13} />
+                  {inAppSaving
+                    ? t('platformFeatures.shortcut.saving')
+                    : t('platformFeatures.inAppShortcuts.save')}
+                </button>
+              </div>
+              <p
+                className={inAppError ? 'settings-warning' : 'settings-notice'}
+                role={inAppError ? 'alert' : 'status'}
+              >
+                {inAppError?.message ?? t('platformFeatures.inAppShortcuts.note')}
+              </p>
+            </>
+          ) : (
+            <p className="settings-notice" role="status">
+              {shortcutError ? t('platformFeatures.inAppShortcuts.unavailable') : t('platformFeatures.shortcut.loading')}
+            </p>
+          )}
+        </article>
+      </section>
+      )}
+      {panel === 'general' && (
+      <section
+        aria-labelledby="platform-features-tab-general"
+        className="settings-section"
+        id="platform-features-panel-general"
+        role="tabpanel"
+      >
         {settings && (
           <article
             aria-label={t('platformFeatures.groups.conversation')}
@@ -530,6 +647,7 @@ export function PlatformFeaturesSettingsSection({
           </label>
         </article>
       </section>
+      )}
     </>
   )
 }

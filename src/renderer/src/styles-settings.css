@@ -3521,6 +3521,35 @@
   font-size: var(--font-body);
 }
 
+.shortcut-reference {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.shortcut-reference__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.shortcut-reference__row > label {
+  color: var(--text-secondary);
+}
+
+.shortcut-reference__row > .shortcut-recorder {
+  width: 180px;
+  flex: 0 0 auto;
+  font-family: var(--font-family-mono);
+  text-align: center;
+}
+
+.shortcut-recorder[aria-invalid='true'] {
+  border-color: var(--warning);
+}
+
 .capability-card small,
 .runtime-assignments small {
   color: var(--text-muted);
