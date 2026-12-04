@@ -50,6 +50,7 @@ class FakeProtocolClient {
   readonly generation: number
   capabilitiesGate?: Promise<void>
   resumeGate?: Promise<void>
+  refuseResume = false
   capabilities: DaemonCapabilities = {
     generation: 1,
     capabilities: [
@@ -98,7 +99,7 @@ class FakeProtocolClient {
         capabilityGeneration: number
       }
       return {
-        resumed: true,
+        resumed: !this.refuseResume,
         generation: this.generation,
         daemonBootId: request.daemonBootId,
         capabilityGeneration: request.capabilityGeneration,
@@ -167,6 +168,7 @@ function harness(
 ) {
   let currentTarget = target()
   let daemonBootId = 'boot-1'
+  let refuseResume = false
   const release = vi.fn()
   const sshLease = {
     identity: {
@@ -217,6 +219,7 @@ function harness(
     createProtocolClient: () => {
       const client = new FakeProtocolClient(clients.length)
       client.daemonBootId = daemonBootId
+      client.refuseResume = refuseResume
       if (clients.length > 0) {
         client.resumeGate = reconnectResumeGate
       }
@@ -233,6 +236,7 @@ function harness(
     clients,
     stateFile,
     restartDaemon: () => { daemonBootId = 'boot-2' },
+    setRefuseResume: (value: boolean) => { refuseResume = value },
     changeRevision: (revision: number) => {
       currentTarget = target(revision)
     }
@@ -255,6 +259,53 @@ describe('RemoteAgentConnectionManager', () => {
       old.release()
       expect(fresh.state).toBe('ready')
       fresh.release()
+    } finally { await test.manager.dispose() }
+  })
+
+  it('recovers from a refused controller resume instead of failing forever', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    try {
+      const old = await test.manager.acquire('host-1', installation)
+      test.clients[0]!.transportClose()
+      test.setRefuseResume(true)
+      await expect(old.reconnect()).rejects.toThrow('Agent refused the stable controller generation resume')
+      old.release()
+      // A new acquisition drops the stale predecessor and connects fresh.
+      const fresh = await test.manager.acquire('host-1', installation)
+      expect(fresh.state).toBe('ready')
+      expect(fresh.client).toBe(test.clients[2])
+      // The fresh connection is persisted, so the next drop resumes exactly.
+      test.setRefuseResume(false)
+      test.clients[2]!.transportClose()
+      await fresh.reconnect()
+      expect(fresh.state).toBe('ready')
+      expect(test.clients[3]!.requests.find(request => request.method === 'controller/resume')?.params).toMatchObject({
+        previousConnectionId: test.clients[2]!.connectionId,
+        previousGeneration: test.clients[2]!.generation
+      })
+      fresh.release()
+    } finally { await test.manager.dispose() }
+  })
+
+  it('reports a failed resume request as a transient transport error', async () => {
+    const lostReply = Promise.reject(new Error('channel closed'))
+    lostReply.catch(() => undefined)
+    const test = harness(undefined, lostReply, 60_000)
+    try {
+      const lease = await test.manager.acquire('host-1', installation)
+      test.clients[0]!.transportClose()
+      await expect(lease.reconnect()).rejects.toMatchObject({
+        message: 'Remote Agent controller resume request failed',
+        disposition: 'transient'
+      })
+      // The daemon counted the failed attach; the next attempt must name it
+      // as the predecessor instead of the older persisted connection.
+      await expect(lease.reconnect()).rejects.toThrow('Remote Agent controller resume request failed')
+      expect(test.clients[2]!.requests.find(request => request.method === 'controller/resume')?.params).toMatchObject({
+        previousConnectionId: test.clients[1]!.connectionId,
+        previousGeneration: test.clients[1]!.generation
+      })
+      lease.release()
     } finally { await test.manager.dispose() }
   })
 

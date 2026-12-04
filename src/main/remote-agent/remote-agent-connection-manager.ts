@@ -455,55 +455,66 @@ export class RemoteAgentConnectionManager {
       })
       this.#validateWelcome(entry, transport)
       client = this.#createProtocolClient(transport)
-      const status = daemonStatusSchema.parse(
-        await client.request('agent/status', {})
-      )
-      const capabilities = daemonCapabilitiesSchema.parse(
-        await client.request('agent/capabilities', {})
-      )
-      this.#validateDaemon(entry, transport, status, capabilities)
       let previous = await this.#controllerState.getConnection(
         entry.stateKey
       )
+      if (
+        previous !== undefined &&
+        previous.daemonBootId === transport.welcome.daemonBootId &&
+        !this.#isStale(entry)
+      ) {
+        // The daemon has already counted this attach as the latest generation.
+        // Record it now, so a failure later in connect cannot leave Main one
+        // generation behind. Recovery bindings are preserved; `previous` keeps
+        // the predecessor needed for the resume below.
+        await this.#controllerState.updateConnectionPreservingRecovery({
+          ...previous,
+          previousConnectionId: client.connectionId,
+          previousGeneration: client.generation
+        })
+      }
+      const requestOptions = { signal: entry.controller.signal }
+      const status = daemonStatusSchema.parse(
+        await client.request('agent/status', {}, requestOptions)
+      )
+      const capabilities = daemonCapabilitiesSchema.parse(
+        await client.request('agent/capabilities', {}, requestOptions)
+      )
+      this.#validateDaemon(entry, transport, status, capabilities)
       if (previous !== undefined) {
-        if (
-          previous.daemonBootId ===
-            transport.welcome.daemonBootId &&
-          previous.capabilityGeneration === capabilities.generation
-        ) {
-          await this.#resume(
+        const bootChanged =
+          previous.daemonBootId !== transport.welcome.daemonBootId
+        const capabilityChanged =
+          previous.capabilityGeneration !== capabilities.generation
+        const resumable =
+          !bootChanged &&
+          !capabilityChanged &&
+          (await this.#resume(
             client,
             previous,
             transport.welcome.daemonBootId,
-            capabilities.generation
-          )
-        } else if (requireExactResume) {
-          const error = terminalError(
-            previous.daemonBootId !==
-              transport.welcome.daemonBootId
-              ? 'Agent daemon boot changed before controller resume'
-              : 'Agent capability generation changed before controller resume',
-            previous.daemonBootId !==
-              transport.welcome.daemonBootId
-              ? 'daemon-status'
-              : 'capability'
-          )
+            capabilities.generation,
+            entry.controller.signal
+          ))
+        if (!resumable && requireExactResume) {
+          const error = bootChanged
+            ? terminalError('Agent daemon boot changed before controller resume', 'daemon-status')
+            : capabilityChanged
+              ? terminalError('Agent capability generation changed before controller resume', 'capability')
+              : terminalError('Agent refused the stable controller generation resume', 'protocol')
           // The predecessor can no longer resume, but a new request may connect
           // to this validated daemon. Do not poison the shared acquisition cache.
           entry.failure = error
           this.#reportFailure('connect', `remote.connection.${error.reason}`, error)
           this.#disposeEntry(entry)
           throw error
-        } else {
+        } else if (!resumable) {
+          // Stale predecessor (e.g. an attach the daemon counted but Main never
+          // persisted). Start fresh so the refusal cannot become sticky.
           previous = undefined
         }
       }
-      if (
-        this.#disposed ||
-        this.#entries.get(entry.key) !== entry ||
-        entry.connectionState === 'disposed' ||
-        entry.controller.signal.aborted
-      ) {
+      if (this.#isStale(entry)) {
         throw new RemoteAgentConnectionError(
           'Remote Agent connection request became stale',
           'transient',
@@ -576,12 +587,23 @@ export class RemoteAgentConnectionManager {
     }
   }
 
+  #isStale(entry: ConnectionEntry): boolean {
+    return (
+      this.#disposed ||
+      this.#entries.get(entry.key) !== entry ||
+      entry.connectionState === 'disposed' ||
+      entry.controller.signal.aborted
+    )
+  }
+
+  /** Returns false when the daemon explicitly refuses the predecessor. */
   async #resume(
     client: AgentProtocolClient,
     previous: ControllerConnectionState,
     daemonBootId: string,
-    capabilityGeneration: number
-  ): Promise<void> {
+    capabilityGeneration: number,
+    signal: AbortSignal
+  ): Promise<boolean> {
     if (previous.daemonBootId !== daemonBootId) {
       throw terminalError(
         'Agent daemon boot changed before controller resume',
@@ -601,25 +623,22 @@ export class RemoteAgentConnectionManager {
         previousConnectionId: previous.previousConnectionId,
         daemonBootId,
         capabilityGeneration: previous.capabilityGeneration
-      })
+      }, { signal })
     } catch (error) {
-      throw terminalError(
-        'Agent refused the stable controller generation resume',
-        'protocol',
+      // A lost reply or timeout is a transport failure, not a refusal.
+      throw new RemoteAgentConnectionError(
+        'Remote Agent controller resume request failed',
+        'transient',
+        'network',
         error
       )
     }
-    if (
-      !result.resumed ||
-      result.generation !== client.generation ||
-      result.daemonBootId !== daemonBootId ||
-      result.capabilityGeneration !== capabilityGeneration
-    ) {
-      throw terminalError(
-        'Agent refused the stable controller generation resume',
-        'protocol'
-      )
-    }
+    return (
+      result.resumed &&
+      result.generation === client.generation &&
+      result.daemonBootId === daemonBootId &&
+      result.capabilityGeneration === capabilityGeneration
+    )
   }
 
   #validateWelcome(
