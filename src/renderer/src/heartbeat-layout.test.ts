@@ -19,8 +19,9 @@ describe('supervisor page layout', () => {
   })
 
   it('uses the same tab spacing as the activity page', () => {
-    expect(css).toMatch(/\.heartbeat-center > \.page-tabs\s*\{\s*padding:\s*var\(--space-4\) 0;/u)
-    expect(css).toMatch(/\.activity-panel > \.page-tabs\s*\{\s*padding:\s*var\(--space-4\) 0;/u)
+    // Segmented tabs keep their own track, so the spacing is margin and the track hugs its content.
+    expect(css).toMatch(/\.heartbeat-center > \.page-tabs\s*\{\s*align-self:\s*flex-start;\s*margin-block:\s*var\(--space-4\);/u)
+    expect(css).toMatch(/\.activity-panel > \.page-tabs\s*\{\s*align-self:\s*flex-start;\s*margin-block:\s*var\(--space-4\);/u)
   })
 
   it('has no header action rules for a header without actions', () => {

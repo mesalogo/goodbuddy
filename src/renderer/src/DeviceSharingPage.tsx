@@ -96,7 +96,7 @@ export function DeviceSharingPage({ notify }: { notify: (input: AppNotificationI
         else void run(refresh)
       }}>{t('sharing.refresh')}</button>} />
     <div className="device-sharing" aria-busy={busy}>
-      <PageTabs ariaLabel={t('sharing.tabsLabel')} idPrefix="sharing" onChange={setActiveTab} tabs={tabs} value={activeTab} />
+      <PageTabs ariaLabel={t('sharing.tabsLabel')} idPrefix="sharing" variant="segmented" onChange={setActiveTab} tabs={tabs} value={activeTab} />
       {busy && <p role="status">{t('sharing.working')}</p>}
       {catalog?.registrationStatus && <p role="status">{t(`sharing.registrationStatus.${catalog.registrationStatus}`)}</p>}
       {error && <div role="alert" className="device-sharing__alert">{t('sharing.loadFailed')} {error}</div>}

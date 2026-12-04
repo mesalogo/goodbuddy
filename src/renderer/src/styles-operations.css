@@ -244,7 +244,7 @@
   container: activity-panel / inline-size;
 }
 
-.activity-panel > .page-tabs { padding: var(--space-4) 0; }
+.activity-panel > .page-tabs { align-self: flex-start; margin-block: var(--space-4); }
 
 .activity-panel__load-more { align-self: center; margin-top: var(--space-3); }
 
@@ -984,7 +984,8 @@
 }
 
 .heartbeat-center > .page-tabs {
-  padding: var(--space-4) 0;
+  align-self: flex-start;
+  margin-block: var(--space-4);
 }
 
 .heartbeat-center__panel {

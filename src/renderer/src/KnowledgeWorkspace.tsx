@@ -635,6 +635,7 @@ function KnowledgeWorkspaceView({
                 onChange={setTab}
                 tabs={workspaceTabs}
                 value={visibleTab}
+                variant="segmented"
               />
             </div>
             <div

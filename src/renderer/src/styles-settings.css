@@ -739,8 +739,7 @@
 }
 
 .runtime-native-inventory > .page-tabs {
-  padding-bottom: var(--space-1);
-  border-bottom: 1px solid var(--border-subtle);
+  justify-self: start;
 }
 
 .runtime-native-inventory__panel,

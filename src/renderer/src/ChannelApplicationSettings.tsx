@@ -1489,6 +1489,7 @@ export function ChannelApplicationSettings({
       <PageTabs
         ariaLabel={t('channels.sections.ariaLabel', { channel: title })}
         idPrefix={`channel-${channel}`}
+        variant="segmented"
         onChange={setTab}
         tabs={tabs}
         value={activeTab}

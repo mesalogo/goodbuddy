@@ -869,6 +869,7 @@ export const ActivityPanel = memo(function ActivityPanel({
       <PageTabs
         ariaLabel={t('tabs.ariaLabel')}
         idPrefix="activity-view"
+        variant="segmented"
         onChange={(view) => {
           setActiveView(view)
           setConfirmingClear(false)

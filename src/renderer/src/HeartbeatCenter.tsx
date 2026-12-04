@@ -115,6 +115,7 @@ function UnifiedSupervisorCenter(props: HeartbeatCenterProps): React.JSX.Element
       <PageTabs
         ariaLabel={t('supervisor.navigation')}
         idPrefix="supervisor"
+        variant="segmented"
         value={pageTab}
         onChange={setPageTab}
         tabs={[

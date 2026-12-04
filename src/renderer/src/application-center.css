@@ -421,6 +421,9 @@
   gap: var(--space-4);
   min-width: 0;
 }
+.channel-application-settings > .page-tabs {
+  justify-self: start;
+}
 .channel-application-settings__panel {
   display: grid;
   gap: var(--space-4);
