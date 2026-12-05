@@ -42,6 +42,7 @@ import type {
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000
 const DEFAULT_ATTACH_TIMEOUT_MS = 10_000
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
 const MAXIMUM_CONNECTIONS = 32
 
 export interface RemoteAgentTargetResolver {
@@ -139,7 +140,9 @@ type ActiveConnection = {
   client: AgentProtocolClient
   status: DaemonStatus
   capabilities: DaemonCapabilities
+  /** Stops close tracking and the heartbeat. */
   unsubscribeClose: () => void
+  probing?: boolean
 }
 
 type ConnectionEntry = {
@@ -173,6 +176,7 @@ export class RemoteAgentConnectionManager {
   readonly #goodBuddyVersion: string
   readonly #idleTimeoutMs: number
   readonly #attachTimeoutMs: number
+  readonly #heartbeatIntervalMs: number
   readonly #observeFailure:
     | DesktopDiagnosticFailureObserver
     | undefined
@@ -194,6 +198,7 @@ export class RemoteAgentConnectionManager {
     goodBuddyVersion: string
     idleTimeoutMs?: number
     attachTimeoutMs?: number
+    heartbeatIntervalMs?: number
     connectTransport?: typeof AgentAttachTransport.connect
     createProtocolClient?: (
       transport: AgentAttachTransport
@@ -213,6 +218,8 @@ export class RemoteAgentConnectionManager {
       options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
     this.#attachTimeoutMs =
       options.attachTimeoutMs ?? DEFAULT_ATTACH_TIMEOUT_MS
+    this.#heartbeatIntervalMs =
+      options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.#observeFailure = options.observeFailure
     if (
       this.#goodBuddyVersion.length < 1 ||
@@ -225,7 +232,9 @@ export class RemoteAgentConnectionManager {
       this.#idleTimeoutMs < 0 ||
       !Number.isSafeInteger(this.#attachTimeoutMs) ||
       this.#attachTimeoutMs < 1 ||
-      this.#attachTimeoutMs > 60_000
+      this.#attachTimeoutMs > 60_000 ||
+      !Number.isSafeInteger(this.#heartbeatIntervalMs) ||
+      this.#heartbeatIntervalMs < 1
     ) {
       throw new RangeError('Invalid remote Agent connection timeout')
     }
@@ -529,9 +538,17 @@ export class RemoteAgentConnectionManager {
         capabilities,
         unsubscribeClose: () => undefined
       }
-      active.unsubscribeClose = client.onClose((error) => {
+      const unsubscribeClose = client.onClose((error) => {
         this.#connectionClosed(entry, error)
       })
+      const heartbeat = setInterval(() => {
+        void this.#probe(entry, active)
+      }, this.#heartbeatIntervalMs)
+      heartbeat.unref?.()
+      active.unsubscribeClose = () => {
+        clearInterval(heartbeat)
+        unsubscribeClose()
+      }
       entry.connection = active
       entry.connectionState = 'ready'
       entry.failure = undefined
@@ -584,6 +601,39 @@ export class RemoteAgentConnectionManager {
       throw classified
     } finally {
       clearTimeout(connectionTimer)
+    }
+  }
+
+  /** Probe every ready connection now, e.g. after the computer wakes. */
+  probeConnections(): void {
+    for (const entry of this.#entries.values()) {
+      if (entry.connection !== undefined) {
+        void this.#probe(entry, entry.connection)
+      }
+    }
+  }
+
+  /**
+   * SSH keepalive cannot see a hung daemon, and an idle connection never
+   * learns that its daemon lease expired. A status round trip covers both:
+   * on silence, close the transport and let the normal resume path recover.
+   */
+  async #probe(entry: ConnectionEntry, active: ActiveConnection): Promise<void> {
+    if (entry.connection !== active || active.probing) {
+      return
+    }
+    active.probing = true
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), this.#attachTimeoutMs)
+    try {
+      await active.client.request('agent/status', {}, { signal: timeout.signal })
+    } catch {
+      if (entry.connection === active) {
+        active.transport.dispose()
+      }
+    } finally {
+      clearTimeout(timer)
+      active.probing = false
     }
   }
 

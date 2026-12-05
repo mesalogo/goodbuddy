@@ -11,6 +11,7 @@ import {
   globalShortcut,
   Menu,
   net,
+  powerMonitor,
   safeStorage,
   session,
   shell,
@@ -794,6 +795,10 @@ if (hasSingleInstanceLock) {
       observeFailure: observeDesktopFailure
     })
     remoteAgentServices = startupRemoteAgentServices
+    // After sleep, links may be dead without anyone noticing; check now.
+    powerMonitor.on('resume', () => {
+      startupRemoteAgentServices.connectionManager.probeConnections()
+    })
     const startupManagedRemoteExecutionServices =
       new ManagedRemoteExecutionServices({
         sshHostStore,
