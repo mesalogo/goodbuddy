@@ -70,4 +70,31 @@ describe('MagicNoteContent dispatch', () => {
     )
     expect(view.container.querySelector('.ql-editor')).toHaveTextContent('NameValue')
   })
+
+  it('reports the checklist index when a read-mode checkbox is clicked', () => {
+    const onToggle = vi.fn()
+    const view = render(
+      <MagicNoteContent
+        onToggleChecklist={onToggle}
+        content={{
+          version: 1,
+          ops: [
+            { insert: 'First' },
+            { insert: '\n', attributes: { list: 'unchecked' } },
+            { insert: '\n', attributes: { list: 'checked' } },
+            { insert: 'Plain bullet' },
+            { insert: '\n', attributes: { list: 'bullet' } },
+            { insert: 'Third' },
+            { insert: '\n', attributes: { list: 'checked' } }
+          ]
+        }}
+      />
+    )
+    const items = view.container.querySelectorAll('li')
+    act(() => { items[3]!.querySelector<HTMLElement>('.ql-ui')!.click() })
+    expect(onToggle).toHaveBeenCalledWith(2)
+    act(() => { items[0]!.click() })
+    act(() => { items[2]!.querySelector<HTMLElement>('.ql-ui')!.click() })
+    expect(onToggle).toHaveBeenCalledOnce()
+  })
 })

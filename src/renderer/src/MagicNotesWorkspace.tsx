@@ -2131,6 +2131,13 @@ function MagicNotesWorkspaceView({
     }
   }
 
+  const toggleEntryChecklist = (entryId: string, sourceIndex: number): void => {
+    const todo = todos.find((item) => item.entryId === entryId && item.sourceIndex === sourceIndex)
+    if (todo) {
+      void updateTodoCompletion(todo)
+    }
+  }
+
   const updateTitle = async (): Promise<void> => {
     if (!detail || titleDraft.trim() === detail.title) {
       return
@@ -2838,7 +2845,8 @@ function MagicNotesWorkspaceView({
                               <section aria-label={t('todos.sourceEntryLabel')} className="magic-todo-source-entry">
                                 <header><strong>{t('todos.sourceEntryHeading')}</strong></header>
                                 {selectedTodoSourceEntry ? (
-                                  <MagicNoteContent content={selectedTodoSourceEntry.content} canvasRef={todoCanvasRef} onError={notifyError} />
+                                  <MagicNoteContent content={selectedTodoSourceEntry.content} canvasRef={todoCanvasRef} onError={notifyError}
+                                    onToggleChecklist={(sourceIndex) => toggleEntryChecklist(selectedTodoSourceEntry.id, sourceIndex)} />
                                 ) : todoSourceStatus === 'error' ? (
                                   <button className="secondary-button" onClick={() => setTodoSourceRetry((current) => current + 1)} type="button">{t('todos.retrySource')}</button>
                                 ) : (
@@ -3326,7 +3334,9 @@ function MagicNotesWorkspaceView({
                         </div>
                         </MagicNoteEntryFocus>
                       )}
-                        <MagicNoteContent content={entry.content} onError={notifyError} canvasRef={(viewer) => {
+                        <MagicNoteContent content={entry.content} onError={notifyError}
+                          onToggleChecklist={editingEntry?.id === entry.id ? undefined : (sourceIndex) => toggleEntryChecklist(entry.id, sourceIndex)}
+                          canvasRef={(viewer) => {
                           if (viewer) canvasViewRefs.current.set(entry.id, viewer)
                           else canvasViewRefs.current.delete(entry.id)
                         }} />
