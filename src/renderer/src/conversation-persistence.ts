@@ -52,6 +52,7 @@ export function toConversationMessage(message: Message): ConversationMessage {
     imageContextNotice: message.imageContextNotice,
     task: message.task,
     attachments: message.attachments,
+    workingDirectories: message.workingDirectories,
     answeredQuestions: message.answeredQuestions,
   };
 }

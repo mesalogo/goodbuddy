@@ -263,6 +263,23 @@ describe('ChatTimeline', () => {
     ])
   })
 
+  it('shows the working directories sent with a user message below its content', () => {
+    const messages: Message[] = [
+      { id: 'with-dirs', role: 'user', content: 'Check the logs', createdAt: 1, state: 'complete',
+        workingDirectories: ['D:\\work\\logs', '/srv/app/config/'] },
+      { id: 'reply', role: 'assistant', content: 'Done', createdAt: 2, state: 'complete', workingDirectories: ['D:\\ignored'] }
+    ]
+    render(<ChatTimeline {...callbacks} artifactById={new Map()} conversationId="dirs" hiddenMessageCount={0}
+      isUnusedConversation={false} locale="zh-CN" messageStartIndex={0} totalMessageCount={2} messages={messages} />)
+    const list = screen.getByRole('list', { name: '本条消息使用的工作目录' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map(item => [item.textContent, item.getAttribute('title')])).toEqual([
+      ['logs', 'D:\\work\\logs'], ['config', '/srv/app/config/']
+    ])
+    expect(screen.getAllByRole('list', { name: '本条消息使用的工作目录' })).toHaveLength(1)
+    expect(list.previousElementSibling?.textContent ?? list.parentElement?.textContent).toContain('Check the logs')
+  })
+
   it('captures only nonempty settled assistant replies, including incomplete replies', () => {
     const onAddToNote = vi.fn()
     const messages: Message[] = [

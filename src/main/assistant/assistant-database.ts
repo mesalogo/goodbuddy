@@ -383,6 +383,7 @@ type MessageMetadata = {
   imageContextNotice?: ConversationSnapshot['messages'][number]['imageContextNotice']
   task?: ConversationSnapshot['messages'][number]['task']
   attachments?: ConversationSnapshot['messages'][number]['attachments']
+  workingDirectories?: string[]
   answeredQuestions?: ConversationSnapshot['messages'][number]['answeredQuestions']
 }
 
@@ -1394,6 +1395,7 @@ function toConversationSnapshot(
         imageContextNotice: metadata.imageContextNotice,
         task: metadata.task,
         attachments: metadata.attachments,
+        workingDirectories: metadata.workingDirectories,
         answeredQuestions: metadata.answeredQuestions
       }
     })
@@ -1427,6 +1429,7 @@ function serializeConversationMessageMetadata(
     imageContextNotice: message.imageContextNotice,
     task: message.task,
     attachments: message.attachments,
+    workingDirectories: message.workingDirectories,
     answeredQuestions: message.answeredQuestions
   })
 }
@@ -1866,6 +1869,7 @@ function storedRemoteAssistantMessage(
     artifactIds: metadata.artifactIds,
     task: metadata.task,
     attachments: metadata.attachments,
+    workingDirectories: metadata.workingDirectories,
     answeredQuestions: metadata.answeredQuestions
   }
 }
@@ -4924,8 +4928,8 @@ export class AssistantDatabase {
       const result = database
         .prepare(
           `UPDATE magic_note_entries
-           SET content_json = ?, plain_text = ?, comments_json = '[]',
-               analyzed_at = NULL, revision = revision + 1, updated_at = ?
+           SET content_json = ?, plain_text = ?,
+               revision = revision + 1, updated_at = ?
            WHERE id = ? AND revision = ?`
         )
         .run(
@@ -5731,6 +5735,7 @@ export class AssistantDatabase {
         artifactIds: metadata.artifactIds,
         task: metadata.task,
         attachments: metadata.attachments,
+        workingDirectories: metadata.workingDirectories,
         answeredQuestions: metadata.answeredQuestions
       })
       const ended: ConversationMessage = status === 'interrupted' ? {

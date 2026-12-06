@@ -166,7 +166,81 @@ app.whenReady().then(async () => {
     const modelAttempts = (globalThis as typeof globalThis & { overlayModelAttempts?: number }).overlayModelAttempts ?? 0
     assert.equal(modelAttempts, 0)
     const attachmentPositions = await checkAttachmentPosition()
-    await writeFile(join(directory, 'result.json'), JSON.stringify({ attachmentPositions, composer: true, project: true,
+    const longDirectory = join(directory, 'a-very-long-working-directory-name-that-must-be-truncated-in-the-message-footer')
+    const directoryConversationId = randomUUID()
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const imageAttachment = () => ({ id: randomUUID(), name: 'screenshot.png', size: 68, preview: 'screenshot', kind: 'image' as const, thumbnailUrl: png, contentUrl: png })
+    const fileAttachment = () => ({ id: randomUUID(), name: 'server.log', size: 2048, preview: 'log', kind: 'text' as const })
+    const now = Date.now()
+    database.saveLocalConversations([{ header: { id: directoryConversationId, projectId: database.listProjects()[0]!.id,
+      title: 'Directory footer', updatedAt: now }, messages: [
+      { id: randomUUID(), role: 'user', state: 'complete', createdAt: now - 3, content: 'Image only message', attachments: [imageAttachment()] },
+      { id: randomUUID(), role: 'user', state: 'complete', createdAt: now - 2, content: 'File only message', attachments: [fileAttachment()] },
+      { id: randomUUID(), role: 'user', state: 'complete', createdAt: now - 1, content: 'Compare logs and source',
+        attachments: [fileAttachment(), imageAttachment()], workingDirectories: [join(directory, 'logs'), longDirectory] }
+    ] }])
+    await win.loadURL(process.env.GB_MCP_URL!)
+    await wait('[...document.querySelectorAll(".conversation-item")].some(e => e.textContent.includes("Directory footer"))')
+    await js(`(() => {
+      if (document.body.innerText.includes('Compare logs and source')) return
+      [...document.querySelectorAll('.conversation-item')].find(e => e.textContent.includes('Directory footer')).click()
+    })()`)
+    await wait('document.querySelectorAll(".message--user .message-directory").length === 2')
+    const messageDirectories = []
+    for (const width of [1280, 800]) {
+      win.setContentSize(width, 900)
+      await js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+      const layout = await js<Record<string, unknown>>(`(() => {
+        const message = [...document.querySelectorAll('.message--user')].find(e => e.textContent.includes('Compare logs and source'));
+        const body = message.querySelector('.message__body').getBoundingClientRect();
+        const content = message.querySelector('.message__content').getBoundingClientRect();
+        const list = message.querySelector('.message-directories');
+        const box = list.getBoundingClientRect();
+        const items = [...list.querySelectorAll('.message-directory')];
+        const rects = items.map(item => item.getBoundingClientRect());
+        const names = items.map(item => item.querySelector('.message-directory__name'));
+        return {
+          below: box.top >= content.bottom, rightAligned: Math.abs(box.right - body.right) <= 1,
+          insideBody: box.left >= body.left - 1 && box.right <= body.right + 1,
+          singleLine: rects.every(r => r.height < 28), maxItemWidth: Math.max(...rects.map(r => r.width)),
+          longTruncated: names[1].scrollWidth > names[1].clientWidth,
+          labels: names.map(name => name.textContent), titles: items.map(item => item.title)
+        };
+      })()`)
+      assert(layout.below && layout.rightAligned && layout.insideBody && layout.singleLine &&
+        (layout.maxItemWidth as number) <= 241 && layout.longTruncated, JSON.stringify({ width, ...layout }))
+      assert.deepEqual(layout.titles, [join(directory, 'logs'), longDirectory])
+      assert.equal((layout.labels as string[])[0], 'logs')
+      messageDirectories.push({ width, ...layout })
+      // Every user message: bubble first, then attachments, then directories; right aligned with one shared gap.
+      const footers = await js<Array<Record<string, unknown>>>(`[...document.querySelectorAll('.message--user')].map(message => {
+        const body = message.querySelector('.message__body');
+        const bodyBox = body.getBoundingClientRect();
+        const parts = [...body.children].filter(e => e.matches('.message__content, .message-attachments, .message-directories'));
+        const boxes = parts.map(e => e.getBoundingClientRect());
+        const cards = [...message.querySelectorAll('.message-attachment')].map(e => e.getBoundingClientRect());
+        return {
+          text: message.querySelector('.message__content').textContent.trim(),
+          order: parts.map(e => e.className.split(' ').find(c => c.startsWith('message')).replace('markdown-content', '')),
+          gaps: boxes.slice(1).map((box, i) => Math.round(box.top - boxes[i].bottom)),
+          rightAligned: boxes.every(box => Math.abs(box.right - bodyBox.right) <= 1),
+          cardsRightAligned: cards.length === 0 || Math.abs(Math.max(...cards.map(c => c.right)) - bodyBox.right) <= 1,
+          fileCardHeight: Math.round(message.querySelector('.message-attachment--text')?.getBoundingClientRect().height ?? 0),
+          imageVisible: !message.querySelector('.message-attachment--image') || message.querySelector('.message-attachment--image img').getBoundingClientRect().height > 0
+        };
+      })`)
+      for (const footer of footers) {
+        const expected = footer.text === 'Compare logs and source'
+          ? ['message__content', 'message-attachments', 'message-directories']
+          : ['message__content', 'message-attachments']
+        assert.deepEqual(footer.order, expected, JSON.stringify({ width, footer }))
+        assert((footer.gaps as number[]).every(gap => gap === 8) && footer.rightAligned && footer.cardsRightAligned && footer.imageVisible,
+          JSON.stringify({ width, footer }))
+        assert((footer.fileCardHeight as number) < 100, `File cards keep their own height next to images: ${JSON.stringify({ width, footer })}`)
+      }
+      messageDirectories.push({ width, footers })
+    }
+    await writeFile(join(directory, 'result.json'), JSON.stringify({ attachmentPositions, messageDirectories, composer: true, project: true,
       securityAbsent: true, generalClearData: true, cancelPreservedData: true, confirmedClear: true,
       persistedAfterReload: true, modelAttempts }))
   } finally { await dispose(); win.destroy(); database.close() }

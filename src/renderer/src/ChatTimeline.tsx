@@ -15,6 +15,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Folder,
   Library,
   ClockFading,
   LoaderCircle,
@@ -102,6 +103,7 @@ export type Message = {
   imageContextNotice?: ConversationMessage['imageContextNotice']
   task?: ConversationMessage['task']
   attachments?: ConversationAttachment[]
+  workingDirectories?: string[]
 }
 
 export type ImageViewerItem = {
@@ -867,6 +869,76 @@ function ChatMessageRowView({
         )}
       </div>
       <div className="message__body">
+        {message.blocks && message.blocks.length > 0 && !presentation.references.length ? (
+          <div className="message-blocks">
+            {groupMessageBlocks(message.blocks).map((item) =>
+              item.kind === 'question' ? renderQuestion(item.questionId)
+              : item.kind === 'tools' ? (
+                <ToolExecutionList conversationId={conversationId} key={item.id} tools={item.tools} onCopy={onCopyMessage} />
+              ) : item.kind === 'subagents' ? (
+                <SubagentStatusList
+                  conversationId={conversationId}
+                  pendingQuestions={message.pendingQuestions}
+                  questionFormId={questionFormId}
+                  onCopy={onCopyMessage}
+                  key={item.id}
+                  renderHtml={renderAssistantHtml}
+                  subagents={item.childTaskIds.flatMap((childTaskId) => {
+                    const subagent = subagentsById.get(childTaskId)
+                    return subagent ? [subagent] : []
+                  })}
+                />
+              ) : item.block.type === 'reasoning' ? (
+                <MessageReasoning
+                  expansionId={`reasoning:${item.block.id}`}
+                  content={item.block.content}
+                  key={item.block.id}
+                  streaming={message.state === 'streaming'}
+                />
+              ) : (
+                <div
+                  className="markdown-content message__content"
+                  key={item.block.id}
+                >
+                  <MarkdownRenderer
+                    onOpenLink={onOpenWorkspaceFile}
+                    renderHtml={
+                      renderAssistantHtml &&
+                      message.role === 'assistant' &&
+                      message.state === 'complete'
+                    }
+                  >
+                    {item.block.content}
+                  </MarkdownRenderer>
+                </div>
+              )
+            )}
+          </div>
+        ) : (
+          <>
+            {message.reasoning && (
+              <MessageReasoning
+                content={message.reasoning}
+                key={`${message.id}-${message.state}`}
+                streaming={message.state === 'streaming'}
+              />
+            )}
+            {message.content && (
+              <div className="markdown-content message__content">
+                <MarkdownRenderer
+                  onOpenLink={onOpenWorkspaceFile}
+                  renderHtml={
+                    renderAssistantHtml &&
+                    message.role === 'assistant' &&
+                    message.state === 'complete'
+                  }
+                >
+                  {greeting ? t('conversation.greeting') : presentation.body}
+                </MarkdownRenderer>
+              </div>
+            )}
+          </>
+        )}
         {message.attachments && message.attachments.length > 0 && (
           <div
             aria-label={t('chat.attachments.region')}
@@ -965,77 +1037,17 @@ function ChatMessageRowView({
             })}
           </div>
         )}
-        {message.blocks && message.blocks.length > 0 && !presentation.references.length ? (
-          <div className="message-blocks">
-            {groupMessageBlocks(message.blocks).map((item) =>
-              item.kind === 'question' ? renderQuestion(item.questionId)
-              : item.kind === 'tools' ? (
-                <ToolExecutionList conversationId={conversationId} key={item.id} tools={item.tools} onCopy={onCopyMessage} />
-              ) : item.kind === 'subagents' ? (
-                <SubagentStatusList
-                  conversationId={conversationId}
-                  pendingQuestions={message.pendingQuestions}
-                  questionFormId={questionFormId}
-                  onCopy={onCopyMessage}
-                  key={item.id}
-                  renderHtml={renderAssistantHtml}
-                  subagents={item.childTaskIds.flatMap((childTaskId) => {
-                    const subagent = subagentsById.get(childTaskId)
-                    return subagent ? [subagent] : []
-                  })}
-                />
-              ) : item.block.type === 'reasoning' ? (
-                <MessageReasoning
-                  expansionId={`reasoning:${item.block.id}`}
-                  content={item.block.content}
-                  key={item.block.id}
-                  streaming={message.state === 'streaming'}
-                />
-              ) : (
-                <div
-                  className="markdown-content message__content"
-                  key={item.block.id}
-                >
-                  <MarkdownRenderer
-                    onOpenLink={onOpenWorkspaceFile}
-                    renderHtml={
-                      renderAssistantHtml &&
-                      message.role === 'assistant' &&
-                      message.state === 'complete'
-                    }
-                  >
-                    {item.block.content}
-                  </MarkdownRenderer>
-                </div>
-              )
-            )}
-          </div>
-        ) : (
-          <>
-            {message.reasoning && (
-              <MessageReasoning
-                content={message.reasoning}
-                key={`${message.id}-${message.state}`}
-                streaming={message.state === 'streaming'}
-              />
-            )}
-            {message.content && (
-              <div className="markdown-content message__content">
-                <MarkdownRenderer
-                  onOpenLink={onOpenWorkspaceFile}
-                  renderHtml={
-                    renderAssistantHtml &&
-                    message.role === 'assistant' &&
-                    message.state === 'complete'
-                  }
-                >
-                  {greeting ? t('conversation.greeting') : presentation.body}
-                </MarkdownRenderer>
-              </div>
-            )}
-          </>
-        )}
         <MessageDocumentReferences references={presentation.references} />
+        {message.role === 'user' && message.workingDirectories && message.workingDirectories.length > 0 && (
+          <ul aria-label={t('chat.workingDirectories')} className="message-directories">
+            {message.workingDirectories.map((path) => (
+              <li className="message-directory" key={path} title={path}>
+                <Folder aria-hidden="true" size={12} />
+                <span className="message-directory__name">{path.split(/[\\/]/).filter(Boolean).at(-1) || path}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {unorderedSubagents && unorderedSubagents.length > 0 && (
           <SubagentStatusList
             conversationId={conversationId}

@@ -656,6 +656,7 @@ export const conversationMessageSchema = z
     attachments: z
       .array(conversationAttachmentSchema)
       .optional(),
+    workingDirectories: z.array(z.string().min(1).max(4_096)).max(100).optional(),
     answeredQuestions: z.array(conversationAnsweredQuestionSchema).optional()
   })
   .strict()

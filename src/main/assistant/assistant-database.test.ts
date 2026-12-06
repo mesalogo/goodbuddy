@@ -1138,6 +1138,23 @@ describe('AssistantDatabase', () => {
     database.close()
   })
 
+  it('retains the working directories of a user message after reopening', async () => {
+    const database = await createDatabase()
+    const header = { id: '00000000-0000-4000-8000-000000000931', title: 'Directories', updatedAt: 1 }
+    const message = {
+      id: '00000000-0000-4000-8000-000000000932', role: 'user' as const, content: 'Read logs',
+      createdAt: 1, state: 'complete' as const, workingDirectories: ['D:\\logs', 'E:\\config']
+    }
+    try {
+      seedConversations(database, [{ ...header, messages: [message] }])
+      database.close()
+      database.initialize('C:\\Workspace')
+      expect(database.getConversation(header.id).messages).toEqual([message])
+    } finally {
+      database.close()
+    }
+  })
+
   it('retains answeredQuestions through replacement, incremental saves, and reopening', async () => {
     const database = await createDatabase()
     const header = {
@@ -8023,6 +8040,12 @@ describe('AssistantDatabase', () => {
       },
       plainText: '核对发布材料'
     })
+    const entry = database.getMagicNote(note.id).entries[0]!
+    database.saveMagicNoteAnalysis({
+      entryId: entry.id,
+      expectedRevision: entry.revision,
+      comments: [{ id: 'kept-comment', kind: 'summary', content: '保留的评论' }]
+    })
     const todo = database.listMagicTodos()[0]!
 
     const updated = database.updateMagicTodo({
@@ -8036,11 +8059,14 @@ describe('AssistantDatabase', () => {
       completed: true,
       revision: todo.revision + 1
     })
-    const updatedContent = database.getMagicNote(note.id).entries[0]!.content
+    const updatedEntry = database.getMagicNote(note.id).entries[0]!
+    const updatedContent = updatedEntry.content
     expect(updatedContent.version === 1 && updatedContent.ops).toEqual([
       { insert: '核对发布材料' },
       { insert: '\n', attributes: { list: 'checked' } }
     ])
+    expect(updatedEntry.comments.map((comment) => comment.id)).toEqual(['kept-comment'])
+    expect(updatedEntry.analyzedAt).not.toBeNull()
     expect(() =>
       database.updateMagicTodo({
         todoId: todo.id,

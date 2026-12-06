@@ -100,6 +100,7 @@ it.each([
     } else if (entry === 'unified-execution-main.ts') {
       expect(result).toMatchObject({ composer: true, project: true, securityAbsent: true,
         generalClearData: true, cancelPreservedData: true, confirmedClear: true, persistedAfterReload: true })
+      expect(result.messageDirectories).toHaveLength(4)
     } else {
       expect(result).toMatchObject({ image: true, iframe: true, project: true, tooltip: true, citation: true })
     }

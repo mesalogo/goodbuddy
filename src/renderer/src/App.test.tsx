@@ -7634,6 +7634,8 @@ describe("App", () => {
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     expect(run.mock.calls[0]?.[0].prompt).toContain('["/data/logs","/data/config"]');
     expect(run.mock.calls[0]?.[0].prompt).not.toContain('/data/scratch');
+    const sentDirectories = await screen.findByRole('list', { name: '本条消息使用的工作目录' });
+    expect(within(sentDirectories).getAllByRole('listitem').map(item => item.getAttribute('title'))).toEqual(['/data/logs', '/data/config']);
     expect(screen.getByLabelText('移除工作目录 /data/logs')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('移除工作目录 /data/logs'));
     fireEvent.click(screen.getByLabelText('移除工作目录 /data/config'));

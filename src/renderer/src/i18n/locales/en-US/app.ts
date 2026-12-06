@@ -434,6 +434,7 @@ export const app = {
       waiting:
         'The conversation will appear here after a remote user sends a message.'
     },
+    workingDirectories: 'Working directories for this message',
     attachments: {
       label: 'Attachments',
       region: 'Message attachments',

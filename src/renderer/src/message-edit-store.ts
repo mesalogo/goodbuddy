@@ -9,6 +9,7 @@ export type MessageEditState = {
   messageId: string
   content: string
   attachments: ConversationAttachment[]
+  workingDirectories?: string[]
   submitting: boolean
   addingFiles: boolean
   error?: string
@@ -49,7 +50,7 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
       const source = getHost().conversations.getConversation(conversationId)
       const message = source?.messages.find(item => item.id === messageId)
       if (!source || source.remote || message?.role !== 'user') return
-      publish({ conversationId, messageId, content: message.content, attachments: [...(message.attachments ?? [])], submitting: false, addingFiles: false })
+      publish({ conversationId, messageId, content: message.content, attachments: [...(message.attachments ?? [])], workingDirectories: message.workingDirectories, submitting: false, addingFiles: false })
     },
     setContent(content: string): void { if (state && !state.submitting) publish({ ...state, content }) },
     removeAttachment(id: string): void {
@@ -103,6 +104,7 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
           prompt: state.content.trim(), attachments: state.attachments,
           knowledgeRetrievalMode: branch.knowledgeRetrievalMode ?? 'auto',
           includeMemoryContext: true,
+          ...(state.workingDirectories?.length ? { workingDirectories: state.workingDirectories } : {}),
         })
         // Queue acceptance is the send boundary. Never turn cleanup into a retryable send failure.
         // Accepted attachments now belong to the queue/run; removing their live contexts

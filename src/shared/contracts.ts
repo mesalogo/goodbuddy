@@ -401,7 +401,7 @@ export const conversationQueueUserInputSchema = z
     teamMode: z.boolean().optional(),
     smartRouting: z.boolean().optional(),
     includeMemoryContext: z.boolean().default(true),
-    workingDirectories: z.array(z.string().min(1)).optional(),
+    workingDirectories: z.array(z.string().min(1).max(4_096)).max(100).optional(),
     prompt: z.string().trim().min(1).max(100_000),
     attachments: z.array(conversationAttachmentSchema).default([]),
     imageContextArtifactIds: z.array(assistantIdSchema).optional(),

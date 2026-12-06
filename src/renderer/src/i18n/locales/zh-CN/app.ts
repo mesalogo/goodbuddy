@@ -418,6 +418,7 @@ export const app = {
         '请在 {{client}} 客户端继续发送消息。本窗口用于查看历史、任务与执行结果。',
       waiting: '远程用户发送消息后，会话会自动出现在这里。'
     },
+    workingDirectories: '本条消息使用的工作目录',
     attachments: {
       label: '附件',
       region: '消息附件',

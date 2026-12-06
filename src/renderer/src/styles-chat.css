@@ -1410,13 +1410,57 @@
 .message-attachments {
   display: flex;
   max-width: 100%;
-  margin-bottom: var(--space-2);
+  margin-top: var(--space-2);
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: var(--space-2);
+}
+
+.message__body > .message-attachments:first-child {
+  margin-top: 0;
 }
 
 .message--user .message-attachments {
   justify-content: flex-end;
+}
+
+/* User message footer: bubble, then attachments, references and directories share one gap. */
+.message--user .message-document-references {
+  margin-top: var(--space-2);
+}
+
+.message-directories {
+  display: flex;
+  max-width: 100%;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+}
+
+.message-directory {
+  display: flex;
+  min-width: 0;
+  max-width: min(100%, 240px);
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.message-directory > svg {
+  flex: none;
+}
+
+.message-directory__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .message-attachment {

@@ -5315,6 +5315,9 @@ function App(): React.JSX.Element {
       state: "complete",
       attachments:
         attachmentSnapshot.length > 0 ? attachmentSnapshot : undefined,
+      workingDirectories: queuedInput.workingDirectories?.length
+        ? queuedInput.workingDirectories
+        : undefined,
     };
     setConversations((current) =>
       current.map((conversation) =>
