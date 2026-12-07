@@ -534,15 +534,26 @@ export class DocumentParsingService {
     }
     const pages = await extractPptxPagesOffMain(buffer)
     ensureNotAborted(signal)
-    const native: ParsedSection[] = pages
-      .filter((page) => page.content)
-      .map((page) => ({
-        locator: `幻灯片 ${page.pageNumber}`,
-        content: page.content,
-        method: 'native',
-        pageNumber: page.pageNumber,
-        blockKind: 'slide'
-      }))
+    const native: ParsedSection[] = pages.flatMap((page) => [
+      ...(page.content
+        ? [{
+            locator: `幻灯片 ${page.pageNumber}`,
+            content: page.content,
+            method: 'native' as const,
+            pageNumber: page.pageNumber,
+            blockKind: 'slide' as const
+          }]
+        : []),
+      ...(page.notes
+        ? [{
+            locator: `幻灯片 ${page.pageNumber} · 备注`,
+            content: page.notes,
+            method: 'native' as const,
+            pageNumber: page.pageNumber,
+            blockKind: 'slide' as const
+          }]
+        : [])
+    ])
     const imagePages = pages.filter((page) => page.images.length > 0)
     if (imagePages.length > settings.maximumPages) {
       throw new Error(

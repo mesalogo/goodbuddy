@@ -3830,7 +3830,9 @@ describe('registerIpcHandlers connection tests', () => {
       defaultModelProfileId: profileId
     }
     const modelRuntime = {
-      testConnection: vi.fn(async () => ({
+      testConnection: vi.fn<(options?: {
+        onEvent?: (event: unknown) => void
+      }) => Promise<Record<string, unknown>>>(async () => ({
         id: 'model',
         label: 'good-model',
         available: true,
@@ -3854,6 +3856,7 @@ describe('registerIpcHandlers connection tests', () => {
     const webContents = { on: vi.fn(), removeListener: vi.fn(),
       mainFrame: { url: 'file:///goodbuddy/index.html' },
       getURL: vi.fn(() => 'file:///goodbuddy/index.html'),
+      isDestroyed: vi.fn(() => false),
       send: vi.fn()
     }
     const window = {
@@ -3896,7 +3899,7 @@ describe('registerIpcHandlers connection tests', () => {
     expect(getResolvedSettings).toHaveBeenCalledOnce()
     expect(
       runtimeFactoryMocks.createModelProfileRuntime
-    ).toHaveBeenCalledWith('C:\\Workspace', resolvedSettings, profile)
+    ).toHaveBeenCalledWith('C:\\Workspace', resolvedSettings, profile, electronMocks.fetch)
     expect(modelRuntime.testConnection).toHaveBeenCalledOnce()
     expect(modelRuntime.dispose).toHaveBeenCalledOnce()
     expect(continueRuntime.testConnection).not.toHaveBeenCalled()
@@ -3945,9 +3948,42 @@ describe('registerIpcHandlers connection tests', () => {
     ).toHaveBeenCalledWith(
       'C:\\Workspace',
       noAuthSettings,
-      noAuthProfile
+      noAuthProfile,
+      electronMocks.fetch
     )
     expect(modelRuntime.testConnection).toHaveBeenCalledOnce()
+
+    const testId = '00000000-0000-4000-8000-0000000000aa'
+    modelRuntime.testConnection.mockImplementationOnce(async (options) => {
+      options?.onEvent?.({
+        type: 'response',
+        at: 1,
+        elapsedMs: 12.5,
+        status: 200
+      })
+      return {
+        id: 'model',
+        label: 'good-model',
+        available: true,
+        supportsToolExecution: true,
+        detail: 'Ready'
+      }
+    })
+    const testModelHandler = electronMocks.handlers.get(
+      ipcChannels.runtimeSettingsTestModel
+    ) as ((...args: unknown[]) => Promise<unknown>) | undefined
+    getResolvedSettings.mockResolvedValueOnce(noAuthSettings)
+    await testModelHandler?.(event, profileId, testId)
+    expect(webContents.send).toHaveBeenCalledWith(
+      ipcChannels.runtimeSettingsTestModelProgress,
+      {
+        testId,
+        event: { type: 'response', at: 1, elapsedMs: 12.5, status: 200 }
+      }
+    )
+    await expect(
+      testModelHandler?.(event, profileId, 'not-a-test-id')
+    ).rejects.toThrow()
 
     await dispose()
   })

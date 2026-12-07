@@ -124,7 +124,7 @@ app.whenReady().then(async () => {
     await wait('!!document.querySelector(".message-html-preview")')
     for (const theme of ['light', 'dark']) {
       await js(`document.documentElement.dataset.theme='${theme}'`)
-      await click('[aria-label="查看解析结果：review.pdf"]')
+      await click('[aria-label="View parse result: review.pdf"]')
       await click('.document-result-image button')
       await wait('!!document.querySelector(".image-viewer-dialog")')
       assert(await js(`getComputedStyle(document.querySelector('.image-viewer-backdrop')).zIndex === getComputedStyle(document.querySelector('.document-parsing-diagnostic-backdrop')).zIndex && document.querySelector('.document-parsing-diagnostic-backdrop').inert`))

@@ -1,9 +1,17 @@
 import { posix } from 'node:path'
-import { extractXmlText, readOfficeArchive } from './document-parser'
+import {
+  extractDrawingText,
+  extractPptxSlideNotes,
+  pptxNotesArchivePatterns,
+  readOfficeArchive,
+  resolvePptxSlidePaths
+} from './document-parser'
 
 export type PptxPage = {
   pageNumber: number
   content: string
+  /** Speaker notes from the linked notes slide; omitted when empty. */
+  notes?: string
   images: Array<{
     name: string
     data: Uint8Array
@@ -40,28 +48,12 @@ export function extractPptxPages(buffer: Buffer): PptxPage[] {
     /^ppt\/presentation\.xml$/,
     /^ppt\/_rels\/presentation\.xml\.rels$/,
     /^ppt\/slides\/[^/]+\.xml$/,
-    /^ppt\/slides\/_rels\/[^/]+\.xml\.rels$/,
+    ...pptxNotesArchivePatterns,
     /^ppt\/media\/[^/]+$/
   ])
   const text = (name: string): string =>
     archive[name] ? Buffer.from(archive[name]).toString('utf8') : ''
-  const slideRelationships = relationships(
-    text('ppt/_rels/presentation.xml.rels'),
-    'ppt/presentation.xml'
-  )
-  const slideIds =
-    text('ppt/presentation.xml').match(/<(?:\w+:)?sldId\b[^>]*>/gu) ?? []
-  const paths = slideIds.length > 0
-    ? slideIds.map((tag) => {
-        const path = slideRelationships.get(attribute(tag, 'r:id') ?? '')
-        if (!path || !archive[path]) {
-          throw new Error('PPTX 幻灯片关系无效')
-        }
-        return path
-      })
-    : Object.keys(archive)
-        .filter((path) => /^ppt\/slides\/slide\d+\.xml$/u.test(path))
-        .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
+  const paths = resolvePptxSlidePaths(archive, true)
 
   return paths.map((path, index) => {
     const xml = text(path)
@@ -90,9 +82,11 @@ export function extractPptxPages(buffer: Buffer): PptxPage[] {
       }
       images.push({ name: posix.basename(imagePath), data, mimeType })
     }
+    const notes = extractPptxSlideNotes(archive, path)
     return {
       pageNumber: index + 1,
-      content: extractXmlText(xml),
+      content: extractDrawingText(xml),
+      ...(notes ? { notes } : {}),
       images
     }
   })

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { app } from 'electron'
+import { CONVERSATION_NOT_FOUND_CODE, MAGIC_NOTE_NOT_FOUND_CODE } from '../shared/error-codes'
 import { DesktopStorageClient } from './desktop-storage-client'
 import { DesktopStorageTransport } from './desktop-storage-transport'
 import { createDesktopStorageFiles } from './desktop-storage-files'
@@ -50,7 +51,14 @@ async function run(): Promise<void> {
     messages: [{ id: messageId, role: 'user', state: 'complete', content: 'preserved body', createdAt: 123 }]
   }]])
   assert.equal((await storage.call('assistant', 'getConversation', [id])).messages[0]!.content, 'preserved body')
-  await storage.call('assistant', 'createMagicNote', [{ title: 'note', content: { version: 1, ops: [{ insert: 'body\n' }] } }])
+  const body: MagicNoteContent = { version: 1, ops: [{ insert: 'body\n' }] }
+  const storedNote = await storage.call('assistant', 'createMagicNote', [{ title: 'note', content: body }])
+  assert.equal((await storage.call('assistant', 'getMagicNote', [storedNote.id])).entries[0]!.plainText, 'body')
+  const absent = randomUUID()
+  await assert.rejects(storage.call('assistant', 'getConversation', [absent]), { code: CONVERSATION_NOT_FOUND_CODE })
+  await assert.rejects(storage.call('assistant', 'getMagicNote', [absent]), { code: MAGIC_NOTE_NOT_FOUND_CODE })
+  await assert.rejects(storage.call('assistant', 'createMagicNoteEntry', [{ noteId: absent, content: body, plainText: 'body' }]),
+    { code: MAGIC_NOTE_NOT_FOUND_CODE })
   assert.ok(changes.includes('magicNotes'))
   const library = await storage.call('knowledge', 'createKnowledgeBase', [{ name: 'Storage test', storageMode: 'reference' }])
   const source = await storage.call('knowledge', 'upsertSource', [{ knowledgeBaseId: library.id, type: 'file',

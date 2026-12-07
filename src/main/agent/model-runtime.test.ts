@@ -16,7 +16,7 @@ import type { RuntimeEvent } from './runtime'
 import { SubagentScheduler } from '../assistant/subagent-scheduler'
 import { LocalWorkspaceAccess } from '../workspace'
 import { LocalDirectModelProcessService } from './direct-model-process-service'
-import { browserTabIdSchema } from '../../shared/contracts'
+import { browserTabIdSchema, type ModelConnectionTestEvent } from '../../shared/contracts'
 import type { BrowserToolService } from '../browser/browser-model-tools'
 import { FileOutputBacking } from '../../../tests/support/paged-output-backing'
 
@@ -418,44 +418,63 @@ describe('ModelAgentRuntime', () => {
     }
   )
 
-  it('requires generated text from a real minimal Anthropic request when testing the connection', async () => {
-    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
-      const body = JSON.parse(init?.body as string) as {
-        messages: Array<{ content: string }>
-      }
-      const marker =
-        /GOODBUDDY_MODEL_TEST_[A-F0-9]+/u.exec(
-          body.messages[0]?.content ?? ''
-        )?.[0]
-      if (!marker) {
-        throw new Error('missing model test marker')
-      }
-      return Response.json({
-        content: [{ type: 'text', text: marker }]
+  it('tests an Anthropic connection with a real streaming request and reports timing events', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      new Response(createEventStream('Hello!', '先想一想'), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' }
       })
-    })
+    )
     const runtime = new ModelAgentRuntime({
       toolProvider: noModelTools,
       apiKey: 'test-key',
-      baseUrl: 'https://bigtoken.ai',
+      baseUrl: 'https://bigtoken.ai?key=secret',
       model: 'sonnet-5',
       protocol: 'anthropic-messages',
       authentication: 'api-key',
       fetcher
     })
+    const events: ModelConnectionTestEvent[] = []
 
-    await expect(runtime.testConnection()).resolves.toMatchObject({
+    await expect(
+      runtime.testConnection({ onEvent: (event) => events.push(event) })
+    ).resolves.toMatchObject({
       available: true,
       id: 'model',
       detail: expect.stringContaining('真实模型生成测试')
     })
     const body = JSON.parse(
       fetcher.mock.calls[0]?.[1]?.body as string
-    ) as { max_tokens: number; stream: boolean }
-    expect(body).toMatchObject({ max_tokens: 64, stream: false })
+    ) as Record<string, unknown>
+    expect(body).toMatchObject({
+      max_tokens: 32_000,
+      stream: true,
+      messages: [{ role: 'user', content: 'Hi' }]
+    })
+    expect(events.map((event) => event.type)).toEqual([
+      'request',
+      'response',
+      'first-token',
+      'complete'
+    ])
+    expect(events[0]).toMatchObject({
+      prompt: 'Hi',
+      stream: true,
+      endpoint: 'https://bigtoken.ai/v1/messages'
+    })
+    expect(events[1]).toMatchObject({ status: 200 })
+    expect(events[2]).toMatchObject({ kind: 'reasoning' })
+    expect(events[3]).toMatchObject({
+      type: 'complete',
+      outputPreview: 'Hello!',
+      reasoningCharacters: 4,
+      inputTokens: 23,
+      outputTokens: 11,
+      ttftMs: expect.any(Number)
+    })
   })
 
-  it('rejects a successful HTTP response that does not contain generated test text', async () => {
+  it('reports HTTP failures with the provider message and an error event', async () => {
     const runtime = new ModelAgentRuntime({
       toolProvider: noModelTools,
       apiKey: 'test-key',
@@ -464,40 +483,140 @@ describe('ModelAgentRuntime', () => {
       protocol: 'anthropic-messages',
       authentication: 'api-key',
       fetcher: vi.fn(async () =>
-        Response.json({
-          content: [{ type: 'text', text: 'generic health check' }]
+        Response.json(
+          { error: { message: 'invalid x-api-key' } },
+          { status: 401 }
+        )
+      )
+    })
+    const events: ModelConnectionTestEvent[] = []
+
+    await expect(
+      runtime.testConnection({ onEvent: (event) => events.push(event) })
+    ).rejects.toThrow('HTTP 401：invalid x-api-key')
+    expect(events.at(-1)).toMatchObject({
+      type: 'error',
+      phase: 'first-token',
+      message: 'HTTP 401：invalid x-api-key'
+    })
+  })
+
+  it('summarizes non-JSON gateway error pages', async () => {
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://model.example/v1',
+      model: 'chat-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'api-key',
+      fetcher: vi.fn(async () =>
+        new Response('<html><body><h1>502 Bad Gateway</h1></body></html>', {
+          status: 502,
+          headers: { 'content-type': 'text/html' }
         })
       )
     })
 
     await expect(runtime.testConnection()).rejects.toThrow(
-      '未完成真实生成测试'
+      'HTTP 502：502 Bad Gateway'
     )
   })
 
-  it('validates generated test text from an OpenAI Chat Completions response', async () => {
-    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
-      const body = JSON.parse(init?.body as string) as {
-        messages: Array<{ content: string }>
-      }
-      const marker =
-        /GOODBUDDY_MODEL_TEST_[A-F0-9]+/u.exec(
-          body.messages[0]?.content ?? ''
-        )?.[0]
-      if (!marker) {
-        throw new Error('missing model test marker')
-      }
-      return Response.json({
-        choices: [
-          {
-            message: {
-              role: 'assistant',
-              content: marker
-            }
-          }
-        ]
-      })
+  it('names the phase that timed out', async () => {
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://model.example/v1',
+      model: 'chat-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'api-key',
+      fetcher: vi.fn<typeof fetch>(
+        (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError'))
+            )
+          })
+      )
     })
+    const events: ModelConnectionTestEvent[] = []
+
+    await expect(
+      runtime.testConnection({
+        timeoutMs: 20,
+        onEvent: (event) => events.push(event)
+      })
+    ).rejects.toThrow('未收到响应头')
+    expect(events.at(-1)).toMatchObject({ type: 'error', phase: 'connect' })
+  })
+
+  it('accepts a JSON body when the gateway ignores stream mode', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        choices: [{ message: { role: 'assistant', content: 'Hello' } }],
+        usage: { prompt_tokens: 8, completion_tokens: 2 }
+      })
+    )
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://model.example/v1',
+      model: 'chat-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'api-key',
+      fetcher
+    })
+    const events: ModelConnectionTestEvent[] = []
+
+    await expect(
+      runtime.testConnection({ onEvent: (event) => events.push(event) })
+    ).resolves.toMatchObject({ available: true })
+    expect(events.at(-1)).toMatchObject({
+      type: 'complete',
+      outputPreview: 'Hello'
+    })
+  })
+
+  it('rejects a stream that only contains reasoning', async () => {
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://model.example/v1',
+      model: 'chat-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'api-key',
+      fetcher: vi.fn(async () =>
+        new Response(
+          [
+            `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'thinking' } }] })}`,
+            '',
+            'data: [DONE]',
+            '',
+            ''
+          ].join('\n'),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } }
+        )
+      )
+    })
+
+    await expect(runtime.testConnection()).rejects.toThrow(
+      '模型只返回了思考内容'
+    )
+  })
+
+  it('tests an OpenAI Chat Completions connection with the same streaming shape as chat', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      new Response(
+        [
+          `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello' } }] })}`,
+          '',
+          'data: [DONE]',
+          '',
+          ''
+        ].join('\n'),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+    )
     const runtime = new ModelAgentRuntime({
       toolProvider: noModelTools,
       apiKey: 'test-key',
@@ -513,28 +632,29 @@ describe('ModelAgentRuntime', () => {
       detail: expect.stringContaining('真实模型生成测试')
     })
     expect(fetcher).toHaveBeenCalledOnce()
+    const body = JSON.parse(
+      fetcher.mock.calls[0]?.[1]?.body as string
+    ) as Record<string, unknown>
+    expect(body).toMatchObject({
+      stream: true,
+      stream_options: { include_usage: true }
+    })
+    expect(body).not.toHaveProperty('max_tokens')
   })
 
   it('merges custom headers and body fields into a direct model request without overriding runtime fields', async () => {
-    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
-      const body = JSON.parse(init?.body as string) as {
-        messages: Array<{ content: string }>
-      }
-      const marker =
-        /GOODBUDDY_MODEL_TEST_[A-F0-9]+/u.exec(
-          body.messages[0]?.content ?? ''
-        )?.[0]
-      return Response.json({
-        choices: [
-          {
-            message: {
-              role: 'assistant',
-              content: marker
-            }
-          }
-        ]
-      })
-    })
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      new Response(
+        [
+          `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello' } }] })}`,
+          '',
+          'data: [DONE]',
+          '',
+          ''
+        ].join('\n'),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+    )
     const runtime = new ModelAgentRuntime({
       toolProvider: noModelTools,
       apiKey: 'runtime-key',
@@ -564,7 +684,7 @@ describe('ModelAgentRuntime', () => {
     expect(headers.get('authorization')).toBe('Bearer runtime-key')
     expect(body).toMatchObject({
       model: 'runtime-model',
-      stream: false,
+      stream: true,
       temperature: 0.2
     })
   })
@@ -2515,26 +2635,12 @@ describe('ModelAgentRuntime', () => {
   })
 
   it('tests an OpenAI Responses connection with Responses request fields', async () => {
-    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
-      const body = JSON.parse(init?.body as string) as {
-        input: string
-      }
-      const marker =
-        /GOODBUDDY_MODEL_TEST_[A-F0-9]+/u.exec(body.input)?.[0]
-      if (!marker) {
-        throw new Error('missing model test marker')
-      }
-      return Response.json({
-        id: 'resp-test',
-        status: 'completed',
-        output: [
-          {
-            type: 'message',
-            content: [{ type: 'output_text', text: marker }]
-          }
-        ]
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      new Response(createResponsesEventStream('Hello'), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' }
       })
-    })
+    )
     const runtime = new ModelAgentRuntime({
       apiKey: 'test-key',
       baseUrl: 'https://api.openai.com/v1/',
@@ -2551,16 +2657,13 @@ describe('ModelAgentRuntime', () => {
     expect(fetcher.mock.calls[0]?.[0]?.toString()).toBe(
       'https://api.openai.com/v1/responses'
     )
-    expect(
-      JSON.parse(fetcher.mock.calls[0]?.[1]?.body as string)
-    ).toMatchObject({
+    const body = JSON.parse(fetcher.mock.calls[0]?.[1]?.body as string)
+    expect(body).toMatchObject({
       model: 'gpt-5',
-      max_output_tokens: 64,
-      stream: false
+      stream: true,
+      input: [{ role: 'user', content: 'Hi' }]
     })
-    expect(
-      JSON.parse(fetcher.mock.calls[0]?.[1]?.body as string).input
-    ).toMatch(/GOODBUDDY_MODEL_TEST_[A-F0-9]+/u)
+    expect(body).not.toHaveProperty('max_output_tokens')
   })
 
   it.each([false, true])('runs approved tools with summaries from raw arguments (long input: %s)', async (longInput) => {

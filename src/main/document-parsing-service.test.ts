@@ -165,6 +165,21 @@ describe('DocumentParsingService', () => {
     expect(diagnostic).toMatchObject({ method: 'mixed', pageCount: 1, ocrPageCount: 1 })
   })
 
+  it('keeps PPTX speaker notes next to their slide before image OCR', async () => {
+    const { service } = createService()
+    const parsed = await service.parse('slides.pptx', createImagePptx('标题', 2, '讲者备注'), 'knowledge-index')
+    expect(parsed.sections.map(({ locator, method, pageNumber }) => ({
+      locator, method, pageNumber
+    }))).toEqual([
+      { locator: '幻灯片 1', method: 'native', pageNumber: 1 },
+      { locator: '幻灯片 1 · 备注', method: 'native', pageNumber: 1 },
+      { locator: '幻灯片 1 · 图片 1', method: 'ocr', pageNumber: 1 },
+      { locator: '幻灯片 2', method: 'native', pageNumber: 2 },
+      { locator: '幻灯片 2 · 备注', method: 'native', pageNumber: 2 },
+      { locator: '幻灯片 2 · 图片 1', method: 'ocr', pageNumber: 2 }
+    ])
+  })
+
   it('reports disabled OCR for image-only PPTX in fast-text mode', async () => {
     const { service, recognize } = createService({ settings: { chatWorkflow: 'fast-text' } })
     await expect(service.parse('slides.pptx', createImagePptx(), 'chat-attachment')).rejects.toThrow('当前工作流未启用 OCR')

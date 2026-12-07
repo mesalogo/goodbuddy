@@ -1,10 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { unwrapIpcNotFound } from '../shared/error-codes'
 import {
   type AgentEvent,
   type AgentQuestionAnswer,
   type AgentRequest,
   type AgentRuntimeDetection,
   type AgentRuntimeStatus,
+  type ModelConnectionTestProgress,
   type AppInfo,
   type BrowserBackRequest,
   type BrowserClickRequest,
@@ -507,11 +509,26 @@ const desktopApi: DesktopApi = {
         input
       )
     },
-    testModelConnection: (profileId: string) =>
+    testModelConnection: (profileId: string, testId?: string) =>
       ipcRenderer.invoke(
         ipcChannels.runtimeSettingsTestModel,
-        profileId
+        profileId,
+        testId
       ) as Promise<AgentRuntimeStatus>,
+    onModelConnectionTestProgress: (
+      listener: (progress: ModelConnectionTestProgress) => void
+    ) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        progress: ModelConnectionTestProgress
+      ): void => listener(progress)
+      ipcRenderer.on(ipcChannels.runtimeSettingsTestModelProgress, handler)
+      return () =>
+        ipcRenderer.removeListener(
+          ipcChannels.runtimeSettingsTestModelProgress,
+          handler
+        )
+    },
     testRuntime: (selection: AgentRuntimeSelection) =>
       ipcRenderer.invoke(
         ipcChannels.runtimeSettingsTest,
@@ -1229,8 +1246,8 @@ const desktopApi: DesktopApi = {
       ) as Promise<ConversationSnapshot[]>,
     listSummaries: (detailIds = []) =>
       ipcRenderer.invoke(ipcChannels.conversationsListSummaries, { detailIds }),
-    get: (conversationId) =>
-      ipcRenderer.invoke(ipcChannels.conversationsGet, conversationId),
+    get: async (conversationId) =>
+      unwrapIpcNotFound<ConversationSnapshot>(await ipcRenderer.invoke(ipcChannels.conversationsGet, conversationId)),
     search: (query, conversationIds = []) =>
       ipcRenderer.invoke(ipcChannels.conversationsSearch, { query, conversationIds }),
     saveLocal: async (batch: LocalConversationSaveBatch) => {
@@ -1797,10 +1814,8 @@ const desktopApi: DesktopApi = {
       ipcRenderer.invoke(
         ipcChannels.magicNotesList
       ) as Promise<MagicNotesSnapshot>,
-    get: (noteId: string) =>
-      ipcRenderer.invoke(ipcChannels.magicNotesGet, {
-        noteId
-      }) as Promise<MagicNoteDetail>,
+    get: async (noteId: string) =>
+      unwrapIpcNotFound<MagicNoteDetail>(await ipcRenderer.invoke(ipcChannels.magicNotesGet, { noteId })),
     create: (input) =>
       ipcRenderer.invoke(
         ipcChannels.magicNotesCreate,
@@ -1827,11 +1842,8 @@ const desktopApi: DesktopApi = {
     removeTag: async (tagId: string) => {
       await ipcRenderer.invoke(ipcChannels.magicNotesDeleteTag, { tagId })
     },
-    createEntry: (input) =>
-      ipcRenderer.invoke(
-        ipcChannels.magicNotesCreateEntry,
-        input
-      ) as Promise<MagicNoteEntryCreateResult>,
+    createEntry: async (input) =>
+      unwrapIpcNotFound<MagicNoteEntryCreateResult>(await ipcRenderer.invoke(ipcChannels.magicNotesCreateEntry, input)),
     updateEntry: (input) =>
       ipcRenderer.invoke(
         ipcChannels.magicNotesUpdateEntry,

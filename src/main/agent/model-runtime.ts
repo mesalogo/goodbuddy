@@ -6,6 +6,7 @@ import type {
   ContextCompressionSettings,
   ImageGenerationQuality,
   ModelAuthentication,
+  ModelConnectionTestEvent,
   ModelProtocol,
   ModelRequestBody,
   ModelRequestHeaders,
@@ -195,6 +196,63 @@ type ModelToolResponse = {
 const maxGeneratedImageBytes = 3_900_000
 const maxImageResponseBytes = 5_300_000
 const defaultModelRequestTimeoutMs = 10 * 60_000
+const defaultModelConnectionTestTimeoutMs = 120_000
+const defaultImageConnectionTestTimeoutMs = 180_000
+const modelConnectionTestPrompt = 'Hi'
+
+export type ModelConnectionTestOptions = {
+  onEvent?: (event: ModelConnectionTestEvent) => void
+  signal?: AbortSignal
+  timeoutMs?: number
+}
+
+/** Endpoint for display: credentials and query parameters are removed. */
+function displayEndpoint(endpoint: URL): string {
+  const url = new URL(endpoint)
+  url.username = ''
+  url.password = ''
+  url.search = ''
+  url.hash = ''
+  return url.toString().slice(0, 2_000)
+}
+
+function describeHttpFailure(status: number, responseText: string): string {
+  const trimmed = responseText.trim()
+  let detail: string | undefined
+  try {
+    detail = trimmed ? getErrorMessage(JSON.parse(trimmed)) : undefined
+  } catch {
+    // Non-JSON bodies (proxy or gateway HTML pages) are summarized below.
+    detail = trimmed
+      .replace(/<[^>]*>/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .slice(0, 300) || undefined
+  }
+  return `HTTP ${status}${detail ? `：${detail.slice(0, 1_000)}` : ''}`
+}
+
+/** Surface the underlying network code (ECONNREFUSED, ENOTFOUND, …) hidden behind "fetch failed". */
+function describeConnectionError(error: unknown): string {
+  const message =
+    error instanceof Error ? error.message : String(error ?? '未知错误')
+  const seen = new Set<unknown>()
+  let current: unknown = error instanceof Error ? error.cause : undefined
+  for (let depth = 0; depth < 6 && current && !seen.has(current); depth += 1) {
+    seen.add(current)
+    const record = current as { code?: unknown; message?: unknown; cause?: unknown }
+    const code = typeof record.code === 'string' ? record.code : undefined
+    const causeMessage =
+      typeof record.message === 'string' ? record.message : undefined
+    if (code || (causeMessage && causeMessage !== message)) {
+      return `${message}（${[code, causeMessage]
+        .filter((part): part is string => Boolean(part))
+        .join(' · ')}）`
+    }
+    current = record.cause
+  }
+  return message
+}
 const modelRequestRetryDelaysMs = [500, 1_000, 2_000] as const
 const retryablePreDispatchNetworkErrorCodes = new Set([
   'EAI_AGAIN',
@@ -1987,92 +2045,305 @@ export class ModelAgentRuntime implements AgentRuntime {
     }
   }
 
-  async testConnection(): Promise<AgentRuntimeStatus> {
+  async testConnection(
+    options: ModelConnectionTestOptions = {}
+  ): Promise<AgentRuntimeStatus> {
     if (!this.isConfigured()) {
       return this.getStatus()
     }
     const imageGeneration =
       this.options.protocol === 'openai-images-generations'
-    const marker = `GOODBUDDY_MODEL_TEST_${randomBytes(12)
-      .toString('hex')
-      .toUpperCase()}`
+    const timeoutMs =
+      options.timeoutMs ??
+      (imageGeneration
+        ? defaultImageConnectionTestTimeoutMs
+        : defaultModelConnectionTestTimeoutMs)
+    const emit = (event: ModelConnectionTestEvent): void => {
+      try {
+        options.onEvent?.(event)
+      } catch {
+        // Progress reporting must never change the test outcome.
+      }
+    }
+    const startedAt = performance.now()
+    const elapsed = (): number =>
+      Math.round((performance.now() - startedAt) * 10) / 10
+    let phase: 'connect' | 'first-token' | 'stream' = 'connect'
+    const controller = new AbortController()
+    let timedOut = false
+    const timeout = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+    const abortFromCaller = (): void => controller.abort()
+    options.signal?.addEventListener('abort', abortFromCaller, { once: true })
     const prompt = imageGeneration
       ? 'Generate a simple image of one solid blue circle centered on a white background.'
-      : `Reply with exactly this text and nothing else: ${marker}`
-    const response = await this.fetcher(this.getEndpoint(), {
-      method: 'POST',
-      signal: AbortSignal.timeout(60_000),
-      headers: this.getHeaders(),
-      body: JSON.stringify(
-        imageGeneration
-          ? this.createImageGenerationRequest(prompt)
-          : this.createRequestBody(
-              this.options.protocol === 'openai-responses'
-                ? {
-                    model: this.options.model,
-                    max_output_tokens: 64,
-                    stream: false,
-                    input: prompt
-                  }
-                : {
-                    model: this.options.model,
-                    max_tokens: 64,
-                    stream: false,
-                    messages: [{ role: 'user', content: prompt }]
-                  }
-            )
-      )
-    })
-    const responseText =
-      response.ok && imageGeneration
-        ? await readBoundedResponseText(response, {
-            maxBytes: maxImageResponseBytes,
-            missingBodyMessage: '模型接口未返回响应内容',
-            tooLargeMessage: '模型接口响应超过安全限制'
-          })
-        : await readResponseText(response)
-    if (!response.ok) {
-      let detail: string | undefined
-      try {
-        detail = getErrorMessage(
-          responseText.trim() ? JSON.parse(responseText) : undefined
-        )
-      } catch {
-        detail = undefined
-      }
-      throw new Error(
-        detail?.slice(0, 1_000) ??
-          `模型接口连接测试失败（HTTP ${response.status}）`
-      )
-    }
-    let payload: unknown
+      : modelConnectionTestPrompt
+    const endpoint = this.getEndpoint()
     try {
-      payload = JSON.parse(responseText)
-    } catch {
-      throw new Error('模型接口返回了无效 JSON，未完成真实生成测试')
+      emit({
+        type: 'request',
+        at: Date.now(),
+        protocol: this.options.protocol,
+        model: this.options.model.slice(0, 500),
+        endpoint: displayEndpoint(endpoint),
+        prompt,
+        stream: !imageGeneration
+      })
+      const response = await this.fetcher(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: this.getHeaders(),
+        body: JSON.stringify(
+          imageGeneration
+            ? this.createImageGenerationRequest(prompt)
+            : this.createConnectionTestRequestBody(prompt)
+        )
+      })
+      const contentType = response.headers.get('content-type') ?? undefined
+      emit({
+        type: 'response',
+        at: Date.now(),
+        elapsedMs: elapsed(),
+        status: response.status,
+        ...(contentType ? { contentType: contentType.slice(0, 200) } : {})
+      })
+      phase = 'first-token'
+      if (!response.ok) {
+        const responseText = await readResponseText(response)
+        throw new Error(describeHttpFailure(response.status, responseText))
+      }
+      if (imageGeneration) {
+        const responseText = await readBoundedResponseText(response, {
+          maxBytes: maxImageResponseBytes,
+          missingBodyMessage: '模型接口未返回响应内容',
+          tooLargeMessage: '模型接口响应超过安全限制'
+        })
+        let payload: unknown
+        try {
+          payload = JSON.parse(responseText)
+        } catch {
+          throw new Error('模型接口返回了无效 JSON，未完成真实图像生成测试')
+        }
+        parseGeneratedImage(payload)
+        emit({
+          type: 'complete',
+          at: Date.now(),
+          elapsedMs: elapsed(),
+          outputPreview: '[image]',
+          outputCharacters: 0,
+          reasoningCharacters: 0
+        })
+      } else {
+        const result = await this.readConnectionTestOutput(response, {
+          onFirstToken: (kind) => {
+            phase = 'stream'
+            emit({
+              type: 'first-token',
+              at: Date.now(),
+              elapsedMs: elapsed(),
+              kind
+            })
+          },
+          elapsed
+        })
+        const outputTokensPerSecond =
+          result.outputTokens !== undefined &&
+          result.ttftMs !== undefined &&
+          result.totalMs > result.ttftMs
+            ? Math.round(
+                (result.outputTokens /
+                  ((result.totalMs - result.ttftMs) / 1_000)) *
+                  10
+              ) / 10
+            : undefined
+        emit({
+          type: 'complete',
+          at: Date.now(),
+          elapsedMs: result.totalMs,
+          ...(result.ttftMs !== undefined ? { ttftMs: result.ttftMs } : {}),
+          outputPreview: result.text.trim().slice(0, 500),
+          outputCharacters: result.text.length,
+          reasoningCharacters: result.reasoningCharacters,
+          ...(result.inputTokens !== undefined
+            ? { inputTokens: result.inputTokens }
+            : {}),
+          ...(result.outputTokens !== undefined
+            ? { outputTokens: result.outputTokens }
+            : {}),
+          ...(outputTokensPerSecond !== undefined
+            ? { outputTokensPerSecond }
+            : {})
+        })
+        return {
+          ...(await this.getStatus()),
+          available: true,
+          detail: `已完成真实模型生成测试${
+            result.ttftMs !== undefined
+              ? ` · TTFT ${Math.round(result.ttftMs)} ms`
+              : ''
+          } · ${this.options.baseUrl}`
+        }
+      }
+      return {
+        ...(await this.getStatus()),
+        available: true,
+        detail: `已完成真实图像生成测试 · ${this.options.baseUrl}`
+      }
+    } catch (error) {
+      const message = timedOut
+        ? `模型连接测试超时：${Math.round(timeoutMs / 1_000)} 秒内${
+            phase === 'connect'
+              ? '未收到响应头'
+              : phase === 'first-token'
+                ? '未收到首个 token'
+                : '未完成输出'
+          }`
+        : describeConnectionError(error)
+      emit({
+        type: 'error',
+        at: Date.now(),
+        elapsedMs: elapsed(),
+        phase,
+        message: message.slice(0, 2_000)
+      })
+      throw new Error(message, { cause: error })
+    } finally {
+      clearTimeout(timeout)
+      options.signal?.removeEventListener('abort', abortFromCaller)
     }
-    if (imageGeneration) {
-      parseGeneratedImage(payload)
-    } else {
-      const result = parseModelToolResponse(
+  }
+
+  /** Same request shape as a real chat turn: streaming, no artificial output limit. */
+  private createConnectionTestRequestBody(
+    prompt: string
+  ): Record<string, unknown> {
+    const messages = [{ role: 'user', content: prompt }]
+    return this.createRequestBody(
+      this.options.protocol === 'openai-responses'
+        ? { model: this.options.model, stream: true, input: messages }
+        : this.options.protocol === 'anthropic-messages'
+          ? {
+              model: this.options.model,
+              max_tokens: this.anthropicProtocolMaximumTokens,
+              stream: true,
+              messages
+            }
+          : {
+              model: this.options.model,
+              stream: true,
+              stream_options: { include_usage: true },
+              messages
+            }
+    )
+  }
+
+  private async readConnectionTestOutput(
+    response: Response,
+    hooks: {
+      onFirstToken(kind: 'text' | 'reasoning'): void
+      elapsed(): number
+    }
+  ): Promise<{
+    text: string
+    reasoningCharacters: number
+    ttftMs?: number
+    totalMs: number
+    inputTokens?: number
+    outputTokens?: number
+  }> {
+    const protocol = this.options.protocol
+    const contentType = response.headers.get('content-type') ?? ''
+    // Some gateways ignore `stream: true` and answer with a single JSON body.
+    if (/\bjson\b/iu.test(contentType) && !/event-stream/iu.test(contentType)) {
+      const responseText = await readResponseText(response)
+      let payload: unknown
+      try {
+        payload = JSON.parse(responseText)
+      } catch {
+        throw new Error('模型接口返回了无效 JSON')
+      }
+      const parsed = parseModelToolResponse(
         payload,
-        this.options.protocol === 'anthropic-messages'
+        protocol === 'anthropic-messages'
           ? 'anthropic'
-          : this.options.protocol === 'openai-responses'
+          : protocol === 'openai-responses'
             ? 'openai-responses'
             : 'openai'
       )
-      if (!result.text.includes(marker)) {
-        throw new Error('模型接口未返回测试文本，未完成真实生成测试')
+      const ttftMs = hooks.elapsed()
+      if (parsed.text) hooks.onFirstToken('text')
+      if (!parsed.text) {
+        throw new Error('模型接口返回了空内容')
+      }
+      const usage = getUsageUpdate(
+        payload,
+        protocol === 'anthropic-messages' ? 'anthropic' : 'openai'
+      )
+      return {
+        text: parsed.text,
+        reasoningCharacters: 0,
+        ttftMs,
+        totalMs: ttftMs,
+        ...(usage.inputTokens !== undefined
+          ? { inputTokens: usage.inputTokens }
+          : {}),
+        ...(usage.outputTokens !== undefined
+          ? { outputTokens: usage.outputTokens }
+          : {})
       }
     }
+    let text = ''
+    let reasoningCharacters = 0
+    let ttftMs: number | undefined
+    let receivedStop = false
+    const usage: ModelUsageAccumulator = { reported: false }
+    for await (const block of readSseBlocks(response)) {
+      const parsed = parseStreamBlock(block, protocol)
+      if (parsed.usage) {
+        applyUsageUpdate(usage, parsed.usage)
+      }
+      if (ttftMs === undefined && (parsed.delta || parsed.reasoningDelta)) {
+        ttftMs = hooks.elapsed()
+        hooks.onFirstToken(parsed.delta ? 'text' : 'reasoning')
+      }
+      if (parsed.reasoningDelta) {
+        reasoningCharacters += parsed.reasoningDelta.length
+      }
+      if (parsed.delta) {
+        text += parsed.delta
+      }
+      if (parsed.stopped) {
+        receivedStop = true
+        break
+      }
+    }
+    if (!receivedStop) {
+      throw new Error(
+        text
+          ? '模型接口流式响应意外中断（已收到部分输出）'
+          : '模型接口流式响应意外中断'
+      )
+    }
+    if (!text) {
+      throw new Error(
+        reasoningCharacters
+          ? '模型只返回了思考内容，没有返回正文'
+          : '模型接口返回了空内容'
+      )
+    }
     return {
-      ...(await this.getStatus()),
-      available: true,
-      detail: `${imageGeneration
-        ? '已完成真实图像生成测试'
-        : '已完成真实模型生成测试'
-      } · ${this.options.baseUrl}`
+      text,
+      reasoningCharacters,
+      ...(ttftMs !== undefined ? { ttftMs } : {}),
+      totalMs: hooks.elapsed(),
+      ...(usage.inputTokens !== undefined
+        ? { inputTokens: usage.inputTokens }
+        : {}),
+      ...(usage.outputTokens !== undefined
+        ? { outputTokens: usage.outputTokens }
+        : {})
     }
   }
 

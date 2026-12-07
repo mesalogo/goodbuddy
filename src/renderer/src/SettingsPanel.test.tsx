@@ -13,6 +13,8 @@ import type { AssistantExpert } from '../../shared/assistant-contracts'
 import type {
   CustomizableRuntimeProvider,
   DesktopApi,
+  ModelConnectionTestEvent,
+  ModelConnectionTestProgress,
   RuntimeSettings
 } from '../../shared/contracts'
 import {
@@ -260,6 +262,16 @@ const testModelConnection = vi.fn<
   supportsToolExecution: true,
   detail: 'Ready'
 }))
+const modelTestProgressListeners = new Set<
+  (progress: ModelConnectionTestProgress) => void
+>()
+const clipboardWriteText = vi.fn<(text: string) => Promise<void>>(async () => {})
+const onModelConnectionTestProgress = vi.fn(
+  (listener: (progress: ModelConnectionTestProgress) => void) => {
+    modelTestProgressListeners.add(listener)
+    return () => modelTestProgressListeners.delete(listener)
+  }
+)
 const testRuntime = vi.fn<DesktopApi['settings']['testRuntime']>(
   async () => ({
     id: 'continue',
@@ -897,6 +909,10 @@ describe('SettingsPanel runtime files', () => {
     Object.defineProperty(window, 'goodbuddy', {
       configurable: true,
       value: {
+        clipboard: {
+          readText: vi.fn(async () => ''),
+          writeText: clipboardWriteText
+        },
         app: {
           getInfo: vi.fn(async () => ({
             name: 'GoodBuddy',
@@ -921,6 +937,7 @@ describe('SettingsPanel runtime files', () => {
           selectRuntimeFile,
           openRuntimeConfig,
           testModelConnection,
+          onModelConnectionTestProgress,
           testRuntime
         },
         sshHosts: {
@@ -1202,13 +1219,16 @@ describe('SettingsPanel runtime files', () => {
     const trigger = screen.getByLabelText('压缩触发阈值')
     const recent = screen.getByLabelText('最近原文预算')
     expect(enabled).not.toBeChecked()
-    expect(trigger).toHaveValue(200)
+    expect(trigger).toHaveValue(200000)
     expect(trigger).toBeDisabled()
-    expect(recent).toHaveValue(32)
+    expect(recent).toHaveValue(32000)
+    expect(screen.getByText(/达到约 200K tokens/)).toBeInTheDocument()
 
     fireEvent.click(enabled)
-    fireEvent.change(trigger, { target: { value: '240' } })
-    fireEvent.change(recent, { target: { value: '40' } })
+    fireEvent.change(trigger, { target: { value: '240000' } })
+    fireEvent.change(recent, { target: { value: '40000' } })
+    expect(screen.getByText(/达到约 240K tokens/)).toBeInTheDocument()
+    expect(screen.getByText(/最近 40K tokens/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -1248,14 +1268,14 @@ describe('SettingsPanel runtime files', () => {
     fireEvent.change(trigger, { target: { value: '' } })
     expect(trigger).toHaveValue(null)
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(200)
-    fireEvent.change(trigger, { target: { value: '8' } })
-    expect(trigger).toHaveValue(8)
-    expect(recent).toHaveValue(32)
-    expect(recent).toHaveAttribute('max', '7')
+    expect(trigger).toHaveValue(200000)
+    fireEvent.change(trigger, { target: { value: '8000' } })
+    expect(trigger).toHaveValue(8000)
+    expect(recent).toHaveValue(32000)
+    expect(recent).toHaveAttribute('max', '7999')
 
-    fireEvent.change(recent, { target: { value: '4' } })
-    expect(recent).toHaveValue(4)
+    fireEvent.change(recent, { target: { value: '4000' } })
+    expect(recent).toHaveValue(4000)
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -1292,18 +1312,26 @@ describe('SettingsPanel runtime files', () => {
 
     fireEvent.change(trigger, { target: { value: '2' } })
     expect(trigger).toHaveValue(2)
-    expect(recent).toHaveAttribute('max', '7')
+    expect(recent).toHaveAttribute('max', '7999')
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(8)
-    expect(recent).toHaveValue(7)
+    expect(trigger).toHaveValue(8000)
+    expect(recent).toHaveValue(7999)
 
-    fireEvent.change(trigger, { target: { value: '1200' } })
+    // No upper limit: large thresholds are kept as entered.
+    fireEvent.change(trigger, { target: { value: '5000000' } })
     fireEvent.blur(trigger)
-    expect(trigger).toHaveValue(1000)
+    expect(trigger).toHaveValue(5000000)
+    expect(trigger).not.toHaveAttribute('max')
+    expect(screen.getByText(/达到约 5M tokens/u)).toBeInTheDocument()
 
-    fireEvent.change(recent, { target: { value: '999' } })
+    fireEvent.change(recent, { target: { value: '999000' } })
     fireEvent.blur(recent)
-    expect(recent).toHaveValue(256)
+    expect(recent).toHaveValue(999000)
+
+    // The recent raw budget still has to stay below the threshold.
+    fireEvent.change(recent, { target: { value: '9000000' } })
+    fireEvent.blur(recent)
+    expect(recent).toHaveValue(4999999)
   })
 
   it('stores an optional context window on direct text models', async () => {
@@ -1320,12 +1348,18 @@ describe('SettingsPanel runtime files', () => {
 
     const contextWindow = await screen.findByRole('spinbutton', { name: '上下文上限（可选）' })
     expect(contextWindow).toHaveValue(null)
-    expect(contextWindow).toHaveAttribute('min', '32')
-    fireEvent.change(contextWindow, { target: { value: '256' } })
+    expect(contextWindow).toHaveAttribute('min', '32000')
+    fireEvent.change(contextWindow, { target: { value: '256000' } })
+    expect(contextWindow).toHaveValue(256000)
+    expect(screen.getByText('256K tokens')).toBeInTheDocument()
+    fireEvent.change(contextWindow, { target: { value: '1500000' } })
+    expect(screen.getByText('1.5M tokens')).toBeInTheDocument()
     const maximumOutput = screen.getByRole('spinbutton', { name: 'Anthropic 最大输出' })
-    expect(maximumOutput).toHaveValue(32)
+    expect(maximumOutput).toHaveValue(32000)
     expect(maximumOutput).toHaveAttribute('min', '1')
-    fireEvent.change(maximumOutput, { target: { value: '48' } })
+    fireEvent.change(maximumOutput, { target: { value: '' } })
+    expect(maximumOutput).toHaveValue(null)
+    fireEvent.change(maximumOutput, { target: { value: '48000' } })
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -1334,7 +1368,7 @@ describe('SettingsPanel runtime files', () => {
           modelProfiles: expect.arrayContaining([
             expect.objectContaining({
               id: modelProfileId,
-              contextWindowTokens: 256_000,
+              contextWindowTokens: 1_500_000,
               maximumOutputTokens: 48_000
             })
           ])
@@ -4793,7 +4827,10 @@ describe('SettingsPanel runtime files', () => {
     )
 
     await waitFor(() =>
-      expect(testModelConnection).toHaveBeenCalledWith(modelProfileId)
+      expect(testModelConnection).toHaveBeenCalledWith(
+        modelProfileId,
+        expect.stringMatching(/^[0-9a-f-]{36}$/u)
+      )
     )
     expect(testRuntime).not.toHaveBeenCalled()
     await waitFor(() =>
@@ -4806,6 +4843,134 @@ describe('SettingsPanel runtime files', () => {
     expect(
       screen.queryByText('真实生成测试通过：sonnet-5')
     ).not.toBeInTheDocument()
+  })
+
+  it('shows a live, timestamped log while testing a model', async () => {
+    let finish: (() => void) | undefined
+    testModelConnection.mockImplementationOnce(async (_profileId, testId) => {
+      const emit = (event: ModelConnectionTestEvent): void => {
+        for (const listener of modelTestProgressListeners) {
+          listener({ testId: testId!, event })
+        }
+      }
+      emit({
+        type: 'request',
+        at: new Date(2026, 0, 1, 11, 22, 1, 123).getTime(),
+        protocol: 'anthropic-messages',
+        model: 'sonnet-5',
+        endpoint: 'https://bigtoken.ai/v1/messages',
+        prompt: 'Hi',
+        stream: true
+      })
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      emit({
+        type: 'response',
+        at: new Date(2026, 0, 1, 11, 22, 1, 845).getTime(),
+        elapsedMs: 722,
+        status: 200
+      })
+      emit({
+        type: 'first-token',
+        at: new Date(2026, 0, 1, 11, 22, 3, 12).getTime(),
+        elapsedMs: 1889,
+        kind: 'text'
+      })
+      emit({
+        type: 'complete',
+        at: new Date(2026, 0, 1, 11, 22, 3, 400).getTime(),
+        elapsedMs: 2277,
+        ttftMs: 1889,
+        outputPreview: 'Hello! How can I help?',
+        outputCharacters: 22,
+        reasoningCharacters: 0,
+        inputTokens: 8,
+        outputTokens: 12,
+        outputTokensPerSecond: 30.9
+      })
+      return {
+        id: 'model',
+        label: 'sonnet-5',
+        available: true,
+        supportsToolExecution: true,
+        detail: 'Ready'
+      }
+    })
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onNotify={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    expect(within(dialog).getByText('默认模型 · sonnet-5')).toBeInTheDocument()
+    const log = within(dialog).getByRole('log')
+    expect(await within(log).findByText('11:22:01.123')).toBeInTheDocument()
+    expect(within(log).getByText(/POST https:\/\/bigtoken\.ai\/v1\/messages/u)).toBeInTheDocument()
+    expect(within(log).getByText('等待响应…')).toBeInTheDocument()
+    expect(within(dialog).getByText('正在测试…')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '关闭' })).toBeDisabled()
+    // Escape must not close the test dialog or the settings panel while running.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: '模型连接测试' })).toBeInTheDocument()
+
+    finish?.()
+    expect(await within(log).findByText(/TTFT 1,889 ms · 正文/u)).toBeInTheDocument()
+    expect(within(log).getByText(/HTTP 200 · TTFB 722 ms/u)).toBeInTheDocument()
+    expect(
+      within(log).getByText(/总耗时 2,277 ms · TTFT 1,889 ms · 输入 8 \/ 输出 12 tokens · 30.9 tokens\/s/u)
+    ).toBeInTheDocument()
+    expect(within(log).getByText('"Hello! How can I help?"')).toBeInTheDocument()
+    expect(await within(dialog).findByText('测试通过')).toBeInTheDocument()
+    expect(modelTestProgressListeners.size).toBe(0)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '复制日志' }))
+    expect(await within(dialog).findByText('已复制到剪贴板')).toBeInTheDocument()
+    const copied = clipboardWriteText.mock.calls.at(-1)?.[0] ?? ''
+    expect(copied).toContain('11:22:01.123  发送请求: POST https://bigtoken.ai/v1/messages')
+    expect(copied).toContain('TTFT 1,889 ms')
+
+    clipboardWriteText.mockRejectedValueOnce(new Error('denied'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '复制日志' }))
+    expect(await within(dialog).findByText('复制失败，无法访问剪贴板')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
+    // The connection detail itself no longer contains the log.
+    expect(screen.queryByRole('log')).not.toBeInTheDocument()
+  })
+
+  it('keeps the failure in the test dialog', async () => {
+    testModelConnection.mockRejectedValueOnce(new Error('HTTP 401：invalid x-api-key'))
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    expect(await within(dialog).findByText('HTTP 401：invalid x-api-key')).toBeInTheDocument()
+    expect(within(dialog).getByText('测试失败')).toBeInTheDocument()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
   })
 
   it('places the API Key directly after authentication and keeps it when the model URL changes', async () => {
