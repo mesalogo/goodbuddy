@@ -1,5 +1,16 @@
 # 设备共享实施记录
 
+## 2026-12-07：删除元数据发布目录，新增知识库分享
+
+- 删除发布／撤销元数据目录（契约、IPC `sharing:publish`／`sharing:revoke`、页面表单与列表、文案、测试），不保留兼容读取。
+  “已注册”改为直接由 `registrationStatus === 'approved'` 推导；`status` 返回 `401 DEVICE_CREDENTIAL_INVALID` 时显示未注册。
+- 新增“知识库”页签：成员账号注册的设备可选择本地知识库中由文件导入的文档上传到 ShareServer，查看已分享版本，
+  本地校验和变化时更新，确认后取消分享。实现见[技术设计](./technical-design.md#知识库分享客户端)。
+- 验证：类型检查、ESLint 通过；设备共享 Main/IPC/页面测试和 `App.test.tsx` 通过。unit+integration 全量中其余失败为 root
+  启动真实 Electron 未加 `--no-sandbox` 及高负载超时，与本次无关（单独重跑通过或在改动前同样失败）。
+- 未完成：服务端接口由 ShareServer 并行实现，尚未与真实 ShareServer 联调；`tests/device-sharing.electron.test.ts`
+  仍只覆盖注册、下发和分身，未加入知识库分享步骤，也未在本次运行。
+
 ## 2026-12-02：数字分身 Skill、本地知识上传与发布预览
 
 - 分身表单增加说明型 Skill（服务端获准版本，仅工作说明、不授予工具）和“知识资料”区：可选服务器资料，也可通过系统对话框

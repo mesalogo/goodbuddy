@@ -14,18 +14,30 @@ it('checks the trusted main frame on every explicit method and validates mutatio
   const webContents = { mainFrame: { url: 'file:///app.html' }, getURL: () => 'file:///app.html', send: vi.fn() }
   let distributionListener: ((status: unknown) => void) | undefined
   const removeDistributionListener = vi.fn()
-  const service = { getSettings: vi.fn(), saveSettings: vi.fn(), registerDevice: vi.fn(), getCatalog: vi.fn(), publish: vi.fn(), revoke: vi.fn(), getDistributionStatus: vi.fn(), checkDistributionNow: vi.fn(), disposePersonaRequests: vi.fn(),
+  const service = { getSettings: vi.fn(), saveSettings: vi.fn(), registerDevice: vi.fn(), getCatalog: vi.fn(), listLocalKnowledge: vi.fn(), listSharedKnowledge: vi.fn(), shareKnowledgeDocuments: vi.fn(), unshareKnowledge: vi.fn(), getDistributionStatus: vi.fn(), checkDistributionNow: vi.fn(), disposePersonaRequests: vi.fn(),
     onDistributionChanged: vi.fn((listener: (status: unknown) => void) => { distributionListener = listener; return removeDistributionListener }) }
   const dispose = registerDeviceSharingIpc({ webContents, isDestroyed: () => false } as never, service as never)
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
-  expect(handlers.size).toBe(15)
+  expect(handlers.size).toBe(17)
   for (const handler of handlers.values()) {
     expect(() => handler({ sender: {}, senderFrame: webContents.mainFrame })).toThrow('IPC')
     expect(() => handler({ sender: webContents, senderFrame: { url: 'file:///app.html' } })).toThrow('IPC')
   }
   expect(() => handlers.get(ipcChannels.sharingSettingsSave)!(event, { deviceId: 'forged', name: 'x', serverUrl: 'http://localhost' })).toThrow()
-  expect(() => handlers.get(ipcChannels.sharingPublish)!(event, { name: 'x' })).toThrow()
-  expect(() => handlers.get(ipcChannels.sharingRevoke)!(event, '')).toThrow()
+  handlers.get(ipcChannels.sharingLocalKnowledge)!(event)
+  expect(service.listLocalKnowledge).toHaveBeenCalledWith(undefined)
+  handlers.get(ipcChannels.sharingLocalKnowledge)!(event, 'kb')
+  expect(service.listLocalKnowledge).toHaveBeenLastCalledWith('kb')
+  expect(() => handlers.get(ipcChannels.sharingLocalKnowledge)!(event, 42)).toThrow()
+  handlers.get(ipcChannels.sharingKnowledgeList)!(event, { ignored: true })
+  expect(service.listSharedKnowledge).toHaveBeenCalledWith()
+  expect(() => handlers.get(ipcChannels.sharingKnowledgeShare)!(event, { knowledgeBaseId: 'kb', documentIds: [] })).toThrow()
+  expect(() => handlers.get(ipcChannels.sharingKnowledgeShare)!(event, { knowledgeBaseId: 'kb', documentIds: ['d1'], path: '/etc/passwd' })).toThrow()
+  handlers.get(ipcChannels.sharingKnowledgeShare)!(event, { knowledgeBaseId: 'kb', documentIds: ['d1'] })
+  expect(service.shareKnowledgeDocuments).toHaveBeenCalledWith({ knowledgeBaseId: 'kb', documentIds: ['d1'] })
+  expect(() => handlers.get(ipcChannels.sharingKnowledgeUnshare)!(event, '')).toThrow()
+  handlers.get(ipcChannels.sharingKnowledgeUnshare)!(event, 'r1')
+  expect(service.unshareKnowledge).toHaveBeenCalledWith('r1')
   handlers.get(ipcChannels.sharingDistributionStatus)!(event, { ignored: true })
   expect(service.getDistributionStatus).toHaveBeenCalledWith()
   handlers.get(ipcChannels.sharingDistributionCheck)!(event, { ignored: true })

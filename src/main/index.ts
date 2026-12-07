@@ -1676,7 +1676,7 @@ if (hasSingleInstanceLock) {
       channelSettingsStore.reportRuntimeSelectionRepairs(
         await startupAssistantDatabase.repairConversationRuntimeSelections(await settingsStore.getPublicSettings())
       )
-    })
+    }, knowledgeService)
     removeDeviceSharingIpc = registerDeviceSharingIpc(mainWindow, sharingService)
     sharingService.startDistributionSync()
     stopDeviceSharingSync = () => sharingService.stopDistributionSync()

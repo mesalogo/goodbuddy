@@ -904,8 +904,10 @@ const desktopApi: DesktopApi = {
     saveSettings: input => ipcRenderer.invoke(ipcChannels.sharingSettingsSave, input),
     registerDevice: input => ipcRenderer.invoke(ipcChannels.sharingRegister, input),
     getCatalog: () => ipcRenderer.invoke(ipcChannels.sharingCatalog),
-    publish: input => ipcRenderer.invoke(ipcChannels.sharingPublish, input),
-    revoke: id => ipcRenderer.invoke(ipcChannels.sharingRevoke, id)
+    listLocalKnowledge: knowledgeBaseId => ipcRenderer.invoke(ipcChannels.sharingLocalKnowledge, knowledgeBaseId),
+    listSharedKnowledge: () => ipcRenderer.invoke(ipcChannels.sharingKnowledgeList),
+    shareKnowledgeDocuments: input => ipcRenderer.invoke(ipcChannels.sharingKnowledgeShare, input),
+    unshareKnowledge: id => ipcRenderer.invoke(ipcChannels.sharingKnowledgeUnshare, id)
   },
   wecom: {
     getSnapshot: () => ipcRenderer.invoke(ipcChannels.wecomSnapshot),
