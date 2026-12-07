@@ -44,18 +44,27 @@ Validation:
   machine runs as root without a sandbox, and `App.test.tsx` renderer cases
   do not import any changed module. `ipc.test.ts` passed in full when rerun
   alone. All remote-agent, Agent daemon and ACP Runtime suites passed.
-- Linux x64 development machine (not the shared Host):
-  `remote-recovery-host-probe.ts --daemon-restart` passed (retained lease
-  reconnected to the new boot, fresh command ran, 2 attaches); `--channel-budget`
-  passed (12,300 sequential status requests on one connection, no reconnect,
-  then the existing relay-outage recovery). External model calls: **0**. The
-  probe's `--daemon-restart`, `--channel-budget` and `--live-channel-budget`
-  assertions were updated to the new behavior.
-- Shared Linux x64 Host validation is **blocked**: the Host key is now pinned
-  for both routes (same ED25519 key), but SSH login is denied because this
-  machine's key is not authorized on the Host. `--live-channel-budget` and the
-  live ACP scenarios need the Host's installed Runtime and were not run.
-  Installed Desktop UI and a physical network outage were not tested.
+- Shared Linux x64 Host (this development machine is `192.168.0.23` /
+  `10.7.0.23`), current source bundled into `/root/tmp` with the installed
+  Agent's Node/koffi and the installed OpenCode Runtime registry; the running
+  user daemon was not touched and test directories were removed afterwards:
+  - `--daemon-restart` passed: the retained lease reconnected to the new boot
+    and ran a fresh command (2 attaches).
+  - `--channel-budget` passed: 12,300 sequential status requests on one
+    connection without a reconnect, then the existing relay-outage recovery.
+  - `--live-channel-budget` passed: 12,300 requests while a real OpenCode prompt
+    stayed active, 1 attach, 1 prompt start, readiness before terminal.
+  - `--catch-up`, `--start-response-loss` and `--reopen-channel` passed, each
+    with exactly one prompt start per turn.
+  - `--live-disconnect` fails ("Catch-up must finish while the real Runtime
+    remains active", ready 0). It fails identically on upstream `c73f1097`
+    without this change (2 runs each), so it is pre-existing and still open.
+  - External model calls: **0**. Right after a Host reboot, OpenCode
+    `initialize` stalled for over 30 s in several runs while `models.dev` was
+    unreachable; later runs started normally.
+  The probe's `--daemon-restart`, `--channel-budget` and `--live-channel-budget`
+  assertions were updated to the new behavior. Installed Desktop UI and a
+  physical network outage were not tested.
 
 ## 2026-11-22 Local OpenCode dynamic MCP tools
 
