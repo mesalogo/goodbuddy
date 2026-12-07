@@ -13,9 +13,10 @@ import {
   AgentAttachTransportError,
   type AgentAttachTransport
 } from './agent-attach-transport'
-import type {
-  AgentProtocolClient,
-  AgentProtocolMethod
+import {
+  AgentRpcError,
+  type AgentProtocolClient,
+  type AgentProtocolMethod
 } from './agent-protocol-client'
 import {
   ControllerStateStore,
@@ -52,6 +53,9 @@ class FakeProtocolClient {
   resumeGate?: Promise<void>
   static stallStatus = false
   stallStatus = FakeProtocolClient.stallStatus
+  static daemonState = 'ready'
+  static resumeOutcome: 'resumed' | 'refused' | 'rejected' = 'resumed'
+  resumeOutcome = FakeProtocolClient.resumeOutcome
   capabilities: DaemonCapabilities = {
     generation: 1,
     capabilities: [
@@ -82,7 +86,7 @@ class FakeProtocolClient {
         })
       }
       return {
-        state: 'ready',
+        state: FakeProtocolClient.daemonState,
         installationId: 'agent-v1',
         binaryDigest: `sha256:${'a'.repeat(64)}`,
         daemonBootId: this.daemonBootId,
@@ -101,12 +105,15 @@ class FakeProtocolClient {
     }
     if (method === 'controller/resume') {
       await this.resumeGate
+      if (this.resumeOutcome === 'rejected') {
+        throw new AgentRpcError(-32602, 'Controller takeover rejected')
+      }
       const request = params as {
         daemonBootId: string
         capabilityGeneration: number
       }
       return {
-        resumed: true,
+        resumed: this.resumeOutcome === 'resumed',
         generation: this.generation,
         daemonBootId: request.daemonBootId,
         capabilityGeneration: request.capabilityGeneration,
@@ -282,6 +289,61 @@ describe('RemoteAgentConnectionManager', () => {
       retained.release()
       fresh.release()
     } finally { await test.manager.dispose() }
+  })
+
+  it.each(['refused', 'rejected'] as const)('continues as a new controller when the Agent %s controller resume', async (outcome) => {
+    const test = harness(undefined, undefined, 60_000)
+    try {
+      const lease = await test.manager.acquire('host-1', installation)
+      await lease.updateAcpBinding('binding-1', {
+        bindingId: 'binding-1',
+        channelId: 'binding-1',
+        channelEpoch: '9',
+        cursors: {
+          lastOutboundJournaledSequence: '1',
+          lastOutboundDeliveredSequence: '1',
+          lastInboundJournaledSequence: '1',
+          lastMainAckSequence: '1'
+        }
+      })
+      await lease.flushAcpBindings()
+      FakeProtocolClient.resumeOutcome = outcome
+      test.clients[0]!.transportClose()
+      await lease.reconnect()
+      expect(lease.state).toBe('ready')
+      expect(lease.client.generation).toBe(3)
+      expect(test.clients[1]!.requests.some(request => request.method === 'controller/resume')).toBe(true)
+      await lease.flushAcpBindings()
+      expect(test.stateFile.value).toMatchObject({
+        connections: [{ previousGeneration: 3, acpBindings: [] }]
+      })
+      const fresh = await test.manager.acquire('host-1', installation)
+      expect(fresh.client).toBe(lease.client)
+      fresh.release()
+      lease.release()
+    } finally {
+      FakeProtocolClient.resumeOutcome = 'resumed'
+      await test.manager.dispose()
+    }
+  })
+
+  it('treats a daemon that is still starting as transient and connects once it is ready', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    FakeProtocolClient.daemonState = 'starting'
+    try {
+      await expect(test.manager.acquire('host-1', installation)).rejects.toMatchObject({
+        disposition: 'transient',
+        reason: 'daemon-status'
+      })
+      FakeProtocolClient.daemonState = 'ready'
+      const lease = await test.manager.acquire('host-1', installation)
+      expect(lease.state).toBe('ready')
+      expect(test.connectTransport).toHaveBeenCalledTimes(2)
+      lease.release()
+    } finally {
+      FakeProtocolClient.daemonState = 'ready'
+      await test.manager.dispose()
+    }
   })
 
   it('disposes the attach transport when its protocol client closes', async () => {

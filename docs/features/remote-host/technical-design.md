@@ -575,9 +575,10 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   继承项目设置的对话保持 `runtime_selection_json = NULL`，
   不为接收 usage 固定对话 Runtime；去重和消息/指标写入仍在同一 SQLite 事务中完成。
 - ACK 后 Agent 删除已确认事件，只保留小型操作终态与游标用于幂等核对；未 ACK 输出继续
-  保留。Main 按 transcript page 的最高连续 sequence ACK，终态仍立即 ACK。单事件、单页、
-  单 Prompt 总字节和事件数都有上限；Agent 始终为唯一终态预留一个事件和最大事件字节，
-  避免配额耗尽后无法记录终态或无法重启。已 ACK 终态操作和已交付模型 ledger 在 daemon
+  保留。Main 按 transcript page 的最高连续 sequence ACK，终态仍立即 ACK。单事件和单页
+  有字节上限；每个 Prompt 只限制尚未 ACK 的字节（64 MiB），不限制事件数，已 ACK 的
+  输出不再计入，因此在线的长任务不会因累计输出失败。Agent 始终为唯一终态预留一个事件
+  和最大事件字节，避免配额耗尽后无法记录终态或无法重启。已 ACK 终态操作和已交付模型 ledger 在 daemon
   运行期间也按固定上限裁剪，不依赖重启。Agent 重启不能重建内存中的 Runtime/Prompt
   Promise，因此启动时把遗留 nonterminal 记录变为 `outcome-unknown`，Desktop 只同步该
   终态而不自动重放。
@@ -624,15 +625,30 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   the task. Renderer releases the project send/queue gate on failure; active peers
   retain their own execution leases. A manual retry's active-request projection
   restores the recovering message's running UI until it completes or fails.
-- A daemon boot or capability-generation change cannot resume the predecessor
-  controller. The same pooled connection entry then performs the normal fresh
-  handshake as a new controller instead of failing, so retained leases (cached
+- A daemon boot or capability-generation change, or an Agent that refuses
+  `controller/resume`, cannot resume the predecessor controller. The same pooled
+  connection entry then continues as a new controller instead of failing, so retained leases (cached
   Runtime resources) and the first acquisition after the restart both receive
   the new connection. This does not replay any old prompt or tool call, or treat
   the new connection as a recovered task. `agent/status`, `agent/capabilities`
   and `controller/resume` after attach share the attach timeout, so a stalled
-  daemon cannot hold the shared connect promise indefinitely. When a protocol
+  daemon cannot hold the shared connect promise indefinitely. A daemon that still
+  reports `starting` is a transient error retried by the caller; only a wrong
+  installation, binary, platform or Agent version is terminal. When a protocol
   client closes, its attach transport is disposed with its SSH lease.
+- Concurrency limits are live limits only, enforced by the Agent: 128 bindings in
+  total, 32 per Desktop and 64 active channels per connection. The Agent has no
+  lifetime limit on opened bindings and no per-binding prompt count; finished
+  operations are dropped when the next one is prepared (Agent-owned terminals
+  stay until the Desktop ACKs them). Desktop adds no conversation semaphore or
+  request/queue count caps; queued binary data is bounded by bytes. The binary
+  ACP journal keeps one 512 MiB daemon-wide byte bound, and reaching it makes
+  Runtime output wait instead of ending the task.
+- Desktop does not compare the Agent's acceptance deadline with its own clock;
+  clock skew between Desktop and Host cannot reject an accepted prompt. Reply
+  identity is checked once, in the protocol channel; binding writes still reject
+  changing `activePromptOperationId` while a prompt is running and changing the
+  ACP session outside the atomic claim.
 - A protocol connection has no lifetime channel cap. Only the active-channel
   capacity is limited (a temporary error that does not close the connection).
   Each side remembers the most recent 4096 closed channel IDs (FIFO) and rejects

@@ -187,12 +187,12 @@ describe('AgentProtocolClient', () => {
     client.dispose()
   })
 
-  it('bounds abandoned waiters within request capacity', async () => {
+  it('keeps sending requests after many abandoned waiters', async () => {
     const transport = new FakeTransport()
     const client = new AgentProtocolClient(
       transport as unknown as AgentAttachTransport
     )
-    for (let index = 0; index < 256; index += 1) {
+    for (let index = 0; index < 300; index += 1) {
       const controller = new AbortController()
       const request = client.request('agent/status', {}, {
         signal: controller.signal
@@ -200,11 +200,33 @@ describe('AgentProtocolClient', () => {
       controller.abort(new Error('cancelled waiter'))
       await expect(request).rejects.toThrow('cancelled waiter')
     }
-    await expect(
-      client.request('agent/status', {})
-    ).rejects.toMatchObject({
-      code: 'capacity'
+    const before = transport.sent.length
+    const pending = client.request('agent/status', {}).catch((error: unknown) => error)
+    await waitForSent(transport, before + 1)
+    client.dispose()
+    expect(await pending).toMatchObject({ code: 'closed' })
+  })
+
+  it('queues binary frames and readers by bytes rather than count', async () => {
+    const transport = new FakeTransport()
+    const client = new AgentProtocolClient(
+      transport as unknown as AgentAttachTransport
+    )
+    const readerChannel = client.allocateBinaryChannel({ kind: 'blob' })
+    const readers = Array.from({ length: 300 }, () => readerChannel.receive())
+    const queueChannel = client.allocateBinaryChannel({ kind: 'blob' })
+    const frame = (index: number): AgentFrame => ({
+      header: { sequence: String(index + 1) } as AgentFrame['header'],
+      payload: Uint8Array.of(1)
     })
+    for (let index = 0; index < 300; index += 1) {
+      readerChannel.accept(frame(index))
+      queueChannel.accept(frame(index))
+    }
+    expect(await Promise.all(readers)).toHaveLength(300)
+    for (let index = 0; index < 300; index += 1) {
+      expect((await queueChannel.receive()).sequence).toBe(String(index + 1))
+    }
     client.dispose()
   })
 

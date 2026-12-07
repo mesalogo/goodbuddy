@@ -1440,6 +1440,48 @@ describe('ProtocolRemoteRuntimeChannel', () => {
     await fixture.channel.close()
   })
 
+  it('does not cap concurrent control requests or queued output writes by count', async () => {
+    const fixture = await openChannel()
+    let releaseRequests!: () => void
+    const requestGate = new Promise<void>((resolve) => {
+      releaseRequests = resolve
+    })
+    fixture.client.responder = async (method, params) => {
+      if (method === 'runtime/reconcilePrompt') await requestGate
+      return defaultResponse(method, params)
+    }
+    const reconciliations = Array.from({ length: 40 }, () =>
+      fixture.channel.reconcilePromptOperation({
+        bindingId: 'binding-1',
+        operationId: 'operation-1',
+        requestId: 'operation-1'
+      })
+    )
+    await vi.waitFor(() =>
+      expect(
+        fixture.client.requests.filter(
+          (request) => request.method === 'runtime/reconcilePrompt'
+        )
+      ).toHaveLength(40)
+    )
+    releaseRequests()
+    await expect(Promise.all(reconciliations)).resolves.toHaveLength(40)
+
+    let releaseSends!: () => void
+    fixture.client.binary.sendGate = new Promise<void>((resolve) => {
+      releaseSends = resolve
+    })
+    const writer = fixture.channel.output.getWriter()
+    const writes = Array.from({ length: 300 }, () =>
+      writer.write(Uint8Array.of(1))
+    )
+    releaseSends()
+    await Promise.all(writes)
+    expect(fixture.client.binary.sent).toHaveLength(300)
+    writer.releaseLock()
+    await fixture.channel.close()
+  })
+
   it('strictly rejects invalid cursor and reconciliation responses', async () => {
     const fixture = await openChannel()
     fixture.client.responder = (method, params) => {

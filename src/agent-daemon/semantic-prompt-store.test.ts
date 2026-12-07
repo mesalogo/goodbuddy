@@ -12,8 +12,7 @@ import { SemanticPromptStore } from './semantic-prompt-store'
 const temporary: string[] = []
 
 function store(options: {
-  maximumEventsPerPrompt?: number
-  maximumTranscriptBytes?: number
+  maximumUnacknowledgedBytes?: number
   maximumRetainedAcknowledgedOperations?: number
 } = {}): SemanticPromptStore {
   const root = mkdtempSync(join(tmpdir(), 'goodbuddy-semantic-prompt-'))
@@ -204,8 +203,12 @@ describe('SemanticPromptStore', () => {
     prompts.close()
   })
 
-  it('reserves event-count capacity for durable terminal evidence', () => {
-    const prompts = store({ maximumEventsPerPrompt: 3 })
+  it('keeps a long chatty prompt appendable while the Desktop ACKs its transcript', () => {
+    const prompts = store({
+      maximumUnacknowledgedBytes:
+        REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventBytes + 4_096
+    })
+    const identity = { bindingId: 'binding-1', operationId: 'operation-1' }
     prompts.prepare({
       bindingId: 'binding-1',
       operationId: 'operation-1',
@@ -220,37 +223,37 @@ describe('SemanticPromptStore', () => {
       startDigest: `sha256:${'b'.repeat(64)}`,
       sessionId: 'session-1'
     })
-    for (let index = 0; index < 2; index += 1) {
-      prompts.append({
-        bindingId: 'binding-1',
-        operationId: 'operation-1',
-        kind: 'session-update',
-        payload: { index }
-      })
+    // 200 events are almost four times the unacknowledged byte bound.
+    const payload = { text: 'x'.repeat(64) }
+    for (let sequence = 0; sequence < 200; sequence += 1) {
+      prompts.append({ ...identity, kind: 'session-update', payload })
+      if (sequence % 20 === 19) {
+        prompts.acknowledge({
+          ...identity,
+          controllerId: 'controller-1',
+          acknowledgedSequence: String(sequence + 1)
+        })
+      }
     }
-    expect(() =>
-      prompts.append({
-        bindingId: 'binding-1',
-        operationId: 'operation-1',
-        kind: 'session-update',
-        payload: { index: 3 }
-      })
-    ).toThrow(/quota/u)
+    expect(() => {
+      for (let index = 0; index < 100; index += 1) {
+        prompts.append({ ...identity, kind: 'session-update', payload })
+      }
+    }).toThrow(/unacknowledged quota/u)
     expect(
       prompts.append({
-        bindingId: 'binding-1',
-        operationId: 'operation-1',
+        ...identity,
         kind: 'prompt-terminal',
         payload: { status: 'completed' },
         terminalState: 'completed'
       })
-    ).toMatchObject({ sequence: '3', kind: 'prompt-terminal' })
+    ).toMatchObject({ kind: 'prompt-terminal' })
     prompts.close()
-  })
+  }, 30_000)
 
   it('reserves byte capacity for terminal evidence across restart', () => {
     const first = store({
-      maximumTranscriptBytes:
+      maximumUnacknowledgedBytes:
         REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventBytes + 256
     })
     first.prepare({
@@ -280,7 +283,7 @@ describe('SemanticPromptStore', () => {
     const reopened = new SemanticPromptStore(
       join(temporary[0]!, 'state', 'prompts.sqlite'),
       {
-        maximumTranscriptBytes:
+        maximumUnacknowledgedBytes:
           REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventBytes + 256
       }
     )

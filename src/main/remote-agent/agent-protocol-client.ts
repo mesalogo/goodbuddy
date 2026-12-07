@@ -76,8 +76,6 @@ import {
 } from '../../shared/remote-agent-contracts'
 import type { AgentAttachTransport } from './agent-attach-transport'
 
-const MAXIMUM_PENDING_REQUESTS = 256
-const MAXIMUM_CHANNEL_QUEUE_ITEMS = 256
 const MAXIMUM_CHANNEL_QUEUE_BYTES =
   AGENT_PROTOCOL_LIMITS.maximumBufferedProtocolBytes
 const CHANNEL_CLOSE_METHOD = 'channel/close'
@@ -358,14 +356,6 @@ export class AgentProtocolBinaryChannel {
       this.#queueBytes -= queued.frame.payload.byteLength
       return Promise.resolve(this.#consumable(queued))
     }
-    if (this.#waiters.length >= MAXIMUM_CHANNEL_QUEUE_ITEMS) {
-      return Promise.reject(
-        new AgentProtocolClientError(
-          'Too many binary Agent frame readers',
-          'capacity'
-        )
-      )
-    }
     return new Promise((resolve, reject) => {
       const waiter: BinaryWaiter = { resolve, reject, signal }
       if (signal !== undefined) {
@@ -403,9 +393,8 @@ export class AgentProtocolBinaryChannel {
       return
     }
     if (
-      this.#queue.length >= MAXIMUM_CHANNEL_QUEUE_ITEMS ||
       this.#queueBytes + frame.payload.byteLength >
-        MAXIMUM_CHANNEL_QUEUE_BYTES
+      MAXIMUM_CHANNEL_QUEUE_BYTES
     ) {
       throw new AgentProtocolClientError(
         'Binary Agent receive queue is full',
@@ -537,17 +526,6 @@ export class AgentProtocolClient {
   ): Promise<AgentProtocolResult<M>> {
     this.#assertOpen()
     options.signal?.throwIfAborted()
-    if (
-      this.#pending.size + this.#abandoned.size >=
-      MAXIMUM_PENDING_REQUESTS
-    ) {
-      return Promise.reject(
-        new AgentProtocolClientError(
-          'Agent protocol request tracking limit reached',
-          'capacity'
-        )
-      )
-    }
     const definition = AGENT_PROTOCOL_METHODS[method]
     const parsedParams = definition.params.parse(params)
     const { state, requestId } = this.#allocateChannel('control')
@@ -664,14 +642,14 @@ export class AgentProtocolClient {
     }
     try {
       if (notifyPeer && !this.#closed) {
-        const notification = jsonRpcNotificationSchema.parse({
+        const notification = {
           jsonrpc: '2.0',
           method: CHANNEL_CLOSE_METHOD,
-          params: channelCloseRequestSchema.parse({
+          params: {
             channelId: channel.channelId,
             channelEpoch: channel.channelEpoch
-          })
-        })
+          }
+        }
         await this.sendOnChannel(
           channel.state,
           'control',
@@ -728,13 +706,10 @@ export class AgentProtocolClient {
     channel: AgentChannelState,
     acknowledgedSequence: string
   ): Promise<void> {
-    const value = frameAcknowledgmentSchema.parse({
-      acknowledgedSequence
-    })
     await this.sendOnChannel(
       channel,
       'ack',
-      Buffer.from(JSON.stringify(value), 'utf8')
+      Buffer.from(JSON.stringify({ acknowledgedSequence }), 'utf8')
     )
   }
 
@@ -835,7 +810,7 @@ export class AgentProtocolClient {
           'protocol'
         )
       }
-      this.#settlePending(pending)
+      this.#settlePending(pending, pending.response)
       return
     }
     if (
@@ -981,14 +956,10 @@ export class AgentProtocolClient {
     }
   }
 
-  #settlePending(pending: PendingRequest): void {
-    const response = pending.response
-    if (response === undefined) {
-      throw new AgentProtocolClientError(
-        'Agent channel closed before its response',
-        'protocol'
-      )
-    }
+  #settlePending(
+    pending: PendingRequest,
+    response: NonNullable<PendingRequest['response']>
+  ): void {
     this.#pending.delete(pending.channel.channelId)
     this.#channels.close(pending.channel.channelId)
     this.#retireId(pending.channel.channelId)

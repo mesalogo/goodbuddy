@@ -1,5 +1,44 @@
 # 进度与证据
 
+## 2026-12-07 Remote Agent: remove limits and checks that ended working sessions
+
+Following the robustness fixes below, a KISS review removed defensive code that
+could fail a normal long session or that duplicated a check made elsewhere. The
+remaining rules are in the
+[remote Host design](../remote-host/technical-design.md).
+
+- Removed limits that ended working sessions: the Agent's lifetime cap of 4096
+  opened bindings, the 1000-operations-per-binding cap, the per-channel,
+  per-Desktop and frame-count journal quotas, the 10,000-events-per-prompt cap,
+  and the 16 MiB total transcript cap. A prompt now limits only unacknowledged
+  transcript bytes (64 MiB); the 512 MiB daemon journal bound makes output wait
+  instead of failing.
+- Desktop: a refused `controller/resume` continues as a new controller instead
+  of a terminal error, and a daemon that reports `starting` is retried. Removed
+  the 8-conversation semaphore, request and queue count caps (byte bounds stay),
+  the clock-skew acceptance deadline check, duplicate schema parses and identity
+  re-checks, and the binding-store transition table and field-equality checks.
+  The binding store still rejects changing the active prompt operation while a
+  prompt runs and changing the ACP session outside the atomic claim.
+- Remaining boundary: while the Desktop is detached, a Runtime that stalls at
+  the daemon journal bound can make a later resume wait until its deadline.
+
+Validation:
+
+- New regressions: 1005 prompts on one binding, 4097 bindings over a daemon
+  lifetime, unacknowledged journal frames, and unacknowledged transcript bytes.
+- `npm run typecheck` and `npm run lint` passed.
+- `npm run test:fast`: 583 files and 7169 tests passed, 5 files failed. All five
+  start Electron, which aborts with "Running as root without --no-sandbox" on
+  this machine.
+- Shared Host (this machine), current source built into a test Agent with the
+  installed Agent's Node and the real OpenCode Runtime, no external model calls:
+  `--daemon-restart`, `--channel-budget` (12,300 requests), `--reopen-channel`,
+  `--catch-up`, `--live-channel-budget`, `--start-response-loss` and
+  `--prepare-loss` passed. `--live-disconnect` failed with the same assertion as
+  unchanged upstream `c73f1097`. On a fresh HOME the first OpenCode runs timed
+  out at initialize because models.dev is unreachable from the Host; HEAD and
+  the current source both passed once that HOME was warm.
 ## 2026-12-07 Remote Agent connection and cancellation robustness
 
 A review of the recent gbagent robustness commits found four reachable

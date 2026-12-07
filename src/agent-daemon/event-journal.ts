@@ -31,22 +31,17 @@ export type EventStreamLimits = {
 
 export type EventJournalOptions = {
   defaultStreamLimits?: Partial<EventStreamLimits>
-  maximumControllerBytes?: number
   maximumDaemonBytes?: number
   terminalReserveBytes?: number
   minimumUnacknowledgedTerminalRetentionMs?: number
   maximumPayloadBytes?: number
-  maximumAcpChannelBytes?: number
-  maximumAcpChannelFrames?: number
-  maximumAcpControllerFrames?: number
-  maximumAcpDaemonFrames?: number
   now?: () => number
 }
 
 export class EventJournalCapacityError extends Error {
   constructor(
     message: string,
-    readonly level: 'stream' | 'controller' | 'daemon',
+    readonly level: 'stream' | 'daemon',
     readonly terminalWriteAllowed: boolean
   ) {
     super(message)
@@ -119,15 +114,10 @@ const defaultStreamLimits: EventStreamLimits = {
 export class EventJournal {
   readonly #database: DatabaseSync
   readonly #streamLimits: EventStreamLimits
-  readonly #maximumControllerBytes: number
   readonly #maximumDaemonBytes: number
   readonly #terminalReserveBytes: number
   readonly #minimumTerminalRetentionMs: number
   readonly #maximumPayloadBytes: number
-  readonly #maximumAcpChannelBytes: number
-  readonly #maximumAcpChannelFrames: number
-  readonly #maximumAcpControllerFrames: number
-  readonly #maximumAcpDaemonFrames: number
   readonly #now: () => number
   readonly #statements: {
     getStream: StatementSync
@@ -140,10 +130,7 @@ export class EventJournal {
     pruneEventRows: StatementSync
     archiveEventStream: StatementSync
     retireEventStream: StatementSync
-    getControllerUsage: StatementSync
     getDaemonUsage: StatementSync
-    getAcpControllerFrames: StatementSync
-    getAcpDaemonFrames: StatementSync
     insertStream: StatementSync
     getAcpChannel: StatementSync
     getAcpFrame: StatementSync
@@ -170,9 +157,6 @@ export class EventJournal {
       ...defaultStreamLimits,
       ...options.defaultStreamLimits
     }
-    this.#maximumControllerBytes =
-      options.maximumControllerBytes ??
-      AGENT_PROTOCOL_LIMITS.controllerJournalBytes
     this.#maximumDaemonBytes =
       options.maximumDaemonBytes ??
       AGENT_PROTOCOL_LIMITS.daemonJournalBytes
@@ -180,7 +164,6 @@ export class EventJournal {
       options.terminalReserveBytes ??
       Math.min(
         AGENT_PROTOCOL_LIMITS.runTerminalReserveBytes,
-        this.#maximumControllerBytes,
         this.#maximumDaemonBytes
       )
     this.#minimumTerminalRetentionMs =
@@ -189,41 +172,7 @@ export class EventJournal {
     this.#maximumPayloadBytes =
       options.maximumPayloadBytes ??
       AGENT_PROTOCOL_LIMITS.maximumEventPayloadBytes
-    this.#maximumAcpChannelBytes =
-      options.maximumAcpChannelBytes ??
-      AGENT_PROTOCOL_LIMITS.runEventJournalBytes
-    this.#maximumAcpChannelFrames =
-      options.maximumAcpChannelFrames ??
-      AGENT_PROTOCOL_LIMITS.maximumAcpFramesPerChannel
-    this.#maximumAcpControllerFrames =
-      options.maximumAcpControllerFrames ??
-      AGENT_PROTOCOL_LIMITS.maximumAcpFramesPerController
-    this.#maximumAcpDaemonFrames =
-      options.maximumAcpDaemonFrames ??
-      AGENT_PROTOCOL_LIMITS.maximumAcpFramesPerDaemon
     this.#now = options.now ?? Date.now
-    validateLimits(
-      this.#streamLimits,
-      this.#maximumControllerBytes,
-      this.#maximumDaemonBytes,
-      this.#terminalReserveBytes
-    )
-    if (
-      !Number.isSafeInteger(this.#minimumTerminalRetentionMs) ||
-      this.#minimumTerminalRetentionMs < 0 ||
-      !Number.isSafeInteger(this.#maximumPayloadBytes) ||
-      this.#maximumPayloadBytes < 0 ||
-      !Number.isSafeInteger(this.#maximumAcpChannelBytes) ||
-      this.#maximumAcpChannelBytes < 1 ||
-      !Number.isSafeInteger(this.#maximumAcpChannelFrames) ||
-      this.#maximumAcpChannelFrames < 1 ||
-      !Number.isSafeInteger(this.#maximumAcpControllerFrames) ||
-      this.#maximumAcpControllerFrames < this.#maximumAcpChannelFrames ||
-      !Number.isSafeInteger(this.#maximumAcpDaemonFrames) ||
-      this.#maximumAcpDaemonFrames < this.#maximumAcpControllerFrames
-    ) {
-      throw new RangeError('Invalid event journal limits')
-    }
     this.#database = openPrivateSqliteDatabase(path)
     this.#database.exec(`
       PRAGMA journal_mode = WAL;
@@ -387,20 +336,8 @@ export class EventJournal {
            AND ack_sequence >= last_sequence
            AND stored_events = 0`
       ),
-      getControllerUsage: this.#database.prepare(
-        `SELECT total_bytes FROM event_controller_usage
-         WHERE controller_id = ?`
-      ),
       getDaemonUsage: this.#database.prepare(
         'SELECT total_bytes FROM event_journal_usage WHERE id = 1'
-      ),
-      getAcpControllerFrames: this.#database.prepare(
-        `SELECT COALESCE(SUM(stored_frames), 0) AS total_frames
-         FROM acp_channels WHERE controller_id = ?`
-      ),
-      getAcpDaemonFrames: this.#database.prepare(
-        `SELECT COALESCE(SUM(stored_frames), 0) AS total_frames
-         FROM acp_channels`
       ),
       insertStream: this.#database.prepare(
         `INSERT INTO event_streams (
@@ -722,22 +659,7 @@ export class EventJournal {
           'ACP frame sequence must be contiguous'
         )
       }
-      this.#assertGlobalCapacity(
-        input.controllerId,
-        input.payload.byteLength,
-        false
-      )
-      if (
-        channel.stored_bytes + input.payload.byteLength >
-        this.#maximumAcpChannelBytes
-      ) {
-        throw new EventJournalCapacityError(
-          'ACP channel journal quota reached',
-          'stream',
-          false
-        )
-      }
-      this.#assertAcpFrameCapacity(channel)
+      this.#assertDaemonCapacity(input.payload.byteLength, false)
       this.#statements.insertAcpFrame.run(
         input.bindingId,
         sequenceNumber(input.channelEpoch),
@@ -1001,7 +923,6 @@ export class EventJournal {
       )
     }
     const limits = { ...this.#streamLimits, ...overrides }
-    validateStreamLimits(limits)
     const now = this.#now()
     this.#statements.insertStream.run(
       identity.controllerId,
@@ -1068,33 +989,14 @@ export class EventJournal {
           stream.stored_events + 1 <= stream.maximum_events
       )
     }
-    this.#assertGlobalCapacity(
-      stream.controller_id,
-      addedBytes,
-      terminal
-    )
+    this.#assertDaemonCapacity(addedBytes, terminal)
   }
 
-  #assertGlobalCapacity(
-    controllerId: string,
-    addedBytes: number,
-    terminal: boolean
-  ): void {
-    const controllerBytes = this.#controllerBytes(controllerId)
+  #assertDaemonCapacity(addedBytes: number, terminal: boolean): void {
     const daemonBytes = this.#daemonBytes()
-    const controllerLimit = terminal
-      ? this.#maximumControllerBytes
-      : this.#maximumControllerBytes - this.#terminalReserveBytes
     const daemonLimit = terminal
       ? this.#maximumDaemonBytes
       : this.#maximumDaemonBytes - this.#terminalReserveBytes
-    if (controllerBytes + addedBytes > controllerLimit) {
-      throw new EventJournalCapacityError(
-        'Controller journal quota reached',
-        'controller',
-        controllerBytes + addedBytes <= this.#maximumControllerBytes
-      )
-    }
     if (daemonBytes + addedBytes > daemonLimit) {
       throw new EventJournalCapacityError(
         'Daemon journal quota reached',
@@ -1102,64 +1004,6 @@ export class EventJournal {
         daemonBytes + addedBytes <= this.#maximumDaemonBytes
       )
     }
-  }
-
-  #assertAcpFrameCapacity(channel: AcpChannelRow): void {
-    if (channel.stored_frames + 1 > this.#maximumAcpChannelFrames) {
-      throw new EventJournalCapacityError(
-        'ACP channel frame quota reached',
-        'stream',
-        false
-      )
-    }
-    const controller = this.#statements.getAcpControllerFrames.get(
-      channel.controller_id
-    ) as { total_frames: number } | undefined
-    const daemon = this.#statements.getAcpDaemonFrames.get() as
-      | { total_frames: number }
-      | undefined
-    if (
-      controller === undefined ||
-      !Number.isSafeInteger(controller.total_frames) ||
-      controller.total_frames < 0 ||
-      controller.total_frames + 1 > this.#maximumAcpControllerFrames
-    ) {
-      throw new EventJournalCapacityError(
-        'ACP controller frame quota reached',
-        'controller',
-        false
-      )
-    }
-    if (
-      daemon === undefined ||
-      !Number.isSafeInteger(daemon.total_frames) ||
-      daemon.total_frames < 0 ||
-      daemon.total_frames + 1 > this.#maximumAcpDaemonFrames
-    ) {
-      throw new EventJournalCapacityError(
-        'ACP daemon frame quota reached',
-        'daemon',
-        false
-      )
-    }
-  }
-
-  #controllerBytes(controllerId: string): number {
-    const usage = this.#statements.getControllerUsage.get(
-      controllerId
-    ) as { total_bytes: number } | undefined
-    if (
-      usage === undefined ||
-      !Number.isSafeInteger(usage.total_bytes) ||
-      usage.total_bytes < 0
-    ) {
-      throw new EventJournalCapacityError(
-        'Controller journal usage is unavailable',
-        'controller',
-        false
-      )
-    }
-    return usage.total_bytes
   }
 
   #daemonBytes(): number {
@@ -1695,44 +1539,5 @@ function validateEventClass(
 ): asserts value is JournalEventClass {
   if (value !== 'data' && value !== 'control' && value !== 'terminal') {
     throw new TypeError('Invalid journal event class')
-  }
-}
-
-function validateLimits(
-  stream: EventStreamLimits,
-  controllerBytes: number,
-  daemonBytes: number,
-  terminalReserveBytes: number
-): void {
-  validateStreamLimits(stream)
-  if (
-    !Number.isSafeInteger(controllerBytes) ||
-    !Number.isSafeInteger(daemonBytes) ||
-    controllerBytes < 1 ||
-    daemonBytes < controllerBytes ||
-    !Number.isSafeInteger(terminalReserveBytes) ||
-    terminalReserveBytes < 0 ||
-    terminalReserveBytes > controllerBytes
-  ) {
-    throw new RangeError('Invalid event journal limits')
-  }
-}
-
-function validateStreamLimits(limits: EventStreamLimits): void {
-  if (
-    !Number.isSafeInteger(limits.maximumBytes) ||
-    limits.maximumBytes < 1 ||
-    !Number.isSafeInteger(limits.maximumEvents) ||
-    limits.maximumEvents < 1 ||
-    !Number.isSafeInteger(limits.terminalReserveBytes) ||
-    limits.terminalReserveBytes < 0 ||
-    limits.terminalReserveBytes > limits.maximumBytes ||
-    !Number.isSafeInteger(limits.terminalReserveEvents) ||
-    limits.terminalReserveEvents < 1 ||
-    limits.terminalReserveEvents > limits.maximumEvents ||
-    !Number.isSafeInteger(limits.maximumDurationMs) ||
-    limits.maximumDurationMs < 1
-  ) {
-    throw new RangeError('Invalid event stream limits')
   }
 }

@@ -83,11 +83,9 @@ import type {
 } from './main-model-bridge-dispatcher'
 
 const DEFAULT_CONTROL_TIMEOUT_MS = 15_000
-const DEFAULT_MAXIMUM_PENDING_CONTROL_REQUESTS = 32
 const UNBOUNDED_REMOTE_PROMPT_DEADLINE_MS = Date.parse(
   UNBOUNDED_REMOTE_PROMPT_DEADLINE
 )
-const MAXIMUM_PENDING_OUTPUT_WRITES = 256
 const MAXIMUM_OUTPUT_WRITE_BYTES =
   AGENT_PROTOCOL_LIMITS.maximumBufferedProtocolBytes
 
@@ -177,7 +175,6 @@ export type ProtocolRemoteRuntimeChannelOptions = {
   signal?: AbortSignal
   releaseConnectionOnClose?: boolean
   controlTimeoutMs?: number
-  maximumPendingControlRequests?: number
   modelBridge?: {
     dispatch: MainModelBridgeDispatch
     onDelivered: MainModelBridgeDelivered
@@ -233,7 +230,6 @@ type OpenState = {
   daemonBootId: string
   releaseConnectionOnClose: boolean
   controlTimeoutMs: number
-  maximumPendingControlRequests: number
   modelBridge: ProtocolRemoteRuntimeChannelOptions['modelBridge']
 }
 
@@ -248,18 +244,8 @@ export async function createProtocolRemoteRuntimeChannel(
   const openIdentity = acpOpenChannelRequestSchema.parse(
     options.openIdentity
   )
-  const controlTimeoutMs = boundedInteger(
-    options.controlTimeoutMs,
-    DEFAULT_CONTROL_TIMEOUT_MS,
-    1,
-    120_000
-  )
-  const maximumPendingControlRequests = boundedInteger(
-    options.maximumPendingControlRequests,
-    DEFAULT_MAXIMUM_PENDING_CONTROL_REQUESTS,
-    1,
-    256
-  )
+  const controlTimeoutMs =
+    options.controlTimeoutMs ?? DEFAULT_CONTROL_TIMEOUT_MS
   const connection = options.connection
   const client = currentOpenClient(connection)
   const generation = client.generation
@@ -286,7 +272,7 @@ export async function createProtocolRemoteRuntimeChannel(
       generation, capabilityGeneration,
       daemonBootId: connection.status.daemonBootId,
       releaseConnectionOnClose: options.releaseConnectionOnClose ?? false,
-      controlTimeoutMs, maximumPendingControlRequests,
+      controlTimeoutMs,
       modelBridge: options.modelBridge
     })
   }
@@ -354,7 +340,7 @@ export async function createProtocolRemoteRuntimeChannel(
       connection, client, openIdentity, openResult, generation, capabilityGeneration,
       daemonBootId: connection.status.daemonBootId,
       releaseConnectionOnClose: options.releaseConnectionOnClose ?? false,
-      controlTimeoutMs, maximumPendingControlRequests, modelBridge: options.modelBridge
+      controlTimeoutMs, modelBridge: options.modelBridge
     })
   }
 
@@ -443,7 +429,6 @@ export async function createProtocolRemoteRuntimeChannel(
     releaseConnectionOnClose:
       options.releaseConnectionOnClose ?? false,
     controlTimeoutMs,
-    maximumPendingControlRequests,
     modelBridge: options.modelBridge
   })
 }
@@ -474,7 +459,6 @@ export class ProtocolRemoteRuntimeChannel
   #cursorPersistenceTail: Promise<void> = Promise.resolve()
   #paused = false
   #pauseWaiters = new Set<() => void>()
-  #pendingControlRequests = 0
   #pendingUnsafeControlRequests = 0
   #activeBinarySends = 0
   #recovering = false
@@ -531,7 +515,6 @@ export class ProtocolRemoteRuntimeChannel
       { highWaterMark: 0 }
     )
     let pendingWriteBytes = 0
-    let pendingWrites = 0
     this.output = new WritableStream<Uint8Array>(
       {
         start: (controller) => {
@@ -542,7 +525,6 @@ export class ProtocolRemoteRuntimeChannel
             await this.#writeOutput(chunk)
           } finally {
             pendingWriteBytes -= chunk.byteLength
-            pendingWrites -= 1
           }
         },
         close: async () => {
@@ -556,17 +538,14 @@ export class ProtocolRemoteRuntimeChannel
         highWaterMark: MAXIMUM_OUTPUT_WRITE_BYTES,
         size: (chunk) => {
           if (
-            chunk.byteLength > MAXIMUM_OUTPUT_WRITE_BYTES ||
-            pendingWrites >= MAXIMUM_PENDING_OUTPUT_WRITES ||
             pendingWriteBytes + chunk.byteLength >
-              MAXIMUM_OUTPUT_WRITE_BYTES
+            MAXIMUM_OUTPUT_WRITE_BYTES
           ) {
             throw new ProtocolRemoteRuntimeChannelError(
               'Remote Runtime output queue limit reached',
               'capacity'
             )
           }
-          pendingWrites += 1
           pendingWriteBytes += chunk.byteLength
           return chunk.byteLength
         }
@@ -1049,12 +1028,6 @@ export class ProtocolRemoteRuntimeChannel
   async #writeOutput(chunk: Uint8Array): Promise<void> {
     await this.#waitForRecovery()
     this.#assertCurrent()
-    if (chunk.byteLength > MAXIMUM_OUTPUT_WRITE_BYTES) {
-      throw new ProtocolRemoteRuntimeChannelError(
-        'Remote Runtime output write exceeds the bounded queue',
-        'capacity'
-      )
-    }
     try {
       for (
         let offset = 0;
@@ -1106,16 +1079,6 @@ export class ProtocolRemoteRuntimeChannel
   ): Promise<RuntimeProtocolResult<M>> {
     await this.#waitForRecovery()
     this.#assertCurrent()
-    if (
-      this.#pendingControlRequests >=
-      this.#state.maximumPendingControlRequests
-    ) {
-      throw new ProtocolRemoteRuntimeChannelError(
-        'Remote Runtime control request limit reached',
-        'capacity'
-      )
-    }
-    this.#pendingControlRequests += 1
     this.#pendingUnsafeControlRequests += 1
     try {
       const result = await requestWithTimeout(
@@ -1133,7 +1096,6 @@ export class ProtocolRemoteRuntimeChannel
       }
       throw redactProtocolFailure(error, method)
     } finally {
-      this.#pendingControlRequests -= 1
       this.#pendingUnsafeControlRequests -= 1
     }
   }
@@ -1144,16 +1106,6 @@ export class ProtocolRemoteRuntimeChannel
   ): Promise<RuntimeProtocolResult<M>> {
     await this.#waitForRecovery()
     this.#assertCurrent()
-    if (
-      this.#pendingControlRequests >=
-      this.#state.maximumPendingControlRequests
-    ) {
-      throw new ProtocolRemoteRuntimeChannelError(
-        'Remote Runtime control request limit reached',
-        'capacity'
-      )
-    }
-    this.#pendingControlRequests += 1
     try {
       const result = await requestWithTimeout(
         this.#state.client,
@@ -1180,8 +1132,6 @@ export class ProtocolRemoteRuntimeChannel
         await this.#waitForRecovery().catch(() => undefined)
       }
       throw redactProtocolFailure(error, method)
-    } finally {
-      this.#pendingControlRequests -= 1
     }
   }
 
@@ -1812,21 +1762,7 @@ function currentOpenClient(
   if (connection.state !== 'ready') {
     throw new StaleRemoteRuntimeGenerationError()
   }
-  try {
-    const client = connection.client
-    if (
-      !Number.isSafeInteger(client.generation) ||
-      client.generation < 1
-    ) {
-      throw new StaleRemoteRuntimeGenerationError()
-    }
-    return client
-  } catch (error) {
-    if (error instanceof StaleRemoteRuntimeGenerationError) {
-      throw error
-    }
-    throw new StaleRemoteRuntimeGenerationError()
-  }
+  return connection.client
 }
 
 function mergeMonotonicCursors(
@@ -1878,16 +1814,12 @@ function matchesGeneration(
   generation: number,
   capabilityGeneration: number
 ): boolean {
-  try {
-    return (
-      connection.state === 'ready' &&
-      connection.client === client &&
-      client.generation === generation &&
-      connection.capabilities.generation === capabilityGeneration
-    )
-  } catch {
-    return false
-  }
+  return (
+    connection.state === 'ready' &&
+    connection.client === client &&
+    client.generation === generation &&
+    connection.capabilities.generation === capabilityGeneration
+  )
 }
 
 function assertRuntimeCapability(
@@ -1907,8 +1839,6 @@ function assertRuntimeCapability(
       entry.name === RUNTIME_MODEL_BRIDGE_CAPABILITY_NAME
   )
   if (
-    !Number.isSafeInteger(capabilities.generation) ||
-    capabilities.generation < 1 ||
     capability === undefined ||
     capability.version !== RUNTIME_ACP_CAPABILITY_VERSION ||
     !capability.critical ||
@@ -2097,23 +2027,4 @@ function redactCancellationReason(
     return reason.name === 'TimeoutError' ? 'timeout' : 'error'
   }
   return 'requested'
-}
-
-function boundedInteger(
-  value: number | undefined,
-  fallback: number,
-  minimum: number,
-  maximum: number
-): number {
-  if (value === undefined) {
-    return fallback
-  }
-  if (
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > maximum
-  ) {
-    throw new RangeError('Remote Runtime channel limit is invalid')
-  }
-  return value
 }

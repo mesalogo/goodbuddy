@@ -79,7 +79,7 @@ it('reuses the binding interface and persists atomic claims, rotation and cursor
   expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
   const claimed = (await store.getById('binding'))!
   await store.put({ ...claimed, state: 'ready', lastInboundJournaledSequence: '5', lastMainAckSequence: '5' })
-  await expect(store.put({ ...claimed, state: 'ready' })).rejects.toMatchObject({ code: 'runtime-session-binding-conflict' })
+  await expect(store.put({ ...claimed, acpSessionId: 'other-session' })).rejects.toMatchObject({ code: 'runtime-session-binding-conflict' })
   const rotated = await store.rotateTransport('binding', binding, { controllerGeneration: 2, daemonBootIdAtOpen: 'next-boot', channelEpoch: '2' })
   expect(rotated).toMatchObject({ acpSessionId: 'session', lastMainAckSequence: '0', channelEpoch: '2' })
   owner.close()

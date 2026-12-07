@@ -85,60 +85,16 @@ describe('MemoryRuntimeSessionBindingStore', () => {
     })
   })
 
-  it('keeps binding and channel ownership immutable', async () => {
+  it('keeps live conversation ownership unique', async () => {
     const store = new MemoryRuntimeSessionBindingStore()
     const original = binding('binding-1', 'conversation-1')
     await store.put(original)
 
     await expect(
-      store.put({ ...original, channelEpoch: '2' })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(
-      store.put({
-        ...original,
-        controllerGeneration: 2
-      })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(
-      store.put({ ...original, hostRevision: 2 })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(
       store.put(
         binding('binding-2', original.conversationId)
       )
     ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-  })
-
-  it('keeps the persisted model bridge version and policy immutable', async () => {
-    const store = new MemoryRuntimeSessionBindingStore()
-    const original = {
-      ...binding('binding-model', 'conversation-model'),
-      modelBridgeVersion:
-        'goodbuddy-model-bridge-v1' as const,
-      modelBridgePolicy: {
-        protocol: 'openai-responses' as const,
-        model: 'gpt-test',
-        modelProfileDigest: digest,
-        supportsImageInput: false
-      }
-    }
-    await store.put(original)
-    await expect(
-      store.put({
-        ...original,
-        modelBridgePolicy: {
-          ...original.modelBridgePolicy,
-          model: 'different-model'
-        }
-      })
-    ).rejects.toThrow('model bridge policy is immutable')
-    await expect(
-      store.put({
-        ...original,
-        modelBridgeVersion: undefined,
-        modelBridgePolicy: undefined
-      })
-    ).rejects.toThrow('modelBridgeVersion is immutable')
   })
 
   it('atomically rotates an idle or actively recovering transport and resets its cursors', async () => {
@@ -435,52 +391,13 @@ describe('SqliteRuntimeSessionBindingStore', () => {
     store.close()
   })
 
-  it('rejects immutable mutation and direct ACP identity mutation', async () => {
+  it('rejects direct ACP identity mutation outside an atomic claim', async () => {
     const store = new SqliteRuntimeSessionBindingStore(await databasePath())
     const original = binding('binding-1', 'conversation-1')
     await store.put(original)
-    await expect(
-      store.put({ ...original, channelEpoch: '2' })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(
-      store.put({ ...original, workspaceIdentity: 'workspace-2' })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(
-      store.put({ ...original, hostRevision: 2 })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
     await expect(
       store.put({ ...original, acpSessionId: 'other-session' })
     ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    store.close()
-  })
-
-  it('rejects reopening a closed binding and preserves the closed row', async () => {
-    const store = new SqliteRuntimeSessionBindingStore(await databasePath())
-    const original = binding('binding-1', 'conversation-1')
-    await store.put(original)
-    const closed = { ...original, state: 'closed' as const }
-    await store.put(closed)
-
-    await expect(
-      store.put({ ...closed, state: 'ready' })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(store.getById(original.bindingId)).resolves.toEqual(closed)
-    store.close()
-  })
-
-  it('rejects interrupted bindings becoming ready', async () => {
-    const store = new SqliteRuntimeSessionBindingStore(await databasePath())
-    const original = binding('binding-1', 'conversation-1')
-    const interrupted = { ...original, state: 'interrupted' as const }
-    await store.put(original)
-    await store.put(interrupted)
-
-    await expect(
-      store.put({ ...interrupted, state: 'ready' })
-    ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-    await expect(store.getById(original.bindingId)).resolves.toEqual(
-      interrupted
-    )
     store.close()
   })
 
@@ -550,7 +467,7 @@ describe('RuntimeSessionBindingStore lifecycle parity', () => {
     )
   })
 
-  it('enforces the same legal and terminal transitions in both stores', async () => {
+  it('accepts Desktop-owned updates but keeps a running operation identity in both stores', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'goodbuddy-runtime-bindings-parity-')
     )
@@ -590,15 +507,24 @@ describe('RuntimeSessionBindingStore lifecycle parity', () => {
         lastOutboundJournaledSequence: '1'
       }
       await entry.store.put(advancedRunning)
-      await expect(
-        entry.store.put(running)
-      ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
+      await entry.store.put({
+        ...running,
+        channelEpoch: '2',
+        hostRevision: 2,
+        promptSequence: 5
+      })
       await expect(
         entry.store.put({
           ...advancedRunning,
           activePromptOperationId: 'operation-2'
         })
       ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
+      await expect(
+        entry.store.getById(original.bindingId)
+      ).resolves.toMatchObject({
+        activePromptOperationId: 'operation-1',
+        channelEpoch: '2'
+      })
       const ready = {
         ...advancedRunning,
         state: 'ready' as const,
@@ -609,22 +535,16 @@ describe('RuntimeSessionBindingStore lifecycle parity', () => {
         ...ready,
         state: 'interrupted'
       })
-      await expect(
-        entry.store.put(ready)
-      ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
-      const interrupted = {
-        ...ready,
-        state: 'interrupted' as const,
-        lastOutboundJournaledSequence: '2'
-      }
-      await entry.store.put(interrupted)
+      await entry.store.put(ready)
       await entry.store.put({
-        ...interrupted,
+        ...ready,
+        state: 'prompt-running',
+        activePromptOperationId: 'operation-2'
+      })
+      await entry.store.put({
+        ...ready,
         state: 'closed'
       })
-      await expect(
-        entry.store.put(ready)
-      ).rejects.toBeInstanceOf(RuntimeSessionBindingConflictError)
 
       const directReady = binding('binding-2', 'conversation-2')
       await entry.store.put(directReady)
