@@ -3939,6 +3939,33 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
     await fixture.instance.dispose()
   })
 
+  it('keeps a cancelled task attachable when the Agent is unreachable and cancels it on recovery', async () => {
+    const fixture = ownedChannel({ state: 'cancelled' })
+    const unreachable = new RemoteChannelClosedError('connection stalled')
+    fixture.pageOwnedPromptTranscript.mockImplementationOnce(() => new Promise<never>(() => {}))
+    vi.mocked(fixture.escalateCancellation).mockRejectedValueOnce(unreachable)
+    vi.mocked(fixture.channel.reconcilePromptOperation).mockRejectedValueOnce(unreachable)
+    const controller = new AbortController()
+    const stream = fixture.instance.run(request, controller.signal)
+    await stream.next()
+    const pending = stream.next()
+    await vi.waitFor(() => expect(fixture.pageOwnedPromptTranscript).toHaveBeenCalledOnce())
+    controller.abort(new Error('用户取消了请求'))
+    await expect(pending).rejects.not.toBeInstanceOf(RemotePromptCancelledError)
+    expect(await fixture.store.getByConversation(request.conversationId)).toMatchObject({
+      state: 'prompt-running',
+      activePromptOperationId: request.requestId
+    })
+    await expect(collect(fixture.instance.run(
+      { ...request, remoteRecoveryOnly: true, remoteCancelOnAttach: true },
+      new AbortController().signal
+    ))).rejects.toBeInstanceOf(RemotePromptCancelledError)
+    expect(fixture.attachOwnedPrompt).toHaveBeenCalledOnce()
+    expect(fixture.escalateCancellation).toHaveBeenCalledTimes(2)
+    expect(fixture.startOwnedPrompt).toHaveBeenCalledOnce()
+    await fixture.instance.dispose()
+  })
+
   it('waits for the in-flight Agent cancellation before releasing its lease', async () => {
     let releaseEscalation!: () => void
     const escalation = new Promise<void>((resolve) => {

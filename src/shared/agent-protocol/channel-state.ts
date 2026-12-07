@@ -17,7 +17,6 @@ export class ChannelProtocolError extends Error {
       | 'sequence-mismatch'
       | 'closed'
       | 'channel-limit'
-      | 'channel-lifetime-exhausted'
   ) {
     super(message)
     this.name = 'ChannelProtocolError'
@@ -188,20 +187,22 @@ export class AgentChannelState {
   }
 }
 
+// Frames share one ordered stream, so a late frame can only follow its close by
+// a short in-flight window. Remembering the most recent retired IDs rejects
+// those frames without capping how many requests a long-lived connection serves.
+export const RETIRED_CHANNEL_ID_WINDOW = 4_096
+
 export class AgentConnectionChannels {
   readonly #channels = new Map<string, AgentChannelState>()
   readonly #retiredChannelIds = new Set<string>()
   readonly #connectionId: string
   readonly #generation: number
   readonly #maximumChannels: number
-  readonly #maximumLifetimeChannels: number
-  #openedChannels = 0
 
   constructor(options: {
     connectionId: string
     generation: number
     maximumChannels?: number
-    maximumLifetimeChannels?: number
   }) {
     agentIdentifierSchema.parse(options.connectionId)
     if (
@@ -220,24 +221,11 @@ export class AgentConnectionChannels {
     ) {
       throw new RangeError('Invalid connection channel limit')
     }
-    const maximumChannels =
-      options.maximumChannels ??
-      AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection
-    const maximumLifetimeChannels =
-      options.maximumLifetimeChannels ??
-      AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection * 64
-    if (
-      !Number.isSafeInteger(maximumLifetimeChannels) ||
-      maximumLifetimeChannels < maximumChannels ||
-      maximumLifetimeChannels >
-        AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection * 64
-    ) {
-      throw new RangeError('Invalid connection channel lifetime limit')
-    }
     this.#connectionId = options.connectionId
     this.#generation = options.generation
-    this.#maximumChannels = maximumChannels
-    this.#maximumLifetimeChannels = maximumLifetimeChannels
+    this.#maximumChannels =
+      options.maximumChannels ??
+      AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection
   }
 
   open(
@@ -255,12 +243,6 @@ export class AgentConnectionChannels {
         'identity-mismatch'
       )
     }
-    if (this.#openedChannels >= this.#maximumLifetimeChannels) {
-      throw new ChannelProtocolError(
-        'Connection channel lifetime is exhausted',
-        'channel-lifetime-exhausted'
-      )
-    }
     if (this.#channels.size >= this.#maximumChannels) {
       throw new ChannelProtocolError(
         'Connection channel limit reached',
@@ -273,7 +255,6 @@ export class AgentConnectionChannels {
       generation: this.#generation
     })
     this.#channels.set(options.channelId, channel)
-    this.#openedChannels += 1
     return channel
   }
 
@@ -289,5 +270,9 @@ export class AgentConnectionChannels {
     channel.close()
     this.#channels.delete(channelId)
     this.#retiredChannelIds.add(channelId)
+    if (this.#retiredChannelIds.size > RETIRED_CHANNEL_ID_WINDOW) {
+      const oldest = this.#retiredChannelIds.values().next().value!
+      this.#retiredChannelIds.delete(oldest)
+    }
   }
 }

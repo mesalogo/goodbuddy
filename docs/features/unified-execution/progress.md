@@ -1,5 +1,62 @@
 # 进度与证据
 
+## 2026-12-07 Remote Agent connection and cancellation robustness
+
+A review of the recent gbagent robustness commits found four reachable
+failures. The rules are in the
+[remote Host design](../remote-host/technical-design.md); this entry records
+the fixes and their evidence.
+
+- After an Agent daemon restart, a cached managed Runtime kept its connection
+  lease, and `reconnect()` failed with "boot changed before controller resume"
+  until the Desktop restarted. The first acquisition after the restart also
+  failed while another lease was held. The pooled connection entry now
+  handshakes as a new controller on the same lease instead of failing.
+- Every request and transcript page used one channel from a 4096-per-connection
+  lifetime budget. An active session exhausted it in minutes, and the forced
+  reconnect also cut in-flight direct tools. The lifetime cap is removed; only
+  the active-channel cap and a FIFO window of 4096 recently closed IDs remain.
+  A closed protocol client now also disposes its attach transport.
+- Post-attach `agent/status`, `agent/capabilities` and `controller/resume`
+  had no abort signal, so a stalled daemon could hold the shared connect promise
+  forever. They now use the attach timeout.
+- Stop while the Agent was unreachable saved the binding as `outcome-unknown`.
+  Recovery then rejected it, the task showed failed while the Agent task kept
+  running, and a new message could start a second concurrent task. The binding
+  now stays `prompt-running`; Main records the Stop in memory and the next
+  recovery attach sends operation cancellation. Stop during recovery backoff is
+  recorded the same way.
+
+Kept by product decision: Agent model gateway retries of `ECONNRESET` before
+response headers, which can reach the provider up to three times for one call.
+
+Validation:
+
+- New regressions fail on the previous source and pass now: four connection
+  manager cases (retained lease reconnect after restart, first acquire while a
+  lease is retained, attach transport disposal, readiness timeout), the Runtime
+  cancel-while-unreachable case, and the IPC Stop-to-recovery cancellation.
+  Channel-state and protocol-client tests now open and close three times the
+  ID window on one connection.
+- `npm run typecheck` and `npm run lint` passed.
+- `npm run test:fast`: 576 files passed, 11 failed. Every failure is outside
+  the changed code: Electron utility-process suites abort because this Linux
+  machine runs as root without a sandbox, and `App.test.tsx` renderer cases
+  do not import any changed module. `ipc.test.ts` passed in full when rerun
+  alone. All remote-agent, Agent daemon and ACP Runtime suites passed.
+- Linux x64 development machine (not the shared Host):
+  `remote-recovery-host-probe.ts --daemon-restart` passed (retained lease
+  reconnected to the new boot, fresh command ran, 2 attaches); `--channel-budget`
+  passed (12,300 sequential status requests on one connection, no reconnect,
+  then the existing relay-outage recovery). External model calls: **0**. The
+  probe's `--daemon-restart`, `--channel-budget` and `--live-channel-budget`
+  assertions were updated to the new behavior.
+- Shared Linux x64 Host validation is **blocked**: the Host key is now pinned
+  for both routes (same ED25519 key), but SSH login is denied because this
+  machine's key is not authorized on the Host. `--live-channel-budget` and the
+  live ACP scenarios need the Host's installed Runtime and were not run.
+  Installed Desktop UI and a physical network outage were not tested.
+
 ## 2026-11-22 Local OpenCode dynamic MCP tools
 
 The embedded OpenCode adapter previously allowed only the initial tool names

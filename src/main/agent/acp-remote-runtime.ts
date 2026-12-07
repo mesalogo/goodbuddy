@@ -1009,7 +1009,8 @@ export class AcpRemoteRuntime implements AgentRuntime {
   private async reconcilePromptOperation(
     context: ChannelContext,
     binding: RuntimeSessionBinding,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    retainRunning = false
   ): Promise<{
     binding: RuntimeSessionBinding
     terminal: boolean
@@ -1042,6 +1043,10 @@ export class AcpRemoteRuntime implements AgentRuntime {
         signal
       )
       return { binding: terminal, terminal: true }
+    }
+    if (retainRunning && (result === undefined || result.status === 'running')) {
+      // Keep the accepted task attachable so recovery can finish the cancellation.
+      return { binding, terminal: false }
     }
     const unknown = this.unknownBinding(binding)
     await this.awaitLocalOperation(
@@ -2641,6 +2646,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
     signal.addEventListener('abort', cancel, { once: true })
     try {
       this.assertHostCurrent(context, binding)
+      if (recoveringOwnedPrompt && request.remoteCancelOnAttach) {
+        void escalate(new Error('用户取消了请求'))
+      }
       if (!session.ownedPromptAttached) {
         const promptText = promptWithUntrustedConversationHistory(
           request,
@@ -2946,7 +2954,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
         if (signal.aborted) {
           const reconciled = await this.reconcilePromptOperation(
             context,
-            binding
+            binding,
+            undefined,
+            true
           )
           session.binding = reconciled.terminal
             ? await this.persistClosedBinding(reconciled.binding)

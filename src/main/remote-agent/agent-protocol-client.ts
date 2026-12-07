@@ -7,7 +7,8 @@ import {
   AGENT_PROTOCOL_LIMITS,
   AGENT_PROTOCOL_VERSION,
   AgentConnectionChannels,
-  ChannelProtocolError,
+  RETIRED_CHANNEL_ID_WINDOW,
+  positiveAgentSequenceSchema,
   acpBindingCursorsSchema,
   acpCompletePromptRequestSchema,
   acpCompletePromptResultSchema,
@@ -76,7 +77,6 @@ import {
 import type { AgentAttachTransport } from './agent-attach-transport'
 
 const MAXIMUM_PENDING_REQUESTS = 256
-const MAXIMUM_RETIRED_CHANNELS = 4_096
 const MAXIMUM_CHANNEL_QUEUE_ITEMS = 256
 const MAXIMUM_CHANNEL_QUEUE_BYTES =
   AGENT_PROTOCOL_LIMITS.maximumBufferedProtocolBytes
@@ -479,7 +479,9 @@ export class AgentProtocolClient {
   readonly #abandoned = new Map<string, AbandonedRequest>()
   readonly #binaryChannels = new Map<string, AgentProtocolBinaryChannel>()
   readonly #retired = new Set<string>()
-  readonly #allocatedEpochs = new Set<string>()
+  // Allocated epochs are every value below #nextChannelEpoch, except values
+  // skipped because a resumed binary channel had already registered them.
+  readonly #registeredEpochs = new Set<string>()
   #nextChannelEpoch = 1n
   #nextChannelNumber = 1
   #closed = false
@@ -603,13 +605,17 @@ export class AgentProtocolClient {
     nextOutboundSequence?: string
   }): AgentProtocolBinaryChannel {
     this.#assertOpen()
-    if (this.#allocatedEpochs.has(input.channelEpoch)) {
+    if (
+      this.#registeredEpochs.has(input.channelEpoch) ||
+      BigInt(positiveAgentSequenceSchema.parse(input.channelEpoch)) <
+        this.#nextChannelEpoch
+    ) {
       throw new AgentProtocolClientError(
         'Agent channel epoch cannot be reused in a connection',
         'protocol'
       )
     }
-    const state = this.#openChannel({
+    const state = this.#channels.open({
       channelId: input.channelId,
       channelEpoch: input.channelEpoch,
       inboundDirection: 'agent-to-main',
@@ -625,7 +631,7 @@ export class AgentProtocolClient {
       state,
       input.kind
     )
-    this.#allocatedEpochs.add(input.channelEpoch)
+    this.#registeredEpochs.add(input.channelEpoch)
     this.#binaryChannels.set(input.channelId, channel)
     return channel
   }
@@ -959,36 +965,19 @@ export class AgentProtocolClient {
     const channelId = `main-${this.#nextChannelNumber}-${entropy}`
     this.#nextChannelNumber += 1
     while (
-      this.#allocatedEpochs.has(this.#nextChannelEpoch.toString())
+      this.#registeredEpochs.has(this.#nextChannelEpoch.toString())
     ) {
       this.#nextChannelEpoch += 1n
     }
     const channelEpoch = this.#nextChannelEpoch.toString()
     this.#nextChannelEpoch += 1n
-    this.#allocatedEpochs.add(channelEpoch)
     return {
-      state: this.#openChannel({
+      state: this.#channels.open({
         channelId,
         channelEpoch,
         inboundDirection: 'agent-to-main'
       }),
       requestId: `${kind}-${entropy}`
-    }
-  }
-
-  #openChannel(options: Parameters<AgentConnectionChannels['open']>[0]): AgentChannelState {
-    try {
-      return this.#channels.open(options)
-    } catch (error) {
-      if (error instanceof ChannelProtocolError && error.code === 'channel-lifetime-exhausted') {
-        // No request has been sent on this channel. Retire the transport so the
-        // connection manager can reattach accepted work using a fresh generation.
-        // Leaving it ready would make every subsequent allocation fail forever.
-        const closed = new AgentProtocolClientError('Agent connection channel budget exhausted; reconnect required', 'closed', error)
-        this.#close(closed)
-        throw closed
-      }
-      throw error
     }
   }
 
@@ -1053,13 +1042,8 @@ export class AgentProtocolClient {
 
   #retireId(channelId: string): void {
     this.#retired.add(channelId)
-    if (this.#retired.size > MAXIMUM_RETIRED_CHANNELS) {
-      this.#close(
-        new AgentProtocolClientError(
-          'Agent channel identity lifetime exhausted',
-          'capacity'
-        )
-      )
+    if (this.#retired.size > RETIRED_CHANNEL_ID_WINDOW) {
+      this.#retired.delete(this.#retired.values().next().value!)
     }
   }
 

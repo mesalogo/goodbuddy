@@ -292,7 +292,7 @@ export class RemoteAgentConnectionManager {
         waiters: 0,
         clientChangeListeners: new Set()
       }
-      entry.connectPromise = this.#connect(entry, target, false)
+      entry.connectPromise = this.#connect(entry, target)
       this.#entries.set(identity.cacheKey, entry)
       this.#syncHostConnectionState(hostId)
     } else if (
@@ -416,8 +416,7 @@ export class RemoteAgentConnectionManager {
 
   async #connect(
     entry: ConnectionEntry,
-    target: SshConnectionPoolTarget,
-    requireExactResume: boolean
+    target: SshConnectionPoolTarget
   ): Promise<ActiveConnection> {
     let sshLease: SshConnectionLease | undefined
     let transport: AgentAttachTransport | undefined
@@ -455,11 +454,14 @@ export class RemoteAgentConnectionManager {
       })
       this.#validateWelcome(entry, transport)
       client = this.#createProtocolClient(transport)
+      // The attach timer aborts this signal; an Agent that stalls after attach
+      // must not leave shared connect/reconnect promises pending forever.
+      const requestOptions = { signal: entry.controller.signal }
       const status = daemonStatusSchema.parse(
-        await client.request('agent/status', {})
+        await client.request('agent/status', {}, requestOptions)
       )
       const capabilities = daemonCapabilitiesSchema.parse(
-        await client.request('agent/capabilities', {})
+        await client.request('agent/capabilities', {}, requestOptions)
       )
       this.#validateDaemon(entry, transport, status, capabilities)
       let previous = await this.#controllerState.getConnection(
@@ -475,26 +477,13 @@ export class RemoteAgentConnectionManager {
             client,
             previous,
             transport.welcome.daemonBootId,
-            capabilities.generation
+            capabilities.generation,
+            entry.controller.signal
           )
-        } else if (requireExactResume) {
-          const error = terminalError(
-            previous.daemonBootId !==
-              transport.welcome.daemonBootId
-              ? 'Agent daemon boot changed before controller resume'
-              : 'Agent capability generation changed before controller resume',
-            previous.daemonBootId !==
-              transport.welcome.daemonBootId
-              ? 'daemon-status'
-              : 'capability'
-          )
-          // The predecessor can no longer resume, but a new request may connect
-          // to this validated daemon. Do not poison the shared acquisition cache.
-          entry.failure = error
-          this.#reportFailure('connect', `remote.connection.${error.reason}`, error)
-          this.#disposeEntry(entry)
-          throw error
         } else {
+          // A restarted daemon or changed capability set cannot resume the old
+          // controller generation. Connect as a new controller on the same entry;
+          // retained leases observe the new boot ID and rebuild their own state.
           previous = undefined
         }
       }
@@ -580,7 +569,8 @@ export class RemoteAgentConnectionManager {
     client: AgentProtocolClient,
     previous: ControllerConnectionState,
     daemonBootId: string,
-    capabilityGeneration: number
+    capabilityGeneration: number,
+    signal: AbortSignal
   ): Promise<void> {
     if (previous.daemonBootId !== daemonBootId) {
       throw terminalError(
@@ -601,8 +591,11 @@ export class RemoteAgentConnectionManager {
         previousConnectionId: previous.previousConnectionId,
         daemonBootId,
         capabilityGeneration: previous.capabilityGeneration
-      })
+      }, { signal })
     } catch (error) {
+      if (signal.aborted) {
+        throw signal.reason
+      }
       throw terminalError(
         'Agent refused the stable controller generation resume',
         'protocol',
@@ -926,7 +919,7 @@ export class RemoteAgentConnectionManager {
       entry.controller = new AbortController()
       entry.connectionState = 'connecting'
       this.#syncHostConnectionState(entry.hostId)
-      entry.connectPromise = this.#connect(entry, target, true)
+      entry.connectPromise = this.#connect(entry, target)
       await entry.connectPromise
     })()
     entry.reconnectPromise = reconnect.finally(() => {
@@ -961,6 +954,9 @@ export class RemoteAgentConnectionManager {
     )
     this.#syncHostConnectionState(entry.hostId)
     active?.unsubscribeClose()
+    // A client can close (for example on a protocol error) while its attach
+    // stream is still open; release it so the Agent drops the old connection.
+    active?.transport.dispose()
     active?.sshLease.release()
     if (entry.refs === 0 && entry.waiters === 0) {
       this.#scheduleIdle(entry)

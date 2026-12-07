@@ -625,24 +625,30 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   retain their own execution leases. A manual retry's active-request projection
   restores the recovering message's running UI until it completes or fails.
 - A daemon boot or capability-generation change cannot resume the predecessor
-  controller. That failed connection is evicted immediately, even when old leases
-  remain. A subsequent acquisition uses the normal fresh handshake and validation,
-  rather than repeatedly returning the terminal cached error. This does not replay
-  any old prompt or tool call, or treat the new connection as a recovered task.
-- Each protocol connection retains channel identities and accepts at most 4096
-  channels over its lifetime, including short-lived transcript read/ACK RPCs.
-  When Desktop reaches that limit before allocating a new channel, it marks the
-  protocol client closed and notifies its existing connection owner. The next
-  generation uses the normal reconnect/resume path; an exhausted connection must
-  never remain eligible for pooling. Active-channel capacity is a separate,
-  temporary error and does not close a healthy connection. No new request is sent
-  for the rejected allocation and no generic mutating RPC retry is introduced.
-  Already accepted ACP prompts resume through their existing identity/transcript
-  rules. In-flight direct tools retain their existing disconnect/cancellation and
-  uncertain-result behavior; connection renewal is not proof they completed.
+  controller. The same pooled connection entry then performs the normal fresh
+  handshake as a new controller instead of failing, so retained leases (cached
+  Runtime resources) and the first acquisition after the restart both receive
+  the new connection. This does not replay any old prompt or tool call, or treat
+  the new connection as a recovered task. `agent/status`, `agent/capabilities`
+  and `controller/resume` after attach share the attach timeout, so a stalled
+  daemon cannot hold the shared connect promise indefinitely. When a protocol
+  client closes, its attach transport is disposed with its SSH lease.
+- A protocol connection has no lifetime channel cap. Only the active-channel
+  capacity is limited (a temporary error that does not close the connection).
+  Each side remembers the most recent 4096 closed channel IDs (FIFO) and rejects
+  their reuse; IDs are allocated monotonically, so older IDs cannot reappear.
+  Long-lived sessions with frequent transcript read/ACK RPCs therefore no longer
+  force a reconnect that would also interrupt in-flight direct tools.
 - During retry backoff, Stop cancels automatic recovery and reports that remote
   status still needs confirmation; it does not claim the unreachable task stopped.
-  During an attached run, existing operation cancellation remains in effect.
+  Main remembers that Stop in memory, and the next recovery of that task (manual
+  retry or the automatic recovery after the failed run) sends operation
+  cancellation as soon as it attaches. During an attached run, existing operation
+  cancellation remains in effect. If Stop cannot reach the Agent (escalation and
+  reconciliation both fail, or the Agent still reports `running`), the binding
+  stays `prompt-running` instead of becoming `outcome-unknown`, the task stays
+  recoverable, and recovery finishes the cancellation; a new message cannot start
+  a second concurrent task in the meantime.
   Application exit aborts retry timers. Desktop diagnostics preserve the distinct
   closed-channel, timeout, protocol-channel and unavailable-recovery error types.
   Validation and remaining boundaries are recorded in

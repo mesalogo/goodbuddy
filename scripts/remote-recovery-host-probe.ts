@@ -109,9 +109,12 @@ async function main(): Promise<void> {
       try {
         await replacement.start()
         for (let i = 0; first.state === 'ready' && i < 100; i++) await delay(20)
-        await assert.rejects(first.reconnect(), /boot changed before controller resume/)
+        // A retained lease (cached Runtime) reconnects to the restarted daemon.
+        await first.reconnect()
+        assert.equal(first.state, 'ready')
+        assert.notEqual(first.status.daemonBootId, oldBoot)
         const fresh = await manager.acquire('probe-host', installation)
-        assert.notEqual(fresh.status.daemonBootId, oldBoot)
+        assert.equal(fresh.client, first.client)
         first.release()
         const { handle } = await fresh.client.request('workspace/validate', {
           remoteRootPath: root, requestedAccess: 'read-write', requiredCapabilities: []
@@ -126,7 +129,7 @@ async function main(): Promise<void> {
         await fresh.client.request('workspace/modelTools', { workspaceId: handle.workspaceId, generation: handle.generation,
           action: { kind: 'release', callId } })
         fresh.release()
-        process.stdout.write(`${JSON.stringify({ passed: true, daemonRestart: true, freshRequest: true, attaches, externalModelCalls: 0 })}\n`)
+        process.stdout.write(`${JSON.stringify({ passed: true, daemonRestart: true, retainedLeaseReconnected: true, freshRequest: true, attaches, externalModelCalls: 0 })}\n`)
       } finally { await replacement.stop() }
       return
     }
@@ -383,9 +386,7 @@ async function main(): Promise<void> {
                 }
                 if (exhaust) {
                   exhaust = false
-                  await assert.rejects(async () => {
-                    for (let i = 0; i < 4_100; i++) await first.client.request('agent/status', {})
-                  }, /reconnect required/)
+                  for (let i = 0; i < 12_300; i++) await first.client.request('agent/status', {})
                 }
                 return page(input)
               }
@@ -528,7 +529,7 @@ async function main(): Promise<void> {
             await delay(500)
             assert.equal(ready, 1)
             assert.equal(terminal, false)
-            if (liveChannelBudget) assert.equal(attaches, 2)
+            if (liveChannelBudget) assert.equal(attaches, 1, 'Channel use must not force a reconnect')
             if (closedChannel || startResponseLoss) { assert.equal(channels, 2); assert.equal(attachments, 1); assert.equal(progressConnections, 1) }
             if (realModel) {
               releaseRealResponse()
@@ -627,14 +628,14 @@ async function main(): Promise<void> {
     const channelBudget = process.argv[2] === '--channel-budget'
     let completedRequests = 0
     if (channelBudget) {
-      await assert.rejects(async () => {
-        for (let i = 0; i < 4_100; i++) {
-          await first.client.request('agent/status', {})
-          completedRequests++
-        }
-      }, /reconnect required/)
-      assert(completedRequests > 4_000)
-    } else children.at(-1)!.kill()
+      for (let i = 0; i < 12_300; i++) {
+        await first.client.request('agent/status', {})
+        completedRequests++
+      }
+      assert.equal(first.state, 'ready')
+      assert.equal(attaches, 1)
+    }
+    children.at(-1)!.kill()
     for (let i = 0; first.state === 'ready' && i < 100; i++) await delay(10)
     assert.equal(first.state, 'offline')
     unavailable = true

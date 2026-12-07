@@ -1688,6 +1688,8 @@ export function registerIpcHandlers(
     }
     return state
   }
+  // Tasks cancelled while their Agent was unreachable; recovery cancels them on attach.
+  const remoteTasksToCancelOnRecovery = new Set<string>()
   const recoverRemoteTask = async (
     task: RecoverableRemoteTask,
     recoveryRequestId: string,
@@ -1780,6 +1782,7 @@ export function registerIpcHandlers(
         currentAssistantMessageId: task.currentAssistantMessageId,
         remoteSemanticAfterSequence: highestCommitted,
         remoteRecoveryOnly: true,
+        remoteCancelOnAttach: remoteTasksToCancelOnRecovery.has(task.taskId),
         onRemoteRecoveryReady: () => {
           recoveryReady = true
           publishProgress({ projectId: task.projectId, requestId: recoveryRequestId, stage: 'completed' })
@@ -2021,6 +2024,7 @@ export function registerIpcHandlers(
               })
               publishTaskRecovery(task.taskId, { projectId, requestId, stage: 'completed' })
               remoteTaskRecoveryProgress.delete(task.taskId)
+              remoteTasksToCancelOnRecovery.delete(task.taskId)
             } catch (error) {
               const message = safeRuntimeError(error, '远程项目恢复失败').slice(0, 1_000)
               if (!shuttingDown && !recoverySignal.aborted &&
@@ -4632,6 +4636,9 @@ export function registerIpcHandlers(
           !(error instanceof RemotePromptCancelledError)
         remoteRecoveryPending =
           shouldRecoverSubmittedRemoteOperation
+        if (shouldRecoverSubmittedRemoteOperation && controller.signal.aborted) {
+          remoteTasksToCancelOnRecovery.add(request.requestId)
+        }
         if (
           remoteConversationRecovery !== undefined &&
           error instanceof RemotePromptCancelledError &&
@@ -4756,6 +4763,7 @@ export function registerIpcHandlers(
     if (active) {
       active.controller.abort(new Error('用户取消了请求'))
     } else {
+      if (remoteTaskRecoveryControllers.has(requestId)) remoteTasksToCancelOnRecovery.add(requestId)
       remoteTaskRecoveryControllers.get(requestId)?.abort(
         new DOMException('已停止自动恢复；远端任务状态需在连接恢复后确认', 'AbortError')
       )

@@ -50,6 +50,8 @@ class FakeProtocolClient {
   readonly generation: number
   capabilitiesGate?: Promise<void>
   resumeGate?: Promise<void>
+  static stallStatus = false
+  stallStatus = FakeProtocolClient.stallStatus
   capabilities: DaemonCapabilities = {
     generation: 1,
     capabilities: [
@@ -69,10 +71,16 @@ class FakeProtocolClient {
 
   async request(
     method: AgentProtocolMethod,
-    params: unknown
+    params: unknown,
+    options: { signal?: AbortSignal } = {}
   ): Promise<unknown> {
     this.requests.push({ method, params })
     if (method === 'agent/status') {
+      if (this.stallStatus) {
+        await new Promise((_, reject) => {
+          options.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true })
+        })
+      }
       return {
         state: 'ready',
         installationId: 'agent-v1',
@@ -163,7 +171,8 @@ function harness(
   connectGate?: Promise<void>,
   reconnectResumeGate?: Promise<void>,
   idleTimeoutMs = 0,
-  observeFailure?: DesktopDiagnosticFailureObserver
+  observeFailure?: DesktopDiagnosticFailureObserver,
+  attachTimeoutMs?: number
 ) {
   let currentTarget = target()
   let daemonBootId = 'boot-1'
@@ -212,6 +221,7 @@ function harness(
     controllerState: new ControllerStateStore(stateFile),
     goodBuddyVersion: '0.11.0',
     idleTimeoutMs,
+    ...(attachTimeoutMs === undefined ? {} : { attachTimeoutMs }),
     observeFailure,
     connectTransport,
     createProtocolClient: () => {
@@ -240,22 +250,62 @@ function harness(
 }
 
 describe('RemoteAgentConnectionManager', () => {
-  it('allows a fresh connection after daemon restart invalidates a retained controller', async () => {
-    const observeFailure = vi.fn()
-    const test = harness(undefined, undefined, 60_000, observeFailure)
+  it('reconnects a retained lease to a restarted daemon as a new controller', async () => {
+    const test = harness(undefined, undefined, 60_000)
     try {
       const old = await test.manager.acquire('host-1', installation)
       test.clients[0]!.transportClose()
       test.restartDaemon()
-      await expect(old.reconnect()).rejects.toThrow('Agent daemon boot changed before controller resume')
-      expect(observeFailure.mock.calls.filter(([event]) => event.code === 'remote.connection.daemon-status')).toHaveLength(1)
+      await old.reconnect()
+      expect(old.state).toBe('ready')
+      expect(old.status.daemonBootId).toBe('boot-2')
+      expect(test.clients[1]!.requests.some(request => request.method === 'controller/resume')).toBe(false)
       const fresh = await test.manager.acquire('host-1', installation)
-      expect(fresh.status.daemonBootId).toBe('boot-2')
-      expect(test.clients[2]!.requests.some(request => request.method === 'controller/resume')).toBe(false)
+      expect(fresh.client).toBe(old.client)
+      expect(test.connectTransport).toHaveBeenCalledTimes(2)
       old.release()
       expect(fresh.state).toBe('ready')
       fresh.release()
     } finally { await test.manager.dispose() }
+  })
+
+  it('serves the first acquire after a daemon restart while another lease is retained', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    try {
+      const retained = await test.manager.acquire('host-1', installation)
+      test.clients[0]!.transportClose()
+      test.restartDaemon()
+      const fresh = await test.manager.acquire('host-1', installation)
+      expect(fresh.status.daemonBootId).toBe('boot-2')
+      expect(retained.state).toBe('ready')
+      expect(retained.client).toBe(fresh.client)
+      retained.release()
+      fresh.release()
+    } finally { await test.manager.dispose() }
+  })
+
+  it('disposes the attach transport when its protocol client closes', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    try {
+      const lease = await test.manager.acquire('host-1', installation)
+      const transport = await test.connectTransport.mock.results[0]!.value as { dispose: ReturnType<typeof vi.fn> }
+      expect(transport.dispose).not.toHaveBeenCalled()
+      test.clients[0]!.transportClose()
+      expect(transport.dispose).toHaveBeenCalledOnce()
+      lease.release()
+    } finally { await test.manager.dispose() }
+  })
+
+  it('bounds post-attach readiness requests by the attach timeout', async () => {
+    const test = harness(undefined, undefined, 60_000, undefined, 20)
+    FakeProtocolClient.stallStatus = true
+    try {
+      await expect(test.manager.acquire('host-1', installation)).rejects.toMatchObject({ disposition: 'transient' })
+      expect(test.clients).toHaveLength(1)
+    } finally {
+      FakeProtocolClient.stallStatus = false
+      await test.manager.dispose()
+    }
   })
 
   it('reacquires an offline shared connection instead of awaiting its old connect result', async () => {

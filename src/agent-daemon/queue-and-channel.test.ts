@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   AgentChannelState,
   AgentConnectionChannels,
-  ChannelProtocolError
+  ChannelProtocolError,
+  RETIRED_CHANNEL_ID_WINDOW
 } from '../shared/agent-protocol/channel-state'
 import {
   AGENT_PROTOCOL_VERSION,
@@ -88,12 +89,35 @@ describe('AgentChannelState', () => {
 })
 
 describe('AgentConnectionChannels', () => {
-  it('bounds active and lifetime channels without reusing IDs', () => {
+  it('serves channels for the whole connection lifetime with a bounded retired-ID window', () => {
     const connection = new AgentConnectionChannels({
       connectionId: 'connection-1',
       generation: 1,
-      maximumChannels: 2,
-      maximumLifetimeChannels: 3
+      maximumChannels: 1
+    })
+    const total = RETIRED_CHANNEL_ID_WINDOW * 3
+    for (let index = 0; index < total; index += 1) {
+      connection.open({
+        channelId: `channel-${index}`,
+        channelEpoch: '1',
+        inboundDirection: 'main-to-agent'
+      })
+      connection.close(`channel-${index}`)
+    }
+    expect(() =>
+      connection.open({
+        channelId: `channel-${total - 1}`,
+        channelEpoch: '2',
+        inboundDirection: 'main-to-agent'
+      })
+    ).toThrowError(ChannelProtocolError)
+  })
+
+  it('bounds active channels without reusing recent IDs', () => {
+    const connection = new AgentConnectionChannels({
+      connectionId: 'connection-1',
+      generation: 1,
+      maximumChannels: 2
     })
     connection.open({
       channelId: 'one',
@@ -127,12 +151,10 @@ describe('AgentConnectionChannels', () => {
       inboundDirection: 'main-to-agent'
     })
     connection.close('two')
-    expect(() =>
-      connection.open({
-        channelId: 'four',
-        channelEpoch: '1',
-        inboundDirection: 'main-to-agent'
-      })
-    ).toThrowError(ChannelProtocolError)
+    connection.open({
+      channelId: 'four',
+      channelEpoch: '1',
+      inboundDirection: 'main-to-agent'
+    })
   })
 })
