@@ -147,6 +147,7 @@ type AgentCatalogModule = {
     signaturePath: string,
     registry: AgentReleaseKeyRegistry
   ): AgentPackageCatalog
+  canonicalBytes(value: unknown): Buffer
 }
 
 type PackageInstallerModule = {
@@ -1668,6 +1669,63 @@ describe('compound Agent packages', () => {
     ).toThrow('identity is immutable')
   })
 
+  it('carries signed entries from the original OSS Bucket into the new catalog', () => {
+    const root = join(temporaryRoot, 'catalog-bucket-migration')
+    mkdirSync(root)
+    const signingIdentity = { keyId: 'agent-package-fixture', privateKey }
+    const writeSignedPrevious = (mirrorHost: string): [string, string] => {
+      const legacy = catalogEntry(packageResult.descriptor, { version: '0.0.1' })
+      legacy.downloads.mirror.url =
+        `https://${mirrorHost}/agent-releases/v0.0.1/${legacy.archive}`
+      const bytes = agentCatalog.canonicalBytes({
+        formatVersion: 1,
+        product: 'GoodBuddy',
+        component: 'agent',
+        signingKeyId: 'agent-package-fixture',
+        generatedAt: '2026-08-24T00:00:00.000Z',
+        entries: [legacy]
+      })
+      const catalogPath = join(root, `${mirrorHost}.json`)
+      const signaturePath = join(root, `${mirrorHost}.sig`)
+      writeFileSync(catalogPath, bytes)
+      writeFileSync(
+        signaturePath,
+        `${sign(null, Buffer.concat([catalogSignatureDomain, bytes]), privateKey).toString('base64')}\n`
+      )
+      return [catalogPath, signaturePath]
+    }
+    const create = ([previousCatalog, previousSignature]: [string, string]) =>
+      agentCatalog.createCatalog({
+        projectRoot: process.cwd(),
+        x64Package: packagePath,
+        arm64Package: arm64PackagePath,
+        previousCatalog,
+        previousSignature,
+        outputCatalog: join(root, 'agent-catalog.json'),
+        outputSignature: join(root, 'agent-catalog.sig'),
+        generatedAt: '2026-08-24T00:00:00.000Z',
+        registry,
+        signingIdentity
+      })
+
+    create(writeSignedPrevious('goodbuddy.oss-cn-beijing.aliyuncs.com'))
+    const mirrors = agentCatalog
+      .readVerifiedCatalog(
+        join(root, 'agent-catalog.json'),
+        join(root, 'agent-catalog.sig'),
+        registry
+      )
+      .entries.map((entry) => new URL(entry.downloads.mirror.url).hostname)
+    expect(mirrors).toEqual([
+      'goodbuddy-releases.oss-cn-beijing.aliyuncs.com',
+      'goodbuddy-releases.oss-cn-beijing.aliyuncs.com',
+      'goodbuddy.oss-cn-beijing.aliyuncs.com'
+    ])
+    expect(() =>
+      create(writeSignedPrevious('attacker.oss-cn-beijing.aliyuncs.com'))
+    ).toThrow('Agent catalog entry is invalid')
+  })
+
   it('verifies stored payload bytes that contain a ZIP descriptor signature', () => {
     expect(
       agentCatalog.readPackageMetadata(packagePath, registry)
@@ -1855,7 +1913,7 @@ describe('compound Agent packages', () => {
       expect(requested).toContain(
         source === 'github'
           ? 'https://api.github.com/repos/mesalogo/goodbuddy/releases?per_page=10&page=1'
-          : 'https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/latest.json'
+          : 'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/latest.json'
       )
       expect(requested).not.toContain(
         source === 'github'
@@ -1878,7 +1936,7 @@ describe('compound Agent packages', () => {
       expect(requested).toContain(
         source === 'github'
           ? 'https://api.github.com/repos/mesalogo/goodbuddy/releases?per_page=10&page=1'
-          : 'https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/latest.json'
+          : 'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/latest.json'
       )
       expect(requested).toContain(
         source === 'github'
@@ -2327,7 +2385,7 @@ function catalogEntry(
       },
       mirror: {
         url:
-          'https://goodbuddy.oss-cn-beijing.aliyuncs.com/' +
+          'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/' +
           `agent-releases/v${version}/${archive}`
       }
     }

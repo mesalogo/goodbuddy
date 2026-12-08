@@ -115,7 +115,7 @@ vi.mock('./agent-package-verifier', async (importOriginal) => {
 })
 
 const MIRROR_ROOT =
-  'https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/'
+  'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/'
 const GITHUB_ROOT =
   'https://github.com/mesalogo/goodbuddy/releases/download/'
 const SIGNATURE_DOMAIN = Buffer.from(
@@ -758,6 +758,41 @@ describe('AgentPackageManager remote install candidates', () => {
         input.toString().endsWith('/agent-catalog.json')
       )
     ).toHaveLength(1)
+  })
+
+  it.each([
+    ['accepts', 'goodbuddy.oss-cn-beijing.aliyuncs.com'],
+    ['rejects', 'other.oss-cn-beijing.aliyuncs.com']
+  ])('%s a signed mirror entry hosted on %s', async (outcome, host) => {
+    const legacyUrl =
+      `https://${host}/agent-releases/v2.0.0/goodbuddy-agent-2.0.0-linux-x64.gbagent`
+    const fixture = await createFixture('mirror', (catalog) => {
+      catalog.entries[0]!.downloads.mirror.url = legacyUrl
+    })
+    const transport = vi.fn<typeof fetch>(async (input) => {
+      const url = input.toString()
+      if (url === `${MIRROR_ROOT}latest.json`) {
+        return response(fixture.pointer)
+      }
+      if (url === `${MIRROR_ROOT}v2.0.0/agent-catalog.json`) {
+        return response(fixture.catalogBytes)
+      }
+      if (url === `${MIRROR_ROOT}v2.0.0/agent-catalog.sig`) {
+        return response(fixture.signature)
+      }
+      expect(url).toBe(legacyUrl)
+      return response(null, {
+        status: 200,
+        headers: { 'content-length': '123' }
+      })
+    })
+    const candidate =
+      fixture.manager(transport).getRemoteInstallCandidate('x64')
+    if (outcome === 'accepts') {
+      await expect(candidate).resolves.toMatchObject({ urls: [legacyUrl] })
+    } else {
+      await expect(candidate).rejects.toThrow('Agent 包下载地址不受信任')
+    }
   })
 
   it('rejects a catalog whose signature does not match its canonical bytes', async () => {

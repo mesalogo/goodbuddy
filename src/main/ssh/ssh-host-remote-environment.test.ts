@@ -157,7 +157,7 @@ function harness(options: HarnessOptions = {}) {
               size: 12_345,
               sha256: 'a'.repeat(64),
               urls: [
-                'https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent.zip'
+                'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent.zip'
               ]
             }
           : options.candidate

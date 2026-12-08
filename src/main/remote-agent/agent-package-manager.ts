@@ -61,6 +61,10 @@ const CATALOG_SIGNATURE_DOMAIN = Buffer.from(
   'utf8'
 )
 const MIRROR_ROOT =
+  'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/'
+// Signed cumulative catalogs keep the download URLs of entries published
+// before the Bucket migration; those packages stay in the original Bucket.
+const LEGACY_MIRROR_ROOT =
   'https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/'
 const GITHUB_RELEASES_API =
   'https://api.github.com/repos/mesalogo/goodbuddy/releases?per_page=10'
@@ -1980,15 +1984,16 @@ function assertCanonicalDownload(
 ): void {
   const expected =
     source === 'mirror'
-      ? new URL(
-          `v${entry.version}/${entry.archive}`,
-          MIRROR_ROOT
-        ).href
-      : new URL(
-          `agent-v${entry.version}/${entry.archive}`,
-          GITHUB_RELEASE_ROOT
-        ).href
-  if (entry.downloads[source].url !== expected) {
+      ? [MIRROR_ROOT, LEGACY_MIRROR_ROOT].map(
+          (root) => new URL(`v${entry.version}/${entry.archive}`, root).href
+        )
+      : [
+          new URL(
+            `agent-v${entry.version}/${entry.archive}`,
+            GITHUB_RELEASE_ROOT
+          ).href
+        ]
+  if (!expected.includes(entry.downloads[source].url)) {
     throw new Error('Agent 包下载地址不受信任')
   }
 }

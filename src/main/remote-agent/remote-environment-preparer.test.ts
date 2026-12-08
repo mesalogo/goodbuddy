@@ -63,7 +63,7 @@ const candidate: VerifiedRemoteAgentInstallCandidate = {
   size: 123,
   sha256: SHA256,
   urls: [
-    'https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/v2.0.0/package.gbagent'
+    'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/v2.0.0/package.gbagent'
   ]
 }
 

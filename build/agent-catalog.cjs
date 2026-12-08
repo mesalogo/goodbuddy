@@ -53,6 +53,9 @@ const maximumMetadataBytes = 1024 * 1024
 const maximumDescriptorBytes = 4 * 1024 * 1024
 const maximumCentralDirectoryBytes = 32 * 1024 * 1024
 const maximumCatalogEntries = 200
+const mirrorRoot = 'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/'
+// Entries published before the Bucket migration keep their signed URLs.
+const legacyMirrorRoot = 'https://goodbuddy.oss-cn-beijing.aliyuncs.com/'
 const windowsReservedNamePattern =
   /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu
 
@@ -541,7 +544,7 @@ function catalogEntry(metadata) {
       },
       mirror: {
         url:
-          'https://goodbuddy.oss-cn-beijing.aliyuncs.com/' +
+          mirrorRoot +
           `agent-releases/v${descriptor.version}/${metadata.archive}`
       }
     }
@@ -586,9 +589,11 @@ function assertCatalog(catalog) {
       entry.downloads?.github?.url !==
         'https://github.com/mesalogo/goodbuddy/releases/download/' +
           `agent-v${entry.version}/${entry.archive}` ||
-      entry.downloads?.mirror?.url !==
-        'https://goodbuddy.oss-cn-beijing.aliyuncs.com/' +
-          `agent-releases/v${entry.version}/${entry.archive}` ||
+      ![mirrorRoot, legacyMirrorRoot].some(
+        (root) =>
+          entry.downloads?.mirror?.url ===
+          root + `agent-releases/v${entry.version}/${entry.archive}`
+      ) ||
       entry.format !== 'goodbuddy-agent-package' ||
       entry.formatVersion !== 1 ||
       entry.product !== 'GoodBuddy' ||

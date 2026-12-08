@@ -41,7 +41,7 @@ function catalogEntry() {
       },
       mirror: {
         url:
-          'https://goodbuddy.oss-cn-beijing.aliyuncs.com/' +
+          'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/' +
           `agent-releases/v${version}/${archive}`
       }
     }

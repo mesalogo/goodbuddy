@@ -277,7 +277,7 @@ describe("SSH connection pool", () => {
     const candidate = {
       operationId: "00000000-0000-4000-8000-000000000301",
       urls: [
-        "https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/v1.0.0/package.gbagent",
+        "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/v1.0.0/package.gbagent",
       ],
       size: 123,
       sha256: "a".repeat(64),
@@ -440,7 +440,7 @@ describe("authenticated ssh2 connection", () => {
       connection.probeRemotePackageBootstrap({
         operationId: "00000000-0000-4000-8000-000000000301",
         urls: [
-          "https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/v1.0.0/package.gbagent",
+          "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/v1.0.0/package.gbagent",
         ],
         size: 123,
         sha256: "a".repeat(64),

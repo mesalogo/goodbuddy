@@ -27,6 +27,8 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set([
   "github.com",
   "objects.githubusercontent.com",
   "release-assets.githubusercontent.com",
+  "goodbuddy-releases.oss-cn-beijing.aliyuncs.com",
+  // Agent packages published before the Bucket migration remain here.
   "goodbuddy.oss-cn-beijing.aliyuncs.com",
 ]);
 
@@ -369,7 +371,7 @@ i=1
 while [ "$i" -le "$url_count" ]; do
   IFS= read -r url <&3 || exit 64
   case "$url" in
-    https://github.com/*|https://objects.githubusercontent.com/*|https://release-assets.githubusercontent.com/*|https://goodbuddy.oss-cn-beijing.aliyuncs.com/*) ;;
+    https://github.com/*|https://objects.githubusercontent.com/*|https://release-assets.githubusercontent.com/*|https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/*|https://goodbuddy.oss-cn-beijing.aliyuncs.com/*) ;;
     *) exit 64 ;;
   esac
   case "$i" in

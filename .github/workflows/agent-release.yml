@@ -302,7 +302,7 @@ jobs:
           AGENT_VERSION: ${{ needs.authorize.outputs.version }}
         run: |
           set -euo pipefail
-          root="https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases"
+          root="https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases"
           current_catalog_status="$(
             curl --silent --show-error \
               --output dist/agent-release/previous.json \
@@ -442,7 +442,7 @@ jobs:
           ROLE_ARN: ${{ vars.ALIYUN_ROLE_ARN }}
         run: |
           set -euo pipefail
-          test "$OSS_BUCKET" = "goodbuddy"
+          test "$OSS_BUCKET" = "goodbuddy-releases"
           test "$OSS_ENDPOINT" = "https://oss-cn-beijing.aliyuncs.com"
           case "$OIDC_PROVIDER_ARN" in
             acs:ram::*:oidc-provider/*) ;;
@@ -512,7 +512,7 @@ jobs:
           AGENT_VERSION: ${{ needs.authorize.outputs.version }}
         run: |
           set -euo pipefail
-          root="https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases/v$AGENT_VERSION"
+          root="https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases/v$AGENT_VERSION"
           for target in linux-x64 linux-arm64 darwin-arm64; do
             name="goodbuddy-agent-$AGENT_VERSION-$target.gbagent"
             curl --fail --silent --show-error --location \
@@ -599,7 +599,7 @@ jobs:
           AGENT_VERSION: ${{ needs.authorize.outputs.version }}
         run: |
           set -euo pipefail
-          mirror="https://goodbuddy.oss-cn-beijing.aliyuncs.com/agent-releases"
+          mirror="https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/agent-releases"
           github="https://github.com/mesalogo/goodbuddy/releases/download/agent-v$AGENT_VERSION"
           curl --fail --silent --show-error --location \
             "$mirror/latest.json" --output "$RUNNER_TEMP/mirror-pointer.json"
