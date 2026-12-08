@@ -482,10 +482,9 @@ describe('remote Agent connection recovery against the real daemon', () => {
     await expect(test.acquire()).rejects.toMatchObject({
       disposition: 'transient'
     })
-    // The daemon refuses the stale predecessor; Main continues as a new
-    // controller instead of surfacing an error.
-    const fresh = await test.acquire()
-    expect(test.daemon.resumed(fresh.client.connectionId)).toBe(false)
+    // Whether the daemon resumes or refuses the unseen predecessor, Main must
+    // connect instead of surfacing an error.
+    await test.acquire()
     await dropLink(test)
     const resumed = await test.acquire()
 

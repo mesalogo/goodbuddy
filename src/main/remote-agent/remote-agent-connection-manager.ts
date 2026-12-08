@@ -435,7 +435,7 @@ export class RemoteAgentConnectionManager {
         // Record it now, so a lost reply later in connect cannot leave Main one
         // generation behind and turn the next resume into a refusal. `previous`
         // keeps the predecessor needed for the resume below.
-        await this.#controllerState.updateConnectionPreservingRecovery({
+        await this.#controllerState.updateConnection({
           ...previous,
           previousConnectionId: client.connectionId,
           previousGeneration: client.generation
