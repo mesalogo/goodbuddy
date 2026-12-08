@@ -50,7 +50,7 @@ describe('managed Python artifact catalog', () => {
     expect(oss.source).toBe('oss')
     expect(oss.url).toContain(`/${oss.sha256}/`)
     expect(oss.redirectHosts).toEqual([
-      'goodbuddy.oss-cn-beijing.aliyuncs.com'
+      'goodbuddy-releases.oss-cn-beijing.aliyuncs.com'
     ])
   })
 

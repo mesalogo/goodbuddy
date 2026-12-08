@@ -101,7 +101,7 @@ const artifactSchema = z.object({
     encodeURIComponent(artifact.fileName).replaceAll('%2F', '/')
   const oss = new URL(artifact.ossUrl)
   if (
-    oss.hostname !== 'goodbuddy.oss-cn-beijing.aliyuncs.com' ||
+    oss.hostname !== 'goodbuddy-releases.oss-cn-beijing.aliyuncs.com' ||
     oss.pathname !== expectedOssPath
   ) {
     context.addIssue({ code: 'custom', message: 'OSS key is not immutable' })
