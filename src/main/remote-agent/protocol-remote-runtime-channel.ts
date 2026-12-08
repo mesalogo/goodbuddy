@@ -149,18 +149,6 @@ export type RuntimeProtocolConnection = Pick<
   readonly client: RuntimeProtocolClient
   reconnect?(signal?: AbortSignal): Promise<void>
   onClientChange?(listener: () => void): () => void
-  updateAcpBinding(
-    bindingId: string,
-    binding:
-      | {
-          bindingId: string
-          channelId: string
-          channelEpoch: string
-          cursors: z.infer<typeof cursorResultSchema>
-        }
-      | undefined
-  ): Promise<void>
-  flushAcpBindings(): Promise<void>
   release?(): void
   onClose?(listener: () => void): () => void
 }
@@ -387,36 +375,6 @@ export async function createProtocolRemoteRuntimeChannel(
     )
   }
 
-  try {
-    await connection.updateAcpBinding(openIdentity.bindingId, {
-      bindingId: openIdentity.bindingId,
-      channelId: openResult.channelId,
-      channelEpoch: openResult.channelEpoch,
-      cursors: {
-        lastOutboundJournaledSequence: '0',
-        lastOutboundDeliveredSequence: '0',
-        lastInboundJournaledSequence: '0',
-        lastMainAckSequence: '0'
-      }
-    })
-    await connection.flushAcpBindings()
-  } catch {
-    binary.close()
-    await bestEffortCloseOpenBinding(
-      client,
-      openIdentity.bindingId,
-      openResult,
-      controlTimeoutMs
-    )
-    if (options.releaseConnectionOnClose) {
-      connection.release?.()
-    }
-    throw new ProtocolRemoteRuntimeChannelError(
-      'Remote Runtime recovery identity could not be persisted',
-      'transport'
-    )
-  }
-
   return new ProtocolRemoteRuntimeChannel({
     connection,
     client,
@@ -456,7 +414,6 @@ export class ProtocolRemoteRuntimeChannel
   #writeController?: WritableStreamDefaultController
   #pendingFrame?: RuntimeProtocolBinaryFrame
   #inboundPersistence?: Promise<void>
-  #cursorPersistenceTail: Promise<void> = Promise.resolve()
   #paused = false
   #pauseWaiters = new Set<() => void>()
   #pendingUnsafeControlRequests = 0
@@ -586,7 +543,7 @@ export class ProtocolRemoteRuntimeChannel
     bindingId: string
   ): Promise<RuntimeSessionBindingCursors> {
     this.#assertBinding(bindingId)
-    await this.#flushRecoveryPersistence()
+    await this.#inboundPersistence
     const raw = await this.#request(
       'runtime/getAcpCursors',
       getCursorsRequestSchema.parse({ bindingId })
@@ -596,8 +553,7 @@ export class ProtocolRemoteRuntimeChannel
       raw,
       'Remote Runtime cursor response is invalid'
     )
-    await this.#persistRecoveryCursors(remoteCursors)
-    await this.#flushRecoveryPersistence()
+    this.#recordRecoveryCursors(remoteCursors)
     return this.#recoveryCursors
   }
 
@@ -733,13 +689,16 @@ export class ProtocolRemoteRuntimeChannel
       remoteSemanticTranscriptPageResultSchema,
       await this.#ownedIdempotentRequest(
         'runtime/pagePromptTranscript',
-        parsed
+        parsed,
+        this.#state.controlTimeoutMs + (parsed.waitMs ?? 0)
       ),
       'Remote Runtime semantic transcript page is invalid'
     )
     if (
       result.bindingId !== parsed.bindingId ||
-      result.operationId !== parsed.operationId
+      result.operationId !== parsed.operationId ||
+      (parsed.acknowledgedSequence !== undefined &&
+        BigInt(result.acknowledgedSequence) < BigInt(parsed.acknowledgedSequence))
     ) {
       throw new ProtocolRemoteRuntimeChannelError(
         'Remote Runtime semantic transcript identity is invalid',
@@ -886,7 +845,7 @@ export class ProtocolRemoteRuntimeChannel
     operation: RemotePromptOperationCompletion
   ): Promise<RemotePromptOperationCompletionResult> {
     this.#assertBinding(operation.bindingId)
-    await this.#flushRecoveryPersistence()
+    await this.#inboundPersistence
     const request = promptCompletionRequestSchema.parse(operation)
     const raw = await this.#request('runtime/completePrompt', request)
     const result = parseRemoteResult(
@@ -1102,7 +1061,8 @@ export class ProtocolRemoteRuntimeChannel
 
   async #ownedRequest<M extends OwnedRuntimeProtocolMethod>(
     method: M,
-    params: RuntimeProtocolParams<M>
+    params: RuntimeProtocolParams<M>,
+    timeoutMs = this.#state.controlTimeoutMs
   ): Promise<RuntimeProtocolResult<M>> {
     await this.#waitForRecovery()
     this.#assertCurrent()
@@ -1113,8 +1073,8 @@ export class ProtocolRemoteRuntimeChannel
         params,
         // Cold OpenCode ACP initialization on the shared Host exceeds 15 seconds.
         method === 'runtime/startPrompt'
-          ? Math.max(this.#state.controlTimeoutMs, 30_000)
-          : this.#state.controlTimeoutMs,
+          ? Math.max(timeoutMs, 30_000)
+          : timeoutMs,
         this.#lifetime.signal
       )
       this.#assertCurrent()
@@ -1139,17 +1099,18 @@ export class ProtocolRemoteRuntimeChannel
     M extends Exclude<OwnedRuntimeProtocolMethod, 'runtime/startPrompt'>
   >(
     method: M,
-    params: RuntimeProtocolParams<M>
+    params: RuntimeProtocolParams<M>,
+    timeoutMs?: number
   ): Promise<RuntimeProtocolResult<M>> {
     try {
-      return await this.#ownedRequest(method, params)
+      return await this.#ownedRequest(method, params, timeoutMs)
     } catch (error) {
       if (
         error instanceof ProtocolRemoteRuntimeChannelError &&
         error.reason === 'transport' &&
         this.isCurrentGeneration()
       ) {
-        return await this.#ownedRequest(method, params)
+        return await this.#ownedRequest(method, params, timeoutMs)
       }
       throw error
     }
@@ -1374,7 +1335,7 @@ export class ProtocolRemoteRuntimeChannel
   }
 
   async #recoverTransport(): Promise<void> {
-    await this.#flushRecoveryPersistence()
+    await this.#inboundPersistence
     const deadlineAt = this.#recoveryDeadlineAt!
     const callerSignal = this.#recoverySignal!
     if (
@@ -1516,7 +1477,7 @@ export class ProtocolRemoteRuntimeChannel
           'protocol'
         )
       }
-      await this.#persistRecoveryCursors({
+      this.#recordRecoveryCursors({
         ...resume.cursors,
         lastInboundJournaledSequence:
           replay.replayedThroughSequence,
@@ -1526,16 +1487,15 @@ export class ProtocolRemoteRuntimeChannel
             ? resume.cursors.lastMainAckSequence
             : this.#durableAcknowledgedInboundSequence.toString()
       })
-      await this.#flushRecoveryPersistence()
     } finally {
       clearTimeout(timeout)
       callerSignal.removeEventListener('abort', abort)
     }
   }
 
-  async #persistObservedAck(sequenceValue: bigint): Promise<void> {
+  #recordObservedAck(sequenceValue: bigint): void {
     const sequence = sequenceValue.toString()
-    const cursors = cursorResultSchema.parse({
+    this.#recordRecoveryCursors({
       ...this.#recoveryCursors,
       lastInboundJournaledSequence:
         BigInt(this.#recoveryCursors.lastInboundJournaledSequence) >
@@ -1544,7 +1504,6 @@ export class ProtocolRemoteRuntimeChannel
           : sequence,
       lastMainAckSequence: sequence
     })
-    await this.#persistRecoveryCursors(cursors)
   }
 
   async #consumeInboundFrame(
@@ -1557,8 +1516,7 @@ export class ProtocolRemoteRuntimeChannel
       this.#lastDeliveredInboundSequence = sequence
       controller.enqueue(new Uint8Array(frame.payload))
     }
-    await this.#persistObservedAck(sequence)
-    await this.#flushCursorPersistence()
+    this.#recordObservedAck(sequence)
     this.#durableAcknowledgedInboundSequence =
       this.#durableAcknowledgedInboundSequence > sequence
         ? this.#durableAcknowledgedInboundSequence
@@ -1570,49 +1528,13 @@ export class ProtocolRemoteRuntimeChannel
         : sequence
   }
 
-  async #persistRecoveryCursors(
+  #recordRecoveryCursors(
     cursors: z.infer<typeof cursorResultSchema>
-  ): Promise<void> {
-    const parsed = cursorResultSchema.parse(cursors)
-    const persistence = this.#cursorPersistenceTail
-      .catch(() => undefined)
-      .then(async () => {
-        const merged = mergeMonotonicCursors(
-          this.#recoveryCursors,
-          parsed
-        )
-        if (sameCursors(merged, this.#recoveryCursors)) {
-          return
-        }
-        await this.#state.connection.updateAcpBinding(
-          this.#state.openIdentity.bindingId,
-          {
-            bindingId: this.#state.openIdentity.bindingId,
-            channelId: this.#state.openResult.channelId,
-            channelEpoch: this.#state.openResult.channelEpoch,
-            cursors: merged
-          }
-        )
-        this.#recoveryCursors = merged
-      })
-    this.#cursorPersistenceTail = persistence
-    await persistence
-  }
-
-  async #flushRecoveryPersistence(): Promise<void> {
-    await this.#inboundPersistence
-    await this.#flushCursorPersistence()
-  }
-
-  async #flushCursorPersistence(): Promise<void> {
-    for (;;) {
-      const persistence = this.#cursorPersistenceTail
-      await persistence
-      await this.#state.connection.flushAcpBindings()
-      if (persistence === this.#cursorPersistenceTail) {
-        break
-      }
-    }
+  ): void {
+    this.#recoveryCursors = mergeMonotonicCursors(
+      this.#recoveryCursors,
+      cursorResultSchema.parse(cursors)
+    )
   }
 
   async #fatalTransport(error: Error): Promise<void> {
@@ -1677,25 +1599,14 @@ export class ProtocolRemoteRuntimeChannel
     }
     this.#closePromise = (async () => {
       await Promise.allSettled(bridgeCloses)
-      await this.#flushRecoveryPersistence().catch(() => undefined)
+      await this.#inboundPersistence?.catch(() => undefined)
       if (canRequestRemoteClose) {
-        const remoteClosed = await bestEffortCloseOpenBinding(
+        await bestEffortCloseOpenBinding(
           this.#state.client,
           this.#state.openIdentity.bindingId,
           this.#state.openResult,
           this.#state.controlTimeoutMs
         )
-        if (remoteClosed) {
-          await this.#state.connection
-            .updateAcpBinding(
-              this.#state.openIdentity.bindingId,
-              undefined
-            )
-            .catch(() => undefined)
-          await this.#state.connection
-            .flushAcpBindings()
-            .catch(() => undefined)
-        }
       }
       this.#finishClose()
     })()
@@ -1791,21 +1702,6 @@ function mergeMonotonicCursors(
 
 function maximumSequence(left: string, right: string): string {
   return BigInt(left) >= BigInt(right) ? left : right
-}
-
-function sameCursors(
-  left: z.infer<typeof cursorResultSchema>,
-  right: z.infer<typeof cursorResultSchema>
-): boolean {
-  return (
-    left.lastOutboundJournaledSequence ===
-      right.lastOutboundJournaledSequence &&
-    left.lastOutboundDeliveredSequence ===
-      right.lastOutboundDeliveredSequence &&
-    left.lastInboundJournaledSequence ===
-      right.lastInboundJournaledSequence &&
-    left.lastMainAckSequence === right.lastMainAckSequence
-  )
 }
 
 function matchesGeneration(

@@ -260,28 +260,20 @@ class ManagedRemoteRuntimeResources {
       this.agent,
       this.connection
     )
-    const beforeRefresh = this.currentTransportIdentity()
-    const capabilities =
-      preparedCapabilities ??
-      await this.connection.refreshCapabilities()
-    assertConnectionMatches(
-      this.workspaceBinding,
-      this.agent,
-      this.connection
+    const transport = this.currentTransportIdentity()
+    // The connection fetches capabilities on every attach and keeps the last
+    // explicit refresh, so each run reuses that snapshot without an RPC.
+    assertRuntimeAdvertised(
+      this.runtime,
+      preparedCapabilities ?? this.connection.capabilities
     )
+    await this.ensureWorkspace(transport)
     assertSameTransport(
-      beforeRefresh,
-      this.currentTransportIdentity(),
-      'Remote Agent transport changed while refreshing capabilities'
-    )
-    assertRuntimeAdvertised(this.runtime, capabilities)
-    await this.ensureWorkspace(beforeRefresh)
-    assertSameTransport(
-      beforeRefresh,
+      transport,
       this.currentTransportIdentity(),
       'Remote Agent transport changed while opening the Workspace'
     )
-    return beforeRefresh
+    return transport
   }
 
   async openChannel(

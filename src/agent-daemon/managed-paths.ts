@@ -138,57 +138,6 @@ function assertPrivateRegularFileStat(stat: Stats): void {
   }
 }
 
-export function readOrCreatePrivateSecret(path: string): Buffer {
-  assertAbsoluteManagedPath(path)
-  ensurePrivateDirectory(dirname(path), { create: false })
-  const noFollow = constants.O_NOFOLLOW ?? 0
-  let descriptor: number
-  try {
-    descriptor = openSync(
-      path,
-      constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | noFollow,
-      0o600
-    )
-    const secret = randomBytes(32)
-    try {
-      writeFileSync(descriptor, secret)
-      if (process.platform !== 'win32') {
-        fchmodSync(descriptor, 0o600)
-      }
-    } finally {
-      closeSync(descriptor)
-    }
-    return secret
-  } catch (error) {
-    if (!isNodeError(error) || error.code !== 'EEXIST') {
-      throw error
-    }
-  }
-  assertPrivateRegularFile(path)
-  descriptor = openSync(path, constants.O_RDONLY | noFollow)
-  try {
-    const stat = fstatSync(descriptor)
-    assertPrivateRegularFileStat(stat)
-    if (stat.size !== 32) {
-      throw new ManagedPathError('Installation identity must contain 32 bytes')
-    }
-    const output = Buffer.alloc(32)
-    if (readSync(descriptor, output, 0, output.length, 0) !== output.length) {
-      throw new ManagedPathError('Installation identity could not be read')
-    }
-    return output
-  } finally {
-    closeSync(descriptor)
-  }
-}
-
-export function readPrivateSecret(path: string): Buffer {
-  const output = readPrivateFile(path, 32)
-  if (output.byteLength !== 32) {
-    throw new ManagedPathError('Installation identity must contain 32 bytes')
-  }
-  return output
-}
 
 export function readPrivateFile(path: string, maximumBytes: number): Buffer {
   assertAbsoluteManagedPath(path)

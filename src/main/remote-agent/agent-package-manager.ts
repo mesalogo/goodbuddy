@@ -1052,11 +1052,14 @@ export class AgentPackageManager {
       }
       const directory = join(architectureRoot, entry.name)
       try {
+        // #installArchive hashed this content and archive before publishing
+        // the directory; a scan rechecks signatures, file set, and sizes only.
         const packageContent = await verifyExtractedAgentPackage({
           rootDirectory: join(directory, 'content'),
           architecture,
           desktopVersion: this.#desktopVersion,
-          trustedRegistry: await this.#loadTrustedRegistry()
+          trustedRegistry: await this.#loadTrustedRegistry(),
+          hashPayload: false
         })
         if (
           packageContent.descriptor.version !== entry.name ||
@@ -1072,10 +1075,7 @@ export class AgentPackageManager {
         const archiveSha256 = (
           await readFile(join(directory, 'archive.sha256'), 'utf8')
         ).trim()
-        if (
-          !/^[a-f0-9]{64}$/u.test(archiveSha256) ||
-          await sha256File(archivePath) !== archiveSha256
-        ) {
+        if (!/^[a-f0-9]{64}$/u.test(archiveSha256)) {
           continue
         }
         verified.push({

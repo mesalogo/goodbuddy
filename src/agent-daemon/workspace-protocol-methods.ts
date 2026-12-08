@@ -86,7 +86,6 @@ export function createWorkspaceProtocolMethods(options: {
       return await invoke(context, async (io) => {
         const workspace = await options.workspaces.get(request.workspaceId, request.generation, context.controller, io)
         if (workspace.handle.access !== 'read-write') throw new WorkspaceServiceError('Workspace management requires read-write access', 'read-only')
-        await workspace.access.assertCurrent(io)
         return workspaceManagementResultSchema.parse(await manageWorkspace(workspace.access.root.canonicalPath, request.action, io.signal))
       })
     },

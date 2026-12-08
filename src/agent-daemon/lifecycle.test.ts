@@ -22,7 +22,6 @@ import {
   ControllerRegistryError
 } from './controller-registry'
 import { EventJournal } from './event-journal'
-import { InstallationChallengeVerifier } from './installation-challenge'
 import {
   ensurePrivateDirectory,
   ManagedPathError
@@ -53,84 +52,21 @@ describe('managed daemon lifecycle', () => {
     expect(() => ensurePrivateDirectory(resolve(link))).toThrow(ManagedPathError)
   })
 
-  it('uses one-shot installation HMAC challenges', () => {
-    let now = 10
-    const verifier = new InstallationChallengeVerifier(Buffer.alloc(32, 7), {
-      now: () => now,
-      lifetimeMs: 100
-    })
-    const challenge = verifier.issue()
-    expect(challenge.serverNonce).toMatch(/^[a-f0-9]{64}$/u)
-    const response = verifier.createResponse({
-      serverNonce: challenge.serverNonce,
-      clientNonce: 'client-1',
-      controllerId: 'controller-1'
-    })
-    expect(
-      verifier.verify({
-        serverNonce: challenge.serverNonce,
-        clientNonce: 'client-1',
-        controllerId: 'controller-1',
-        response
-      })
-    ).toBe(true)
-    expect(
-      verifier.verify({
-        serverNonce: challenge.serverNonce,
-        clientNonce: 'client-1',
-        controllerId: 'controller-1',
-        response
-      })
-    ).toBe(false)
-    const expired = verifier.issue()
-    now = 111
-    expect(
-      verifier.verify({
-        serverNonce: expired.serverNonce,
-        clientNonce: 'client-1',
-        controllerId: 'controller-1',
-        response: verifier.createResponse({
-          serverNonce: expired.serverNonce,
-          clientNonce: 'client-1',
-          controllerId: 'controller-1'
-        })
-      })
-    ).toBe(false)
-  })
 
-  it('persists generations and enforces controller ownership', () => {
-    const root = privateTemporaryDirectory()
-    const registryPath = resolve(root, 'controllers.json')
-    const first = new ControllerRegistry({ storagePath: registryPath })
-    const attached = first.attach('controller-a')
-    first.claim(
-      attached.controllerId,
-      attached.generation,
-      'process',
-      'process-a'
-    )
-    const second = new ControllerRegistry({ storagePath: registryPath })
-    const resumed = second.attach('controller-a')
+
+  it('advances generations in memory and rejects the superseded one', () => {
+    const controllers = new ControllerRegistry()
+    const attached = controllers.attach('controller-a')
+    const resumed = controllers.attach('controller-a')
     expect(resumed.generation).toBe(attached.generation + 1)
+    expect(resumed.connectionId).not.toBe(attached.connectionId)
     expect(() =>
-      second.assertCurrent('controller-a', attached.generation)
+      controllers.assertCurrent('controller-a', attached.generation)
     ).toThrow(ControllerRegistryError)
-    expect(() =>
-      second.assertOwner(
-        'controller-b',
-        resumed.generation,
-        'process',
-        'process-a'
-      )
-    ).toThrow(ControllerRegistryError)
-    expect(() =>
-      second.assertOwner(
-        'controller-a',
-        resumed.generation,
-        'process',
-        'process-a'
-      )
-    ).not.toThrow()
+    expect(
+      controllers.assertCurrent('controller-a', resumed.generation)
+        .connectionId
+    ).toBe(resumed.connectionId)
   })
 
   it('frames attach control requests with stale-generation rejection', async () => {

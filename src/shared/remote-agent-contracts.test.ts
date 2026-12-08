@@ -6,6 +6,7 @@ import {
   createRemoteWorkspaceWriteTextAtomicRequest,
   remoteAbsolutePathSchema,
   remoteGitDiffResultSchema,
+  remoteOwnedPromptStartRequestSchema,
   assertRemotePromptAcceptanceMatchesPreparation,
   remotePromptOperationAcceptanceSchema,
   remotePromptOperationPreparationSchema,
@@ -56,6 +57,22 @@ describe('remote Agent contracts', () => {
     expect(remoteWorkspaceReadTextResultSchema.safeParse({ ...result, bytesRead: 1 }).success).toBe(false)
     expect(remoteWorkspaceReadTextResultSchema.safeParse({ ...result, content: '!@#$' }).success).toBe(false)
     expect(remoteWorkspaceReadTextResultSchema.safeParse({ ...result, encoding: undefined }).success).toBe(false)
+  })
+  it('accepts multi-megabyte prompt images and rejects malformed base64', () => {
+    const request = (data: string) => ({
+      bindingId: 'binding-1',
+      operationId: 'operation-1',
+      requestId: 'operation-1',
+      prompt: [{ type: 'image', data, mimeType: 'image/png' }]
+    })
+    const large = 'A'.repeat(Math.ceil(6 * 1024 * 1024 / 3) * 4)
+    expect(remoteOwnedPromptStartRequestSchema.parse(request(large)).prompt).toHaveLength(1)
+    for (const valid of ['AAAA', 'AAA=', 'AA==']) {
+      expect(remoteOwnedPromptStartRequestSchema.safeParse(request(valid)).success).toBe(true)
+    }
+    for (const invalid of ['A===', 'AB=C', 'AAA', '====', 'AA*=']) {
+      expect(remoteOwnedPromptStartRequestSchema.safeParse(request(invalid)).success).toBe(false)
+    }
   })
   it('accepts a consistent durable Runtime binding', () => {
     expect(runtimeSessionBindingSchema.parse(binding)).toEqual(binding)

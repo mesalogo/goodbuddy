@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { ipcChannels } from '../shared/ipc-channels'
-import { sharingIdSchema, sharingPublicationDraftSchema, sharingSettingsInputSchema, sharingRegistrationInputSchema } from '../shared/device-sharing-contracts'
+import { sharingIdSchema, sharingKnowledgeShareInputSchema, sharingSettingsInputSchema, sharingRegistrationInputSchema } from '../shared/device-sharing-contracts'
 import { assertTrustedSender } from './trusted-ipc-sender'
 import type { DeviceSharingService } from './device-sharing-service'
 import { personaChatSchema, personaDraftSchema, personaKnowledgeExtensions, personaTransitionSchema, type PersonaKnowledgeFile } from '../shared/sharing-personas'
@@ -35,8 +35,10 @@ export function registerDeviceSharingIpc(window: BrowserWindow, service: DeviceS
     [ipcChannels.sharingSettingsSave]: (input: unknown) => service.saveSettings(sharingSettingsInputSchema.parse(input)),
     [ipcChannels.sharingRegister]: (input: unknown) => service.registerDevice(sharingRegistrationInputSchema.parse(input)),
     [ipcChannels.sharingCatalog]: () => service.getCatalog(),
-    [ipcChannels.sharingPublish]: (input: unknown) => service.publish(sharingPublicationDraftSchema.parse(input)),
-    [ipcChannels.sharingRevoke]: (input: unknown) => service.revoke(sharingIdSchema.parse(input))
+    [ipcChannels.sharingLocalKnowledge]: (input: unknown) => service.listLocalKnowledge(sharingIdSchema.optional().parse(input)),
+    [ipcChannels.sharingKnowledgeList]: () => service.listSharedKnowledge(),
+    [ipcChannels.sharingKnowledgeShare]: (input: unknown) => service.shareKnowledgeDocuments(sharingKnowledgeShareInputSchema.parse(input)),
+    [ipcChannels.sharingKnowledgeUnshare]: (input: unknown) => service.unshareKnowledge(sharingIdSchema.parse(input))
   }
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.removeHandler(channel)

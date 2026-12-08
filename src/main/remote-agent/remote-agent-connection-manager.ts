@@ -30,7 +30,6 @@ import type {
 } from '../desktop-diagnostics'
 import {
   ControllerStateStore,
-  type ControllerAcpRecoveryBinding,
   type ControllerConnectionState
 } from './controller-state-store'
 import type {
@@ -101,11 +100,6 @@ export interface RemoteAgentConnection {
   refreshCapabilities(signal?: AbortSignal): Promise<DaemonCapabilities>
   reconnect(signal?: AbortSignal): Promise<void>
   onClientChange?(listener: () => void): () => void
-  updateAcpBinding(
-    bindingId: string,
-    binding: ControllerAcpRecoveryBinding | undefined
-  ): Promise<void>
-  flushAcpBindings(): Promise<void>
   release(): void
 }
 
@@ -386,7 +380,6 @@ export class RemoteAgentConnectionManager {
       this.#disposeEntry(entry)
     }
     this.#hostConnectionListeners.clear()
-    await this.#controllerState.flush()
     this.#controllerState.dispose()
   }
 
@@ -503,12 +496,7 @@ export class RemoteAgentConnectionManager {
       entry.connection = active
       entry.connectionState = 'ready'
       entry.failure = undefined
-      await this.#persistConnection(
-        entry,
-        active,
-        previous,
-        previous !== undefined
-      )
+      await this.#persistConnection(entry, active)
       this.#syncHostConnectionState(entry.hostId)
       for (const listener of entry.clientChangeListeners) {
         try {
@@ -783,18 +771,6 @@ export class RemoteAgentConnectionManager {
         entry.clientChangeListeners.add(listener)
         return () => entry.clientChangeListeners.delete(listener)
       },
-      updateAcpBinding: async (bindingId, binding) => {
-        assertRetained()
-        await this.#controllerState.updateAcpBinding(
-          entry.stateKey,
-          bindingId,
-          binding
-        )
-      },
-      flushAcpBindings: async () => {
-        assertRetained()
-        await this.#controllerState.flush()
-      },
       release: () => {
         if (released) {
           return
@@ -851,12 +827,7 @@ export class RemoteAgentConnectionManager {
       }
       active.capabilities = capabilities
       try {
-        await this.#persistConnection(
-          entry,
-          active,
-          await this.#controllerState.getConnection(entry.stateKey),
-          true
-        )
+        await this.#persistConnection(entry, active)
       } catch (error) {
         active.capabilities = previousCapabilities
         throw error
@@ -969,28 +940,17 @@ export class RemoteAgentConnectionManager {
 
   async #persistConnection(
     entry: ConnectionEntry,
-    active: ActiveConnection,
-    previous?: Partial<ControllerConnectionState>,
-    preserveRecovery = false
+    active: ActiveConnection
   ): Promise<void> {
-    const connection = {
+    const connection: ControllerConnectionState = {
       cacheKey: entry.stateKey,
       hostId: entry.hostId,
-      installationId: entry.installation.installationId,
-      protocolMajor: protocolVersion(entry.installation).major,
       previousConnectionId: active.client.connectionId,
       previousGeneration: active.client.generation,
       daemonBootId: active.status.daemonBootId,
-      capabilityGeneration: active.capabilities.generation,
-      acpBindings: previous?.acpBindings ?? []
+      capabilityGeneration: active.capabilities.generation
     }
-    if (preserveRecovery) {
-      await this.#controllerState.updateConnectionPreservingRecovery(
-        connection
-      )
-    } else {
-      await this.#controllerState.updateConnection(connection)
-    }
+    await this.#controllerState.updateConnection(connection)
   }
 
   #identity(

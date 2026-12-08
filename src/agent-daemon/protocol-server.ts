@@ -61,6 +61,13 @@ const DEFAULT_INCOMING_QUEUE_LIMITS: IncomingQueueLimits = {
   maximumBufferedBytes: MAXIMUM_ENCODED_AGENT_FRAME_BYTES
 }
 const CHANNEL_CLOSE_METHOD = 'channel/close'
+// Takeover proof and resumed ACP channel binding must complete before the
+// next frame is admitted for dispatch.
+const ORDERED_CONTROL_METHODS: ReadonlySet<string> = new Set([
+  'controller/resume',
+  'runtime/resumeAcpChannel',
+  'runtime/replayAcpChannel'
+])
 const WORKSPACE_READ_METHODS = [
   'workspace/validate',
   'workspace/open',
@@ -292,51 +299,49 @@ export class AgentProtocolServer {
             throw error
           }
           const status = daemonStatusSchema.parse(await this.#status())
+          const refuse = (
+            reason: 'identity-mismatch' | 'takeover-rejected'
+          ): unknown => {
+            this.#onRecovery?.({
+              connectionId: controller.connectionId,
+              outcome: 'failed',
+              reason
+            })
+            return controllerResumeResultSchema.parse({
+              resumed: false,
+              generation: controller.generation,
+              daemonBootId: status.daemonBootId,
+              capabilityGeneration: controller.capabilityGeneration,
+              leaseDeadlineAt: new Date(
+                controller.leaseExpiresAt
+              ).toISOString()
+            })
+          }
+          // Attach already made this connection the controller's only current
+          // generation; resume only proves the same daemon boot and capabilities.
           if (
             request.daemonBootId !== status.daemonBootId ||
             request.previousGeneration >= controller.generation
           ) {
-            this.#onRecovery?.({
-              connectionId: controller.connectionId,
-              outcome: 'failed',
-              reason: 'identity-mismatch'
-            })
-            return controllerResumeResultSchema.parse({
-              resumed: false,
-              generation: controller.generation,
-              daemonBootId: status.daemonBootId,
-              capabilityGeneration: controller.capabilityGeneration,
-              leaseDeadlineAt: new Date(
-                controller.leaseExpiresAt
-              ).toISOString()
-            })
+            return refuse('identity-mismatch')
           }
           let resumed: ControllerLease
           try {
-            resumed = this.#controllers.takeover(
+            resumed = this.#controllers.resume(
               controller.controllerId,
               controller.generation,
-              request
+              request.capabilityGeneration
             )
           } catch {
-            this.#onRecovery?.({
-              connectionId: controller.connectionId,
-              outcome: 'failed',
-              reason: 'takeover-rejected'
-            })
-            return controllerResumeResultSchema.parse({
-              resumed: false,
-              generation: controller.generation,
-              daemonBootId: status.daemonBootId,
-              capabilityGeneration: controller.capabilityGeneration,
-              leaseDeadlineAt: new Date(
-                controller.leaseExpiresAt
-              ).toISOString()
-            })
+            return refuse('takeover-rejected')
           }
-          this.#connections
-            .get(request.previousConnectionId)
-            ?.fence()
+          const previous = this.#connections.get(request.previousConnectionId)
+          if (
+            previous?.controller.controllerId === controller.controllerId &&
+            previous.controller.generation < controller.generation
+          ) {
+            previous.fence()
+          }
           this.#onRecovery?.({
             connectionId: controller.connectionId,
             outcome: 'succeeded'
@@ -874,12 +879,13 @@ class ProtocolConnection {
         this.#channels.close(channel.channelId)
         this.#channelKinds.delete(channel.channelId)
       })
-      if (request.method === 'runtime/startPrompt' || request.method === 'workspace/modelTools') {
-        // Startup holds its admitted request channel (and its existing capacity
-        // slot), but must leave the socket free for cancellation and peer work.
-        void completion.catch(error => this.#close(protocolFailureCategory('dispatch', error)))
-      } else {
+      if (ORDERED_CONTROL_METHODS.has(request.method)) {
         await completion
+      } else {
+        // Each request holds its admitted channel until it answers, so the
+        // per-connection channel limit bounds this concurrency. Slow work and
+        // transcript long-polls must leave the socket free for peer requests.
+        void completion.catch(error => this.#close(protocolFailureCategory('dispatch', error)))
       }
     }
   }

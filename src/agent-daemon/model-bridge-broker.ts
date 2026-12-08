@@ -37,7 +37,8 @@ import {
 export const MODEL_BRIDGE_BROKER_SOCKET_NAME =
   'model-bridge.sock'
 
-const BROKER_PROTOCOL_VERSION = 1
+// The helper is launched from the same Agent binary as its broker.
+const BROKER_PROTOCOL_VERSION = 2
 const DEFAULT_MAXIMUM_CONNECTIONS = 8
 const DEFAULT_REQUEST_TIMEOUT_MS = 0
 const DEFAULT_CONNECT_TIMEOUT_MS = 5_000
@@ -45,10 +46,12 @@ const CLOSE_TIMEOUT_MS = 2_000
 const MAXIMUM_UNIX_SOCKET_PATH_BYTES = 107
 const MAXIMUM_FRAME_BYTES =
   Math.ceil(
-    REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes / 3
+    REMOTE_MODEL_GATEWAY_LIMITS.maximumRequestBodyBytes / 3
   ) *
     4 +
   64 * 1_024
+// Response body bytes travel as raw frames flagged in the length prefix.
+const BODY_FRAME_FLAG = 0x8000_0000
 
 const requestIdSchema = z
   .string()
@@ -71,7 +74,16 @@ const brokerSuccessPacketSchema = z
     type: z.literal('model-response'),
     requestId: requestIdSchema,
     ok: z.literal(true),
-    response: remoteModelGatewayResponseSchema
+    status: remoteModelGatewayResponseSchema.shape.status,
+    headers: remoteModelGatewayResponseSchema.shape.headers
+  })
+  .strict()
+
+const brokerResponseEndPacketSchema = z
+  .object({
+    version: z.literal(BROKER_PROTOCOL_VERSION),
+    type: z.literal('response-end'),
+    requestId: requestIdSchema
   })
   .strict()
 
@@ -122,8 +134,15 @@ export type ModelBridgeDispatchContext = {
   signal: AbortSignal
 }
 
+/** A provider response whose body is forwarded as it arrives. */
+export type ModelBridgeStreamResponse = {
+  status: number
+  headers: RemoteModelGatewayResponse['headers']
+  body: AsyncIterable<Uint8Array>
+}
+
 export type ModelBridgeExchangeResult = {
-  response: RemoteModelGatewayResponse
+  response: RemoteModelGatewayResponse | ModelBridgeStreamResponse
   acknowledgeDelivery(): Promise<void>
   failDelivery(reason?: unknown): void | Promise<void>
 }
@@ -321,6 +340,7 @@ export class ModelBridgeBrokerServer {
 
     let requestId = `invalid-${randomUUID()}`
     let dispatched: ModelBridgeExchangeResult | undefined
+    let responseEnded = false
     let delivered = false
     try {
       const packet = brokerRequestPacketSchema.parse(
@@ -334,17 +354,26 @@ export class ModelBridgeBrokerServer {
         }),
         cancellation.signal
       ))
-      const response = remoteModelGatewayResponseSchema.parse(
-        dispatched.response
-      )
       cancellation.signal.throwIfAborted()
       await writePacket(socket, {
         version: BROKER_PROTOCOL_VERSION,
         type: 'model-response',
         requestId,
         ok: true,
-        response
+        status: dispatched.response.status,
+        headers: dispatched.response.headers
       })
+      for await (const chunk of modelBridgeResponseBody(dispatched.response)) {
+        cancellation.signal.throwIfAborted()
+        await writeBodyFrame(socket, chunk)
+      }
+      cancellation.signal.throwIfAborted()
+      await writePacket(socket, {
+        version: BROKER_PROTOCOL_VERSION,
+        type: 'response-end',
+        requestId
+      })
+      responseEnded = true
       const delivery = brokerDeliveryPacketSchema.parse(
         await readPacket(socket, cancellation.signal)
       )
@@ -366,7 +395,8 @@ export class ModelBridgeBrokerServer {
         await Promise.resolve(
           dispatched.failDelivery(error)
         ).catch(() => undefined)
-      } else if (!socket.destroyed) {
+      }
+      if (!responseEnded && !socket.destroyed) {
         await writeFailure(
           socket,
           requestId,
@@ -403,7 +433,6 @@ export function createUnixModelBridgeExchange(options: {
   )
 
   return async (request, context) => {
-    const parsedRequest = remoteModelGatewayRequestSchema.parse(request)
     const requestId = requestIdSchema.parse(context.requestId)
     context.signal.throwIfAborted()
     const socket = createConnection(socketPath)
@@ -425,6 +454,21 @@ export function createUnixModelBridgeExchange(options: {
       context.signal.removeEventListener('abort', onAbort)
       socket.destroy()
     }
+    const readSignal = AbortSignal.any([
+      context.signal,
+      timeoutController.signal
+    ])
+    const exchangeError = (error: unknown): ModelBridgeBrokerError => {
+      if (context.signal.aborted) {
+        return new ModelBridgeBrokerError('request-cancelled')
+      }
+      if (timeoutController.signal.aborted) {
+        return new ModelBridgeBrokerError('request-timeout')
+      }
+      return error instanceof ModelBridgeBrokerError
+        ? error
+        : new ModelBridgeBrokerError('transport-failed')
+    }
     try {
       await waitForConnection(
         socket,
@@ -437,16 +481,10 @@ export function createUnixModelBridgeExchange(options: {
         version: BROKER_PROTOCOL_VERSION,
         type: 'model-request',
         requestId,
-        request: parsedRequest
+        request
       })
       const packet = brokerResponsePacketSchema.parse(
-        await readPacket(
-          socket,
-          AbortSignal.any([
-            context.signal,
-            timeoutController.signal
-          ])
-        )
+        await readPacket(socket, readSignal)
       )
       if (packet.requestId !== requestId) {
         throw new ModelBridgeBrokerError('transport-failed')
@@ -456,10 +494,42 @@ export function createUnixModelBridgeExchange(options: {
       }
       responseHandedOff = true
       let deliveryFinalized = false
+      let bodyEnded = false
+      async function* body(): AsyncGenerator<Uint8Array> {
+        let total = 0
+        try {
+          for (;;) {
+            const frame = await readFrame(socket, readSignal)
+            if (frame.body !== undefined) {
+              total += frame.body.byteLength
+              if (total > REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes) {
+                throw new ModelBridgeBrokerError('transport-failed')
+              }
+              yield frame.body
+              continue
+            }
+            const end = brokerResponseEndPacketSchema.safeParse(frame.packet)
+            if (end.success && end.data.requestId === requestId) {
+              bodyEnded = true
+              return
+            }
+            const failure = brokerFailurePacketSchema.safeParse(frame.packet)
+            throw new ModelBridgeBrokerError(
+              failure.success ? failure.data.error.code : 'transport-failed'
+            )
+          }
+        } catch (error) {
+          throw exchangeError(error)
+        }
+      }
       return {
-        response: packet.response,
+        response: {
+          status: packet.status,
+          headers: packet.headers,
+          body: body()
+        },
         acknowledgeDelivery: async () => {
-          if (deliveryFinalized) {
+          if (deliveryFinalized || !bodyEnded) {
             throw new ModelBridgeBrokerError('transport-failed')
           }
           deliveryFinalized = true
@@ -469,13 +539,7 @@ export function createUnixModelBridgeExchange(options: {
             requestId
           })
           const accepted = brokerDeliveryAcceptedPacketSchema.parse(
-            await readPacket(
-              socket,
-              AbortSignal.any([
-                context.signal,
-                timeoutController.signal
-              ])
-            )
+            await readPacket(socket, readSignal)
           )
           if (accepted.requestId !== requestId) {
             throw new ModelBridgeBrokerError('transport-failed')
@@ -488,16 +552,7 @@ export function createUnixModelBridgeExchange(options: {
         }
       }
     } catch (error) {
-      if (context.signal.aborted) {
-        throw new ModelBridgeBrokerError('request-cancelled')
-      }
-      if (timeoutController.signal.aborted) {
-        throw new ModelBridgeBrokerError('request-timeout')
-      }
-      if (error instanceof ModelBridgeBrokerError) {
-        throw error
-      }
-      throw new ModelBridgeBrokerError('transport-failed')
+      throw exchangeError(error)
     } finally {
       if (!responseHandedOff) {
         cleanup()
@@ -554,16 +609,64 @@ async function readPacket(
   socket: Socket,
   signal: AbortSignal
 ): Promise<unknown> {
-  const lengthBytes = await readExactly(socket, 4, signal)
-  const length = lengthBytes.readUInt32BE(0)
-  if (length < 2 || length > MAXIMUM_FRAME_BYTES) {
+  const frame = await readFrame(socket, signal)
+  if (frame.body !== undefined) {
+    throw new ModelBridgeBrokerError('transport-failed')
+  }
+  return frame.packet
+}
+
+async function readFrame(
+  socket: Socket,
+  signal: AbortSignal
+): Promise<{ body: Buffer; packet?: undefined } | { body?: undefined; packet: unknown }> {
+  const header = (await readExactly(socket, 4, signal)).readUInt32BE(0)
+  if (header >= BODY_FRAME_FLAG) {
+    const length = header - BODY_FRAME_FLAG
+    if (
+      length < 1 ||
+      length > REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes
+    ) {
+      throw new ModelBridgeBrokerError('request-invalid')
+    }
+    return { body: await readExactly(socket, length, signal) }
+  }
+  if (header < 2 || header > MAXIMUM_FRAME_BYTES) {
     throw new ModelBridgeBrokerError('request-invalid')
   }
-  const contents = await readExactly(socket, length, signal)
+  const contents = await readExactly(socket, header, signal)
   const text = new TextDecoder('utf-8', { fatal: true }).decode(
     contents
   )
-  return JSON.parse(text) as unknown
+  return { packet: JSON.parse(text) as unknown }
+}
+
+async function writeBodyFrame(
+  socket: Socket,
+  chunk: Uint8Array
+): Promise<void> {
+  if (chunk.byteLength === 0) {
+    return
+  }
+  if (
+    chunk.byteLength > REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes
+  ) {
+    throw new ModelBridgeBrokerError('request-invalid')
+  }
+  const prefix = Buffer.allocUnsafe(4)
+  prefix.writeUInt32BE(BODY_FRAME_FLAG + chunk.byteLength, 0)
+  await new Promise<void>((resolve, reject) => {
+    socket.cork()
+    socket.write(prefix)
+    socket.write(chunk, (error) => {
+      if (error === undefined || error === null) {
+        resolve()
+      } else {
+        reject(error)
+      }
+    })
+    socket.uncork()
+  })
 }
 
 async function writePacket(
@@ -822,21 +925,27 @@ function modelBridgeBrokerErrorMessage(
   }
 }
 
-function normalizeExchangeResult(
+export function normalizeExchangeResult(
   value: ModelBridgeExchangeResult | RemoteModelGatewayResponse
 ): ModelBridgeExchangeResult {
-  if (
-    value !== null &&
-    typeof value === 'object' &&
-    'response' in value &&
-    typeof value.acknowledgeDelivery === 'function' &&
-    typeof value.failDelivery === 'function'
-  ) {
+  if ('response' in value) {
     return value
   }
   return {
-    response: remoteModelGatewayResponseSchema.parse(value),
+    response: value,
     acknowledgeDelivery: async () => undefined,
     failDelivery: () => undefined
   }
+}
+
+export function modelBridgeResponseBody(
+  response: ModelBridgeExchangeResult['response']
+): AsyncIterable<Uint8Array> {
+  if ('body' in response) {
+    return response.body
+  }
+  const bytes = Buffer.from(response.bodyBase64, 'base64')
+  return (async function* () {
+    if (bytes.byteLength > 0) yield bytes
+  })()
 }

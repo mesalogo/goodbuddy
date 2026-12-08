@@ -8,6 +8,7 @@ import {
   AgentModelCallLedger,
   AgentModelGateway,
   AgentModelGatewayError,
+  createAgentModelCallId,
   type ModelCallLedger
 } from './agent-model-gateway'
 
@@ -18,6 +19,12 @@ function gate() {
   let resolve!: () => void
   const promise = new Promise<void>(done => { resolve = done })
   return { promise, resolve }
+}
+
+async function drain(result: { response: { body: AsyncIterable<Uint8Array> } }): Promise<Buffer> {
+  const chunks: Uint8Array[] = []
+  for await (const chunk of result.response.body) chunks.push(chunk)
+  return Buffer.concat(chunks)
 }
 
 function setup(fetcher: typeof fetch) {
@@ -84,15 +91,19 @@ describe('AgentModelGateway', () => {
     }
     const fetcher = vi.fn<typeof fetch>(async () => new Response('{}'))
     const gateway = new AgentModelGateway({ ledger, fetcher })
-    const settled = vi.fn()
-    const pending = gateway.dispatch(context, request, new AbortController().signal).then(result => { settled(); return result })
+    const pending = gateway.dispatch(context, request, new AbortController().signal)
     await Promise.resolve()
     expect(fetcher).not.toHaveBeenCalled()
     claimGate.resolve()
-    await vi.waitFor(() => expect(ledger.complete).toHaveBeenCalledOnce())
-    expect(settled).not.toHaveBeenCalled()
-    completeGate.resolve()
     const result = await pending
+    expect(ledger.complete).not.toHaveBeenCalled()
+    const drained = vi.fn()
+    const body = drain(result).then(drained)
+    await vi.waitFor(() => expect(ledger.complete).toHaveBeenCalledOnce())
+    expect(drained).not.toHaveBeenCalled()
+    await expect(result.acknowledgeDelivery()).rejects.toMatchObject({ code: 'conflict' })
+    completeGate.resolve()
+    await body
     const acknowledged = vi.fn()
     const delivery = result.acknowledgeDelivery().then(acknowledged)
     await Promise.resolve()
@@ -111,8 +122,13 @@ describe('AgentModelGateway', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response('{}'))
     const gateway = new AgentModelGateway({ ledger, fetcher })
     const pending = gateway.dispatch(context, request, new AbortController().signal)
-    if (method === 'delivered') await expect((await pending).acknowledgeDelivery()).rejects.toBe(failure)
-    else await expect(pending).rejects.toBe(failure)
+    if (method === 'claim') await expect(pending).rejects.toBe(failure)
+    else if (method === 'complete') await expect(drain(await pending)).rejects.toBe(failure)
+    else {
+      const result = await pending
+      await drain(result)
+      await expect(result.acknowledgeDelivery()).rejects.toBe(failure)
+    }
     expect(fetcher).toHaveBeenCalledTimes(method === 'claim' ? 0 : 1)
   })
 
@@ -174,7 +190,7 @@ describe('AgentModelGateway', () => {
         { ...request, bodyBase64: Buffer.from(JSON.stringify(payload)).toString('base64') },
         new AbortController().signal
       )
-      expect(Buffer.from(result.response.bodyBase64, 'base64').length).toBe(1024 * 1024)
+      expect((await drain(result)).length).toBe(1024 * 1024)
       await result.acknowledgeDelivery()
     } finally {
       ledger.close()
@@ -200,6 +216,7 @@ describe('AgentModelGateway', () => {
       request,
       new AbortController().signal
     )
+    await drain(result)
     await result.acknowledgeDelivery()
     await expect(
       gateway.dispatch(context, request, new AbortController().signal)
@@ -233,6 +250,7 @@ describe('AgentModelGateway', () => {
       },
       new AbortController().signal
     )
+    await drain(result)
     await result.acknowledgeDelivery()
     expect(fetcher).toHaveBeenCalledOnce()
     ledger.close()
@@ -279,6 +297,7 @@ describe('AgentModelGateway', () => {
       new AbortController().signal
     )
 
+    await drain(result)
     await result.acknowledgeDelivery()
     expect(fetcher).toHaveBeenCalledOnce()
     ledger.close()
@@ -305,6 +324,7 @@ describe('AgentModelGateway', () => {
         request,
         new AbortController().signal
       )
+      await drain(result)
       await result.acknowledgeDelivery()
     }
 
@@ -344,6 +364,7 @@ describe('AgentModelGateway', () => {
       },
       new AbortController().signal
     )
+    await drain(result)
     await result.acknowledgeDelivery()
     expect(fetcher).toHaveBeenCalledOnce()
     ledger.close()
@@ -402,7 +423,9 @@ describe('AgentModelGateway', () => {
       const pending = gateway.dispatch(context, request, new AbortController().signal)
       void pending.catch(() => undefined)
       await vi.advanceTimersByTimeAsync(1_000)
-      await (await pending).acknowledgeDelivery()
+      const result = await pending
+      await drain(result)
+      await result.acknowledgeDelivery()
       expect(fetcher).toHaveBeenCalledTimes(2)
     } finally { ledger.close(); vi.useRealTimers() }
   })
@@ -415,7 +438,8 @@ describe('AgentModelGateway', () => {
     })
     const { gateway, ledger } = setup(fetcher)
     try {
-      const error = await gateway.dispatch(context, request, new AbortController().signal).catch(error => error)
+      const error = await gateway.dispatch(context, request, new AbortController().signal)
+        .then(drain).catch(error => error)
       expect(error).toBeInstanceOf(AgentModelGatewayError)
       expect(error).toMatchObject({ code: 'outcome-unknown', phase, transportCode: 'ECONNRESET', cause: failure })
       expect(error.message).toContain('ECONNRESET')
@@ -470,21 +494,112 @@ describe('AgentModelGateway', () => {
     )
     const { gateway, ledger } = setup(fetcher)
     await expect(
+      gateway.dispatch(context, request, new AbortController().signal).then(drain)
+    ).rejects.toMatchObject({ code: 'outcome-unknown' })
+    await expect(
       gateway.dispatch(context, request, new AbortController().signal)
     ).rejects.toMatchObject({ code: 'outcome-unknown' })
     ledger.close()
   })
+
+  it('streams provider chunks before the provider finishes and records delivery once', async () => {
+    const encoder = new TextEncoder()
+    let provider!: ReadableStreamDefaultController<Uint8Array>
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        provider = controller
+        controller.enqueue(encoder.encode('data: one\n\n'))
+      }
+    }), { headers: { 'content-type': 'text/event-stream' } }))
+    const { gateway, ledger } = setup(fetcher)
+    const row = () => ledger.get(createAgentModelCallId(context))
+    try {
+      const result = await gateway.dispatch(context, request, new AbortController().signal)
+      expect(result.response.headers).toEqual({ 'content-type': 'text/event-stream' })
+      const iterator = result.response.body[Symbol.asyncIterator]()
+      expect(Buffer.from((await iterator.next()).value!).toString()).toBe('data: one\n\n')
+      expect(row()).toMatchObject({ status: 'dispatched' })
+      provider.enqueue(encoder.encode('data: two\n\n'))
+      provider.close()
+      expect(Buffer.from((await iterator.next()).value!).toString()).toBe('data: two\n\n')
+      expect((await iterator.next()).done).toBe(true)
+      expect(row()).toMatchObject({ status: 'completed', response_delivered: 0 })
+      await result.acknowledgeDelivery()
+      expect(row()).toMatchObject({ status: 'completed', response_delivered: 1 })
+      await expect(gateway.dispatch(context, request, new AbortController().signal))
+        .rejects.toMatchObject({ code: 'already-dispatched' })
+      expect(fetcher).toHaveBeenCalledOnce()
+    } finally { ledger.close() }
+  })
+
+  it('aborts the upstream request when cancelled mid-stream and never replays it', async () => {
+    let providerSignal: AbortSignal | undefined
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      providerSignal = init!.signal!
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('partial'))
+          providerSignal!.addEventListener('abort', () => controller.error(providerSignal!.reason), { once: true })
+        }
+      }))
+    })
+    const { gateway, ledger } = setup(fetcher)
+    try {
+      const controller = new AbortController()
+      const result = await gateway.dispatch(context, request, controller.signal)
+      const iterator = result.response.body[Symbol.asyncIterator]()
+      expect((await iterator.next()).done).toBe(false)
+      const pending = iterator.next()
+      controller.abort()
+      await expect(pending).rejects.toMatchObject({ code: 'cancelled', phase: 'response-body' })
+      expect(providerSignal?.aborted).toBe(true)
+      expect(ledger.get(createAgentModelCallId(context))).toMatchObject({ status: 'outcome-unknown' })
+      await expect(result.acknowledgeDelivery()).rejects.toMatchObject({ code: 'conflict' })
+      await expect(gateway.dispatch(context, request, new AbortController().signal))
+        .rejects.toMatchObject({ code: 'outcome-unknown' })
+      expect(fetcher).toHaveBeenCalledOnce()
+    } finally { ledger.close() }
+  })
+
+  it('cancels an unread provider body when delivery fails before streaming', async () => {
+    let cancelled = false
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(new ReadableStream({
+      cancel() { cancelled = true }
+    })))
+    const { gateway, ledger } = setup(fetcher)
+    try {
+      const result = await gateway.dispatch(context, request, new AbortController().signal)
+      result.failDelivery()
+      await vi.waitFor(() => expect(ledger.get(createAgentModelCallId(context)))
+        .toMatchObject({ status: 'outcome-unknown' }))
+      expect(cancelled).toBe(true)
+    } finally { ledger.close() }
+  })
+
+  it('preserves a provider error status and body', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{"error":{"message":"rate limited"}}', {
+      status: 429, headers: { 'content-type': 'application/json', 'x-request-id': 'provider-1' }
+    }))
+    const { gateway, ledger } = setup(fetcher)
+    try {
+      const result = await gateway.dispatch(context, request, new AbortController().signal)
+      expect(result.response.status).toBe(429)
+      expect(result.response.headers).toEqual({ 'content-type': 'application/json', 'x-request-id': 'provider-1' })
+      expect((await drain(result)).toString()).toBe('{"error":{"message":"rate limited"}}')
+      await result.acknowledgeDelivery()
+    } finally { ledger.close() }
+  })
 })
 
 describe('AgentModelCallLedger', () => {
-  it('prunes delivered terminal calls while the daemon remains running', () => {
+  it('prunes delivered terminal calls in batches while the daemon remains running', () => {
     const root = mkdtempSync(join(tmpdir(), 'goodbuddy-agent-ledger-'))
     temporary.push(root)
     const ledger = new AgentModelCallLedger(
       join(root, 'calls.sqlite'),
       { maximumRetainedTerminalCalls: 2 }
     )
-    for (let index = 1; index <= 3; index += 1) {
+    const call = (index: number) => {
       const callId = `call-${index}`
       ledger.claim({
         callId,
@@ -492,16 +607,38 @@ describe('AgentModelCallLedger', () => {
         operationId: `operation-${index}`,
         promptSequence: index,
         roundIndex: 0,
-        profileDigest: `sha256:${'a'.repeat(64)}`,
-        requestDigest: `sha256:${String(index).repeat(64)}`
+        profileDigest: `sha256:${'a'.repeat(64)}`
       })
       ledger.complete(callId)
       ledger.delivered(callId)
     }
-
+    for (let index = 1; index <= 3; index += 1) call(index)
+    // Retention 2 allows one extra terminal row before a batch prune.
+    expect(ledger.get('call-1')).toMatchObject({ status: 'completed' })
+    call(4)
     expect(ledger.get('call-1')).toBeUndefined()
-    expect(ledger.get('call-2')).toMatchObject({ status: 'completed' })
+    expect(ledger.get('call-2')).toBeUndefined()
     expect(ledger.get('call-3')).toMatchObject({ status: 'completed' })
+    expect(ledger.get('call-4')).toMatchObject({ status: 'completed' })
     ledger.close()
+  })
+
+  it('prunes on open and still opens a ledger written with request digests', () => {
+    const root = mkdtempSync(join(tmpdir(), 'goodbuddy-agent-ledger-'))
+    temporary.push(root)
+    const path = join(root, 'calls.sqlite')
+    const first = new AgentModelCallLedger(path)
+    for (let index = 1; index <= 3; index += 1) {
+      first.claim({
+        callId: `call-${index}`, bindingId: 'binding-1', operationId: `operation-${index}`,
+        promptSequence: index, roundIndex: 0, profileDigest: 'profile', requestDigest: `sha256:${index}`
+      })
+      first.complete(`call-${index}`)
+    }
+    first.close()
+    const reopened = new AgentModelCallLedger(path, { maximumRetainedTerminalCalls: 2 })
+    expect(reopened.get('call-1')).toBeUndefined()
+    expect(reopened.get('call-3')).toMatchObject({ status: 'completed' })
+    reopened.close()
   })
 })

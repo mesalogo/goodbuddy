@@ -5640,6 +5640,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     >(() => true)
     const appendRemoteConversationTaskEventOnce =
       vi.fn<AssistantDatabase['appendRemoteConversationTaskEventOnce']>(() => true)
+    const listRecoverableRemoteTasks = vi.fn<AssistantDatabase['listRecoverableRemoteTasks']>(() => [])
     const assistantDatabase = {
       createTask: vi.fn(),
       appendTaskEvent: vi.fn(),
@@ -5656,17 +5657,10 @@ describe('registerIpcHandlers agent terminal state', () => {
       ),
       listConversations: vi.fn<() => ConversationSnapshot[]>(() => []),
       listConversationSummaries: vi.fn<(ids?: string[]) => ConversationSnapshot[]>(() => []),
-      listRecoverableRemoteTasks: vi.fn<
-        () => Array<{
-          taskId: string
-          projectId: string
-          conversationId: string
-          currentUserMessageId: string
-          currentAssistantMessageId: string
-          instructions: string
-          status: 'running' | 'waiting_approval' | 'interrupted'
-        }>
-      >(() => []),
+      listRecoverableRemoteTasks,
+      getRecoverableRemoteTask: vi.fn<AssistantDatabase['getRecoverableRemoteTask']>(
+        (taskId) => listRecoverableRemoteTasks().find(task => task.taskId === taskId)
+      ),
       getHighestCommittedRemoteTaskEventSequenceForTask: vi.fn<AssistantDatabase['getHighestCommittedRemoteTaskEventSequenceForTask']>(
         () => '0'
       ),

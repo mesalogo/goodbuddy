@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import {
   REMOTE_WORKSPACE_READ_CAPABILITIES,
   type RemoteWorkspaceCloseResult,
@@ -20,18 +19,10 @@ import {
   WorkspaceServiceError,
   type WorkspaceIoOptions
 } from './workspace-path-access'
-import {
-  assertPrivateRegularFile,
-  writePrivateFileAtomic
-} from './managed-paths'
 
 const DEFAULT_MAXIMUM_CONTROLLER_HANDLES = 32
 const DEFAULT_MAXIMUM_DAEMON_HANDLES = 256
 const DEFAULT_MAXIMUM_VALIDATED_ROOTS = 256
-const EPHEMERAL_REGISTRY_MARKER = Object.freeze({
-  version: 2,
-  authorization: 'ephemeral'
-})
 
 type GitAvailability =
   | 'available'
@@ -66,7 +57,6 @@ export type WorkspaceRegistryOptions = {
     options?: WorkspaceIoOptions
   ) => Promise<GitAvailability>
   now?: () => number
-  storagePath?: string
 }
 
 export class WorkspaceRegistry {
@@ -76,7 +66,6 @@ export class WorkspaceRegistry {
   readonly #maximumValidatedRoots: number
   readonly #inspectGit: NonNullable<WorkspaceRegistryOptions['inspectGit']>
   readonly #now: () => number
-  readonly #storagePath?: string
   readonly #validatedRoots = new Map<string, ValidatedRoot>()
   readonly #leases = new Map<string, MutableWorkspaceLease>()
   readonly #nextGenerationByIdentity = new Map<string, number>()
@@ -100,8 +89,6 @@ export class WorkspaceRegistry {
       options.inspectGit ??
       (async () => 'unavailable')
     this.#now = options.now ?? Date.now
-    this.#storagePath = options.storagePath
-    this.#load()
   }
 
   async validate(
@@ -502,56 +489,6 @@ export class WorkspaceRegistry {
     }
   }
 
-  #load(): void {
-    if (this.#storagePath === undefined) {
-      return
-    }
-    let parsed: unknown
-    try {
-      assertPrivateRegularFile(this.#storagePath)
-      parsed = JSON.parse(readFileSync(this.#storagePath, 'utf8'))
-    } catch (error) {
-      if (isErrno(error, 'ENOENT')) {
-        return
-      }
-      throw error
-    }
-    if (
-      parsed === null ||
-      typeof parsed !== 'object' ||
-      Array.isArray(parsed)
-    ) {
-      throw new Error('Workspace registry is corrupt')
-    }
-    const value = parsed as Record<string, unknown>
-    if (
-      value.version === EPHEMERAL_REGISTRY_MARKER.version &&
-      value.authorization === EPHEMERAL_REGISTRY_MARKER.authorization &&
-      Object.keys(value).length === 2
-    ) {
-      return
-    }
-    if (
-      value.version === 1 &&
-      Array.isArray(value.roots) &&
-      Array.isArray(value.leases)
-    ) {
-      this.#persistMarker()
-      return
-    }
-    throw new Error('Workspace registry is corrupt')
-  }
-
-  #persistMarker(): void {
-    if (this.#storagePath === undefined) {
-      return
-    }
-    writePrivateFileAtomic(
-      this.#storagePath,
-      JSON.stringify(EPHEMERAL_REGISTRY_MARKER)
-    )
-  }
-
   #removeUnusedRoot(workspaceIdentity: string): void {
     for (const lease of this.#leases.values()) {
       if (
@@ -589,15 +526,6 @@ function capabilitiesFor(
       ? (['git-status', 'git-diff'] as const)
       : [])
   ]
-}
-
-function isErrno(error: unknown, code: string): boolean {
-  return (
-    error !== null &&
-    typeof error === 'object' &&
-    'code' in error &&
-    error.code === code
-  )
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

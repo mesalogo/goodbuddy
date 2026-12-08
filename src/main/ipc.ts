@@ -1671,10 +1671,7 @@ export function registerIpcHandlers(
     string,
     RemoteProjectRecoveryState
   >()
-  const activeRemoteProjectRecoveries = new Map<
-    string,
-    Promise<void>
-  >()
+  const activeRemoteProjectRecoveries = new Set<string>()
   const listRecoverableRemoteTasks = async (): Promise<RecoverableRemoteTask[]> =>
     (await assistantDatabase.listRecoverableRemoteTasks())
   const publishRemoteProjectRecovery = (
@@ -1690,8 +1687,19 @@ export function registerIpcHandlers(
     }
     return state
   }
-  // Tasks cancelled while their Agent was unreachable; recovery cancels them on attach.
-  const remoteTasksToCancelOnRecovery = new Set<string>()
+  // One entry per remote task touched by recovery. `cancelOnAttach` records a
+  // Stop while the Agent was unreachable (memory only); the next recovery
+  // cancels the remote operation on attach.
+  const remoteTaskRecoveries = new Map<string, {
+    progress?: RemoteProjectRecoveryState
+    controller?: AbortController
+    cancelOnAttach?: boolean
+  }>()
+  const remoteTaskRecovery = (taskId: string) => {
+    let recovery = remoteTaskRecoveries.get(taskId)
+    if (!recovery) remoteTaskRecoveries.set(taskId, recovery = {})
+    return recovery
+  }
   const recoverRemoteTask = async (
     task: RecoverableRemoteTask,
     recoveryRequestId: string,
@@ -1784,7 +1792,7 @@ export function registerIpcHandlers(
         currentAssistantMessageId: task.currentAssistantMessageId,
         remoteSemanticAfterSequence: highestCommitted,
         remoteRecoveryOnly: true,
-        remoteCancelOnAttach: remoteTasksToCancelOnRecovery.has(task.taskId),
+        remoteCancelOnAttach: remoteTaskRecoveries.get(task.taskId)?.cancelOnAttach === true,
         onRemoteRecoveryReady: () => {
           recoveryReady = true
           publishProgress({ projectId: task.projectId, requestId: recoveryRequestId, stage: 'completed' })
@@ -1939,10 +1947,9 @@ export function registerIpcHandlers(
     }
   }
   const remoteRecoveryLifetime = new AbortController()
-  const remoteTaskRecoveryControllers = new Map<string, AbortController>()
-  const remoteTaskRecoveryProgress = new Map<string, RemoteProjectRecoveryState>()
   const publishProjectTaskRecovery = (state: RemoteProjectRecoveryState): RemoteProjectRecoveryState => {
-    const states = [...remoteTaskRecoveryProgress.values()].filter(candidate => candidate.projectId === state.projectId)
+    const states = [...remoteTaskRecoveries.values()].flatMap(({ progress }) =>
+      progress?.projectId === state.projectId ? [progress] : [])
     // A live peer must not hide failure or catch-up in another conversation.
     const next = states.find(candidate => candidate.stage === 'failed') ??
       states.find(candidate => candidate.stage !== 'completed') ?? state
@@ -1957,15 +1964,14 @@ export function registerIpcHandlers(
     return publishRemoteProjectRecovery({ ...next, requestId })
   }
   const publishTaskRecovery = (taskId: string, state: RemoteProjectRecoveryState): void => {
-    remoteTaskRecoveryProgress.set(taskId, state)
+    remoteTaskRecovery(taskId).progress = state
     publishProjectTaskRecovery(state)
   }
   const startRemoteProjectRecovery = (
     projectId: string,
     knownTasks?: readonly RecoverableRemoteTask[]
   ): RemoteProjectRecoveryState => {
-    const active = activeRemoteProjectRecoveries.get(projectId)
-    if (active) {
+    if (activeRemoteProjectRecoveries.has(projectId)) {
       return remoteProjectRecoveries.get(projectId) ??
         publishRemoteProjectRecovery({
           projectId,
@@ -1982,14 +1988,15 @@ export function registerIpcHandlers(
       stage: 'network'
     })
     const operation = (async () => {
-      // Let the operation enter the map before an empty recovery completes.
+      // Let the project enter the active set before an empty recovery completes.
       await Promise.resolve()
       try {
         const recoverableTasks = knownTasks ?? (await listRecoverableRemoteTasks())
         const recoverableIds = new Set(recoverableTasks.map(task => task.taskId))
-        for (const [taskId, state] of remoteTaskRecoveryProgress) {
-          if (state.projectId === projectId && !recoverableIds.has(taskId) && !remoteTaskRecoveryControllers.has(taskId)) {
-            remoteTaskRecoveryProgress.delete(taskId)
+        for (const [taskId, recovery] of remoteTaskRecoveries) {
+          if (recovery.progress?.projectId === projectId && !recoverableIds.has(taskId) && !recovery.controller) {
+            recovery.progress = undefined
+            if (!recovery.cancelOnAttach) remoteTaskRecoveries.delete(taskId)
           }
         }
         const tasks = recoverableTasks
@@ -1997,16 +2004,16 @@ export function registerIpcHandlers(
             (task) =>
               task.projectId === projectId &&
               !activeRequests.has(task.taskId) &&
-              !remoteTaskRecoveryControllers.has(task.taskId)
+              !remoteTaskRecoveries.get(task.taskId)?.controller
           )
         for (const task of tasks) {
-          remoteTaskRecoveryProgress.set(task.taskId, { projectId, requestId, stage: 'network' })
+          remoteTaskRecovery(task.taskId).progress = { projectId, requestId, stage: 'network' }
         }
         for (const task of tasks) {
           const operation = (async () => {
             const controller = new AbortController()
             const recoverySignal = AbortSignal.any([remoteRecoveryLifetime.signal, controller.signal])
-            remoteTaskRecoveryControllers.set(task.taskId, controller)
+            remoteTaskRecovery(task.taskId).controller = controller
             try {
               await recoverRemoteTaskWithRetry(async () => {
                 if (shuttingDown || executionPaused) {
@@ -2014,9 +2021,7 @@ export function registerIpcHandlers(
                 }
                 // Refresh after every interruption: committed cursors,
                 // cancellation and terminal states may change during backoff.
-                const current = (await listRecoverableRemoteTasks()).find(
-                  candidate => candidate.taskId === task.taskId
-                )
+                const current = await assistantDatabase.getRecoverableRemoteTask(task.taskId)
                 recoverySignal.throwIfAborted()
                 if (current && !activeRequests.has(current.taskId)) {
                   await recoverRemoteTask(current, requestId, controller, state => publishTaskRecovery(task.taskId, state))
@@ -2025,12 +2030,11 @@ export function registerIpcHandlers(
                 publishTaskRecovery(task.taskId, { projectId, requestId, stage: 'network' })
               })
               publishTaskRecovery(task.taskId, { projectId, requestId, stage: 'completed' })
-              remoteTaskRecoveryProgress.delete(task.taskId)
-              remoteTasksToCancelOnRecovery.delete(task.taskId)
+              remoteTaskRecoveries.delete(task.taskId)
             } catch (error) {
               const message = safeRuntimeError(error, '远程项目恢复失败').slice(0, 1_000)
               if (!shuttingDown && !recoverySignal.aborted &&
-                (await listRecoverableRemoteTasks()).some(current => current.taskId === task.taskId)) {
+                (await assistantDatabase.getRecoverableRemoteTask(task.taskId))) {
                 // Recovery stopped, not necessarily the remote task. Release
                 // local running metadata while preserving its identity/cursor.
                 await assistantDatabase.endRecoverableRemoteTask(
@@ -2043,7 +2047,8 @@ export function registerIpcHandlers(
                 retryable: true
               })
             } finally {
-              remoteTaskRecoveryControllers.delete(task.taskId)
+              const recovery = remoteTaskRecoveries.get(task.taskId)
+              if (recovery) recovery.controller = undefined
               publishConversationChange()
             }
           })()
@@ -2070,7 +2075,7 @@ export function registerIpcHandlers(
         activeRemoteProjectRecoveries.delete(projectId)
       }
     })()
-    activeRemoteProjectRecoveries.set(projectId, operation)
+    activeRemoteProjectRecoveries.add(projectId)
     void detachedRemoteExecutionTracker.track(operation)
     return initial
   }
@@ -4639,7 +4644,7 @@ export function registerIpcHandlers(
         remoteRecoveryPending =
           shouldRecoverSubmittedRemoteOperation
         if (shouldRecoverSubmittedRemoteOperation && controller.signal.aborted) {
-          remoteTasksToCancelOnRecovery.add(request.requestId)
+          remoteTaskRecovery(request.requestId).cancelOnAttach = true
         }
         if (
           remoteConversationRecovery !== undefined &&
@@ -4768,10 +4773,13 @@ export function registerIpcHandlers(
     if (active) {
       active.controller.abort(new Error('用户取消了请求'))
     } else {
-      if (remoteTaskRecoveryControllers.has(requestId)) remoteTasksToCancelOnRecovery.add(requestId)
-      remoteTaskRecoveryControllers.get(requestId)?.abort(
-        new DOMException('已停止自动恢复；远端任务状态需在连接恢复后确认', 'AbortError')
-      )
+      const recovery = remoteTaskRecoveries.get(requestId)
+      if (recovery?.controller) {
+        recovery.cancelOnAttach = true
+        recovery.controller.abort(
+          new DOMException('已停止自动恢复；远端任务状态需在连接恢复后确认', 'AbortError')
+        )
+      }
     }
   })
 

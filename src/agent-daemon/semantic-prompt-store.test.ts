@@ -58,6 +58,38 @@ describe('SemanticPromptStore', () => {
         .toMatchObject({ acknowledgedSequence: page.latestSequence })
     } finally { reopened.close() }
   })
+  it('wakes transcript waiters on append, notify, abort, expiry and close', async () => {
+    const prompts = store()
+    const identity = { bindingId: 'binding-1', operationId: 'operation-1' }
+    prompts.prepare({ ...identity, requestId: 'operation-1', controllerId: 'controller-1',
+      preparationDigest: `sha256:${'1'.repeat(64)}`, promptSequence: 0 })
+    const settled = (promise: Promise<void>) => Promise.race([
+      promise.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 20))
+    ])
+    const waitFor = (timeoutMs: number, signal?: AbortSignal) =>
+      prompts.waitForChange(identity.bindingId, identity.operationId, timeoutMs, signal)
+
+    const other = prompts.waitForChange(identity.bindingId, 'operation-2', 60_000)
+    const appended = waitFor(60_000)
+    prompts.append({ ...identity, kind: 'session-update', payload: { text: 'next' } })
+    expect(await settled(appended)).toBe(true)
+    expect(await settled(other)).toBe(false)
+
+    const notified = waitFor(60_000)
+    prompts.notify(identity.bindingId, identity.operationId)
+    expect(await settled(notified)).toBe(true)
+
+    const abort = new AbortController()
+    const aborted = waitFor(60_000, abort.signal)
+    abort.abort()
+    expect(await settled(aborted)).toBe(true)
+    expect(await settled(waitFor(1))).toBe(true)
+
+    prompts.close()
+    expect(await settled(other)).toBe(true)
+    expect(await settled(waitFor(60_000))).toBe(true)
+  })
+
   it('replays unacknowledged output and prunes it after durable acknowledgement', () => {
     const first = store()
     first.prepare({

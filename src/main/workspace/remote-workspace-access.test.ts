@@ -568,4 +568,24 @@ describe('RemoteWorkspaceAccess', () => {
     expect(closeWorkspace).toHaveBeenCalledOnce()
     expect(release).toHaveBeenCalledOnce()
   })
+  it('imports a file through one write grant in bounded chunks', async () => {
+    const writable = { ...handle, workspaceId: 'workspace-write', access: 'read-write' as const, generation: 9 }
+    const manageWorkspace = vi.fn<RemoteWorkspaceTransportLease['manageWorkspace']>(async () => ({ kind: 'done' }))
+    const validateWorkspace = vi.fn(async (request: { requestedAccess: string }) => ({
+      handle: request.requestedAccess === 'read-write' ? writable : handle,
+      validatedAt: '2026-08-21T00:00:00.000Z'
+    }))
+    const lease = createLease({ manageWorkspace, validateWorkspace })
+    const { access } = createAccess(lease)
+    const data = Buffer.alloc(600 * 1024, 1)
+
+    await access.importFile('dir/file.bin', data)
+
+    expect(validateWorkspace).toHaveBeenCalledTimes(2)
+    expect(manageWorkspace.mock.calls.map(([{ action }]) =>
+      action.kind === 'importFile' ? [action.offset, Buffer.from(action.data, 'base64').length] : []
+    )).toEqual([[0, 262144], [262144, 262144], [524288, 90112]])
+    expect(manageWorkspace).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'workspace-write', generation: 9 }), undefined)
+    expect(lease.closeWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-write', generation: 9 })
+  })
 })

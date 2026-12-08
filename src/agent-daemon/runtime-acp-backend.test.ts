@@ -786,9 +786,79 @@ describe('RuntimeAcpBackend', () => {
     }
   })
 
-  it.each([false, true])('commits completion before idle cleanup and preserves it on cleanup failure (shared=%s)', async shared => {
+  it('keeps a shared process warm after completion until no connected binding uses it', async () => {
+    const fixture = await ownedHarness(true)
+    try {
+      await fixture.start()
+      await fixture.prompts[0]!()
+      await vi.waitFor(() => expect(fixture.page().state).toBe('completed'))
+      await fixture.start('request-2')
+      await fixture.prompts[1]!()
+      await vi.waitFor(() => expect(fixture.page('request-2').state).toBe('completed'))
+      expect(fixture.launches).toHaveLength(1)
+      expect(fixture.process.stops).toEqual([])
+      fixture.context.abort.abort()
+      await vi.waitFor(() => expect(fixture.process.stops).toEqual(['binding-closed']))
+    } finally { await fixture.cleanup() }
+  })
+
+  it('long-polls the transcript without holding control and accepts a piggybacked ACK', async () => {
+    const fixture = await ownedHarness(true)
+    const read = (request: Record<string, unknown>) => invoke(fixture, 'runtime/pagePromptTranscript', {
+      bindingId: 'binding-1', operationId: 'request-1', afterSequence: '0', limit: 10, ...request
+    })
+    try {
+      await fixture.start()
+      await expect(read({ waitMs: 5 })).resolves.toMatchObject({ state: 'running', events: [] })
+      const waiting = read({ waitMs: 10_000 })
+      await expect(invoke(fixture, 'runtime/getAcpCursors', { bindingId: 'binding-1' })).resolves.toBeDefined()
+      await fixture.prompts[0]!()
+      await expect(waiting).resolves.toMatchObject({
+        state: 'completed', events: [{ sequence: '1', kind: 'prompt-terminal' }]
+      })
+      await expect(read({ afterSequence: '1', acknowledgedSequence: '1', waitMs: 10_000 }))
+        .resolves.toMatchObject({ acknowledgedSequence: '1', events: [] })
+      await expect(fixture.backend.drain()).resolves.toBe(true)
+    } finally { await fixture.cleanup() }
+  })
+
+  it('releases a transcript long-poll when its connection closes', async () => {
+    const fixture = await ownedHarness(true)
+    try {
+      await fixture.start()
+      const waiting = invoke(fixture, 'runtime/pagePromptTranscript', {
+        bindingId: 'binding-1', operationId: 'request-1', afterSequence: '0', limit: 10, waitMs: 10_000
+      })
+      fixture.context.abort.abort()
+      await expect(waiting).resolves.toMatchObject({ state: 'running', events: [] })
+    } finally { await fixture.cleanup() }
+  })
+
+  it('answers transcript reads while another control operation is stalled', async () => {
+    const fixture = await ownedHarness(false)
+    const enteredStop = deferred()
+    const releaseStop = deferred()
+    const stop = vi.spyOn(fixture.process, 'stop').mockImplementationOnce(async () => {
+      enteredStop.resolve()
+      await releaseStop.promise
+    })
+    try {
+      await fixture.start()
+      await fixture.prompts[0]!()
+      await enteredStop.promise
+      await expect(invoke(fixture, 'runtime/pagePromptTranscript', {
+        bindingId: 'binding-1', operationId: 'request-1', afterSequence: '0', limit: 10, acknowledgedSequence: '0'
+      })).resolves.toMatchObject({ state: 'completed' })
+    } finally {
+      releaseStop.resolve()
+      stop.mockRestore()
+      await fixture.cleanup()
+    }
+  })
+
+  it('commits completion before idle cleanup and preserves it on cleanup failure', async () => {
     for (const failure of ['stop', 'reconcile'] as const) {
-      const fixture = await ownedHarness(shared)
+      const fixture = await ownedHarness(false)
       const enteredStop = deferred()
       const releaseStop = deferred()
       const stop = vi.spyOn(fixture.process, 'stop').mockImplementationOnce(async () => {
@@ -836,7 +906,8 @@ describe('RuntimeAcpBackend', () => {
       delivered.resolve()
       await invoke(fixture, 'runtime/getAcpCursors', { bindingId: 'binding-1' })
       expect(fixture.page().state).toBe('completed')
-      expect(fixture.process.stops).toEqual(['binding-closed'])
+      // The connected binding keeps its shared process warm for the next prompt.
+      expect(fixture.process.stops).toEqual([])
     } finally { delivered.resolve(); await fixture.cleanup() }
   })
 
@@ -1002,9 +1073,10 @@ describe('RuntimeAcpBackend', () => {
       expect(processes.at(-1)!.stops).toHaveLength(0)
       await pending.get(second.sessionId)!()
       await vi.waitFor(() => expect(transcript.attach('owned-2', 'operation-2', fixture.context.controller.controllerId).state).toBe('completed'))
-      expect(processes.every(process => process.stops.length === 1)).toBe(true)
+      // Connected bindings keep a shared process and its native Sessions warm.
+      expect(processes.every(process => process.stops.length === (shared ? 0 : 1))).toBe(true)
       const resumed = await start(1, 'operation-3', first.sessionId)
-      expect(loaded).toEqual([first.sessionId])
+      expect(loaded).toEqual(shared ? [] : [first.sessionId])
       expect(resumed.sessionId).toBe(first.sessionId)
       await processes.at(-1)!.emit('stdout', `${JSON.stringify({
         jsonrpc: '2.0', method: 'session/update', params: {
@@ -1755,6 +1827,67 @@ describe('RuntimeAcpBackend', () => {
     await fixture.backend.dispose()
   })
 
+  it('terminalizes outcome-unknown when the provider body fails after headers', async () => {
+    const modelGateway = {
+      dispatch: vi.fn(async () => ({
+        response: {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+          body: (async function* () {
+            yield new TextEncoder().encode('data: {}\n\n')
+            throw new AgentModelGatewayError(
+              'outcome-unknown',
+              'Provider response could not be read completely',
+              { phase: 'response-body' }
+            )
+          })()
+        },
+        acknowledgeDelivery: vi.fn(async () => undefined),
+        failDelivery: vi.fn()
+      })),
+      finalizePrompt: vi.fn()
+    }
+    const fixture = harness({
+      agentOwned: true,
+      modelGateway
+    })
+    await open(fixture)
+    await invoke(
+      fixture,
+      'runtime/preparePrompt',
+      fixture.preparation()
+    )
+
+    const exchanged = await fixture.bridgeDispatch?.(
+      {
+        method: 'POST',
+        path: '/v1/responses',
+        headers: { 'content-type': 'application/json' },
+        bodyBase64: Buffer.from(
+          JSON.stringify({ model: 'test-model' })
+        ).toString('base64')
+      },
+      {
+        requestId: 'model-request-1',
+        signal: new AbortController().signal
+      }
+    )
+    const body = (exchanged?.response as { body: AsyncIterable<Uint8Array> }).body
+    const chunks: Uint8Array[] = []
+    await expect((async () => {
+      for await (const chunk of body) chunks.push(chunk)
+    })()).rejects.toMatchObject({ code: 'outcome-unknown' })
+    expect(chunks).toHaveLength(1)
+    await vi.waitFor(() =>
+      expect(fixture.semanticPrompts?.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          terminalState: 'outcome-unknown'
+        })
+      )
+    )
+    expect(fixture.process.stops).toContain('model-request-failed')
+    await fixture.backend.dispose()
+  })
   it('drains the detached old epoch before replacing an idle binding', async () => {
     let releaseOutput!: () => void
     const outputGate = new Promise<void>((resolve) => {

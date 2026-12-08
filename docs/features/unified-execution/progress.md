@@ -1,5 +1,93 @@
 # 进度与证据
 
+## 2026-12-08 Remote Agent: faster remote sessions with less internal state
+
+Following the limit removal below, an efficiency and KISS pass removed per-turn
+RPCs, stored state that can be derived, and checks that duplicated other
+checks. The rules are in the
+[remote Host design](../remote-host/technical-design.md), the
+[direct-model design](../../agent-runtime/providers/direct-model/technical-design.md)
+and [process reuse](../../agent-runtime/design/process-reuse.md).
+
+- Agent protocol: requests other than `controller/resume`,
+  `runtime/resumeAcpChannel` and `runtime/replayAcpChannel` are dispatched
+  concurrently, and transcript reads, ACKs and question answers no longer wait
+  behind the global control queue. A fast request behind a slow one went from
+  503 ms to 3 ms.
+- Transcript delivery: `runtime/pagePromptTranscript` long-polls (`waitMs` up
+  to 10 s; the Desktop uses 10 s, 1 s while a question is pending, 0 during
+  catch-up) and carries the previous page's ACK. Mean event delivery went from
+  241 ms to 0.2 ms, idle polling from about one request per second to one per
+  10 s, and a warm prompt start from 3 RPCs to 2. The semantic store caches
+  statements and uses WAL with `synchronous=NORMAL`; append went from 2.8 ms to
+  0.07 ms. Boundary: an OS crash or power loss can drop the newest events,
+  including a terminal event the Desktop already read.
+- Compatibility: the `runtime/acp` capability version is now 7. The Desktop
+  asks users of released Agents to update before remote OpenCode prompts; the
+  attach protocol stays 2.x.
+- The Agent model gateway streams the provider response instead of buffering
+  it. With a fake provider sending 20 chunks 50 ms apart, the first byte went
+  from 1070 ms to 59 ms. A call is recorded as completed only after the whole
+  body is read; a failure mid-body is recorded as outcome unknown, and the
+  Runtime is stopped and reconciled so the task reports the model failure.
+- Shared OpenCode process: by user decision it stays running while any binding
+  keeps its ACP channel connected or a prompt is running. On the Host a cold
+  turn took about 2.0 s, a warm turn about 0.08 s, and each OpenCode process
+  used about 178 MiB.
+- Direct tools: the release RPC is sent only when a result references output
+  (1 RPC per call instead of 2; about 87 ms to 45 ms per call locally).
+  Attachments are imported through `workspace/manage` in 256 KiB chunks
+  (10 MB: 428 RPCs and 19.5 s became 43 RPCs and 3.3 s). The tool provider is
+  cached per workspace root; its shared output directory is empty between
+  calls and removed at shutdown.
+- Installation and attach: removed the HMAC installation challenge. Attach
+  relies on the same-UID peer check, the 0700 private socket directory and the
+  per-installation socket path. The retirement check runs every 5 s instead of
+  every 250 ms. The launch scan no longer re-hashes installed payloads (809 ms
+  to 35 ms), and install hashes once (897 ms to about 570 ms). Boundary: a
+  same-size local change to an installed payload is no longer detected at
+  launch.
+- Controller identity: `controller/resume` checks the daemon boot ID and
+  generation in memory. `controllers.json` and the 25 ms ACP cursor file
+  writes are gone; the Desktop controller state keeps only controller and
+  connection identity and drops older fields on read. The Agent event journal
+  drops its retired ACP channel tables on open (internal records, not user
+  data). Desktop recovery keeps one entry per task, and unused event append
+  methods were deleted.
+- Fixed: image attachments of about 4 MB or more failed with
+  `RangeError: Maximum call stack size exceeded` in the base64 check
+  (reproduced in Node 24 and Electron), although the attachment limit allows
+  12 MB. The check is now linear; a 6 MB image test passes.
+
+Validation:
+
+- New and updated regressions cover concurrent dispatch, long-poll and
+  piggybacked ACK, gateway streaming and mid-body failure, chunked attachment
+  import, the controller resume rules and the 6 MB image.
+- `npm run typecheck` and `npm run lint` passed.
+- `npm run test:fast`: 583 files and 7182 tests passed, 5 files failed. All
+  five start Electron; four abort with "Running as root without --no-sandbox"
+  and one finds no X display on this machine.
+- Shared Host, current source built into a test Agent with the installed
+  Agent's Node and the real OpenCode Runtime: `--daemon-restart`,
+  `--channel-budget`, `--reopen-channel`, `--catch-up`, `--live-channel-budget`,
+  `--start-response-loss`, `--prepare-loss`, `--closed-channel`,
+  `--tool-failure`, `--provider-failure`, `--runtime-crash`, `--retirement`,
+  `--direct-retirement`, `--direct-disconnect` and `--direct-shutdown` passed.
+  The direct-tool checks covered `process_execute`, 300 KB output,
+  `apply_patch`, a missing-file error and a 10 MB attachment whose SHA-256
+  matched (3.0 s). The retirement probes now wait for the reported draining
+  state, and `--direct-retirement` checks the shared output directory after
+  shutdown instead of before it.
+- `--real-stream`: 1 real model request (`claude-haiku-5-5`, Anthropic
+  protocol) through the Agent gateway and real OpenCode. The Desktop received
+  the first text at 5178 ms, before the provider stream ended at 5568 ms. The
+  provider key stayed in the probe's relay; the Agent and Runtime did not
+  inherit it.
+- `--live-disconnect` and `--gateway-reset` fail with the same assertions on
+  unchanged upstream `c73f1097`; they are not caused by this change.
+- Not validated: Agent package attach, install and update over SSH. Only
+  Host-local probes ran.
 ## 2026-12-07 Remote Agent: remove limits and checks that ended working sessions
 
 Following the robustness fixes below, a KISS review removed defensive code that
@@ -39,6 +127,7 @@ Validation:
   unchanged upstream `c73f1097`. On a fresh HOME the first OpenCode runs timed
   out at initialize because models.dev is unreachable from the Host; HEAD and
   the current source both passed once that HOME was warm.
+
 ## 2026-12-07 Remote Agent connection and cancellation robustness
 
 A review of the recent gbagent robustness commits found four reachable

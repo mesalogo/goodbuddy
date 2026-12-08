@@ -40,6 +40,11 @@ export class InstallationRegistry {
     return structuredClone(this.#state)
   }
 
+  reload(): InstallationRegistryState {
+    this.#state = this.#load()
+    return this.snapshot()
+  }
+
   isCurrent(verified: VerifiedInstalledAgentBundle): boolean {
     const current = this.#state.current
     return (

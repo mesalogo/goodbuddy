@@ -275,8 +275,11 @@ const api: DesktopApi & RuntimeNativeClientApi = {
     checkDistributionNow: vi.fn(async () => null),
     getSettings: vi.fn(async () => ({ deviceId: 'test-device', name: 'Test device', serverUrl: 'http://127.0.0.1:8787' })),
     saveSettings: vi.fn(), registerDevice: vi.fn(),
-    getCatalog: vi.fn(async () => ({ devices: [], publications: [] })),
-    publish: vi.fn(), revoke: vi.fn()
+    getCatalog: vi.fn(async () => ({ devices: [] })),
+    listLocalKnowledge: vi.fn(async () => ({ libraries: [], documents: [] })),
+    listSharedKnowledge: vi.fn(async () => []),
+    shareKnowledgeDocuments: vi.fn(async () => []),
+    unshareKnowledge: vi.fn(async () => undefined)
   },
   openRuntimeNativeClient: vi.fn(async () => ({ kind: "terminal" as const, terminal: terminalSnapshot })),
   getRuntimeNativeClient: vi.fn(async () => null),
@@ -7197,7 +7200,8 @@ describe("App", () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '知识库' } });
     // 知识库 is always enabled: its card only has a pin switch.
-    expect(within(screen.getByRole('dialog')).getAllByRole('switch').map(item => item.getAttribute('aria-label'))).toEqual(['知识库常驻左侧菜单']);
+    // Device sharing also matches the search through its description.
+    expect(within(screen.getByRole('dialog')).getAllByRole('switch').map(item => item.getAttribute('aria-label')).filter(label => label?.includes('知识库'))).toEqual(['知识库常驻左侧菜单']);
     fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }));
     openComposerOptions();
     expect(screen.getByRole('button', { name: '选择知识库，本次已启用 1 个' })).toBeInTheDocument();

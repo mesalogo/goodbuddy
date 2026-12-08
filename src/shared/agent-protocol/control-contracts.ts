@@ -138,7 +138,8 @@ export const attachWelcomeSchema = z
     installationId: agentIdentifierSchema,
     binaryDigest: sha256DigestSchema,
     daemonBootId: agentIdentifierSchema,
-    serverNonce: agentIdentifierSchema
+    // Released Agents (protocol 2.0 up to 0.15.16) still send this unused value.
+    serverNonce: agentIdentifierSchema.optional()
   })
   .strict()
 
@@ -146,7 +147,7 @@ export type AttachPreface = z.infer<typeof attachPrefaceSchema>
 export type AttachWelcome = z.infer<typeof attachWelcomeSchema>
 
 export const RUNTIME_ACP_CAPABILITY_NAME = 'runtime/acp'
-export const RUNTIME_ACP_CAPABILITY_VERSION = 6
+export const RUNTIME_ACP_CAPABILITY_VERSION = 7
 export const RUNTIME_MODEL_BRIDGE_CAPABILITY_NAME =
   'runtime/model-bridge'
 export const RUNTIME_MODEL_BRIDGE_CAPABILITY_VERSION = 1

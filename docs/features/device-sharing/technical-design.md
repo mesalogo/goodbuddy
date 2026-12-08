@@ -35,3 +35,21 @@
 - **验证**：`device-sharing-service.test.ts` 用本地 HTTP 假服务覆盖应用算法；
   `runtime-settings-store.test.ts` 覆盖受管连接写入与删除；`DeviceSharingPage.test.tsx` 覆盖只读状态。
   真实链路复用 `tests/device-sharing.electron.test.ts`，需要已实现上述接口的 ShareServer。
+
+# 知识库分享（客户端）
+
+实现 [FR-M3/FR-M4](./prd.md#当前首期设备注册与知识库分享) 与[知识库分享规则](./logic-design.md#知识库分享规则)。服务端接口为
+`/api/v1/device-sharing/` 下的 `GET knowledge`、`PUT knowledge`（multipart）和 `DELETE knowledge/:id`，复用设备凭据请求头。
+
+- **Owner**：`DeviceSharingService`（Main）。`src/main/index.ts` 把已创建的 `KnowledgeService` 作为第 6 个构造参数注入；
+  只使用 `getDocumentSource` 以及 `database.listKnowledgeBases`、`listDocumentsForSnapshot`、`externalStore.listBindings`。
+  不新增本地持久化。
+- **IPC / Preload**（`window.goodbuddy.sharing`）：`listLocalKnowledge(knowledgeBaseId?)`（`sharing:local-knowledge`）、
+  `listSharedKnowledge()`（`sharing:knowledge-list`）、`shareKnowledgeDocuments({ knowledgeBaseId, documentIds })`
+  （`sharing:knowledge-share`，返回逐项 `{ documentId, ok, changed?, error? }`）、`unshareKnowledge(id)`（`sharing:knowledge-unshare`）。
+  输入由 `src/shared/device-sharing-contracts.ts` 的 Zod 定义校验；Renderer 只传 ID，拿不到文件路径。
+- **错误**：`request()` 抛出带 `status`、`code` 的 `SharingHttpError`。`getCatalog()` 把 `401 DEVICE_CREDENTIAL_INVALID`
+  映射为未注册。
+- **Renderer**：`SharingKnowledge` 按页签挂载（服务器切换时以 key 重建），打开时读取本地知识库和已分享列表。
+- **验证**：`device-sharing-service.test.ts` 用本地 HTTP 假服务覆盖 multipart 字段、跳过 URL／超大／缺失文件、校验和比较和 403；
+  `device-sharing-ipc.test.ts` 覆盖输入校验；`DeviceSharingPage.test.tsx` 覆盖页签门槛、逐项失败、更新与取消分享。

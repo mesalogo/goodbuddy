@@ -50,14 +50,12 @@ async function run(): Promise<void> {
     await client.call('assistant', 'createTask', [{ id: taskId, title: 'Storage validation', instructions: 'Local deterministic validation', status: 'completed' }])
     const event = { taskId, bindingId: randomUUID(), operationId: randomUUID(), semanticSequence: '1', eventIndex: 0,
       kind: 'output', payload: { text: 'deterministic validation output' } }
-    assert.equal(await client.call('assistant', 'appendRemoteTaskEventOnce', [event]), true)
-    assert.equal(await client.call('assistant', 'appendRemoteTaskEventOnce', [event]), false)
-    await assert.rejects(client.call('assistant', 'appendRemoteTaskEventOnce', [{ ...event, payload: { text: 'conflict' } }]))
-    assert.equal(await client.call('assistant', 'getHighestCommittedRemoteTaskEventSequence', [event.bindingId, event.operationId]), '1')
+    assert.deepEqual(await client.call('assistant', 'appendRemoteTaskEventsOnce', [[event]]), [true])
+    assert.deepEqual(await client.call('assistant', 'appendRemoteTaskEventsOnce', [[event]]), [false])
+    await assert.rejects(client.call('assistant', 'appendRemoteTaskEventsOnce', [[{ ...event, payload: { text: 'conflict' } }]]))
     await client.close()
     client = await open()
-    assert.equal(await client.call('assistant', 'appendRemoteTaskEventOnce', [event]), false)
-    assert.equal(await client.call('assistant', 'getHighestCommittedRemoteTaskEventSequence', [event.bindingId, event.operationId]), '1')
+    assert.deepEqual(await client.call('assistant', 'appendRemoteTaskEventsOnce', [[event]]), [false])
     report.dedupe = { insert: true, replay: true, conflict: true, reopenReplay: true }
 
     await stage('overlapping-review-reads-publication')

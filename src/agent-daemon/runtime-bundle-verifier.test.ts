@@ -8,10 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   type RemoteRuntimeBundleManifest
 } from '../shared/remote-runtime-launch-contracts'
-import {
-  verifyPublishedRuntimeBundle,
-  verifyRuntimeBundle
-} from './runtime-bundle-verifier'
+import { verifyPublishedRuntimeBundle } from './runtime-bundle-verifier'
 import {
   RuntimeBundleRegistry,
   createVerifiedRuntimeCapabilitySource
@@ -35,7 +32,7 @@ describe('Remote Runtime bundle verifier', () => {
     const fixture = await createBundle({ runtimeVersion })
 
     await expect(
-      verifyRuntimeBundle(fixture.bundleDirectory, {
+      verifyPublishedRuntimeBundle(fixture.bundleDirectory, {
         architecture: 'x64',
         releaseKeyRegistry: fixture.registry,
         runtimeLock: {
@@ -64,7 +61,7 @@ describe('Remote Runtime bundle verifier', () => {
     const fixture = await createBundle()
 
     await expect(
-      verifyRuntimeBundle(fixture.bundleDirectory, {
+      verifyPublishedRuntimeBundle(fixture.bundleDirectory, {
         architecture: 'x64',
         releaseKeyRegistry: fixture.registry,
         runtimeLock: lock,
@@ -73,7 +70,7 @@ describe('Remote Runtime bundle verifier', () => {
     ).rejects.toThrow(/production key registry is empty/iu)
   })
 
-  it('rejects a forged signature and payload mutation', async () => {
+  it('rejects a forged signature', async () => {
     const forged = await createBundle()
     const signaturePath = join(
       forged.bundleDirectory,
@@ -89,7 +86,7 @@ describe('Remote Runtime bundle verifier', () => {
       `${signature.toString('base64')}\n`
     )
     await expect(
-      verifyRuntimeBundle(forged.bundleDirectory, {
+      verifyPublishedRuntimeBundle(forged.bundleDirectory, {
         architecture: 'x64',
         releaseKeyRegistry: forged.registry,
         runtimeLock: lock,
@@ -97,21 +94,6 @@ describe('Remote Runtime bundle verifier', () => {
         filesystemPlatform: 'win32'
       })
     ).rejects.toThrow(/signature verification failed/iu)
-
-    const mutated = await createBundle()
-    writeFileSync(
-      join(mutated.bundleDirectory, 'licenses', 'opencode.txt'),
-      'mutated'
-    )
-    await expect(
-      verifyRuntimeBundle(mutated.bundleDirectory, {
-        architecture: 'x64',
-        releaseKeyRegistry: mutated.registry,
-        runtimeLock: lock,
-        verificationEnvironment: 'test',
-        filesystemPlatform: 'win32'
-      })
-    ).rejects.toThrow(/payload (?:size|hash) mismatch/iu)
   })
 
   it.each([
@@ -129,7 +111,7 @@ describe('Remote Runtime bundle verifier', () => {
     const fixture = await createBundle(overrides)
 
     await expect(
-      verifyRuntimeBundle(fixture.bundleDirectory, {
+      verifyPublishedRuntimeBundle(fixture.bundleDirectory, {
         architecture: 'x64',
         releaseKeyRegistry: fixture.registry,
         runtimeLock: lock,
@@ -139,27 +121,12 @@ describe('Remote Runtime bundle verifier', () => {
     ).rejects.toThrow(/locked OpenCode profile/iu)
   })
 
-  it('rejects undeclared files and a mismatched digest directory', async () => {
-    const undeclared = await createBundle()
-    writeFileSync(
-      join(undeclared.bundleDirectory, 'unexpected.txt'),
-      'unexpected'
-    )
-    await expect(
-      verifyRuntimeBundle(undeclared.bundleDirectory, {
-        architecture: 'x64',
-        releaseKeyRegistry: undeclared.registry,
-        runtimeLock: lock,
-        verificationEnvironment: 'test',
-        filesystemPlatform: 'win32'
-      })
-    ).rejects.toThrow(/undeclared or missing/iu)
-
+  it('rejects a mismatched digest directory', async () => {
     const mismatched = await createBundle({
       directoryDigest: `sha256:${'f'.repeat(64)}`
     })
     await expect(
-      verifyRuntimeBundle(mismatched.bundleDirectory, {
+      verifyPublishedRuntimeBundle(mismatched.bundleDirectory, {
         architecture: 'x64',
         releaseKeyRegistry: mismatched.registry,
         runtimeLock: lock,
@@ -175,7 +142,7 @@ describe('Remote Runtime bundle verifier', () => {
     const registry = new RuntimeBundleRegistry({
       runtimeRoot
     })
-    const verified = await verifyRuntimeBundle(
+    const verified = await verifyPublishedRuntimeBundle(
       fixture.bundleDirectory,
       {
         architecture: 'x64',

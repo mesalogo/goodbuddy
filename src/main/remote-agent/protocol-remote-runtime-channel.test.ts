@@ -283,8 +283,6 @@ function connectionFixture(): ConnectionFixture {
       clientChangeListeners.add(listener)
       return () => clientChangeListeners.delete(listener)
     },
-    updateAcpBinding: vi.fn(async () => undefined),
-    flushAcpBindings: vi.fn(async () => undefined),
     onClose(listener: () => void) {
       closeListeners.add(listener)
       return () => closeListeners.delete(listener)
@@ -321,7 +319,7 @@ function validCapabilities(): DaemonCapabilities {
   return {
     generation: 11,
     capabilities: [
-      { name: 'runtime/acp', version: 6, critical: true }
+      { name: 'runtime/acp', version: 7, critical: true }
     ],
     runtimes: [
       {
@@ -938,110 +936,14 @@ describe('ProtocolRemoteRuntimeChannel', () => {
     await fixture.channel.close()
   })
 
-  it('flushes the highest consumed cursor at prompt and close boundaries', async () => {
-    const fixture = await openChannel()
-    const reader = fixture.channel.input.getReader()
-    for (let sequence = 1; sequence <= 20; sequence += 1) {
-      fixture.client.binary.push(
-        Buffer.from(`frame-${sequence}`),
-        String(sequence)
-      )
-      await reader.read()
-    }
-    await vi.waitFor(() =>
-      expect(fixture.client.binary.consumed).toBe(20)
-    )
-
-    expect(
-      vi.mocked(fixture.connection.updateAcpBinding!).mock.calls.length
-    ).toBeLessThanOrEqual(21)
-    const flushesBeforeCompletion = vi.mocked(
-      fixture.connection.flushAcpBindings!
-    ).mock.calls.length
-    await fixture.channel.completePromptOperation({
-      bindingId: 'binding-1',
-      operationId: 'operation-1',
-      requestId: 'operation-1'
-    })
-    expect(
-      fixture.connection.flushAcpBindings
-    ).toHaveBeenCalledTimes(flushesBeforeCompletion + 1)
-    expect(
-      fixture.connection.updateAcpBinding
-    ).toHaveBeenCalledTimes(21)
-    expect(
-      vi.mocked(fixture.connection.updateAcpBinding!).mock.calls.at(-1)?.[1]
-    ).toMatchObject({
-      cursors: {
-        lastInboundJournaledSequence: '20',
-        lastMainAckSequence: '20'
-      }
-    })
-
-    await fixture.channel.close()
-    expect(
-      fixture.connection.flushAcpBindings
-    ).toHaveBeenCalledTimes(flushesBeforeCompletion + 3)
-  })
-
-  it('durably flushes an emitted cursor before sending its Agent ACK', async () => {
-    const fixture = await openChannel()
-    const events: string[] = []
-    let releaseFlush!: () => void
-    const flushGate = new Promise<void>((resolve) => {
-      releaseFlush = resolve
-    })
-    vi.mocked(
-      fixture.connection.updateAcpBinding
-    ).mockImplementation(async (_bindingId, binding) => {
-      if (binding?.cursors.lastMainAckSequence === '1') {
-        events.push('persist')
-      }
-    })
-    vi.mocked(
-      fixture.connection.flushAcpBindings
-    ).mockImplementation(async () => {
-      events.push('flush-start')
-      await flushGate
-      events.push('flush-end')
-    })
-    fixture.client.binary.onConsume = () => events.push('ack')
-
-    const reader = fixture.channel.input.getReader()
-    fixture.client.binary.push(Buffer.from('durable-first'), '1')
-    await expect(reader.read()).resolves.toMatchObject({
-      done: false,
-      value: new Uint8Array(Buffer.from('durable-first'))
-    })
-    await vi.waitFor(() =>
-      expect(events).toContain('flush-start')
-    )
-    expect(fixture.client.binary.consumed).toBe(0)
-    expect(events).toEqual(['persist', 'flush-start'])
-
-    releaseFlush()
-    await vi.waitFor(() =>
-      expect(fixture.client.binary.consumed).toBe(1)
-    )
-    expect(events).toEqual([
-      'persist',
-      'flush-start',
-      'flush-end',
-      'ack'
-    ])
-    await fixture.channel.close()
-  })
-
   it('does not regress a consumed cursor when the Agent ACK view lags', async () => {
     const fixture = await openChannel()
     const reader = fixture.channel.input.getReader()
     fixture.client.binary.push(Buffer.from('runtime output'), '1')
     await reader.read()
-    await vi.waitFor(() => {
-      expect(
-        fixture.connection.updateAcpBinding
-      ).toHaveBeenCalledTimes(2)
-    })
+    await vi.waitFor(() =>
+      expect(fixture.client.binary.consumed).toBe(1)
+    )
     fixture.client.responder = (method, params) => {
       if (method === 'runtime/getAcpCursors') {
         return {
@@ -1053,10 +955,6 @@ describe('ProtocolRemoteRuntimeChannel', () => {
       }
       return defaultResponse(method, params)
     }
-    const updatesBeforeRefresh = vi.mocked(
-      fixture.connection.updateAcpBinding!
-    ).mock.calls.length
-
     await expect(
       fixture.channel.getBindingCursors('binding-1')
     ).resolves.toEqual({
@@ -1065,17 +963,6 @@ describe('ProtocolRemoteRuntimeChannel', () => {
       lastInboundJournaledSequence: '1',
       lastMainAckSequence: '1'
     })
-    expect(
-      vi.mocked(fixture.connection.updateAcpBinding!).mock.calls.at(-1)?.[1]
-    ).toMatchObject({
-      cursors: {
-        lastInboundJournaledSequence: '1',
-        lastMainAckSequence: '1'
-      }
-    })
-    expect(
-      vi.mocked(fixture.connection.updateAcpBinding!)
-    ).toHaveBeenCalledTimes(updatesBeforeRefresh)
 
     await fixture.channel.close()
   })
@@ -1141,17 +1028,6 @@ describe('ProtocolRemoteRuntimeChannel', () => {
       lastInboundJournaledSequence: '2',
       lastMainAckSequence: '2'
     })
-    const persistedAcks = vi.mocked(
-      fixture.connection.updateAcpBinding!
-    ).mock.calls
-      .map((call) => call[1]?.cursors.lastMainAckSequence)
-      .filter((sequence): sequence is string => sequence !== undefined)
-      .map(BigInt)
-    expect(persistedAcks).toEqual(
-      [...persistedAcks].sort((left, right) =>
-        left < right ? -1 : left > right ? 1 : 0
-      )
-    )
 
     await fixture.channel.close()
   })
@@ -1205,7 +1081,7 @@ describe('ProtocolRemoteRuntimeChannel', () => {
       mutate: (capabilities: DaemonCapabilities): DaemonCapabilities => ({
         ...capabilities,
         capabilities: [
-          { name: 'runtime/acp', version: 6, critical: false }
+          { name: 'runtime/acp', version: 7, critical: false }
         ]
       })
     },
@@ -1255,23 +1131,6 @@ describe('ProtocolRemoteRuntimeChannel', () => {
     ).toHaveLength(1)
     expect(fixture.client.binary.closed).toBe(true)
     expect(fixture.release).toHaveBeenCalledTimes(1)
-  })
-
-  it('retains persisted recovery identity when remote close is not confirmed', async () => {
-    const fixture = await openChannel()
-    fixture.client.responder = (method, params) => {
-      if (method === 'runtime/closeAcpChannel') {
-        throw new Error('transport unavailable')
-      }
-      return defaultResponse(method, params)
-    }
-
-    await fixture.channel.close()
-
-    expect(fixture.connection.updateAcpBinding).not.toHaveBeenCalledWith(
-      'binding-1',
-      undefined
-    )
   })
 
   it('requires model bridge v1 and allocates a fresh blob channel for each prompt', async () => {
@@ -1617,20 +1476,6 @@ describe('ProtocolRemoteRuntimeChannel', () => {
       nextInboundSequence: '1',
       nextOutboundSequence: '3'
     })
-    expect(
-      vi.mocked(fixture.connection.flushAcpBindings!).mock.calls.length
-    ).toBeGreaterThanOrEqual(3)
-    expect(
-      vi.mocked(fixture.connection.updateAcpBinding!).mock.calls
-    ).toContainEqual([
-      'binding-1',
-      expect.objectContaining({
-        cursors: expect.objectContaining({
-          lastInboundJournaledSequence: '2',
-          lastMainAckSequence: '1'
-        })
-      })
-    ])
 
     await writer.write(Buffer.from('live-input'))
     expect(fixture.client.binary.sent).toEqual([

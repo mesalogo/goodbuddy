@@ -177,8 +177,6 @@ function createHarness(options: HarnessOptions = {}): {
     state: 'ready',
     reconnect: async () => undefined,
     refreshCapabilities: async () => capabilities,
-    updateAcpBinding: async () => undefined,
-    flushAcpBindings: async () => undefined,
     release: connectionRelease
   }
   const acquire = vi.fn(async () => {

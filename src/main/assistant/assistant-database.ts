@@ -215,6 +215,32 @@ export type RecoverableRemoteTask = {
   status: 'running' | 'waiting_approval' | 'interrupted'
 }
 
+const RECOVERABLE_REMOTE_TASK_SQL = `SELECT id AS taskId, project_id AS projectId,
+        conversation_id AS conversationId,
+        current_user_message_id AS currentUserMessageId,
+        current_assistant_message_id AS currentAssistantMessageId,
+        instructions, status
+ FROM tasks
+ WHERE remote_recoverable = 1
+   AND status IN ('running', 'waiting_approval', 'interrupted')
+   AND project_id IS NOT NULL
+   AND conversation_id IS NOT NULL
+   AND current_user_message_id IS NOT NULL
+   AND current_assistant_message_id IS NOT NULL`
+
+function parseRecoverableRemoteTask(record: unknown): RecoverableRemoteTask {
+  const candidate = record as RecoverableRemoteTask
+  assistantIdSchema.parse(candidate.taskId)
+  assistantIdSchema.parse(candidate.projectId)
+  assistantIdSchema.parse(candidate.conversationId)
+  assistantIdSchema.parse(candidate.currentUserMessageId)
+  assistantIdSchema.parse(candidate.currentAssistantMessageId)
+  if (!['running', 'waiting_approval', 'interrupted'].includes(candidate.status)) {
+    throw new Error('可恢复远程任务元数据无效')
+  }
+  return candidate
+}
+
 type ProjectRow = {
   id: string
   name: string
@@ -5559,38 +5585,16 @@ export class AssistantDatabase {
 
   listRecoverableRemoteTasks(): RecoverableRemoteTask[] {
     return this.requireDatabase()
-      .prepare(
-        `SELECT id AS taskId, project_id AS projectId,
-                conversation_id AS conversationId,
-                current_user_message_id AS currentUserMessageId,
-                current_assistant_message_id AS currentAssistantMessageId,
-                instructions, status
-         FROM tasks
-         WHERE remote_recoverable = 1
-           AND status IN ('running', 'waiting_approval', 'interrupted')
-           AND project_id IS NOT NULL
-           AND conversation_id IS NOT NULL
-           AND current_user_message_id IS NOT NULL
-           AND current_assistant_message_id IS NOT NULL
-         ORDER BY created_at ASC, rowid ASC`
-      )
+      .prepare(`${RECOVERABLE_REMOTE_TASK_SQL} ORDER BY created_at ASC, rowid ASC`)
       .all()
-      .map((record) => {
-        const candidate = record as RecoverableRemoteTask
-        assistantIdSchema.parse(candidate.taskId)
-        assistantIdSchema.parse(candidate.projectId)
-        assistantIdSchema.parse(candidate.conversationId)
-        assistantIdSchema.parse(candidate.currentUserMessageId)
-        assistantIdSchema.parse(candidate.currentAssistantMessageId)
-        if (
-          !['running', 'waiting_approval', 'interrupted'].includes(
-            candidate.status
-          )
-        ) {
-          throw new Error('可恢复远程任务元数据无效')
-        }
-        return candidate
-      })
+      .map(parseRecoverableRemoteTask)
+  }
+
+  getRecoverableRemoteTask(taskIdInput: string): RecoverableRemoteTask | undefined {
+    const record = this.requireDatabase()
+      .prepare(`${RECOVERABLE_REMOTE_TASK_SQL} AND id = ?`)
+      .get(assistantIdSchema.parse(taskIdInput))
+    return record ? parseRecoverableRemoteTask(record) : undefined
   }
 
   recordRemoteTaskQuestionArrival(taskIdInput: string, questionId: string): boolean {
@@ -6131,13 +6135,6 @@ export class AssistantDatabase {
     )
   }
 
-  appendRemoteTaskEventOnce(input: RemoteTaskEventInput): boolean {
-    const database = this.requireDatabase()
-    return this.insertRemoteTaskEventOnce(
-      database,
-      validateRemoteTaskEvent(input)
-    )
-  }
 
   /**
    * Appends many remote semantic events in ONE task-event transaction.
@@ -6450,80 +6447,6 @@ export class AssistantDatabase {
     }
   }
 
-  appendRemoteTaskEventsBatch(
-    events: readonly RemoteTaskEventInput[]
-  ): string {
-    if (
-      events.length < 1 ||
-      events.length > AGENT_PROTOCOL_LIMITS.runPendingEvents
-    ) {
-      throw new RangeError(
-        `Remote task event batch must contain between 1 and ${AGENT_PROTOCOL_LIMITS.runPendingEvents} events`
-      )
-    }
-    const validated = events.map(validateRemoteTaskEvent)
-    const first = validated[0]!
-    let previous = first
-    for (let index = 1; index < validated.length; index += 1) {
-      const current = validated[index]!
-      if (
-        current.taskId !== first.taskId ||
-        current.bindingId !== first.bindingId ||
-        current.operationId !== first.operationId
-      ) {
-        throw new Error(
-          'Remote task event batch must belong to one task operation'
-        )
-      }
-      const sequenceOrder =
-        BigInt(current.semanticSequence) -
-        BigInt(previous.semanticSequence)
-      if (
-        sequenceOrder < 0n ||
-        (sequenceOrder === 0n &&
-          current.eventIndex <= previous.eventIndex)
-      ) {
-        throw new Error(
-          'Remote task event batch must be in semantic sequence order'
-        )
-      }
-      previous = current
-    }
-
-    const database = this.requireDatabase()
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      for (const event of validated) {
-        this.insertRemoteTaskEventOnce(database, event)
-      }
-      const highestCommittedSequence =
-        this.queryHighestCommittedRemoteTaskEventSequence(
-          database,
-          first.bindingId,
-          first.operationId
-        )
-      database.exec('COMMIT')
-      return highestCommittedSequence
-    } catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
-  getHighestCommittedRemoteTaskEventSequence(
-    bindingId: string,
-    operationId: string
-  ): string {
-    const normalizedBindingId = agentIdentifierSchema.parse(bindingId)
-    const normalizedOperationId =
-      agentIdentifierSchema.parse(operationId)
-    return this.queryHighestCommittedRemoteTaskEventSequence(
-      this.requireDatabase(),
-      normalizedBindingId,
-      normalizedOperationId
-    )
-  }
-
   getHighestCommittedRemoteTaskEventSequenceForTask(
     taskIdInput: string
   ): string {
@@ -6614,24 +6537,6 @@ export class AssistantDatabase {
       eventIndex: terminal.remote_event_index,
       event: JSON.parse(terminal.payload_json) as Extract<AgentEvent, { type: 'done' | 'error' }>
     } } : {}) }
-  }
-
-  private queryHighestCommittedRemoteTaskEventSequence(
-    database: DatabaseSync,
-    bindingId: string,
-    operationId: string
-  ): string {
-    const row = database
-      .prepare(
-        `SELECT MAX(CAST(remote_semantic_sequence AS INTEGER)) AS sequence
-         FROM task_events
-         WHERE remote_binding_id = ?
-           AND remote_operation_id = ?`
-      )
-      .get(bindingId, operationId) as {
-      sequence: number | null
-    }
-    return row.sequence === null ? '0' : String(row.sequence)
   }
 
   private terminalizeRemoteTaskAtCheckpoint(

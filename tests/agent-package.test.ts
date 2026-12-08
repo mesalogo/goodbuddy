@@ -1742,6 +1742,41 @@ describe('compound Agent packages', () => {
     expect(readFileSync(exported)).toEqual(readFileSync(packagePath))
   })
 
+  it('rescans an installed package on launch without rehashing its payload', async () => {
+    const root = join(temporaryRoot, 'launch-scan')
+    mkdirSync(root)
+    const keyRegistryPath = join(root, 'registry.json')
+    writeFileSync(keyRegistryPath, `${JSON.stringify(registry, null, 2)}\n`)
+    const options = {
+      userDataPath: join(root, 'user-data'),
+      desktopVersion: '0.11.0',
+      keyRegistryPath,
+      getUpdateSource: vi.fn(async () => 'github' as const)
+    }
+    await new AgentPackageManager(options).importArchive(packagePath)
+    const content = join(
+      root,
+      'user-data',
+      'remote-components',
+      'agent-packages',
+      'linux-x64',
+      agentLock.agentVersion,
+      'content'
+    )
+    const launchState = async () =>
+      (await new AgentPackageManager(options).getInventory()).entries.find(
+        (entry) => entry.architecture === 'x64'
+      )?.state
+
+    const agentModule = join(content, 'agent', 'lib', 'agent.cjs')
+    const original = readFileSync(agentModule)
+    writeFileSync(agentModule, Buffer.alloc(original.byteLength, 0x20))
+    await expect(launchState()).resolves.toBe('verified')
+
+    writeFileSync(agentModule, Buffer.concat([original, Buffer.from('\n')]))
+    await expect(launchState()).resolves.toBe('invalid')
+  })
+
   it.each(['github', 'mirror'] as const)(
     'checks the selected %s catalog without downloading until requested',
     async (source) => {

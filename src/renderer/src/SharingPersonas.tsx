@@ -84,7 +84,7 @@ export function SharingPersonas({ serverUrl, deviceId, notify }: { serverUrl: st
       </div>
       {withdraw === item.id && <div><p>{t('sharing.personas.withdrawHelp')}</p><button className="danger-solid" disabled={saving} onClick={() => void run(async () => { await store.transition(item.id, item.revision, 'revoke'); setWithdraw(undefined) }, t('sharing.personas.withdrawnNotice'))}>{t('sharing.personas.confirmWithdraw')}</button><button className="secondary-button" disabled={saving} onClick={() => setWithdraw(undefined)}>{t('sharing.personas.cancelWithdraw')}</button></div>}
     </article>)}
-    {draft && !reviewing && <form className="device-sharing__publication-form" onSubmit={event => { event.preventDefault(); if (!tooMany) setReviewing(true) }}>
+    {draft && !reviewing && <form className="device-sharing__form" onSubmit={event => { event.preventDefault(); if (!tooMany) setReviewing(true) }}>
       <h3>{draft.id ? t('sharing.personas.edit') : t('sharing.personas.create')}</h3>
       <fieldset disabled={saving}>
         <label className="field"><span>{t('sharing.personas.fields.name')}</span><input required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
@@ -108,7 +108,7 @@ export function SharingPersonas({ serverUrl, deviceId, notify }: { serverUrl: st
       </fieldset>
       <div className="device-sharing__actions"><button className="primary-button" disabled={saving || !draft.modelId || tooMany}>{t('sharing.personas.review')}</button><button type="button" className="secondary-button" disabled={saving} onClick={() => open(undefined)}>{t('sharing.personas.cancelEdit')}</button></div>
     </form>}
-    {draft && reviewing && <section className="device-sharing__publication-form" aria-labelledby="persona-preview-heading">
+    {draft && reviewing && <section className="device-sharing__form" aria-labelledby="persona-preview-heading">
       <h3 id="persona-preview-heading">{t('sharing.personas.preview.title')}</h3>
       <p>{t('sharing.personas.preview.server', { serverUrl })}</p>
       <dl className="device-sharing__preview">

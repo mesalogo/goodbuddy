@@ -10,7 +10,6 @@ import {
   type RequestPermissionResponse,
   type SessionNotification
 } from '@agentclientprotocol/sdk'
-import { canonicalJson } from '../shared/agent-protocol/canonical'
 import { remoteQuestionSchema, type RemoteQuestionResponse } from '../shared/remote-question-contracts'
 import type {
   RemoteOwnedPromptStartRequest,
@@ -89,8 +88,10 @@ export class AgentOwnedAcpPrompt {
 
   get sessionId(): string | undefined { return this.#sessionId }
 
+  /** `startDigest` is {@link ownedPromptStartDigest} of the canonical `request`. */
   async start(
-    request: RemoteOwnedPromptStartRequest
+    request: RemoteOwnedPromptStartRequest,
+    startDigest: string
   ): Promise<RemoteOwnedPromptStartResult> {
     if (this.#closed) throw new Error('ACP Session is closed')
     if (
@@ -101,7 +102,6 @@ export class AgentOwnedAcpPrompt {
         'conflict'
       )
     }
-    const startDigest = digest(canonicalJson(request))
     if (this.#starting) {
       if (this.#starting.digest !== startDigest) {
         throw new SemanticPromptStoreError('Another ACP prompt is starting', 'conflict')
@@ -332,6 +332,7 @@ export class AgentOwnedAcpPrompt {
     })
     if (!response.ok) throw new Error(`OpenCode question response failed (${response.status})`)
     this.#questions.delete(request.questionId)
+    this.#options.transcript.notify(this.#options.bindingId, request.operationId)
   }
 
   pendingQuestions(operationId: string): SessionNotification[] {
@@ -361,7 +362,10 @@ export class AgentOwnedAcpPrompt {
     }
     const resolved = notification.update._meta?.goodbuddyQuestionResolved
     if (typeof resolved === 'string') {
-      this.#questions.delete(resolved)
+      // Pending questions are not transcript events; wake transcript long-polls.
+      if (this.#questions.delete(resolved)) {
+        this.#options.transcript.notify(this.#options.bindingId, this.#active.operationId)
+      }
       return
     }
     const extension = notification.update._meta?.goodbuddyQuestion
@@ -458,8 +462,8 @@ export class AgentOwnedAcpPrompt {
   }
 }
 
-function digest(value: string): string {
-  return `sha256:${createHash('sha256').update(value).digest('hex')}`
+export function ownedPromptStartDigest(canonicalRequest: string): string {
+  return `sha256:${createHash('sha256').update(canonicalRequest).digest('hex')}`
 }
 
 function boundedError(error: unknown): { name: string; message: string } {

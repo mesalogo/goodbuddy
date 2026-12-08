@@ -20,12 +20,13 @@ import {
   REMOTE_MODEL_GATEWAY_LIMITS,
   remoteModelApiPathSchema,
   remoteModelGatewayRequestSchema,
-  remoteModelGatewayResponseSchema,
   type RemoteModelGatewayRequest
 } from '../shared/remote-model-gateway-contracts'
 import {
   createUnixModelBridgeExchange,
   ModelBridgeBrokerError,
+  modelBridgeResponseBody,
+  normalizeExchangeResult,
   type ModelBridgeExchange,
   type ModelBridgeExchangeResult
 } from './model-bridge-broker'
@@ -367,27 +368,38 @@ export class ModelBridgeLoopbackProxy {
           signal: cancellation.signal
         }), cancellation.signal)
       )
-      const parsedResponse =
-        remoteModelGatewayResponseSchema.parse(dispatched.response)
-      if (!outgoing.headersSent && !outgoing.destroyed) {
-        outgoing.statusCode = parsedResponse.status
-        for (const [name, value] of Object.entries(
-          parsedResponse.headers
-        )) {
-          outgoing.setHeader(name, value)
-        }
-        const body = addPayloadTooLargeSuggestion(
-          parsedResponse.status,
-          Buffer.from(parsedResponse.bodyBase64, 'base64')
+      if (outgoing.headersSent || outgoing.destroyed) {
+        throw new ModelBridgeBrokerError('transport-failed')
+      }
+      const { response } = dispatched
+      outgoing.statusCode = response.status
+      for (const [name, value] of Object.entries(response.headers)) {
+        outgoing.setHeader(name, value)
+      }
+      const body = modelBridgeResponseBody(response)
+      if (response.status === 413 || 'bodyBase64' in response) {
+        const bytes = addPayloadTooLargeSuggestion(
+          response.status,
+          await readResponseBody(body)
         )
-        outgoing.setHeader('content-length', body.byteLength)
-        await endResponseFlushed(outgoing, body, () => {
+        outgoing.setHeader('content-length', bytes.byteLength)
+        await endResponseFlushed(outgoing, bytes, () => {
           responseFlushed = true
         })
-        cancellation.signal.throwIfAborted()
-        await dispatched.acknowledgeDelivery()
-        deliveryAcknowledged = true
+      } else {
+        outgoing.flushHeaders()
+        for await (const chunk of body) {
+          if (!outgoing.write(chunk)) {
+            await waitForDrain(outgoing)
+          }
+        }
+        await endResponseFlushed(outgoing, undefined, () => {
+          responseFlushed = true
+        })
       }
+      cancellation.signal.throwIfAborted()
+      await dispatched.acknowledgeDelivery()
+      deliveryAcknowledged = true
     } catch (error) {
       if (dispatched !== undefined && !deliveryAcknowledged) {
         await Promise.resolve(
@@ -397,6 +409,9 @@ export class ModelBridgeLoopbackProxy {
       if (!outgoing.headersSent && !outgoing.destroyed) {
         const failure = httpFailure(error, cancellation.signal)
         sendError(outgoing, failure.status, failure.code)
+      } else if (!outgoing.writableEnded) {
+        // A partial body must not look like a complete provider response.
+        outgoing.destroy()
       }
     } finally {
       clearTimeout(timeout)
@@ -537,9 +552,40 @@ export async function runOpenCodeModelBridgeHelper(options: {
   }
 }
 
+async function readResponseBody(
+  body: AsyncIterable<Uint8Array>
+): Promise<Buffer> {
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for await (const chunk of body) {
+    total += chunk.byteLength
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks, total)
+}
+
+function waitForDrain(response: ServerResponse): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onDrain = (): void => {
+      cleanup()
+      resolve()
+    }
+    const onClose = (): void => {
+      cleanup()
+      reject(new ModelBridgeBrokerError('transport-failed'))
+    }
+    const cleanup = (): void => {
+      response.off('drain', onDrain)
+      response.off('close', onClose)
+    }
+    response.once('drain', onDrain)
+    response.once('close', onClose)
+  })
+}
+
 function endResponseFlushed(
   response: ServerResponse,
-  body: Uint8Array,
+  body: Uint8Array | undefined,
   onFlushed: () => void
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
@@ -925,25 +971,6 @@ function providerDescriptor(protocol: ModelBridgeProtocol): {
         npm: '@ai-sdk/openai',
         requiresSdkAuthSentinel: true
       }
-  }
-}
-
-function normalizeExchangeResult(
-  value: Awaited<ReturnType<ModelBridgeExchange>>
-): ModelBridgeExchangeResult {
-  if (
-    value !== null &&
-    typeof value === 'object' &&
-    'response' in value &&
-    typeof value.acknowledgeDelivery === 'function' &&
-    typeof value.failDelivery === 'function'
-  ) {
-    return value
-  }
-  return {
-    response: remoteModelGatewayResponseSchema.parse(value),
-    acknowledgeDelivery: async () => undefined,
-    failDelivery: () => undefined
   }
 }
 

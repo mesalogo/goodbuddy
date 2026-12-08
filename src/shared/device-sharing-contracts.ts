@@ -24,23 +24,26 @@ export const sharingDeviceSchema = z.object({
   id: sharingIdSchema, name: z.string(), platform: z.string(), appVersion: z.string(),
   registeredAt: z.string(), updatedAt: z.string()
 })
-export const sharingPublicationDraftSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  kind: z.enum(['capability', 'knowledge']),
-  description: z.string().trim().max(4000),
-  sourceMode: z.enum(['device', 'server']),
-  permissions: z.object({ search: z.boolean(), read: z.boolean(), download: z.boolean() }).strict()
-}).strict()
-export const sharingPublicationSchema = sharingPublicationDraftSchema.extend({
-  id: sharingIdSchema, deviceId: sharingIdSchema,
-  status: z.enum(['published', 'revoked']), createdAt: z.string(), updatedAt: z.string()
-})
 export type SharingSettings = z.infer<typeof sharingSettingsSchema>
 export type SharingSettingsInput = z.infer<typeof sharingSettingsInputSchema>
 export type SharingDevice = z.infer<typeof sharingDeviceSchema>
-export type SharingPublicationDraft = z.infer<typeof sharingPublicationDraftSchema>
-export type SharingPublication = z.infer<typeof sharingPublicationSchema>
-export type SharingCatalog = { devices: SharingDevice[]; publications: SharingPublication[]; registrationStatus?: 'unregistered' | 'approved' | 'pending' | 'rejected' | 'disabled'; authenticationMode?: 'anonymous' | 'account'; member?: z.infer<typeof sharingMemberSchema> }
+export type SharingCatalog = { devices: SharingDevice[]; registrationStatus?: 'unregistered' | 'approved' | 'pending' | 'rejected' | 'disabled'; authenticationMode?: 'anonymous' | 'account'; member?: z.infer<typeof sharingMemberSchema> }
+/** Server limit for one shared knowledge file. */
+export const sharedKnowledgeMaxBytes = 10 * 1024 * 1024
+export const sharedKnowledgeResourceSchema = z.object({
+  id: sharingIdSchema, name: z.string(), key: z.string(), collection: z.string(), version: z.number(),
+  filename: z.string(), size: z.number(), sha256: z.string(), updatedAt: z.string()
+})
+export type SharedKnowledgeResource = z.infer<typeof sharedKnowledgeResourceSchema>
+/** `localStatus` compares the local document checksum (SHA-256 of the indexed file bytes) with the shared file. */
+export type SharedKnowledgeItem = SharedKnowledgeResource & { localStatus?: 'current' | 'changed' | 'missing' }
+export const sharingKnowledgeShareInputSchema = z.object({
+  knowledgeBaseId: sharingIdSchema, documentIds: z.array(sharingIdSchema).min(1).max(200)
+}).strict()
+export type SharingKnowledgeShareInput = z.infer<typeof sharingKnowledgeShareInputSchema>
+export type SharingKnowledgeShareResult = { documentId: string; ok: boolean; changed?: boolean; error?: string }
+export type SharingLocalKnowledgeDocument = { id: string; name: string; filename: string; size?: number }
+export type SharingLocalKnowledge = { libraries: { id: string; name: string }[]; selectedLibraryId?: string; documents: SharingLocalKnowledgeDocument[] }
 export const sharingModelConfigSchema = z.object({
   id: z.string().min(1).max(4500), releaseId: sharingIdSchema,
   name: z.string(), version: z.string(), model: z.string(),
@@ -79,6 +82,9 @@ export type DeviceSharingApi = SharingPersonasApi & {
   saveSettings: (input: SharingSettingsInput) => Promise<SharingSettings>
   registerDevice: (input?: SharingRegistrationInput) => Promise<SharingDevice>
   getCatalog: () => Promise<SharingCatalog>
-  publish: (input: SharingPublicationDraft) => Promise<SharingPublication>
-  revoke: (id: string) => Promise<SharingPublication>
+  /** Local knowledge bases and the file-backed documents of the selected one (default: first). */
+  listLocalKnowledge: (knowledgeBaseId?: string) => Promise<SharingLocalKnowledge>
+  listSharedKnowledge: () => Promise<SharedKnowledgeItem[]>
+  shareKnowledgeDocuments: (input: SharingKnowledgeShareInput) => Promise<SharingKnowledgeShareResult[]>
+  unshareKnowledge: (id: string) => Promise<void>
 }

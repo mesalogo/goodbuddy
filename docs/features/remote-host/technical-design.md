@@ -75,7 +75,7 @@ Agent `0.11.23` 提供，显式请求期限与取消仍有效。当前问答源�
 
 远程项目不保存产品工作模式。Runtime 使用所选 SSH 账号可访问的文件、进程、网络和已接入工具，
 不要求额外 trust tier、consent checklist、一般工具审批或“受控执行”授权。
-当前源码要求 `runtime/acp` capability 6，旧版本在精确协商处提示更新，不补 `execute` 重试。
+当前源码要求 `runtime/acp` capability 7（新增 transcript 长轮询与随读确认字段），旧版本在精确协商处提示更新，不补 `execute` 重试。
 2026-10-04 的源码 Host 验证与配套签名包验收分开，见[统一执行进度](../unified-execution/progress.md)。
 
 Runtime 不获得 root 或 SSH 账号本身没有的权限。托管 SSH Prompt 会把当前选中的文本模型
@@ -195,9 +195,9 @@ Detached GoodBuddy Agent
 - Agent 是按需启动的 detached process，不注册开机服务，不依赖 systemd、D-Bus 或 Linger。
 - 每个模型桥 helper 都为 loopback HTTP 入口生成一次性随机路径 capability；只有写入当前 OpenCode 子进程配置的 URL 可以访问该入口，其他本机用户即使发现临时端口也不能提交模型请求。
 - Agent 监听当前用户拥有的私有 Unix socket。SSH 中断只关闭 relay，不拥有 Agent 和活动 Runtime 的生命周期。
-- 私有握手的 HMAC 响应按固定 32 字节的规范 Base64URL 校验，不套用要求字母数字开头
-  的应用 ID 规则；health nonce 使用固定前缀。读取握手时，流结束或关闭都立即失败，
-  不留下未结算 Promise；Host Key、同 UID 校验和 HMAC 验证保持不变。
+- 私有握手只依赖同 UID 对端校验、`0700` 私有 socket 目录和按安装区分的 socket 路径，
+  不再执行 HMAC 安装挑战，也不读写安装私密值；health nonce 使用固定前缀。读取握手时，
+  流结束或关闭都立即失败，不留下未结算 Promise；Host Key 校验保持不变。
 - SSH Host 设置通过固定探针和有界 SFTP 显示 Host 已登记的 Agent/OpenCode 版本，并与当前
   GoodBuddy 所需版本比较。进入或切回该设置页只读取本地 Host 列表，不连接任何 Host；
   用户点击“刷新版本”后才探测对应 Host，探测不安装或切换远端组件。项目切换与此按钮
@@ -205,7 +205,10 @@ Detached GoodBuddy Agent
 - “主机管理 > Agent 离线包”中的本地 Agent 包清单与 Host 状态分离（2026-10-13 前位于
   “平台功能 > 远程项目”）。包清单 IPC 不受远程能力开关限制。Main 对用户数据目录中
   Linux x64/arm64 `.gbagent` 分别执行外层可信签名、桌面/协议兼容性、内部 Agent/Runtime
-  签名、架构与完整 payload 校验；首次打开和手动刷新还会读取“关于与更新”所选来源的
+  签名、架构与完整 payload 校验。下载、导入和解压安装时按签名 descriptor 对每个文件只
+  哈希一次；应用启动扫描已安装包只校验签名、兼容性、文件集合、大小和 ELF 架构，不重新
+  哈希 payload 或归档，因此大小不变的本地改动在启动扫描时不会被发现，上传到 Host 和在
+  Host 安装时仍按签名哈希校验。首次打开和手动刷新还会读取“关于与更新”所选来源的
   小型签名目录。Renderer 只得到本地/在线版本、是否有更新、架构、远端 Runtime 版本、
   协议和本地状态，不得到缓存路径、key ID 或 digest。目录检查不下载 `.gbagent`，在线
   包下载只由用户点击带目标版本的操作触发；离线导入/导出通过 Main 管理的文件对话框完成。
@@ -242,7 +245,7 @@ Detached GoodBuddy Agent
   解析新的 current registry 并建立当前连接，无需刷新项目记录；当前环境无效时要求用户
   显式修复，但不在项目切换中下载或安装。失败或取消保留 Host 配置、凭据、项目、
   Workspace 和旧组件。
-- 当前 Agent 可以常驻。新安装提升为 current 后，已包含退役逻辑的旧 Agent 每 250 ms 检查 registry 并进入
+- 当前 Agent 可以常驻。新安装提升为 current 后，已包含退役逻辑的旧 Agent 每 5 秒检查一次 registry 并进入
   draining，不再接受新 Prompt；无活动任务时退出，有任务时等待完成。已连接 Desktop 的
   终态 transcript ACK 也计入排空条件；断线任务完成后不等待离线 Desktop。待答问题仍是
   活动任务。旧安装退出前可以重新 Attach 原任务，但不得重新 bootstrap 已退役安装。
@@ -257,14 +260,18 @@ Detached GoodBuddy Agent
   cannot detach a binding already taken over by a newer connection.
 - Direct-model tools participate in the same Agent retirement decision. Draining
   rejects new calls while allowing existing output reads, cancellation and release.
-  Completed calls still retain Host output until Desktop releases them; those
-  calls block retirement even between page requests. Disconnect and shutdown
+  Completed calls with output references retain Host output until Desktop
+  releases them; those calls block retirement even between page requests. Calls
+  without output references are freed when they complete. Disconnect and shutdown
   cancel owned process trees and finish output cleanup before releasing the blocker.
   Direct-model tool calls are never replayed automatically. See the
   [fault matrix](../unified-execution/progress.md#2026-10-25-remote-lifecycle-fault-matrix).
-- Prompt 完成后释放空闲 Runtime；共享进程仍有其他活动任务时保留，最后一个任务完成后
-  关闭并核对进程树为空。保留语义 transcript 与会话标识；下一轮重建 Runtime，OpenCode
-  加载原生 session，Continue 通过已有冷启动路径从持久对话历史初始化。
+- Prompt 完成后立即释放独占 Runtime。共享 OpenCode 进程在仍有 binding 保持 ACP channel
+  连接或仍有运行中 Prompt 时保留，下一轮直接复用原生 Session；全部 binding 断开且没有
+  运行中 Prompt 后关闭，并核对进程树为空。Linux x64 Host 实测：进程冷启动的一轮约 2.0 s，
+  复用时约 0.08 s，每个 OpenCode 进程约 178 MiB。保留语义 transcript 与会话标识；进程
+  关闭后下一轮重建 Runtime，OpenCode 加载原生 session，Continue 通过已有冷启动路径从持久
+  对话历史初始化。
 - 显式 stop/retire 可校验并停止已被 registry 替换的旧安装。退出只清理 GoodBuddy 自己的
   socket、状态和子进程，不删除会话历史，不删除或覆盖无关 Host 文件。
 
@@ -423,7 +430,7 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   顺序、可靠传输、分包和网络背压全部交给 SSH；协议不实现 credit/window、优先级
   调度、跨 channel 超车、批发送或第二套拥塞控制。
 - Agent 在把 Main 输入交给 Runtime 前、以及把 Runtime 输出交给 Main 前，先把 ACP frame 写入本机 journal。ACK 只推进 cursor 并裁剪已确认 frame，不表示 channel 已终止。
-- Main 持久化 binding identity 和单调 cursor；保留中的 connection lease 即使处于 offline/reconnecting，也可以先把新 cursor 落盘。重连提交不能覆盖 resume 过程中并发落盘的更新。
+- Main 的 controller-state 文件只保存 controller 与上一连接身份（`previousConnectionId`、`previousGeneration`、`daemonBootId`、`capabilityGeneration`），不保存 ACP binding、cursor、安装或协议身份；旧文件中的这些字段在读取时丢弃。ACP channel cursor 只在当前连接的内存中推进。
 - Runtime 事件仍对协议定义的单项传输字段应用既有边界，但不按固定工具调用数或 Desktop
   累计展示量中止 Prompt；待消费事件达到阈值时通过 ACP 入站暂停施加背压，不取消原生
   Runtime。Main 和 Renderer 不再按 500 条工具/子 Agent 活动或 2,000 个交错展示块丢弃
@@ -487,7 +494,7 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   不改写 SDK 或提前取消其他请求。取消导致事件迭代结束时保留原取消原因，不改报
   “事件流意外结束”。这一清理规则属于本机 SDK 路径，不改变远端 Agent 持有 ACP Prompt
   的断线继续执行语义。
-- 同一 detached Agent 存活时，短暂 SSH 断线依次执行 `controller/resume`、`runtime/resumeAcpChannel` 和 `runtime/replayAcpChannel`，从 Main 已确认的 cursor 后只重放 Agent 到 Main 的已记录输出。重复 frame 会被确认但不会再次交给上层。若上一代连接只留下没有活动请求的 detached binding，完成精确 controller takeover 后会先有界停止并核对遗留 Runtime process，再用新 channel epoch 重新打开同一 binding 并恢复已有 ACP session；其他 controller、未证明 takeover 或仍有活动请求的 binding 仍被拒绝。
+- 同一 detached Agent 存活时，短暂 SSH 断线依次执行 `controller/resume`、`runtime/resumeAcpChannel` 和 `runtime/replayAcpChannel`，从 Main 已确认的 cursor 后只重放 Agent 到 Main 的已记录输出。重复 frame 会被确认但不会再次交给上层。`controller/resume` 只核对同一 controller、相同 `daemonBootId`、能力代际以及 `previousGeneration` 早于当前代际，并只隔离同一 controller 的旧连接；controller generation 与 takeover 状态只存在于当前 daemon 的内存中，daemon 重启后不会恢复，也不再写 `controllers.json`。若上一代连接只留下没有活动请求的 detached binding，完成 controller takeover 后会先有界停止并核对遗留 Runtime process，再用新 channel epoch 重新打开同一 binding 并恢复已有 ACP session；其他 controller、未证明 takeover 或仍有活动请求的 binding 仍被拒绝。
 - Main 到 Runtime 的 ACP 输入、模型请求、工具请求和 blob 不自动重放。
 - Continue helper 的会话与上下文仅保存在进程内。Desktop 冷打开已完成的 CN 对话时，
   关闭旧空闲 binding，以新 binding 和已有对话历史创建会话；同一存活会话内续发仍递增
@@ -495,7 +502,7 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   核对，不递增序列或重新发送 Prompt。
 - 无法确认外部 Provider 是否已处理的模型调用保持结果未知，避免重复计费或重复副作用。
 - 只有远端返回 identity 匹配且 `closed: true` 时，Main 才删除持久化 binding；传输失败或未确认 close 会保留 recovery identity。
-- 终态 close 由 Agent 在一个事务中为两个方向记录 sequence high-water tombstone，删除剩余 frame 和 active channel，并归零对应 journal quota。tombstone 用于拒绝迟到的旧 epoch frame，因此当前不会按时间自动裁剪。
+- 终态 close 由 Agent 删除剩余 frame 和 active channel，并在内存中为两个方向记录 sequence high-water tombstone，用于在当前 daemon 生命周期内拒绝迟到的旧 epoch frame。ACP binding 本身只存在于内存，daemon 重启时不会恢复，因此 Agent 打开 journal 时会丢弃并重建 ACP channel/frame 表，不再保存已退役 channel 或按 controller 统计的用量。
 - 断线不主动终止正在运行的 Runtime。用户取消、显式关闭或 Agent shutdown 才触发停止；
   输出队列和 journal 达到容量时暂停读取并等待 ACK 释放容量，不把展示或传输容量转换为
   Runtime 取消。连接恢复只受当前用户取消信号和单次重连控制超时约束，不把 Prompt 已运行
@@ -509,7 +516,7 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
 - 托管 SSH 的生产 Prompt 从一开始就由 Agent 持有 ACP `ClientSideConnection`、原始
   Prompt Promise、Provider 轮次和 Runtime 进程。SSH relay 或 Desktop 进程不属于该
   Promise 的生命周期，因此正常退出、强制结束 Desktop 或本机网络中断后，Host 仍能继续
-  后续模型/工具轮次。该路径现在要求 `runtime/acp` capability v5；v5 同时保证 Agent
+  后续模型/工具轮次。该路径首先在 `runtime/acp` capability v5 引入（当前为 v7）；v5 同时保证 Agent
   能理解 Prompt-scoped 模型连接的自定义 Header/Body，旧 v4 Agent 由现有受管更新流程
   升级后再运行。
 - Agent 把 ACP session update、permission decision 和唯一 Prompt 终态写入有界语义
@@ -575,7 +582,15 @@ Runtime 包。2026-09-19 完整桌面验证覆盖联合包安装、CN 项目创�
   继承项目设置的对话保持 `runtime_selection_json = NULL`，
   不为接收 usage 固定对话 Runtime；去重和消息/指标写入仍在同一 SQLite 事务中完成。
 - ACK 后 Agent 删除已确认事件，只保留小型操作终态与游标用于幂等核对；未 ACK 输出继续
-  保留。Main 按 transcript page 的最高连续 sequence ACK，终态仍立即 ACK。单事件和单页
+  保留。Main 用长轮询读取 transcript：`runtime/pagePromptTranscript` 携带 `waitMs`（最多
+  10 秒，问题待答时 1 秒，恢复追赶时 0），Prompt 仍在运行且没有新事件时 Agent 挂起请求，
+  直到写入新事件、问题状态变化、等待到期、连接断开或存储关闭；Main 不再定时轮询。已提交
+  事件的确认放在下一次读取的 `acknowledgedSequence` 中，Agent 先确认再读取；终态和恢复
+  报告追赶完成前仍单独调用 `runtime/ackPromptTranscript`。转录读取、确认和问题回答不经过
+  全局控制队列；改变 binding 生命周期的请求仍串行，控制请求在连接内并发分发，只有
+  `controller/resume`、`runtime/resumeAcpChannel` 和 `runtime/replayAcpChannel` 保持顺序。
+  语义 transcript 使用 WAL 与 `synchronous = NORMAL`：Agent 进程崩溃不丢已提交事件，
+  操作系统崩溃或断电可能丢失最新提交，包括 Desktop 已读到的终态。单事件和单页
   有字节上限；每个 Prompt 只限制尚未 ACK 的字节（64 MiB），不限制事件数，已 ACK 的
   输出不再计入，因此在线的长任务不会因累计输出失败。Agent 始终为唯一终态预留一个事件
   和最大事件字节，避免配额耗尽后无法记录终态或无法重启。已 ACK 终态操作和已交付模型 ledger 在 daemon
@@ -695,6 +710,12 @@ phase/transport code in the semantic terminal. Agent diagnostics record
 - Agent 校验固定 model、协议和 API path，拒绝 background/store、provider web search、
   provider MCP、持久 conversation、非文本 modality 和其他可独立计费能力；请求/响应 body
   各保留 64 MiB 的内存传输上限，用于容纳长上下文和图片输入，响应同时核对声明长度与短读。
+  Provider 返回 headers 后，Agent 立即把 status、headers 和按到达顺序的 body 流式交给
+  Runtime（helper 与 broker 之间为 v2 分帧：header、原始 body 帧、`response-end`）。
+  完整读完 body 才把调用记为 `completed`，helper 刷出后才记为已交付；body 中途失败、
+  取消或超时记为 `outcome-unknown`，并让 Runtime 看到 HTTP 错误而不是被截断的正常结束。
+  413 仍完整缓冲，以便附加压缩上下文提示。调用 ledger 在打开时裁剪，之后已终止记录超过
+  上限 10% 时批量裁剪；新调用不再计算请求摘要。
   Desktop blob 模型桥保留已发布 v1 的 canonical JSON 字节，不添加尾随换行。单条消息按
   最多 2 MiB 的帧发送，接收端逐帧消费流量额度，跟踪 JSON 结构并在消息上限内组装；
   已发布端的单帧消息可直接接收，多帧大消息要求两端均使用更新后的实现。每个

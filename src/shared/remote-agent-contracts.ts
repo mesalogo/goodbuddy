@@ -189,7 +189,9 @@ export const REMOTE_SEMANTIC_TRANSCRIPT_LIMITS = {
   maximumEventBytes: 512 * 1024,
   maximumUnacknowledgedTranscriptBytes: 64 * 1024 * 1024,
   maximumPromptBlocks: 256,
-  maximumPromptBytes: 16 * 1024 * 1024
+  maximumPromptBytes: 16 * 1024 * 1024,
+  // Bounds how long one transcript read holds its request channel.
+  maximumPageWaitMs: 10_000
 } as const
 
 const remotePromptContentBlockSchema = z.discriminatedUnion('type', [
@@ -213,7 +215,12 @@ const remotePromptContentBlockSchema = z.discriminatedUnion('type', [
             REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumPromptBytes / 3
           ) * 4
         )
-        .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u),
+        // A grouped quantifier overflows the regex stack above about 4 MB.
+        .refine(
+          (data) =>
+            data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/u.test(data),
+          'Expected canonical base64'
+        ),
       mimeType: z
         .string()
         .regex(/^image\/[a-z0-9.+-]+$/u)
@@ -302,7 +309,16 @@ export const remoteSemanticTranscriptPageRequestSchema = z
       .number()
       .int()
       .min(1)
-      .max(REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPage)
+      .max(REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPage),
+    // Committed by the Desktop before this read; applied before paging.
+    acknowledgedSequence: agentSequenceSchema.optional(),
+    // When no event follows afterSequence, wait up to this long for one.
+    waitMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumPageWaitMs)
+      .optional()
   })
   .strict()
 

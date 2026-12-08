@@ -135,8 +135,8 @@ describe('subagent progress storage', () => {
     database.initialize(dirname(path))
     expect(database.getConversation(header.id).messages[0]).toMatchObject(message)
     expect(database.listSchedules().find(candidate => candidate.id === schedule.id)).toMatchObject({ nextRunAt: schedule.nextRunAt })
-    expect(database.appendRemoteTaskEventOnce({ taskId, bindingId: 'binding', operationId: 'operation',
-      semanticSequence: '7', eventIndex: 0, kind: 'subagent', payload: { ...event, workMode, custom: nested } })).toBe(false)
+    expect(database.appendRemoteTaskEventsOnce([{ taskId, bindingId: 'binding', operationId: 'operation',
+      semanticSequence: '7', eventIndex: 0, kind: 'subagent', payload: { ...event, workMode, custom: nested } }])[0]).toBe(false)
     database.close()
     expect(hasPendingAssistantStorageUpgrade(path)).toBe(false)
   })
@@ -472,25 +472,24 @@ describe('subagent progress storage', () => {
     const first = { ...event, progress: [tool, { id: textId, type: 'text' as const, content: 'seed' }] }
     const second = { ...event, progress: [tool, { id: textId, type: 'text' as const, content: 'seed tail' }] }
     try {
-      expect(database.appendRemoteTaskEventOnce({ ...provenance, semanticSequence: '1', payload: first })).toBe(true)
-      expect(database.appendRemoteTaskEventOnce({ ...provenance, semanticSequence: '2', payload: second })).toBe(true)
-      expect(database.appendRemoteTaskEventOnce({ ...provenance, semanticSequence: '1', payload: first })).toBe(false)
-      expect(() => database.appendRemoteTaskEventOnce({ ...provenance, semanticSequence: '1', payload: second })).toThrow('conflicts')
+      expect(database.appendRemoteTaskEventsOnce([{ ...provenance, semanticSequence: '1', payload: first }])[0]).toBe(true)
+      expect(database.appendRemoteTaskEventsOnce([{ ...provenance, semanticSequence: '2', payload: second }])[0]).toBe(true)
+      expect(database.appendRemoteTaskEventsOnce([{ ...provenance, semanticSequence: '1', payload: first }])[0]).toBe(false)
+      expect(() => database.appendRemoteTaskEventsOnce([{ ...provenance, semanticSequence: '1', payload: second }])[0]).toThrow('conflicts')
       database.appendTaskEvent(taskId, 'done', {})
       const caches = (database as unknown as {
         subagentProgress: { tasks: Map<string, unknown> }
       }).subagentProgress.tasks
       expect(caches.size).toBe(0)
-      expect(database.appendRemoteTaskEventOnce({
+      expect(database.appendRemoteTaskEventsOnce([{
         ...provenance, semanticSequence: '2', payload: second
-      })).toBe(false)
+      }])[0]).toBe(false)
       expect(caches.size).toBe(0)
     } finally { database.close() }
     const reopened = new AssistantDatabase(path)
     reopened.initialize(tmpdir())
     try {
-      expect(reopened.appendRemoteTaskEventOnce({ ...provenance, semanticSequence: '2', payload: second })).toBe(false)
-      expect(reopened.getHighestCommittedRemoteTaskEventSequence('binding', 'operation')).toBe('2')
+      expect(reopened.appendRemoteTaskEventsOnce([{ ...provenance, semanticSequence: '2', payload: second }])[0]).toBe(false)
     } finally { reopened.close() }
   })
 
@@ -501,13 +500,13 @@ describe('subagent progress storage', () => {
     const base = { taskId, bindingId: 'binding', operationId: 'operation', eventIndex: 0, kind: 'subagent' }
     const first = { ...event, progress: [{ id: textId, type: 'text' as const, content: 'seed' }] }
     try {
-      database.appendRemoteTaskEventOnce({ ...base, semanticSequence: '2', payload: first })
-      expect(() => database.appendRemoteTaskEventsBatch([
+      database.appendRemoteTaskEventsOnce([{ ...base, semanticSequence: '2', payload: first }])
+      expect(() => database.appendRemoteTaskEventsOnce([
         { ...base, semanticSequence: '1', payload: { ...first, progress: [] } },
         { ...base, semanticSequence: '2', payload: { ...first, output: 'conflict' } }
       ])).toThrow('conflicts')
-      expect(database.appendRemoteTaskEventOnce({ ...base, semanticSequence: '3', payload: first })).toBe(true)
-      expect(database.appendRemoteTaskEventOnce({ ...base, semanticSequence: '3', payload: first })).toBe(false)
+      expect(database.appendRemoteTaskEventsOnce([{ ...base, semanticSequence: '3', payload: first }])[0]).toBe(true)
+      expect(database.appendRemoteTaskEventsOnce([{ ...base, semanticSequence: '3', payload: first }])[0]).toBe(false)
     } finally { database.close() }
   })
 
@@ -556,7 +555,6 @@ describe('subagent progress storage', () => {
       expect(() => database.appendRemoteConversationTaskEventOnce({
         ...owner, semanticSequence: '2', event: second
       })).toThrow('fixture message write failed')
-      expect(database.getHighestCommittedRemoteTaskEventSequence('atomic-binding', 'atomic-operation')).toBe('1')
       inspection.exec('DROP TRIGGER reject_message')
       expect(database.appendRemoteConversationTaskEventOnce({
         ...owner, semanticSequence: '2', event: second

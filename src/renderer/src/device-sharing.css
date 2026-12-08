@@ -18,11 +18,11 @@
 .device-sharing article button { justify-self: start; margin-top: var(--space-2); }
 .device-sharing__settings-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .device-sharing__settings-form .device-sharing__actions, .device-sharing__settings-form > p { grid-column: 1 / -1; }
-.device-sharing__publication-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.device-sharing__publication-form > fieldset, .device-sharing__publication-form > p, .device-sharing__publication-form > button { grid-column: 1 / -1; }
-.device-sharing__publication-form > fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.device-sharing__publication-form > fieldset > label:nth-child(1), .device-sharing__publication-form > fieldset > label:nth-child(2) { grid-column: 1 / -1; }
-.device-sharing__publication-form > fieldset > fieldset { grid-column: 1 / -1; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-subtle); }
+.device-sharing__form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.device-sharing__form > fieldset, .device-sharing__form > p, .device-sharing__form > button { grid-column: 1 / -1; }
+.device-sharing__form > fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.device-sharing__form > fieldset > label:nth-child(1), .device-sharing__form > fieldset > label:nth-child(2) { grid-column: 1 / -1; }
+.device-sharing__form > fieldset > fieldset { grid-column: 1 / -1; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-subtle); }
 .device-sharing__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .device-sharing__permission { display: flex; align-items: center; gap: var(--space-2); }
 .device-sharing__settings-form .device-sharing__authentication { grid-column: 1 / -1; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-subtle); }
@@ -36,13 +36,18 @@
 
 @container page-shell (max-width: 640px) {
   .device-sharing__section { padding: var(--space-4); }
-  .device-sharing__settings-form, .device-sharing__publication-form, .device-sharing__publication-form > fieldset { grid-template-columns: 1fr; }
+  .device-sharing__settings-form, .device-sharing__form, .device-sharing__form > fieldset { grid-template-columns: 1fr; }
   .device-sharing__account-fields { grid-template-columns: 1fr; }
-  .device-sharing__publication-form > fieldset > label:nth-child(1), .device-sharing__publication-form > fieldset > label:nth-child(2), .device-sharing__publication-form > fieldset > fieldset { grid-column: auto; }
+  .device-sharing__form > fieldset > label:nth-child(1), .device-sharing__form > fieldset > label:nth-child(2), .device-sharing__form > fieldset > fieldset { grid-column: auto; }
 }
-.device-sharing__publication-form > .device-sharing__preview, .device-sharing__publication-form > h3 { grid-column: 1 / -1; }
+.device-sharing__form > .device-sharing__preview, .device-sharing__form > h3 { grid-column: 1 / -1; }
 .device-sharing__preview { display: grid; grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
 .device-sharing__preview dt { color: var(--text-secondary); }
 .device-sharing__preview dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .device-sharing__preview ul { margin: 0; padding-inline-start: var(--space-4); }
-.device-sharing__publication-form fieldset legend { padding-inline: var(--space-1); font-size: var(--font-body); }
+.device-sharing__form fieldset legend { padding-inline: var(--space-1); font-size: var(--font-body); }
+.device-sharing__knowledge-form legend { padding-inline: var(--space-1); font-size: var(--font-body); }
+.device-sharing__document { display: grid; gap: var(--space-1); min-width: 0; }
+.device-sharing .device-sharing__error { color: var(--danger); }
+.device-sharing__section .device-sharing__subheading { margin-top: var(--space-5); }
+.device-sharing__section .device-sharing__collection { margin: var(--space-4) 0 0; font-size: var(--font-body); color: var(--text-secondary); }

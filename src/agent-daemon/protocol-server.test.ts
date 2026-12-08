@@ -68,6 +68,26 @@ describe('AgentProtocolServer connection bounds', () => {
     } finally { gate.resolve(); harness.close() }
   })
 
+  it('answers a fast request while a slow request on the same connection is running', async () => {
+    const gate = deferred<void>()
+    const harness = createHarness({ methods: {
+      'test/slow': async () => { await gate.promise; return { slow: true } },
+      'test/fast': async () => ({ fast: true })
+    } })
+    try {
+      harness.socket.receive(Buffer.concat([
+        controlRequest(harness.controller, 'slow', '1', 1, 'test/slow'),
+        controlRequest(harness.controller, 'fast', '1', 1, 'test/fast')
+      ].map(Buffer.from)))
+      await waitFor(() => harness.socket.writes.length === 2)
+      expect(jsonPayload(decodeAgentFrame(harness.socket.writes[0]!))).toMatchObject({ result: { fast: true } })
+      gate.resolve()
+      await waitFor(() => harness.socket.writes.length === 4)
+      expect(jsonPayload(decodeAgentFrame(harness.socket.writes[2]!))).toMatchObject({ result: { slow: true } })
+      expect(harness.socket.destroyCalled).toBe(false)
+    } finally { gate.resolve(); harness.close() }
+  })
+
   it('accepts a frame fragmented into single-byte socket chunks', async () => {
     const harness = createHarness()
     const frame = controlRequest(
@@ -600,7 +620,7 @@ describe('AgentProtocolServer connection bounds', () => {
     expect(daemonCapabilitiesSchema.parse(result)).toMatchObject({
       capabilities: [
         { name: 'agent/control', version: 1, critical: true },
-        { name: 'runtime/acp', version: 6, critical: true },
+        { name: 'runtime/acp', version: 7, critical: true },
         {
           name: 'runtime/model-bridge',
           version: 1,
@@ -802,8 +822,35 @@ describe('AgentProtocolServer connection bounds', () => {
     harness.close()
   })
 
+  it('resumes the same controller without an exact predecessor connection match', async () => {
+    const harness = createHarness({ reconnect: true })
+    const previous = harness.previousController!
+    harness.socket.receive(
+      controlFrame(harness.controller, 'resume', '1', 1, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'controller/resume',
+        params: {
+          previousGeneration: previous.generation,
+          previousConnectionId: 'connection-unknown',
+          daemonBootId: daemonStatus.daemonBootId,
+          capabilityGeneration: previous.capabilityGeneration
+        }
+      })
+    )
+    await waitFor(() => harness.socket.writes.length === 2)
+    expect(
+      (
+        jsonPayload(
+          decodeAgentFrame(harness.socket.writes[0]!)
+        ) as { result: { resumed: boolean } }
+      ).result.resumed
+    ).toBe(true)
+    harness.close()
+  })
+
   it.each([
-    ['previous connection', { previousConnectionId: 'connection-wrong' }],
+    ['previous generation', { previousGeneration: 2 }],
     ['capability generation', { capabilityGeneration: 2 }],
     ['daemon boot', { daemonBootId: 'boot-wrong' }]
   ])('rejects takeover with mismatched %s', async (_label, override) => {

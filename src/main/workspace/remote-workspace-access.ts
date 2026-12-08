@@ -38,6 +38,7 @@ import {
   type RemoteWorkspaceValidateResult
 } from '../../shared/remote-agent-contracts'
 import type { RemoteModelToolsAction, RemoteModelToolsResult } from '../../shared/remote-model-tools-contracts'
+import type { WorkspaceManagementAction, WorkspaceManagementResult } from '../../shared/workspace-management-contracts'
 import type {
   DirectoryPage,
   FilePreview,
@@ -59,6 +60,8 @@ import type {
 const DEFAULT_DIRECTORY_ENTRIES = 500
 const DEFAULT_READ_BYTES = 256 * 1024
 const DEFAULT_SEARCH_RESULTS = 100
+// The largest raw chunk whose base64 form fits the importFile action bound.
+const IMPORT_CHUNK_BYTES = 256 * 1024
 export type RemoteWorkspaceProjectBinding = {
   hostId: string
   remoteRootPath: string
@@ -270,12 +273,26 @@ function formatChangedFiles(files: WorkspaceChangedFile[]): string {
 }
 
 export class RemoteWorkspaceAccess implements WorkspaceAccess {
-  async manage(action: import('../../shared/workspace-management-contracts').WorkspaceManagementAction, signal?: AbortSignal): Promise<import('../../shared/workspace-management-contracts').WorkspaceManagementResult> {
+  async manage(action: WorkspaceManagementAction, signal?: AbortSignal): Promise<WorkspaceManagementResult> {
+    return await this.withWritableHandle(signal, async (manage) => await manage(action))
+  }
+
+  /** Appends bytes to an existing empty workspace file using one write grant. */
+  async importFile(path: string, data: Buffer, signal?: AbortSignal): Promise<void> {
+    await this.withWritableHandle(signal, async (manage) => {
+      for (let offset = 0; offset < data.length; offset += IMPORT_CHUNK_BYTES) {
+        signal?.throwIfAborted()
+        await manage({ kind: 'importFile', path, offset, data: data.subarray(offset, offset + IMPORT_CHUNK_BYTES).toString('base64') })
+      }
+    })
+  }
+
+  private async withWritableHandle<T>(signal: AbortSignal | undefined, action: (manage: (input: WorkspaceManagementAction) => Promise<WorkspaceManagementResult>) => Promise<T>): Promise<T> {
     const opened = await this.open(signal)
     const validation = remoteWorkspaceValidateResultSchema.parse(await opened.lease.validateWorkspace({ remoteRootPath: this.binding.remoteRootPath, requestedAccess: 'read-write', requiredCapabilities: [] }, signal))
     const handle = validation.handle
     try {
-      return await opened.lease.manageWorkspace(remoteWorkspaceManageRequestSchema.parse({ workspaceId: handle.workspaceId, generation: handle.generation, action }), signal)
+      return await action(async (input) => await opened.lease.manageWorkspace(remoteWorkspaceManageRequestSchema.parse({ workspaceId: handle.workspaceId, generation: handle.generation, action: input }), signal))
     } finally {
       await opened.lease.closeWorkspace({ workspaceId: handle.workspaceId, generation: handle.generation })
     }

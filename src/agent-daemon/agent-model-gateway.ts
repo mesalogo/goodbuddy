@@ -6,10 +6,7 @@ import {
 } from '../shared/model-bridge-contracts'
 import {
   REMOTE_MODEL_GATEWAY_LIMITS,
-  remoteModelGatewayRequestSchema,
-  remoteModelGatewayResponseSchema,
-  type RemoteModelGatewayRequest,
-  type RemoteModelGatewayResponse
+  type RemoteModelGatewayRequest
 } from '../shared/remote-model-gateway-contracts'
 import {
   assertTextModelRequestPolicy,
@@ -22,11 +19,11 @@ import {
 } from '../shared/model-request-customization'
 import {
   BoundedResponseTruncatedError,
-  BoundedResponseTooLargeError,
-  readBoundedResponseBytes
+  BoundedResponseTooLargeError
 } from '../shared/node/bounded-response'
 import { openPrivateSqliteDatabase } from '../shared/node/private-sqlite-database'
 import { raceWithAbort } from './async-utils'
+import type { ModelBridgeStreamResponse } from './model-bridge-broker'
 
 // Retry resets only while waiting for response headers. A reset can follow a successful write.
 const RETRYABLE_DISPATCH_CODES = new Set([
@@ -94,6 +91,8 @@ export class AgentModelGatewayError extends Error {
 export class AgentModelCallLedger {
   readonly #database: DatabaseSync
   readonly #maximumRetainedTerminalCalls: number
+  readonly #pruneSlack: number
+  #terminalCalls: number
   #closed = false
 
   constructor(
@@ -149,6 +148,13 @@ export class AgentModelCallLedger {
       WHERE status = 'dispatched'
     `)
     this.#pruneTerminalCalls()
+    // Batch retention deletes so each call does not pay the ordered scan;
+    // the table stays within 110% of the retention limit between batches.
+    this.#pruneSlack = Math.ceil(this.#maximumRetainedTerminalCalls / 10)
+    this.#terminalCalls = (this.#database.prepare(`
+      SELECT COUNT(*) AS value FROM agent_model_calls
+      WHERE status <> 'dispatched'
+    `).get() as { value: number }).value
   }
 
   #pruneTerminalCalls(protectedCallId?: string): void {
@@ -187,7 +193,8 @@ export class AgentModelCallLedger {
     promptSequence: number
     roundIndex: number
     profileDigest: string
-    requestDigest: string
+    /** Optional: the unique round claim already prevents replay. */
+    requestDigest?: string
   }): void {
     this.#assertOpen()
     const existing = this.get(input.callId)
@@ -198,7 +205,7 @@ export class AgentModelCallLedger {
         existing.prompt_sequence !== input.promptSequence ||
         existing.round_index !== input.roundIndex ||
         existing.profile_digest !== input.profileDigest ||
-        existing.request_digest !== input.requestDigest
+        existing.request_digest !== (input.requestDigest ?? '')
       ) {
         throw new AgentModelGatewayError(
           'conflict',
@@ -247,7 +254,7 @@ export class AgentModelCallLedger {
       input.promptSequence,
       input.roundIndex,
       input.profileDigest,
-      input.requestDigest,
+      input.requestDigest ?? '',
       now,
       now
     )
@@ -314,8 +321,13 @@ export class AgentModelCallLedger {
         'Model call terminal state conflicts with prior evidence'
       )
     }
-    if (changed) {
+    if (
+      changed &&
+      ++this.#terminalCalls >
+        this.#maximumRetainedTerminalCalls + this.#pruneSlack
+    ) {
       this.#pruneTerminalCalls(callId)
+      this.#terminalCalls = this.#maximumRetainedTerminalCalls
     }
   }
 
@@ -369,21 +381,19 @@ export class AgentModelGateway {
 
   async dispatch(
     context: AgentModelGatewayContext,
-    requestInput: RemoteModelGatewayRequest,
+    request: RemoteModelGatewayRequest,
     signal: AbortSignal
   ): Promise<{
-    response: RemoteModelGatewayResponse
+    response: ModelBridgeStreamResponse
     acknowledgeDelivery(): Promise<void>
     failDelivery(): void
   }> {
     signal.throwIfAborted()
-    const request = remoteModelGatewayRequestSchema.parse(requestInput)
     const prepared = prepareProviderRequest(
       context.profile,
       request,
       context.profile.limits.maximumOutputTokens
     )
-    const requestDigest = sha256(prepared.canonicalRequest)
     const callId = createAgentModelCallId(context)
     await this.#ledger.claim({
       callId,
@@ -391,19 +401,23 @@ export class AgentModelGateway {
       operationId: context.operationId,
       promptSequence: context.promptSequence,
       roundIndex: context.roundIndex,
-      profileDigest: context.profileDigest,
-      requestDigest
+      profileDigest: context.profileDigest
     })
     const timeout = new AbortController()
+    const abandoned = new AbortController()
     const timeoutMilliseconds = context.profile.limits.requestTimeoutMilliseconds
     const timer = timeoutMilliseconds === undefined ? undefined : setTimeout(
       () => timeout.abort(new Error('provider timeout')),
       timeoutMilliseconds
     )
     timer?.unref?.()
+    const requestSignal = AbortSignal.any([
+      signal,
+      timeout.signal,
+      abandoned.signal
+    ])
     let response: Response
     try {
-      const requestSignal = AbortSignal.any([signal, timeout.signal])
       for (let attempt = 0; ; attempt += 1) {
         requestSignal.throwIfAborted()
         try {
@@ -450,43 +464,44 @@ export class AgentModelGateway {
         { phase: 'dispatch', cause: error }
       )
     }
-    let bytes: Uint8Array
-    try {
-      bytes = await readBoundedResponseBytes(response, {
-        maxBytes: REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes,
-        tooLargeMessage:
-          'Provider response exceeds the configured byte limit',
-        truncatedMessage: 'Provider response body was truncated'
-      })
-    } catch (error) {
-      clearTimeout(timer)
-      const code = signal.aborted
-        ? 'cancelled'
-        : timeout.signal.aborted
-          ? 'timeout'
-          : error instanceof BoundedResponseTooLargeError
-            ? 'response-too-large'
-            : 'outcome-unknown'
-      await this.#ledger.outcomeUnknown(callId, code)
-      throw error instanceof AgentModelGatewayError
-        ? error
-        : new AgentModelGatewayError(
-            code,
-            error instanceof BoundedResponseTruncatedError
-              ? error.message
-              : code === 'response-too-large'
-                ? (error as Error).message
-                : 'Provider response could not be read completely',
-            { phase: 'response-body', cause: error }
-          )
+
+    const ledger = this.#ledger
+    let terminal: Promise<void> | undefined
+    let completed = false
+    let finalized = false
+    const recordUnknown = (code: string): Promise<void> => {
+      terminal ??= Promise.resolve(ledger.outcomeUnknown(callId, code))
+      return terminal
     }
-    clearTimeout(timer)
-    if (signal.aborted || timeout.signal.aborted) {
-      const code = timeout.signal.aborted ? 'timeout' : 'cancelled'
-      await this.#ledger.outcomeUnknown(callId, code)
+    const abandon = (): void => {
+      clearTimeout(timer)
+      abandoned.abort(new Error('provider response abandoned'))
+      void response.body?.cancel().catch(() => undefined)
+      void recordUnknown(signal.aborted ? 'cancelled' : 'outcome-unknown')
+        .catch(() => undefined)
+    }
+
+    const declaredLength = parseContentLength(
+      response.headers.get('content-length')
+    )
+    if (
+      declaredLength === null ||
+      (declaredLength ?? 0) >
+        REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes
+    ) {
+      clearTimeout(timer)
+      abandoned.abort(new Error('provider response too large'))
+      await response.body?.cancel().catch(() => undefined)
+      await recordUnknown('response-too-large')
       throw new AgentModelGatewayError(
-        code,
-        'Provider response arrived after cancellation'
+        'response-too-large',
+        'Provider response exceeds the configured byte limit',
+        {
+          phase: 'response-body',
+          cause: new BoundedResponseTooLargeError(
+            'Provider response exceeds the configured byte limit'
+          )
+        }
       )
     }
     const headers: Record<string, string> = {}
@@ -501,29 +516,97 @@ export class AgentModelGateway {
         headers[name] = value
       }
     }
-    const bridgeResponse = remoteModelGatewayResponseSchema.parse({
-      status: response.status,
-      headers,
-      bodyBase64: Buffer.from(bytes).toString('base64')
-    })
-    await this.#ledger.complete(callId)
-    let finalized = false
+
+    async function* body(): AsyncGenerator<Uint8Array> {
+      const reader = response.body?.getReader()
+      let total = 0
+      try {
+        while (reader !== undefined) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes) {
+            throw new BoundedResponseTooLargeError(
+              'Provider response exceeds the configured byte limit'
+            )
+          }
+          if (value.byteLength > 0) yield value
+        }
+        if (
+          declaredLength !== undefined &&
+          response.headers.get('content-encoding') === null &&
+          total !== declaredLength
+        ) {
+          throw new BoundedResponseTruncatedError(
+            'Provider response body was truncated'
+          )
+        }
+        clearTimeout(timer)
+        if (signal.aborted || timeout.signal.aborted) {
+          throw new AgentModelGatewayError(
+            timeout.signal.aborted ? 'timeout' : 'cancelled',
+            'Provider response arrived after cancellation'
+          )
+        }
+        if (terminal !== undefined) {
+          throw new AgentModelGatewayError(
+            'outcome-unknown',
+            'Provider response delivery was abandoned'
+          )
+        }
+        terminal = Promise.resolve(ledger.complete(callId))
+        await terminal
+        completed = true
+      } catch (error) {
+        clearTimeout(timer)
+        const code = signal.aborted
+          ? 'cancelled'
+          : timeout.signal.aborted
+            ? 'timeout'
+            : error instanceof BoundedResponseTooLargeError
+              ? 'response-too-large'
+              : 'outcome-unknown'
+        await recordUnknown(code)
+        throw error instanceof AgentModelGatewayError
+          ? error
+          : new AgentModelGatewayError(
+              code,
+              error instanceof BoundedResponseTruncatedError
+                ? error.message
+                : code === 'response-too-large'
+                  ? (error as Error).message
+                  : 'Provider response could not be read completely',
+              { phase: 'response-body', cause: error }
+            )
+      } finally {
+        if (!completed) {
+          await reader?.cancel().catch(() => undefined)
+          abandon()
+          await terminal?.catch(() => undefined)
+        }
+        reader?.releaseLock()
+      }
+    }
+
     return {
-      response: bridgeResponse,
+      response: { status: response.status, headers, body: body() },
       acknowledgeDelivery: async () => {
-        if (finalized) {
+        if (finalized || !completed) {
           throw new AgentModelGatewayError(
             'conflict',
-            'Provider response delivery was already finalized'
+            finalized
+              ? 'Provider response delivery was already finalized'
+              : 'Provider response body was not completely delivered'
           )
         }
         finalized = true
-        await this.#ledger.delivered(callId)
+        await ledger.delivered(callId)
       },
       failDelivery: () => {
         finalized = true
         // The completed response cannot be reconstructed from the metadata-only
         // ledger, so an unacknowledged handoff is intentionally non-retryable.
+        if (!completed) abandon()
       }
     }
   }
@@ -555,7 +638,6 @@ function prepareProviderRequest(
   url: URL
   headers: Record<string, string>
   body: Uint8Array
-  canonicalRequest: string
 } {
   if (
     !modelBridgePathMatchesProtocol(
@@ -643,7 +725,6 @@ function prepareProviderRequest(
   if (profile.protocol === 'anthropic-messages') {
     headers.set('anthropic-version', '2023-06-01')
   }
-  const canonicalHeaders = Object.fromEntries(headers.entries())
   if (profile.protocol === 'anthropic-messages') {
     if (profile.authentication === 'api-key') {
       headers.set('x-api-key', profile.apiKey!)
@@ -654,20 +735,17 @@ function prepareProviderRequest(
   return {
     url,
     headers: Object.fromEntries(headers.entries()),
-    body,
-    canonicalRequest: canonicalJson({
-      profileId: profile.profileId,
-      provider: profile.provider,
-      protocol: profile.protocol,
-      model: profile.model,
-      url: url.toString(),
-      request: {
-        path: request.path,
-        headers: canonicalHeaders,
-        bodyBase64: body.toString('base64')
-      }
-    })
+    body
   }
+}
+
+/** Returns null for a malformed declared length. */
+function parseContentLength(value: string | null): number | null | undefined {
+  if (value === null) {
+    return undefined
+  }
+  const length = Number(value)
+  return Number.isSafeInteger(length) && length >= 0 ? length : null
 }
 
 function providerUrl(profile: AgentPromptModelProfile): URL {
@@ -682,8 +760,4 @@ function providerUrl(profile: AgentPromptModelProfile): URL {
   }
   url.hash = ''
   return url
-}
-
-function sha256(value: string | Uint8Array): string {
-  return `sha256:${createHash('sha256').update(value).digest('hex')}`
 }

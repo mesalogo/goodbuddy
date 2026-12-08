@@ -1,8 +1,8 @@
 import { mkdtemp, open, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ModelToolProvider } from '../main/agent/model-tool-provider'
-import type { PagedOutputBackingStore, PagedOutputStoreOptions } from '../main/agent/paged-output-store'
-import { remoteModelToolNames, remoteModelToolsRequestSchema, remoteModelToolsResultSchema } from '../shared/remote-model-tools-contracts'
+import type { PagedOutputBackingStore } from '../main/agent/paged-output-store'
+import { remoteModelToolNames, remoteModelToolsRequestSchema, remoteModelToolsResultSchema, type RemoteModelToolsResult } from '../shared/remote-model-tools-contracts'
 import type { ProtocolMethodHandler } from './protocol-server'
 import type { WorkspaceRegistry } from './workspace-registry'
 
@@ -39,26 +39,38 @@ function outputBacking(directory: () => Promise<string>): PagedOutputBackingStor
 export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot: string, ripgrepExecutablePath = 'rg'): {
   handler: ProtocolMethodHandler; drain(): boolean; dispose(): Promise<void>
 } {
-  type Call = { controller: AbortController; provider: Promise<ModelToolProvider>; settled?: Promise<unknown>; cleanup(): Promise<void> }
+  type Call = { controller: AbortController; provider: Promise<ModelToolProvider>; settled?: Promise<RemoteModelToolsResult>; cleanup(): Promise<void> }
   const calls = new Map<string, Call>()
+  // Building a provider dominated per-call latency, so each canonical root keeps
+  // one until shutdown. Calls stay isolated because each owns its outputs and
+  // processes under its callId.
+  const providers = new Map<string, Promise<ModelToolProvider>>()
+  let outputDirectory: Promise<string> | undefined
+  const outputStore = { backingStore: outputBacking(() => outputDirectory ??= mkdtemp(join(outputRoot, 'model-tools-'))) }
   let disposed = false
   let draining = false
-  const createProvider = async (root: string, outputStore?: PagedOutputStoreOptions) => {
-    const [{ ModelToolProvider }, { LocalDirectModelProcessService }] = await Promise.all([
-      import('../main/agent/model-tool-provider'), import('../main/agent/direct-model-process-service')
-    ])
-    return new ModelToolProvider(root, [], undefined, undefined, false, {
-      outputStore, processService: new LocalDirectModelProcessService({ outputStore, toolBinDirectory: dirname(process.execPath) }), ripgrepExecutablePath
-    })
+  const providerFor = (root: string): Promise<ModelToolProvider> => {
+    let provider = providers.get(root)
+    if (!provider) {
+      provider = (async () => {
+        const [{ ModelToolProvider }, { LocalDirectModelProcessService }] = await Promise.all([
+          import('../main/agent/model-tool-provider'), import('../main/agent/direct-model-process-service')
+        ])
+        return new ModelToolProvider(root, [], undefined, undefined, false, {
+          outputStore, processService: new LocalDirectModelProcessService({ outputStore, toolBinDirectory: dirname(process.execPath) }), ripgrepExecutablePath
+        })
+      })()
+      provider.catch(() => { if (providers.get(root) === provider) providers.delete(root) })
+      providers.set(root, provider)
+    }
+    return provider
   }
   const handler: ProtocolMethodHandler = async (params, context) => {
     if (disposed) throw new Error('Remote model tools are shutting down')
     const request = remoteModelToolsRequestSchema.parse(params)
-    const resolveWorkspace = async () => {
-      const workspace = await workspaces.get(request.workspaceId, request.generation, context.controller, { signal: context.signal })
-      await workspace.access.assertCurrent({ signal: context.signal })
-      return workspace
-    }
+    const resolveProvider = async () => providerFor(
+      (await workspaces.get(request.workspaceId, request.generation, context.controller, { signal: context.signal })).access.root.canonicalPath
+    )
     const { action } = request
     const key = `${context.controller.connectionId}:${request.workspaceId}:${'callId' in action ? action.callId : ''}`
     if (action.kind === 'cancel' || action.kind === 'release') {
@@ -77,40 +89,31 @@ export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot
       return remoteModelToolsResultSchema.parse({ kind: 'page', page: JSON.parse(part.text) })
     }
     if (action.kind === 'list') {
-      const workspace = await resolveWorkspace()
-      const provider = await createProvider(workspace.access.root.canonicalPath)
-      try {
-        const tools = await provider.listTools({ conversationId: 'catalog', runtimeTarget: 'model' }, context.signal ?? new AbortController().signal)
-        return remoteModelToolsResultSchema.parse({ kind: 'tools', tools: tools.filter(tool => (remoteModelToolNames as readonly string[]).includes(tool.name)) })
-      } finally { await provider.dispose() }
+      const tools = await (await resolveProvider()).listTools({ conversationId: 'catalog', runtimeTarget: 'model' }, context.signal ?? new AbortController().signal)
+      return remoteModelToolsResultSchema.parse({ kind: 'tools', tools: tools.filter(tool => (remoteModelToolNames as readonly string[]).includes(tool.name)) })
     }
     if (draining) throw new Error('Remote Agent is draining; new tool calls must use the current Agent')
     if (calls.has(key)) throw new Error('Remote tool call already exists')
     const controller = new AbortController()
-    let directory: Promise<string> | undefined
     let cleanup: Promise<void> | undefined
-    const provider = (async () => {
-      const workspace = await resolveWorkspace()
-      controller.signal.throwIfAborted()
-      const outputStore = { backingStore: outputBacking(() => directory ??= mkdtemp(join(outputRoot, 'model-tools-'))) }
-      return createProvider(workspace.access.root.canonicalPath, outputStore)
-    })()
+    const provider = resolveProvider()
     const disconnected = () => { controller.abort(new Error('Remote connection closed')); void call.cleanup().catch(() => undefined) }
     const call: Call = { controller, provider, cleanup: () => cleanup ??= (async () => {
       controller.abort(new Error('Remote tool released'))
       await call.settled?.catch(() => undefined)
-      await (await provider.catch(() => undefined))?.dispose()
-      if (directory) await rm(await directory, { recursive: true, force: true })
+      await (await provider.catch(() => undefined))?.releaseConversation(action.callId)
       calls.delete(key)
       context.signal?.removeEventListener('abort', disconnected)
     })() }
     calls.set(key, call)
     context.signal?.addEventListener('abort', disconnected, { once: true })
     const signal = context.signal ? AbortSignal.any([controller.signal, context.signal]) : controller.signal
-    call.settled = (async () => {
+    call.settled = (async (): Promise<RemoteModelToolsResult> => {
       try {
         signal.throwIfAborted()
-        const result = await (await provider).callTool(action.name, action.arguments, signal, { conversationId: action.callId, runtimeTarget: 'model' })
+        const resolved = await provider
+        signal.throwIfAborted()
+        const result = await resolved.callTool(action.name, action.arguments, signal, { conversationId: action.callId, runtimeTarget: 'model' })
         return remoteModelToolsResultSchema.parse({ kind: 'result', result })
       } catch (error) {
         return { kind: 'error', message: error instanceof Error ? error.message : String(error),
@@ -119,11 +122,22 @@ export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot
     })()
     // An already-aborted connection does not dispatch another abort event.
     if (context.signal?.aborted) disconnected()
-    return await call.settled
+    const response = await call.settled
+    // Desktop releases only calls whose output it still has to page in.
+    if (response.kind !== 'result' || !response.result.outputReferences?.length) await call.cleanup()
+    return response
   }
   return {
     handler,
     drain: () => { draining = true; return calls.size === 0 },
-    dispose: async () => { disposed = true; await Promise.all([...calls.values()].map(call => call.cleanup())) }
+    dispose: async () => {
+      disposed = true
+      await Promise.all([...calls.values()].map(call => call.cleanup()))
+      const cached = [...providers.values()]
+      providers.clear()
+      await Promise.allSettled(cached.map(async provider => (await provider).dispose()))
+      const directory = await outputDirectory?.catch(() => undefined)
+      if (directory) await rm(directory, { recursive: true, force: true })
+    }
   }
 }

@@ -187,18 +187,17 @@ records are listed separately and do not introduce another feature status.
   resource information, not task history; TTS remains unavailable.
   See the [UI rules](./docs/features/application-tool-navigation/ui-design.md)
   and [development evidence](./docs/features/application-tool-navigation/progress.md).
-- [x] **Local device-sharing metadata** (implemented in source): Enable Device Sharing
+- [x] **Device registration and knowledge sharing** (implemented in source): Enable Device Sharing
   in Application Center first; it is off by default during testing. Saved explicit
-  enablement is preserved. Disabling leaves the page without clearing catalog records
-  or revoking publications. Open it from Apps or Application Center, save a service URL and device name, register the
-  device, browse returned records, publish capability or knowledge metadata, and
-  revoke this device ID's entries. The default service is `http://127.0.0.1:8787`.
-  A compatible ShareServer now uses dedicated device credentials retained across
-  restarts and reports pending, rejected, disabled, and approved registration states.
-  Existing device IDs are preserved; older servers must be upgraded. Server source
-  mode does not upload or sync content, and independent knowledge search/read/download
-  flags are declarations, not content access or remote execution. See
-  [scope and validation](./docs/features/device-sharing/README.md).
+  enablement is preserved. Disabling leaves the page without deleting shared files.
+  Open it from Apps or Application Center, save a service URL and device name, register the
+  device anonymously or with a member account, and browse registered devices. The default service is
+  `http://127.0.0.1:8787`. A compatible ShareServer uses dedicated device credentials retained across
+  restarts and reports pending, rejected, disabled, and approved registration states. Devices registered
+  with a member account can share file-backed documents from a local knowledge base (up to 10 MiB each)
+  as that member's ShareServer files, update them when the local file changed, and stop sharing (the
+  server file moves to the trash). URL-imported documents are not shareable. The former metadata
+  publication catalog was removed. See [scope and validation](./docs/features/device-sharing/README.md).
 - [x] **Import published ShareServer model configurations**: Registered devices
   fetch a compatible server's catalog and explicitly import gateway/custom
   endpoint configurations. Credentials are supplied in model settings afterward.

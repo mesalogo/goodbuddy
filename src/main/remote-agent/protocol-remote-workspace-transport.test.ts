@@ -525,8 +525,6 @@ function createHarness(options: HarnessOptions = {}) {
       state: 'ready' as const,
       reconnect: async () => undefined,
       refreshCapabilities: async () => currentCapabilities(),
-      updateAcpBinding: async () => undefined,
-      flushAcpBindings: async () => undefined,
       release: () => {
         if (!released) {
           released = true

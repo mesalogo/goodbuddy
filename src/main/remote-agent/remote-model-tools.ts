@@ -21,19 +21,9 @@ export class RemoteModelTools {
       if (raw.byteLength !== file.size) throw new Error(`附件 ${file.name} 的大小校验失败`)
       const extension = file.name.match(/\.[a-z0-9]{1,16}$/iu)?.[0]?.toLowerCase() ?? '.bin'
       const remotePath = `.goodbuddy/sessions/${context.conversationId}/attachments/${file.attachmentId}/original${extension}`
-      const encoded = raw.toString('base64')
-      // process_execute limits the command argument to 100,000 characters;
-      // Base64 expands the raw bytes, so keep each raw chunk at 64 KiB.
-      const chunkSize = 64 * 1024
-      let firstChunk = true
-      for (let offset = 0; offset < encoded.length; offset += chunkSize) {
-        signal.throwIfAborted()
-        const chunk = encoded.slice(offset, offset + chunkSize)
-        const redirect = firstChunk ? '>' : '>>'
-        const command = `mkdir -p .goodbuddy/sessions/${shellPath(context.conversationId)}/attachments/${shellPath(file.attachmentId)} && printf '%s' '${chunk}' | base64 -d ${redirect} ${shellPath(remotePath)}`
-        await this.callTool('process_execute', { command }, signal, context)
-        firstChunk = false
-      }
+      // importFile only appends to an existing regular file inside the workspace.
+      await this.callTool('process_execute', { command: `mkdir -p .goodbuddy/sessions/${shellPath(context.conversationId)}/attachments/${shellPath(file.attachmentId)} && : > ${shellPath(remotePath)}` }, signal, context)
+      await this.workspace.importFile(remotePath, raw, signal)
       paths[file.path] = remotePath
     }
     return paths
@@ -67,8 +57,11 @@ export class RemoteModelTools {
     signal.addEventListener('abort', cancel, { once: true })
     if (signal.aborted) cancel()
     let failed = false
+    let released = false
     try {
       const response = await operation
+      // The Host frees a call without output references when it completes.
+      released = response.kind !== 'result' || !response.result.outputReferences?.length
       if (response.kind === 'error') {
         signal.throwIfAborted()
         if (response.nextAction) throw new RecoverableModelToolError(response.message, response.nextAction)
@@ -109,7 +102,7 @@ export class RemoteModelTools {
     } finally {
       signal.removeEventListener('abort', cancel)
       await cancellation
-      await this.workspace.modelTools({ kind: 'release', callId }).catch((error: unknown) => {
+      if (!released) await this.workspace.modelTools({ kind: 'release', callId }).catch((error: unknown) => {
         // A disconnected transport often rejects both requests. Preserve the
         // actual execution/transfer failure rather than replacing it with cleanup.
         const disconnected = (error instanceof AgentProtocolClientError && error.code === 'closed') ||

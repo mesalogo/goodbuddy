@@ -14,9 +14,10 @@ import {
 } from '@agentclientprotocol/sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { canonicalJson } from '../../shared/agent-protocol/canonical'
-import type {
-  RemotePromptOperationAcceptance,
-  RemotePromptOperationPreparation
+import {
+  REMOTE_SEMANTIC_TRANSCRIPT_LIMITS,
+  type RemotePromptOperationAcceptance,
+  type RemotePromptOperationPreparation
 } from '../../shared/remote-agent-contracts'
 import {
   REMOTE_RUNTIME_LAUNCH_LIMITS
@@ -3206,6 +3207,23 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
     await fixture.instance.dispose()
   })
 
+  it('runs a warm prompt with prepare, start and long-poll reads but no cursor RPC', async () => {
+    const fixture = ownedChannel()
+    const getBindingCursors = vi.spyOn(fixture.channel, 'getBindingCursors')
+    try {
+      await collect(fixture.instance.run(request, new AbortController().signal))
+      const pagesBefore = fixture.pageOwnedPromptTranscript.mock.calls.length
+      await collect(fixture.instance.run({ ...request, requestId: 'warm-request' }, new AbortController().signal))
+      expect(getBindingCursors).not.toHaveBeenCalled()
+      expect(fixture.preparePrompt).toHaveBeenCalledTimes(2)
+      expect(fixture.startOwnedPrompt).toHaveBeenCalledTimes(2)
+      expect(fixture.pageOwnedPromptTranscript.mock.calls.slice(pagesBefore).map(([input]) => input)).toEqual([
+        expect.objectContaining({ operationId: 'warm-request', afterSequence: '0',
+          waitMs: REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumPageWaitMs })
+      ])
+    } finally { await fixture.instance.dispose() }
+  })
+
   it('marks the final consumed entry as the ACK barrier even with a replayed page tail', async () => {
     const fixture = ownedChannel()
     fixture.channel.pageOwnedPromptTranscript = vi.fn<NonNullable<RemoteRuntimeChannel['pageOwnedPromptTranscript']>>()
@@ -3225,7 +3243,10 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
       expect(events.filter(event => event.type === 'remote-semantic-checkpoint').map(event => [
         event.remoteProvenance.semanticSequence, event.deferCommit === true
       ])).toEqual([['1', true], ['2', false], ['3', true], ['4', false]])
-      expect(fixture.ackOwnedPromptTranscript.mock.calls.map(([input]) => input.acknowledgedSequence)).toEqual(['2', '4'])
+      // Page progress rides on the next read; only the terminal needs its own ACK.
+      expect(vi.mocked(fixture.channel.pageOwnedPromptTranscript!).mock.calls.map(([input]) =>
+        input.acknowledgedSequence)).toEqual([undefined, '2'])
+      expect(fixture.ackOwnedPromptTranscript.mock.calls.map(([input]) => input.acknowledgedSequence)).toEqual(['4'])
     } finally { await fixture.instance.dispose() }
   })
 

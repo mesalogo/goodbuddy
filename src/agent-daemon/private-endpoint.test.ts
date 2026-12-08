@@ -25,7 +25,6 @@ import {
 } from '../shared/agent-protocol/frame'
 import { ControllerRegistry } from './controller-registry'
 import { EventJournal } from './event-journal'
-import { InstallationChallengeVerifier } from './installation-challenge'
 import {
   attachRelay,
   PrivateEndpoint,
@@ -52,35 +51,47 @@ afterEach(() => {
 })
 
 describe('private endpoint lifecycle', () => {
-  runOnUnix.each(['-', '_'])('accepts a valid HMAC beginning with %s', async (prefix) => {
+  runOnUnix('attaches a same-user peer without a shared secret', async () => {
     const root = privateTemporaryDirectory()
-    const verifier = new InstallationChallengeVerifier(Buffer.alloc(32, 7))
     const attached = vi.fn()
     const endpoint = new PrivateEndpoint({
       socketPath: join(root, 'agent.sock'),
-      peerIdentity: currentPeerIdentity(), challenge: verifier,
+      peerIdentity: currentPeerIdentity(),
       controllers: new ControllerRegistry(), ...endpointIdentity, onAttach: attached
     })
     await endpoint.listen()
     const client = createConnection(join(root, 'agent.sock'))
     try {
       await onceConnected(client)
-      const challenge = await readPacket(client)
-      let clientNonce = ''
-      let response = ''
-      for (let index = 0; index < 4096 && !response.startsWith(prefix); index++) {
-        clientNonce = `client-${index}`
-        response = verifier.createResponse({
-          serverNonce: String(challenge.serverNonce), clientNonce, controllerId: 'controller-a'
-        })
-      }
-      expect(response.startsWith(prefix)).toBe(true)
-      await writePacket(client, {
-        type: 'response', version: 1, controllerId: 'controller-a', clientNonce,
-        protocol: AGENT_PROTOCOL_VERSION, response
-      })
+      await writePacket(client, attachRequest('controller-a'))
       expect(attachWelcomeSchema.parse(await readPacket(client)).installationId).toBe('installation-a')
       await vi.waitFor(() => expect(attached).toHaveBeenCalledOnce())
+    } finally {
+      client.destroy()
+      await endpoint.close()
+    }
+  })
+
+  runOnUnix('rejects a peer owned by another user before reading its request', async () => {
+    const root = privateTemporaryDirectory()
+    const attached = vi.fn()
+    const failed = vi.fn()
+    const endpoint = new PrivateEndpoint({
+      socketPath: join(root, 'agent.sock'),
+      peerIdentity: { getPeerIdentity: async () => ({ uid: process.getuid!() + 1 }) },
+      controllers: new ControllerRegistry(), ...endpointIdentity,
+      onAttach: attached, onConnectionFailure: failed
+    })
+    await endpoint.listen()
+    const client = createConnection(join(root, 'agent.sock'))
+    try {
+      const closed = onceClosed(client)
+      await onceConnected(client)
+      await closed
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({
+        message: 'Attach peer is not the current user'
+      }))
+      expect(attached).not.toHaveBeenCalled()
     } finally {
       client.destroy()
       await endpoint.close()
@@ -92,13 +103,13 @@ describe('private endpoint lifecycle', () => {
     const socketPath = join(root, 'agent.sock')
     const endpoint = new PrivateEndpoint({
       socketPath, peerIdentity: currentPeerIdentity(),
-      challenge: new InstallationChallengeVerifier(Buffer.alloc(32, 7)),
       controllers: new ControllerRegistry(), ...endpointIdentity, onAttach: vi.fn()
     })
     await endpoint.listen()
     try {
       await expect(probeAuthenticatedEndpoint({
-        socketPath, secret: Buffer.alloc(32, 8), ...endpointIdentity
+        socketPath, ...endpointIdentity,
+        protocol: { ...AGENT_PROTOCOL_VERSION, major: AGENT_PROTOCOL_VERSION.major + 1 }
       })).rejects.toThrow('closed during handshake')
     } finally { await endpoint.close() }
   })
@@ -116,7 +127,6 @@ describe('private endpoint lifecycle', () => {
       const endpoint = new PrivateEndpoint({
         socketPath,
         peerIdentity: currentPeerIdentity(),
-        challenge: new InstallationChallengeVerifier(Buffer.alloc(32, 7)),
         controllers: new ControllerRegistry(),
         ...endpointIdentity,
         onAttach: vi.fn()
@@ -138,13 +148,10 @@ describe('private endpoint lifecycle', () => {
     'destroys an authenticated persistent socket during shutdown',
     async () => {
       const root = privateTemporaryDirectory()
-      const secret = Buffer.alloc(32, 7)
-      const verifier = new InstallationChallengeVerifier(secret)
       const attached = vi.fn()
       const endpoint = new PrivateEndpoint({
         socketPath: resolve(root, 'agent.sock'),
         peerIdentity: currentPeerIdentity(),
-        challenge: verifier,
         controllers: new ControllerRegistry(),
         ...endpointIdentity,
         onAttach: attached
@@ -152,29 +159,22 @@ describe('private endpoint lifecycle', () => {
       await endpoint.listen()
       const client = createConnection(resolve(root, 'agent.sock'))
       await onceConnected(client)
-      const challenge = await readPacket(client)
-      const clientNonce = 'client-nonce'
-      await writePacket(client, {
-        type: 'response',
-        version: 1,
-        controllerId: 'controller-a',
-        clientNonce,
-        response: verifier.createResponse({
-          serverNonce: String(challenge.serverNonce),
-          clientNonce,
-          controllerId: 'controller-a'
-        }),
-        protocol: AGENT_PROTOCOL_VERSION
-      })
+      await writePacket(client, attachRequest('controller-a'))
       const welcome = await readPacket(client)
       expect(attachWelcomeSchema.parse(welcome)).toEqual({
         type: 'goodbuddy-agent-welcome',
         protocol: AGENT_PROTOCOL_VERSION,
         connectionId: expect.any(String),
         generation: 1,
-        ...endpointIdentity,
-        serverNonce: challenge.serverNonce
+        ...endpointIdentity
       })
+      // Released Agents still send serverNonce; Desktop and relay accept both.
+      expect(
+        attachWelcomeSchema.parse({
+          ...attachWelcomeSchema.parse(welcome),
+          serverNonce: 'released-agent'
+        }).serverNonce
+      ).toBe('released-agent')
       await vi.waitFor(() => expect(attached).toHaveBeenCalledOnce())
 
       const closed = onceClosed(client)
@@ -198,7 +198,6 @@ describe('private endpoint lifecycle', () => {
       const endpoint = new PrivateEndpoint({
         socketPath: resolve(root, 'agent.sock'),
         peerIdentity: { getPeerIdentity: peerIdentity },
-        challenge: new InstallationChallengeVerifier(Buffer.alloc(32, 7)),
         controllers: new ControllerRegistry(),
         ...endpointIdentity,
         onAttach: attached
@@ -225,7 +224,6 @@ describe('private endpoint lifecycle', () => {
     const endpoint = new PrivateEndpoint({
       socketPath: resolve(root, 'agent.sock'),
       peerIdentity: { getPeerIdentity: peerIdentity },
-      challenge: new InstallationChallengeVerifier(Buffer.alloc(32, 7)),
       controllers: new ControllerRegistry(),
       ...endpointIdentity,
       onAttach: vi.fn(),
@@ -253,7 +251,6 @@ describe('private endpoint lifecycle', () => {
       const endpoint = new PrivateEndpoint({
         socketPath: resolve(root, 'agent.sock'),
         peerIdentity: currentPeerIdentity(),
-        challenge: new InstallationChallengeVerifier(Buffer.alloc(32, 7)),
         controllers: new ControllerRegistry(),
         ...endpointIdentity,
         onAttach: vi.fn()
@@ -261,14 +258,8 @@ describe('private endpoint lifecycle', () => {
       await endpoint.listen()
       const client = createConnection(resolve(root, 'agent.sock'))
       await onceConnected(client)
-      await readPacket(client)
       await writePacket(client, {
-        type: 'response',
-        version: 1,
-        controllerId: 'controller-a',
-        clientNonce: 'client-nonce',
-        protocol: AGENT_PROTOCOL_VERSION,
-        response: 'not-authenticated',
+        ...attachRequest('controller-a'),
         installationId: 'client-claimed'
       })
       await onceClosed(client)
@@ -315,11 +306,9 @@ describe('private endpoint lifecycle', () => {
         status: () => status,
         methods: readMethods
       })
-      const secret = Buffer.alloc(32, 7)
       const endpoint = new PrivateEndpoint({
         socketPath: resolve(root, 'agent.sock'),
         peerIdentity: currentPeerIdentity(),
-        challenge: new InstallationChallengeVerifier(secret),
         controllers,
         ...endpointIdentity,
         onAttach: ({ socket, controller }) => {
@@ -331,7 +320,6 @@ describe('private endpoint lifecycle', () => {
       const output = new PassThrough()
       const relay = attachRelay({
         socketPath: resolve(root, 'agent.sock'),
-        secret,
         input,
         output
       })
@@ -402,7 +390,7 @@ describe('attach relay preface validation', () => {
     const input = new PassThrough()
     if (when === 'before') input.destroy()
     const relay = attachRelay({
-      socketPath: resolve('missing-agent.sock'), secret: Buffer.alloc(32, 7),
+      socketPath: resolve('missing-agent.sock'),
       input, output: new PassThrough()
     })
     const rejection = expect(relay).rejects.toThrow('closed during preface')
@@ -428,7 +416,6 @@ describe('attach relay preface validation', () => {
     await expect(
       attachRelay({
         socketPath: resolve('missing-agent.sock'),
-        secret: Buffer.alloc(32, 7),
         input,
         output
       })
@@ -444,7 +431,6 @@ describe('attach relay preface validation', () => {
     await expect(
       attachRelay({
         socketPath: resolve('missing-agent.sock'),
-        secret: Buffer.alloc(32, 7),
         input: malformed,
         output: new PassThrough()
       })
@@ -457,13 +443,21 @@ describe('attach relay preface validation', () => {
     await expect(
       attachRelay({
         socketPath: resolve('missing-agent.sock'),
-        secret: Buffer.alloc(32, 7),
         input: oversized,
         output: new PassThrough()
       })
     ).rejects.toThrow('oversized')
   })
 })
+
+function attachRequest(controllerId: string): Record<string, unknown> {
+  return {
+    type: 'attach',
+    version: 1,
+    controllerId,
+    protocol: AGENT_PROTOCOL_VERSION
+  }
+}
 
 function currentPeerIdentity(): {
   getPeerIdentity(): Promise<PeerIdentity>

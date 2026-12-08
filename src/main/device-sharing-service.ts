@@ -1,16 +1,19 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { hostname } from 'node:os'
 import { z } from 'zod'
 import {
-  sharingDeviceSchema, sharingIdSchema, sharingPublicationDraftSchema, sharingPublicationSchema,
-  sharingSettingsInputSchema, sharingSettingsSchema, sharingRegistrationInputSchema,
-  sharingGatewayKeySchema, sharingHeartbeatSchema, sharingModelDistributionSchema,
-  type SharingCatalog, type SharingDistributionItem, type SharingDistributionStatus, type SharingSettings
+  sharingDeviceSchema, sharingIdSchema, sharingSettingsInputSchema, sharingSettingsSchema, sharingRegistrationInputSchema,
+  sharingGatewayKeySchema, sharingHeartbeatSchema, sharingModelDistributionSchema, sharingKnowledgeShareInputSchema,
+  sharedKnowledgeMaxBytes, sharedKnowledgeResourceSchema,
+  type SharedKnowledgeItem, type SharingCatalog, type SharingDistributionItem, type SharingDistributionStatus,
+  type SharingKnowledgeShareResult, type SharingLocalKnowledge, type SharingSettings
 } from '../shared/device-sharing-contracts'
 import { assertSupportedSettingsVersion, isMissingFileError, writeJsonFileAtomically } from './settings-file-utils'
 import type { RuntimeSettingsStore } from './runtime-settings-store'
+import type { KnowledgeService } from './knowledge/knowledge-service'
+import type { KnowledgeStoragePort } from './knowledge/knowledge-storage-port'
 import { readOfficeCapabilities } from './office-capabilities'
 import { personaAnswerSchema, personaCatalogSchema, personaChatSchema, personaDraftSchema, personaKnowledgeMaxBytes, personaKnowledgeSourceSchema, personaTransitionSchema, sharedPersonaSchema } from '../shared/sharing-personas'
 
@@ -35,6 +38,24 @@ export function managedModelProfileId(serverUrl: string, itemId: string): string
 
 type DistributionRun = { status: SharingDistributionStatus; revision?: string; settled: boolean }
 
+/** The local knowledge reads used to share documents as ShareServer files. */
+export type SharingKnowledgeAccess = Pick<KnowledgeService, 'getDocumentSource'> & {
+  database: Pick<KnowledgeStoragePort, 'listKnowledgeBases' | 'listDocumentsForSnapshot'> & { externalStore: Pick<KnowledgeStoragePort['externalStore'], 'listBindings'> }
+}
+type LocalDocument = { sourceLocation?: string; title: string; checksum?: string; metadata: Record<string, unknown> }
+
+/** A document backed by a local file (imported file or directory); URL documents have no shareable file. */
+function localFile(document: LocalDocument): string | undefined {
+  return document.sourceLocation && !/^[a-z][a-z0-9+.-]*:\/\//iu.test(document.sourceLocation) ? document.sourceLocation : undefined
+}
+
+/** HTTP failure from ShareServer, keeping status and error code. */
+export class SharingHttpError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined, message: string) { super(message) }
+}
+const knowledgeResourceList = z.object({ resources: z.array(sharedKnowledgeResourceSchema) })
+const knowledgeUpsertResult = z.object({ resource: sharedKnowledgeResourceSchema, changed: z.boolean() })
+
 export class DeviceSharingService {
   private settings?: Promise<SharingSettings>
   private distribution?: ModelDistribution
@@ -52,7 +73,8 @@ export class DeviceSharingService {
 
   constructor(private readonly filePath: string, private readonly appVersion: string, private readonly timeoutMs = 10_000,
     private readonly modelSettings?: Pick<RuntimeSettingsStore, 'applyManagedModelProfiles'>,
-    private readonly onModelProfilesChanged?: () => Promise<void> | void) {}
+    private readonly onModelProfilesChanged?: () => Promise<void> | void,
+    private readonly knowledge?: SharingKnowledgeAccess) {}
 
   getSettings(): Promise<SharingSettings> {
     if (!this.settings) {
@@ -143,8 +165,8 @@ export class DeviceSharingService {
       signal: options?.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeout ?? this.timeoutMs)]) : AbortSignal.timeout(options?.timeout ?? this.timeoutMs)
     })
     if (!response.ok) {
-      const error = await response.json().catch(() => null) as { message?: string } | null
-      throw new Error(`Sharing HTTP ${response.status}: ${error?.message ?? (response.status === 404 ? '请升级 ShareServer，以支持设备注册策略。' : response.statusText)}`)
+      const error = await response.json().catch(() => null) as { code?: string; message?: string } | null
+      throw new SharingHttpError(response.status, error?.code, `Sharing HTTP ${response.status}: ${error?.message ?? (response.status === 404 ? '请升级 ShareServer，以支持设备注册策略。' : response.statusText)}`)
     }
     return schema.parse(response.status === 204 ? undefined : await response.json())
   }
@@ -189,36 +211,88 @@ export class DeviceSharingService {
 
   async getCatalog(): Promise<SharingCatalog> {
     const settings = await this.getSettings()
-    if (!await this.credential(settings)) return { devices: [], publications: [], registrationStatus: 'unregistered' }
-    const identity = await this.request(settings, 'status', sharingDeviceSchema)
-    const account = { ...(identity.authenticationMode ? { authenticationMode: identity.authenticationMode } : {}), ...(identity.member ? { member: identity.member } : {}) }
-    if (identity.registrationStatus !== 'approved') return { devices: [], publications: [], registrationStatus: identity.registrationStatus ?? 'unregistered', ...account }
-    const [devices, publications] = await Promise.all([
-      this.request(settings, 'devices', z.object({ devices: z.array(sharingDeviceSchema) })),
-      this.request(settings, 'publications', z.object({ publications: z.array(sharingPublicationSchema) }))
-    ])
-    return { ...devices, ...publications, registrationStatus: identity.registrationStatus, ...account }
-  }
-
-  async publish(input: unknown) {
-    const draft = sharingPublicationDraftSchema.parse(input)
-    const settings = await this.getSettings()
-    return this.request(settings, 'publications', sharingPublicationSchema, {
-      ...draft, id: randomUUID(), deviceId: settings.deviceId,
-      permissions: draft.kind === 'knowledge' ? draft.permissions : { search: false, read: false, download: false }
-    })
-  }
-
-  async revoke(input: unknown) {
-    const id = sharingIdSchema.parse(input)
-    const settings = await this.getSettings()
-    const { publications } = await this.request(settings,
-      `publications?deviceId=${encodeURIComponent(settings.deviceId)}`,
-      z.object({ publications: z.array(sharingPublicationSchema) }))
-    if (!publications.some(item => item.id === id && item.deviceId === settings.deviceId)) {
-      throw new Error('Publication does not belong to this device ID')
+    if (!await this.credential(settings)) return { devices: [], registrationStatus: 'unregistered' }
+    let identity: z.infer<typeof sharingDeviceSchema>
+    try { identity = await this.request(settings, 'status', sharingDeviceSchema) }
+    catch (error) {
+      // The server no longer knows this device credential (e.g. the device was deleted): register again.
+      if (error instanceof SharingHttpError && error.status === 401 && error.code === 'DEVICE_CREDENTIAL_INVALID') return { devices: [], registrationStatus: 'unregistered' }
+      throw error
     }
-    return this.request(settings, `publications/${encodeURIComponent(id)}/revoke`, sharingPublicationSchema, {})
+    const account = { ...(identity.authenticationMode ? { authenticationMode: identity.authenticationMode } : {}), ...(identity.member ? { member: identity.member } : {}) }
+    if (identity.registrationStatus !== 'approved') return { devices: [], registrationStatus: identity.registrationStatus ?? 'unregistered', ...account }
+    const { devices } = await this.request(settings, 'devices', z.object({ devices: z.array(sharingDeviceSchema) }))
+    return { devices, registrationStatus: identity.registrationStatus, ...account }
+  }
+
+  private requireKnowledge(): SharingKnowledgeAccess {
+    if (!this.knowledge) throw new Error('本地知识库不可用。')
+    return this.knowledge
+  }
+
+  /** Local (non-external) knowledge bases and the file-backed documents of the selected one. */
+  async listLocalKnowledge(knowledgeBaseId?: string): Promise<SharingLocalKnowledge> {
+    const { database } = this.requireKnowledge()
+    const external = new Set((await database.externalStore.listBindings()).map(binding => binding.knowledgeBaseId))
+    const libraries = (await database.listKnowledgeBases()).filter(library => !external.has(library.id)).map(library => ({ id: library.id, name: library.name }))
+    const selectedLibraryId = libraries.find(library => library.id === knowledgeBaseId)?.id ?? libraries[0]?.id
+    if (!selectedLibraryId) return { libraries, documents: [] }
+    const documents = (await database.listDocumentsForSnapshot(selectedLibraryId)).flatMap(document => {
+      const file = localFile(document)
+      return file ? [{ id: document.id, name: document.title, filename: basename(file), ...(typeof document.metadata.size === 'number' ? { size: document.metadata.size } : {}) }] : []
+    })
+    return { libraries, selectedLibraryId, documents }
+  }
+
+  /** This device's shared knowledge files, with the local document status when it is still known. */
+  async listSharedKnowledge(): Promise<SharedKnowledgeItem[]> {
+    const { resources } = await this.request(await this.getSettings(), 'knowledge', knowledgeResourceList)
+    if (!this.knowledge) return resources
+    return Promise.all(resources.map(async resource => {
+      const [, knowledgeBaseId, documentId] = /^([^:]+):(.+)$/u.exec(resource.key) ?? []
+      if (!knowledgeBaseId || !documentId) return resource
+      const document = (await this.knowledge!.getDocumentSource({ knowledgeBaseId, documentId }))?.document
+      // The local checksum is the SHA-256 of the file bytes read at the last indexing.
+      const localStatus = !document || !localFile(document) ? 'missing' as const : document.checksum && document.checksum !== resource.sha256 ? 'changed' as const : 'current' as const
+      return { ...resource, localStatus }
+    }))
+  }
+
+  /** Uploads each file-backed document in order; one failure does not stop the others. */
+  async shareKnowledgeDocuments(input: unknown): Promise<SharingKnowledgeShareResult[]> {
+    const { knowledgeBaseId, documentIds } = sharingKnowledgeShareInputSchema.parse(input)
+    const knowledge = this.requireKnowledge()
+    const library = (await knowledge.database.listKnowledgeBases()).find(item => item.id === knowledgeBaseId)
+    if (!library) throw new Error('知识库不存在。')
+    const settings = await this.getSettings()
+    const results: SharingKnowledgeShareResult[] = []
+    for (const documentId of documentIds) {
+      try {
+        const document = (await knowledge.getDocumentSource({ knowledgeBaseId, documentId }))?.document
+        const file = document && localFile(document)
+        if (!file) throw new Error('文档没有本地文件，无法分享。')
+        const info = await lstat(file).catch(() => undefined)
+        if (!info?.isFile()) throw new Error('本地文件不存在。')
+        if (info.size > sharedKnowledgeMaxBytes) throw new Error('文件超过 10 MiB。')
+        const form = new FormData()
+        form.set('key', `${knowledgeBaseId}:${documentId}`)
+        form.set('collection', library.name.slice(0, 200))
+        form.set('name', document.title.slice(0, 200))
+        form.set('file', new Blob([await readFile(file)]), basename(file))
+        const { changed } = await this.request(settings, 'knowledge', knowledgeUpsertResult, form, { method: 'PUT', timeout: 120_000 })
+        results.push({ documentId, ok: true, changed })
+      } catch (error) {
+        // A device without a member account fails the same way for every document.
+        if (error instanceof SharingHttpError && error.code === 'DEVICE_ACCOUNT_REQUIRED') throw error
+        results.push({ documentId, ok: false, error: (error instanceof Error ? error.message : String(error)).slice(0, 500) })
+      }
+    }
+    return results
+  }
+
+  async unshareKnowledge(input: unknown): Promise<void> {
+    const id = sharingIdSchema.parse(input)
+    await this.request(await this.getSettings(), `knowledge/${encodeURIComponent(id)}`, z.object({ deleted: z.literal(true) }), undefined, { method: 'DELETE' })
   }
 
   /**

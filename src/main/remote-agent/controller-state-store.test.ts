@@ -40,25 +40,10 @@ class IsolatingMemoryStateFile extends MemoryStateFile {
 const connection: ControllerConnectionState = {
   cacheKey: 'a'.repeat(64),
   hostId: 'host-1',
-  installationId: 'agent-v1',
-  protocolMajor: 1,
   previousConnectionId: 'connection-1',
   previousGeneration: 2,
   daemonBootId: 'boot-1',
-  capabilityGeneration: 3,
-  acpBindings: [
-    {
-      bindingId: 'binding-1',
-      channelId: 'binding-1',
-      channelEpoch: '7',
-      cursors: {
-        lastOutboundJournaledSequence: '4',
-        lastOutboundDeliveredSequence: '4',
-        lastInboundJournaledSequence: '6',
-        lastMainAckSequence: '5'
-      }
-    }
-  ]
+  capabilityGeneration: 3
 }
 
 describe('ControllerStateStore', () => {
@@ -105,6 +90,21 @@ describe('ControllerStateStore', () => {
       connections: [
         {
           ...connection,
+          installationId: 'agent-v1',
+          protocolMajor: 1,
+          acpBindings: [
+            {
+              bindingId: 'binding-1',
+              channelId: 'binding-1',
+              channelEpoch: '7',
+              cursors: {
+                lastOutboundJournaledSequence: '4',
+                lastOutboundDeliveredSequence: '4',
+                lastInboundJournaledSequence: '6',
+                lastMainAckSequence: '5'
+              }
+            }
+          ],
           eventCursors: [
             {
               streamId: 'run-1',
@@ -129,18 +129,16 @@ describe('ControllerStateStore', () => {
     })
   })
 
-  it('rejects duplicate ACP bindings and unknown persisted fields', async () => {
+  it('rejects duplicate connections and unknown persisted fields', async () => {
     const file = new MemoryStateFile()
-    const store = new ControllerStateStore(file)
-    expect(() =>
-      store.updateConnection({
-        ...connection,
-        acpBindings: [
-          connection.acpBindings[0]!,
-          connection.acpBindings[0]!
-        ]
-      })
-    ).toThrow(/unique/iu)
+    file.value = {
+      version: 1,
+      controllerId: 'controller-1',
+      connections: [connection, connection]
+    }
+    await expect(
+      new ControllerStateStore(file).getControllerId()
+    ).rejects.toThrow(/unique/iu)
     file.value = {
       version: 1,
       controllerId: 'controller-1',
@@ -183,24 +181,15 @@ describe('ControllerStateStore', () => {
     expect(file.isolated).toEqual([])
   })
 
-  it('stores and reloads more connections and bindings than the former caps', async () => {
+  it('stores and reloads more connections than the former caps', async () => {
     const file = new MemoryStateFile()
     const store = new ControllerStateStore(file)
     for (let index = 0; index < 130; index += 1) {
       await store.updateConnection({
         ...connection,
-        cacheKey: index.toString(16).padStart(64, '0'),
-        acpBindings: []
+        cacheKey: index.toString(16).padStart(64, '0')
       })
     }
-    for (let index = 0; index < 130; index += 1) {
-      await store.updateAcpBinding('0'.repeat(64), `binding-${index}`, {
-        ...connection.acpBindings[0]!,
-        bindingId: `binding-${index}`,
-        channelId: `binding-${index}`
-      })
-    }
-    await store.flush()
     store.dispose()
 
     const reloaded = new ControllerStateStore(file)
@@ -208,197 +197,5 @@ describe('ControllerStateStore', () => {
       (file.value as PersistedControllerState).controllerId
     )
     expect((file.value as PersistedControllerState).connections).toHaveLength(130)
-    expect(
-      (await reloaded.getConnection('0'.repeat(64)))?.acpBindings
-    ).toHaveLength(130)
-  })
-
-  it('atomically advances and removes one ACP recovery binding', async () => {
-    const file = new MemoryStateFile()
-    const store = new ControllerStateStore(file)
-    await store.updateConnection(connection)
-    await store.updateAcpBinding(
-      connection.cacheKey,
-      'binding-1',
-      {
-        ...connection.acpBindings[0]!,
-        cursors: {
-          lastOutboundJournaledSequence: '8',
-          lastOutboundDeliveredSequence: '8',
-          lastInboundJournaledSequence: '9',
-          lastMainAckSequence: '9'
-        }
-      }
-    )
-    await expect(
-      store.getConnection(connection.cacheKey)
-    ).resolves.toMatchObject({
-      acpBindings: [
-        {
-          bindingId: 'binding-1',
-          cursors: {
-            lastOutboundJournaledSequence: '8',
-            lastMainAckSequence: '9'
-          }
-        }
-      ]
-    })
-
-    await store.updateAcpBinding(
-      connection.cacheKey,
-      'binding-1',
-      undefined
-    )
-    await expect(
-      store.getConnection(connection.cacheKey)
-    ).resolves.toMatchObject({
-      acpBindings: []
-    })
-  })
-
-  it('coalesces many ACP cursor advances into one bounded write', async () => {
-    const file = new MemoryStateFile()
-    const store = new ControllerStateStore(file)
-    await store.updateConnection(connection)
-    const writesBeforeCursors = file.writes
-
-    for (let sequence = 10; sequence <= 100; sequence += 1) {
-      const value = String(sequence)
-      await store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-        ...connection.acpBindings[0]!,
-        cursors: {
-          lastOutboundJournaledSequence: value,
-          lastOutboundDeliveredSequence: value,
-          lastInboundJournaledSequence: value,
-          lastMainAckSequence: value
-        }
-      })
-    }
-
-    expect(file.writes).toBe(writesBeforeCursors)
-    await store.flush()
-    expect(file.writes).toBe(writesBeforeCursors + 1)
-    expect(
-      (
-        await store.getConnection(connection.cacheKey)
-      )?.acpBindings[0]?.cursors.lastMainAckSequence
-    ).toBe('100')
-  })
-
-  it('enforces cursor monotonicity against pending in-memory state', async () => {
-    const file = new MemoryStateFile()
-    const store = new ControllerStateStore(file)
-    await store.updateConnection(connection)
-    await store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-      ...connection.acpBindings[0]!,
-      cursors: {
-        lastOutboundJournaledSequence: '12',
-        lastOutboundDeliveredSequence: '12',
-        lastInboundJournaledSequence: '12',
-        lastMainAckSequence: '12'
-      }
-    })
-
-    await expect(
-      store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-        ...connection.acpBindings[0]!,
-        cursors: {
-          lastOutboundJournaledSequence: '11',
-          lastOutboundDeliveredSequence: '11',
-          lastInboundJournaledSequence: '12',
-          lastMainAckSequence: '12'
-        }
-      })
-    ).rejects.toThrow(/cannot regress/iu)
-    await store.flush()
-    expect(
-      (
-        await store.getConnection(connection.cacheKey)
-      )?.acpBindings[0]?.cursors.lastOutboundJournaledSequence
-    ).toBe('12')
-  })
-
-  it('preserves advanced cursors when reopening the same recovery channel', async () => {
-    const file = new MemoryStateFile()
-    const store = new ControllerStateStore(file)
-    await store.updateConnection(connection)
-    await store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-      ...connection.acpBindings[0]!,
-      cursors: {
-        lastOutboundJournaledSequence: '12',
-        lastOutboundDeliveredSequence: '11',
-        lastInboundJournaledSequence: '14',
-        lastMainAckSequence: '13'
-      }
-    })
-
-    await store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-      ...connection.acpBindings[0]!,
-      cursors: {
-        lastOutboundJournaledSequence: '0',
-        lastOutboundDeliveredSequence: '0',
-        lastInboundJournaledSequence: '0',
-        lastMainAckSequence: '0'
-      }
-    })
-
-    await expect(
-      store.getConnection(connection.cacheKey)
-    ).resolves.toMatchObject({
-      acpBindings: [
-        {
-          bindingId: 'binding-1',
-          cursors: {
-            lastOutboundJournaledSequence: '12',
-            lastOutboundDeliveredSequence: '11',
-            lastInboundJournaledSequence: '14',
-            lastMainAckSequence: '13'
-          }
-        }
-      ]
-    })
-  })
-
-  it('starts zero cursors when reopening a binding on a new channel epoch', async () => {
-    const file = new MemoryStateFile()
-    const store = new ControllerStateStore(file)
-    await store.updateConnection(connection)
-    await store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-      ...connection.acpBindings[0]!,
-      cursors: {
-        lastOutboundJournaledSequence: '12',
-        lastOutboundDeliveredSequence: '11',
-        lastInboundJournaledSequence: '14',
-        lastMainAckSequence: '13'
-      }
-    })
-
-    await store.updateAcpBinding(connection.cacheKey, 'binding-1', {
-      ...connection.acpBindings[0]!,
-      channelEpoch: '2',
-      cursors: {
-        lastOutboundJournaledSequence: '0',
-        lastOutboundDeliveredSequence: '0',
-        lastInboundJournaledSequence: '0',
-        lastMainAckSequence: '0'
-      }
-    })
-
-    await expect(
-      store.getConnection(connection.cacheKey)
-    ).resolves.toMatchObject({
-      acpBindings: [
-        {
-          bindingId: 'binding-1',
-          channelEpoch: '2',
-          cursors: {
-            lastOutboundJournaledSequence: '0',
-            lastOutboundDeliveredSequence: '0',
-            lastInboundJournaledSequence: '0',
-            lastMainAckSequence: '0'
-          }
-        }
-      ]
-    })
   })
 })

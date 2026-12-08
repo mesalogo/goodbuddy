@@ -63,15 +63,15 @@ describe('Agent daemon lifecycle', () => {
     void daemon.retired.then(retired)
     try {
       await daemon.start()
-      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.advanceTimersByTimeAsync(10_000)
       expect(drain).not.toHaveBeenCalled()
       expect(retired).not.toHaveBeenCalled()
       superseded = true
-      await vi.advanceTimersByTimeAsync(250)
+      await vi.advanceTimersByTimeAsync(5_000)
       expect(daemon.status().draining).toBe(true)
       expect(retired).not.toHaveBeenCalled()
       idle = true
-      await vi.advanceTimersByTimeAsync(250)
+      await vi.advanceTimersByTimeAsync(5_000)
       expect(retired).toHaveBeenCalledOnce()
     } finally {
       await daemon.stop()

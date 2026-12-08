@@ -70,6 +70,11 @@ PATH 等本机工具配置不会复制到 Host。
 
 长输出暂存在 Agent 调用目录，按页传入桌面既有输出存储，完成历史 adoption 后释放 Agent
 资源。模型收到桌面输出句柄，`output_read` 和历史读取使用同一正文。短输出直接传输。
+没有输出引用或以错误结束的调用由 Agent 在完成时自行释放；桌面只在复制输出引用后或没有
+收到响应时发送 release，因此短输出调用只需一次请求。Agent 为每个规范化工作区根复用一个
+`ModelToolProvider`，每个调用仍按调用 ID 拥有并清理自己的输出和进程。远程附件先用一次
+`process_execute` 创建空文件，再以一次读写 grant 和 256 KiB 的 `workspace/manage`
+`importFile` 块写入；10 MB 附件约 43 次请求。
 
 Cancellation also stops paginated output transfer and releases its partial
 Desktop backing. A release failure must not replace the original execution or

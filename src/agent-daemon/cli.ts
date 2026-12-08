@@ -18,7 +18,6 @@ import {
   derivePrivateTemporaryRoot,
   ensurePrivateTemporaryRoot,
   readPrivateFile,
-  readPrivateSecret,
   ensurePrivateDirectory
 } from './managed-paths'
 import {
@@ -364,6 +363,7 @@ async function runDaemon(
     dependencies
   )
   prepareManagedSocketDirectory(paths)
+  let installationRegistry = dependencies.installationRegistry
   const daemonOptions: ConstructorParameters<typeof AgentDaemon>[0] = {
     installationId,
     binaryDigest: verified.binaryDigest,
@@ -373,10 +373,10 @@ async function runDaemon(
     socketPath: paths.socketPath,
     ripgrepExecutablePath: resolve(dirname(paths.executablePath), 'rg'),
     isSuperseded: () => {
-      const registry = dependencies.installationRegistry ?? new InstallationRegistry({
+      installationRegistry ??= new InstallationRegistry({
         storagePath: resolve(dirname(dirname(dirname(paths.executablePath))), 'registry.json')
       })
-      const snapshot = registry.snapshot()
+      const snapshot = installationRegistry.reload()
       return snapshot.current !== undefined &&
         snapshot.current.installationId !== installationId &&
         snapshot.candidate?.installationId !== installationId
@@ -450,14 +450,9 @@ async function runAttach(
   )
   prepareManagedSocketDirectory(paths)
   const stateDirectory = paths.stateDirectory
-  ensurePrivateDirectory(stateDirectory, { create: false })
-  const secret = readPrivateSecret(
-    resolve(stateDirectory, 'installation-identity')
-  )
   let connectionId: string | undefined
   await (dependencies.attach ?? attachRelay)({
     socketPath: paths.socketPath,
-    secret,
     input: io.input,
     output: io.output,
     onWelcome: (welcome) => {
@@ -788,9 +783,6 @@ function createDetachedLifecycle(
     probeEndpoint: async (verified) =>
       await probeAuthenticatedEndpoint({
         socketPath: paths.socketPath,
-        secret: readPrivateSecret(
-          resolve(paths.stateDirectory, 'installation-identity')
-        ),
         installationId,
         binaryDigest: verified.binaryDigest,
         protocol: verified.manifest.protocol

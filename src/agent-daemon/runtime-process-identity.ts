@@ -29,7 +29,7 @@ export function parseLinuxProcStat(value: string): LinuxProcStat {
   const pid = positiveInteger(Number(value.slice(0, open).trim()), 'PID')
   const command = value.slice(open + 1, close)
   const fields = value.slice(close + 2).trim().split(/\s+/u)
-  if (fields.length < 20 || !/^[A-Z]$/u.test(fields[0] ?? '')) {
+  if (fields.length < 20 || !/^[A-Za-z]$/u.test(fields[0] ?? '')) {
     throw new Error('Linux process stat has too few fields')
   }
   const integerField = (index: number, label: string): number => {
