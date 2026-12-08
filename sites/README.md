@@ -115,7 +115,7 @@ https://github.com/mesalogo/goodbuddy/releases/latest
 包含 Windows、macOS、Linux 的 x64 / arm64 六个匹配目标；每个目标必须提供
 准确的格式和扩展名（Windows 两种、macOS 仅 DMG、Linux 三种），正的安全整数大小、64 字符小写十六进制 SHA-256、
 全局唯一文件名，以及位于
-`https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/v${version}/`
+`https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/v${version}/`
 下、对文件名进行 URL 编码的精确地址。校验清单和 GitHub 回退地址也必须
 完全匹配，所有地址都不得包含凭据、端口、查询参数或片段。
 
@@ -164,15 +164,15 @@ immutable 缓存；`latest.json` 应使用 `application/json` 和短缓存或
     "name": "GoodBuddy-0.11.5-linux-loong64-preview.deb",
     "size": 186853872,
     "sha256": "672321e314fbdb91c6d7b2b549a838e556bd7e597746a3e6d346b936f2ff8369",
-    "url": "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/GoodBuddy-0.11.5-linux-loong64-preview.deb"
+    "url": "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/GoodBuddy-0.11.5-linux-loong64-preview.deb"
   },
-  "manifestUrl": "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/preview-manifest.json",
-  "checksumUrl": "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/SHA256SUMS"
+  "manifestUrl": "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/preview-manifest.json",
+  "checksumUrl": "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/SHA256SUMS"
 }
 ```
 
 上传仍应使用 GitHub OIDC 获取的短期 STS 凭据和固定 `ossutil 2.3.0`，Bucket
-为 `goodbuddy`，Endpoint 为 `https://oss-cn-beijing.aliyuncs.com`，Region
+为 `goodbuddy-releases`，Endpoint 为 `https://oss-cn-beijing.aliyuncs.com`，Region
 为 `cn-beijing`。上传版本对象前先读取目标对象元数据：不存在时才上传，已存在
 且大小和 SHA-256 相同时跳过，任一字节不同时必须停止；`--update` 只用于传输
 优化，不能代替不可变性检查。也可为版本前缀启用 OSS 保留策略/WORM。指针仅在

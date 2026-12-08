@@ -2,9 +2,9 @@
   "use strict";
 
   const mirrorIndexUrl =
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/latest.json";
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/latest.json";
   const loongArchPreviewIndexUrl =
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json";
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json";
   const fallbackUrl =
     "https://github.com/mesalogo/goodbuddy/releases/latest";
   const maximumIndexBytes = 512 * 1024;

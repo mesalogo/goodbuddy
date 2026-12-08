@@ -16,9 +16,9 @@
   const mobileMenu = window.matchMedia("(max-width: 719px)");
   const isEnglish = root.lang.toLowerCase().startsWith("en");
   const releaseManifestUrl =
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/latest.json";
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/latest.json";
   const loongArchPreviewManifestUrl =
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json";
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json";
   const releaseFallbackUrl =
     "https://github.com/mesalogo/goodbuddy/releases/latest";
   const releaseRequestTimeoutMs = 10_000;

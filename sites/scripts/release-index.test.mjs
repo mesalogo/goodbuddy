@@ -58,7 +58,7 @@ const canonicalFileName = (version, platform, arch, format) => {
 const validIndex = () => {
   const version = "1.2.3";
   const releaseBase =
-    `https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/v${version}/`;
+    `https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/v${version}/`;
   const targets = {};
   let fileNumber = 1;
 
@@ -96,7 +96,7 @@ const expectRejected = (mutate) => {
 const validLoongArchPreviewIndex = () => {
   const goodBuddyVersion = "1.2.3";
   const previewBase =
-    `https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v${goodBuddyVersion}/`;
+    `https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v${goodBuddyVersion}/`;
   const name =
     `GoodBuddy-${goodBuddyVersion}-linux-loong64-preview.deb`;
   return {
@@ -183,7 +183,7 @@ test("binds every filename to the indexed release version", () => {
     file.name = file.name.replace(index.version, "1.2.2");
     file.url = new URL(
       encodeURIComponent(file.name),
-      `https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/v${index.version}/`,
+      `https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/v${index.version}/`,
     ).href;
   });
 });
@@ -194,7 +194,7 @@ test("binds filenames to their target platform and architecture", () => {
     file.name = file.name.replace("-mac-x64.zip", "-linux-x64.zip");
     file.url = new URL(
       encodeURIComponent(file.name),
-      `https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/v${index.version}/`,
+      `https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/v${index.version}/`,
     ).href;
   });
 
@@ -223,7 +223,8 @@ test("rejects duplicate files and any non-canonical release URL", () => {
 
   for (const changeUrl of [
     (url) => url.replace("https://", "http://"),
-    (url) => url.replace("goodbuddy.", "user:pass@goodbuddy."),
+    (url) => url.replace("goodbuddy-releases.", "user:pass@goodbuddy-releases."),
+    (url) => url.replace("goodbuddy-releases.", "goodbuddy."),
     (url) => url.replace(".com/", ".com:444/"),
     (url) => `${url}?download=1`,
     (url) => `${url}#asset`,

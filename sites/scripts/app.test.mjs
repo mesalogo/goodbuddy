@@ -245,7 +245,7 @@ for (const legacy of [false, true]) {
 
 test("enables only a validated LoongArch preview download", async () => {
   const artifactUrl =
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/GoodBuddy-0.11.5-linux-loong64-preview.deb";
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/GoodBuddy-0.11.5-linux-loong64-preview.deb";
   const { dom, window } = renderLoongArchPreview({
     goodBuddyVersion: "0.11.5",
     artifact: {
@@ -288,7 +288,7 @@ test("keeps Chinese downloads disabled while the OSS indexes are loading", async
     artifact: {
       size: 186_853_872,
       sha256: "a".repeat(64),
-      url: "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/GoodBuddy-0.11.5-linux-loong64-preview.deb",
+      url: "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/v0.11.5/GoodBuddy-0.11.5-linux-loong64-preview.deb",
     },
   });
   const arch = window.document.querySelector("[data-download-arch]");

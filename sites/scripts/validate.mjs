@@ -483,13 +483,13 @@ report(
 );
 report(
   appJs.includes(
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/latest.json",
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/latest.json",
   ),
   "官网必须从 GoodBuddy OSS 加载最新发布索引",
 );
 report(
   appJs.includes(
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json",
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json",
   ),
   "官网必须从独立 OSS 索引加载龙芯预览包",
 );
@@ -503,7 +503,7 @@ report(
 );
 report(
   releaseIndexJs.includes(
-    "https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json",
+    "https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/loongarch-preview/latest.json",
   ) &&
     /const validateLoongArchPreviewIndex =/.test(releaseIndexJs),
   "龙芯预览索引必须使用独立受信任前缀和校验器",

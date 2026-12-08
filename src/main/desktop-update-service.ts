@@ -9,7 +9,7 @@ import type { DesktopUpdateCacheMode, DesktopUpdateWorkerJob } from './desktop-u
 export function desktopUpdateUrl(source: UpdateSource, version: string, file: VersionCheckFile): string {
   const root = source === 'github'
     ? 'https://github.com/mesalogo/goodbuddy/releases/download/'
-    : 'https://goodbuddy.oss-cn-beijing.aliyuncs.com/releases/'
+    : 'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/'
   return `${root}v${encodeURIComponent(version)}/${encodeURIComponent(file.name)}`
 }
 

@@ -475,7 +475,7 @@ jobs:
           test -n "$OIDC_PROVIDER_ARN"
           test -n "$ROLE_ARN"
           case "$OSS_BUCKET" in
-            goodbuddy) ;;
+            goodbuddy-releases) ;;
             *) echo "OSS Bucket 必须与应用内置镜像地址一致" >&2; exit 1 ;;
           esac
           case "$OSS_ENDPOINT" in
