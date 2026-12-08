@@ -13,9 +13,10 @@ import {
   AgentAttachTransportError,
   type AgentAttachTransport
 } from './agent-attach-transport'
-import type {
-  AgentProtocolClient,
-  AgentProtocolMethod
+import {
+  AgentRpcError,
+  type AgentProtocolClient,
+  type AgentProtocolMethod
 } from './agent-protocol-client'
 import {
   ControllerStateStore,
@@ -50,7 +51,11 @@ class FakeProtocolClient {
   readonly generation: number
   capabilitiesGate?: Promise<void>
   resumeGate?: Promise<void>
-  refuseResume = false
+  static stallStatus = false
+  stallStatus = FakeProtocolClient.stallStatus
+  static daemonState = 'ready'
+  static resumeOutcome: 'resumed' | 'refused' | 'rejected' = 'resumed'
+  resumeOutcome = FakeProtocolClient.resumeOutcome
   capabilities: DaemonCapabilities = {
     generation: 1,
     capabilities: [
@@ -70,12 +75,18 @@ class FakeProtocolClient {
 
   async request(
     method: AgentProtocolMethod,
-    params: unknown
+    params: unknown,
+    options: { signal?: AbortSignal } = {}
   ): Promise<unknown> {
     this.requests.push({ method, params })
     if (method === 'agent/status') {
+      if (this.stallStatus) {
+        await new Promise((_, reject) => {
+          options.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true })
+        })
+      }
       return {
-        state: 'ready',
+        state: FakeProtocolClient.daemonState,
         installationId: 'agent-v1',
         binaryDigest: `sha256:${'a'.repeat(64)}`,
         daemonBootId: this.daemonBootId,
@@ -94,12 +105,15 @@ class FakeProtocolClient {
     }
     if (method === 'controller/resume') {
       await this.resumeGate
+      if (this.resumeOutcome === 'rejected') {
+        throw new AgentRpcError(-32602, 'Controller takeover rejected')
+      }
       const request = params as {
         daemonBootId: string
         capabilityGeneration: number
       }
       return {
-        resumed: !this.refuseResume,
+        resumed: this.resumeOutcome === 'resumed',
         generation: this.generation,
         daemonBootId: request.daemonBootId,
         capabilityGeneration: request.capabilityGeneration,
@@ -164,11 +178,11 @@ function harness(
   connectGate?: Promise<void>,
   reconnectResumeGate?: Promise<void>,
   idleTimeoutMs = 0,
-  observeFailure?: DesktopDiagnosticFailureObserver
+  observeFailure?: DesktopDiagnosticFailureObserver,
+  attachTimeoutMs?: number
 ) {
   let currentTarget = target()
   let daemonBootId = 'boot-1'
-  let refuseResume = false
   const release = vi.fn()
   const sshLease = {
     identity: {
@@ -214,12 +228,12 @@ function harness(
     controllerState: new ControllerStateStore(stateFile),
     goodBuddyVersion: '0.11.0',
     idleTimeoutMs,
+    ...(attachTimeoutMs === undefined ? {} : { attachTimeoutMs }),
     observeFailure,
     connectTransport,
     createProtocolClient: () => {
       const client = new FakeProtocolClient(clients.length)
       client.daemonBootId = daemonBootId
-      client.refuseResume = refuseResume
       if (clients.length > 0) {
         client.resumeGate = reconnectResumeGate
       }
@@ -236,7 +250,6 @@ function harness(
     clients,
     stateFile,
     restartDaemon: () => { daemonBootId = 'boot-2' },
-    setRefuseResume: (value: boolean) => { refuseResume = value },
     changeRevision: (revision: number) => {
       currentTarget = target(revision)
     }
@@ -244,69 +257,117 @@ function harness(
 }
 
 describe('RemoteAgentConnectionManager', () => {
-  it('allows a fresh connection after daemon restart invalidates a retained controller', async () => {
-    const observeFailure = vi.fn()
-    const test = harness(undefined, undefined, 60_000, observeFailure)
-    try {
-      const old = await test.manager.acquire('host-1', installation)
-      test.clients[0]!.transportClose()
-      test.restartDaemon()
-      await expect(old.reconnect()).rejects.toThrow('Agent daemon boot changed before controller resume')
-      expect(observeFailure.mock.calls.filter(([event]) => event.code === 'remote.connection.daemon-status')).toHaveLength(1)
-      const fresh = await test.manager.acquire('host-1', installation)
-      expect(fresh.status.daemonBootId).toBe('boot-2')
-      expect(test.clients[2]!.requests.some(request => request.method === 'controller/resume')).toBe(false)
-      old.release()
-      expect(fresh.state).toBe('ready')
-      fresh.release()
-    } finally { await test.manager.dispose() }
-  })
-
-  it('recovers from a refused controller resume instead of failing forever', async () => {
+  it('reconnects a retained lease to a restarted daemon as a new controller', async () => {
     const test = harness(undefined, undefined, 60_000)
     try {
       const old = await test.manager.acquire('host-1', installation)
       test.clients[0]!.transportClose()
-      test.setRefuseResume(true)
-      await expect(old.reconnect()).rejects.toThrow('Agent refused the stable controller generation resume')
-      old.release()
-      // A new acquisition drops the stale predecessor and connects fresh.
+      test.restartDaemon()
+      await old.reconnect()
+      expect(old.state).toBe('ready')
+      expect(old.status.daemonBootId).toBe('boot-2')
+      expect(test.clients[1]!.requests.some(request => request.method === 'controller/resume')).toBe(false)
       const fresh = await test.manager.acquire('host-1', installation)
+      expect(fresh.client).toBe(old.client)
+      expect(test.connectTransport).toHaveBeenCalledTimes(2)
+      old.release()
       expect(fresh.state).toBe('ready')
-      expect(fresh.client).toBe(test.clients[2])
-      // The fresh connection is persisted, so the next drop resumes exactly.
-      test.setRefuseResume(false)
-      test.clients[2]!.transportClose()
-      await fresh.reconnect()
-      expect(fresh.state).toBe('ready')
-      expect(test.clients[3]!.requests.find(request => request.method === 'controller/resume')?.params).toMatchObject({
-        previousConnectionId: test.clients[2]!.connectionId,
-        previousGeneration: test.clients[2]!.generation
-      })
       fresh.release()
     } finally { await test.manager.dispose() }
   })
 
-  it('reports a failed resume request as a transient transport error', async () => {
-    const lostReply = Promise.reject(new Error('channel closed'))
-    lostReply.catch(() => undefined)
-    const test = harness(undefined, lostReply, 60_000)
+  it('serves the first acquire after a daemon restart while another lease is retained', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    try {
+      const retained = await test.manager.acquire('host-1', installation)
+      test.clients[0]!.transportClose()
+      test.restartDaemon()
+      const fresh = await test.manager.acquire('host-1', installation)
+      expect(fresh.status.daemonBootId).toBe('boot-2')
+      expect(retained.state).toBe('ready')
+      expect(retained.client).toBe(fresh.client)
+      retained.release()
+      fresh.release()
+    } finally { await test.manager.dispose() }
+  })
+
+  it.each(['refused', 'rejected'] as const)('continues as a new controller when the Agent %s controller resume', async (outcome) => {
+    const test = harness(undefined, undefined, 60_000)
     try {
       const lease = await test.manager.acquire('host-1', installation)
+      await lease.updateAcpBinding('binding-1', {
+        bindingId: 'binding-1',
+        channelId: 'binding-1',
+        channelEpoch: '9',
+        cursors: {
+          lastOutboundJournaledSequence: '1',
+          lastOutboundDeliveredSequence: '1',
+          lastInboundJournaledSequence: '1',
+          lastMainAckSequence: '1'
+        }
+      })
+      await lease.flushAcpBindings()
+      FakeProtocolClient.resumeOutcome = outcome
       test.clients[0]!.transportClose()
-      await expect(lease.reconnect()).rejects.toMatchObject({
-        message: 'Remote Agent controller resume request failed',
-        disposition: 'transient'
+      await lease.reconnect()
+      expect(lease.state).toBe('ready')
+      expect(lease.client.generation).toBe(3)
+      expect(test.clients[1]!.requests.some(request => request.method === 'controller/resume')).toBe(true)
+      await lease.flushAcpBindings()
+      expect(test.stateFile.value).toMatchObject({
+        connections: [{ previousGeneration: 3, acpBindings: [] }]
       })
-      // The daemon counted the failed attach; the next attempt must name it
-      // as the predecessor instead of the older persisted connection.
-      await expect(lease.reconnect()).rejects.toThrow('Remote Agent controller resume request failed')
-      expect(test.clients[2]!.requests.find(request => request.method === 'controller/resume')?.params).toMatchObject({
-        previousConnectionId: test.clients[1]!.connectionId,
-        previousGeneration: test.clients[1]!.generation
+      const fresh = await test.manager.acquire('host-1', installation)
+      expect(fresh.client).toBe(lease.client)
+      fresh.release()
+      lease.release()
+    } finally {
+      FakeProtocolClient.resumeOutcome = 'resumed'
+      await test.manager.dispose()
+    }
+  })
+
+  it('treats a daemon that is still starting as transient and connects once it is ready', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    FakeProtocolClient.daemonState = 'starting'
+    try {
+      await expect(test.manager.acquire('host-1', installation)).rejects.toMatchObject({
+        disposition: 'transient',
+        reason: 'daemon-status'
       })
+      FakeProtocolClient.daemonState = 'ready'
+      const lease = await test.manager.acquire('host-1', installation)
+      expect(lease.state).toBe('ready')
+      expect(test.connectTransport).toHaveBeenCalledTimes(2)
+      lease.release()
+    } finally {
+      FakeProtocolClient.daemonState = 'ready'
+      await test.manager.dispose()
+    }
+  })
+
+  it('disposes the attach transport when its protocol client closes', async () => {
+    const test = harness(undefined, undefined, 60_000)
+    try {
+      const lease = await test.manager.acquire('host-1', installation)
+      const transport = await test.connectTransport.mock.results[0]!.value as { dispose: ReturnType<typeof vi.fn> }
+      expect(transport.dispose).not.toHaveBeenCalled()
+      test.clients[0]!.transportClose()
+      expect(transport.dispose).toHaveBeenCalledOnce()
       lease.release()
     } finally { await test.manager.dispose() }
+  })
+
+  it('bounds post-attach readiness requests by the attach timeout', async () => {
+    const test = harness(undefined, undefined, 60_000, undefined, 20)
+    FakeProtocolClient.stallStatus = true
+    try {
+      await expect(test.manager.acquire('host-1', installation)).rejects.toMatchObject({ disposition: 'transient' })
+      expect(test.clients).toHaveLength(1)
+    } finally {
+      FakeProtocolClient.stallStatus = false
+      await test.manager.dispose()
+    }
   })
 
   it('reacquires an offline shared connection instead of awaiting its old connect result', async () => {

@@ -100,43 +100,28 @@ async function waitForSent(
 }
 
 describe('AgentProtocolClient', () => {
-  it.each(['request', 'binary'] as const)('retires an exhausted transport before %s dispatch instead of reusing it forever', async kind => {
+  it('keeps a long-lived connection usable after many more channels than the retired-ID window', async () => {
     const transport = new FakeTransport()
     const client = new AgentProtocolClient(transport as unknown as AgentAttachTransport)
     const closed = vi.fn()
     client.onClose(closed)
-    for (let i = 0; i < AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection * 64; i++) {
-      const binary = client.allocateBinaryChannel({ kind: 'blob' })
-      binary.close()
-    }
-    expect(closed).not.toHaveBeenCalled()
-    const before = transport.sent.length
-    expect(() => kind === 'request' ? client.request('agent/status', {}) : client.registerBinaryChannel({
-      channelId: 'next-binary', channelEpoch: '10000', kind: 'blob'
-    })).toThrow('reconnect required')
-    expect(closed).toHaveBeenCalledOnce()
-    expect(closed.mock.calls[0]![0]).toMatchObject({ code: 'closed' })
-    expect(transport.sent).toHaveLength(before)
-    expect(() => client.request('agent/status', {})).toThrow('reconnect required')
-    expect(closed).toHaveBeenCalledOnce()
-    client.dispose()
-  })
-
-  it('settles concurrent requests and binary readers when the channel budget is exhausted', async () => {
-    const transport = new FakeTransport()
-    const client = new AgentProtocolClient(transport as unknown as AgentAttachTransport)
-    for (let i = 0; i < AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection * 64 - 2; i++) {
-      client.allocateBinaryChannel({ kind: 'blob' }).close()
-    }
     const peer = client.allocateBinaryChannel({ kind: 'blob' })
     const read = peer.receive().catch(error => error)
-    const pending = client.request('agent/status', {}).catch(error => error)
-    const sent = transport.sent.length
-    expect(() => client.request('agent/status', {})).toThrow('reconnect required')
-    expect(await read).toMatchObject({ code: 'closed' })
-    expect(await pending).toMatchObject({ code: 'closed' })
-    expect(transport.sent).toHaveLength(sent)
+    for (let i = 0; i < AGENT_PROTOCOL_LIMITS.maximumChannelsPerConnection * 64 * 3; i++) {
+      client.allocateBinaryChannel({ kind: 'blob' }).close()
+    }
+    const before = transport.sent.length
+    void client.request('agent/status', {}).catch(() => undefined)
+    await waitForSent(transport, before + 1)
+    expect(() => client.registerBinaryChannel({
+      channelId: 'resumed-binary', channelEpoch: '1000000', kind: 'blob'
+    })).not.toThrow()
+    expect(() => client.registerBinaryChannel({
+      channelId: 'reused-epoch', channelEpoch: '1', kind: 'blob'
+    })).toThrow('epoch cannot be reused')
+    expect(closed).not.toHaveBeenCalled()
     client.dispose()
+    expect(await read).toMatchObject({ code: 'closed' })
   })
 
   it('does not retire a healthy connection for temporary active-channel capacity', () => {
@@ -202,12 +187,12 @@ describe('AgentProtocolClient', () => {
     client.dispose()
   })
 
-  it('bounds abandoned waiters within request capacity', async () => {
+  it('keeps sending requests after many abandoned waiters', async () => {
     const transport = new FakeTransport()
     const client = new AgentProtocolClient(
       transport as unknown as AgentAttachTransport
     )
-    for (let index = 0; index < 256; index += 1) {
+    for (let index = 0; index < 300; index += 1) {
       const controller = new AbortController()
       const request = client.request('agent/status', {}, {
         signal: controller.signal
@@ -215,11 +200,33 @@ describe('AgentProtocolClient', () => {
       controller.abort(new Error('cancelled waiter'))
       await expect(request).rejects.toThrow('cancelled waiter')
     }
-    await expect(
-      client.request('agent/status', {})
-    ).rejects.toMatchObject({
-      code: 'capacity'
+    const before = transport.sent.length
+    const pending = client.request('agent/status', {}).catch((error: unknown) => error)
+    await waitForSent(transport, before + 1)
+    client.dispose()
+    expect(await pending).toMatchObject({ code: 'closed' })
+  })
+
+  it('queues binary frames and readers by bytes rather than count', async () => {
+    const transport = new FakeTransport()
+    const client = new AgentProtocolClient(
+      transport as unknown as AgentAttachTransport
+    )
+    const readerChannel = client.allocateBinaryChannel({ kind: 'blob' })
+    const readers = Array.from({ length: 300 }, () => readerChannel.receive())
+    const queueChannel = client.allocateBinaryChannel({ kind: 'blob' })
+    const frame = (index: number): AgentFrame => ({
+      header: { sequence: String(index + 1) } as AgentFrame['header'],
+      payload: Uint8Array.of(1)
     })
+    for (let index = 0; index < 300; index += 1) {
+      readerChannel.accept(frame(index))
+      queueChannel.accept(frame(index))
+    }
+    expect(await Promise.all(readers)).toHaveLength(300)
+    for (let index = 0; index < 300; index += 1) {
+      expect((await queueChannel.receive()).sequence).toBe(String(index + 1))
+    }
     client.dispose()
   })
 

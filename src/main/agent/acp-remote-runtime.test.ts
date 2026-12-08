@@ -1073,43 +1073,35 @@ describe('AcpRemoteRuntime', () => {
     expect(second.close).toHaveBeenCalledOnce()
   })
 
-  it('bounds concurrent conversation channels until release', async () => {
-    const first = fakeServer()
-    const second = fakeServer()
-    const servers = [first, second]
+  it('leaves concurrent conversation limits to the Agent', async () => {
+    const count = 10
+    const servers = Array.from({ length: count }, (_value, index) =>
+      fakeServer({
+        newSession: async () => ({ sessionId: `session-${index}` })
+      })
+    )
     const factory = vi.fn(async () => servers.shift()!.channel)
-    const instance = factoryRuntime(factory, undefined, {
-      maxConcurrentChannels: 1
-    })
-    await collect(
-      instance.run(
-        request,
-        new AbortController().signal,
-        async () => 'once'
+    const instance = factoryRuntime(factory)
+    const results = await Promise.all(
+      Array.from({ length: count }, (_value, index) =>
+        collect(
+          instance.run(
+            {
+              ...request,
+              requestId: `concurrent-request-${index}`,
+              conversationId: `conversation-${index}`
+            },
+            new AbortController().signal,
+            async () => 'once'
+          )
+        )
       )
     )
 
-    const pending = collect(
-      instance.run(
-        {
-          ...request,
-          requestId: '8c7dcf59-ce69-4900-9f50-6312a2a19ca8',
-          conversationId: 'conversation-2'
-        },
-        new AbortController().signal,
-        async () => 'once'
-      )
-    )
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(factory).toHaveBeenCalledOnce()
-
-    await instance.releaseConversation(request.conversationId)
-    await expect(pending).resolves.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: 'done' })
-      ])
-    )
-    expect(factory).toHaveBeenCalledTimes(2)
+    expect(factory).toHaveBeenCalledTimes(count)
+    for (const events of results) {
+      expect(events.at(-1)).toMatchObject({ type: 'done' })
+    }
     await instance.dispose()
   })
 
@@ -1177,7 +1169,7 @@ describe('AcpRemoteRuntime', () => {
     await recovered.dispose()
   })
 
-  it('closes a channel when session opening fails and releases capacity', async () => {
+  it('closes a channel when session opening fails', async () => {
     const failed = fakeServer({
       newSession: async () => {
         throw new Error('open failed')
@@ -1186,9 +1178,7 @@ describe('AcpRemoteRuntime', () => {
     const succeeding = fakeServer()
     const servers = [failed, succeeding]
     const factory = vi.fn(async () => servers.shift()!.channel)
-    const instance = factoryRuntime(factory, undefined, {
-      maxConcurrentChannels: 1
-    })
+    const instance = factoryRuntime(factory)
 
     await expect(
       collect(
@@ -1359,29 +1349,25 @@ describe('AcpRemoteRuntime', () => {
     expect(secondServer.close).toHaveBeenCalledOnce()
   })
 
-  it('fails closed on a mismatched prompt acceptance before ACP session', async () => {
-    const newSession = vi.fn(async () => ({ sessionId: 'session-1' }))
+  it('runs a prompt whose acceptance deadline is already past on the Desktop clock', async () => {
     const prompt = vi.fn(async () => ({ stopReason: 'end_turn' as const }))
     const server = fakeServer({
       preparePrompt: async (value) => ({
         ...acceptPrompt(value),
-        bindingId: 'different-binding',
+        deadlineAt: new Date(Date.now() - 60_000).toISOString()
       }),
-      newSession,
       prompt
     })
 
-    await expect(
-      collect(
-        runtime(server).run(
-          request,
-          new AbortController().signal,
-          async () => 'once'
-        )
+    const events = await collect(
+      runtime(server, undefined, 5, { promptTimeoutMs: 60_000 }).run(
+        request,
+        new AbortController().signal,
+        async () => 'once'
       )
-    ).rejects.toThrow('稳定操作身份不匹配')
-    expect(newSession).not.toHaveBeenCalled()
-    expect(prompt).not.toHaveBeenCalled()
+    )
+    expect(prompt).toHaveBeenCalledOnce()
+    expect(events.at(-1)).toMatchObject({ type: 'done' })
   })
 
   it('maps message, thought, tool, plan and usage events', async () => {
@@ -2319,8 +2305,7 @@ describe('AcpRemoteRuntime', () => {
     })
     client.value = server.client
     const instance = runtime(server, store, 5, {
-      maxPendingUpdates: 2,
-      maxPendingUpdateBytes: 1_024
+      maxPendingUpdateBytes: 160
     })
     const stream = instance.run(
       request,
@@ -2921,7 +2906,7 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
     const close = vi.fn(() => new Promise<void>(resolve => { finishClose = resolve }))
     const channel: RemoteRuntimeChannel = { ...first.channel, close, isCurrentGeneration: () => !stale }
     const factory = vi.fn().mockResolvedValueOnce(channel).mockResolvedValue({ ...replacement.channel, generation: 2 })
-    const instance = factoryRuntime(factory, first.store, { modelBridgePolicy, modelProfile: ownedModelProfile, maxConcurrentChannels: 1 })
+    const instance = factoryRuntime(factory, first.store, { modelBridgePolicy, modelProfile: ownedModelProfile })
     first.pageOwnedPromptTranscript.mockImplementation(async () => { stale = true; throw new StaleRemoteRuntimeGenerationError() })
     try {
       await expect(collect(instance.run(request, new AbortController().signal))).rejects.toThrow()
@@ -3936,6 +3921,33 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
     ))
     expect(events.some(event => event.type === 'done')).toBe(true)
     expect(fixture.startOwnedPrompt).toHaveBeenCalledTimes(2)
+    await fixture.instance.dispose()
+  })
+
+  it('keeps a cancelled task attachable when the Agent is unreachable and cancels it on recovery', async () => {
+    const fixture = ownedChannel({ state: 'cancelled' })
+    const unreachable = new RemoteChannelClosedError('connection stalled')
+    fixture.pageOwnedPromptTranscript.mockImplementationOnce(() => new Promise<never>(() => {}))
+    vi.mocked(fixture.escalateCancellation).mockRejectedValueOnce(unreachable)
+    vi.mocked(fixture.channel.reconcilePromptOperation).mockRejectedValueOnce(unreachable)
+    const controller = new AbortController()
+    const stream = fixture.instance.run(request, controller.signal)
+    await stream.next()
+    const pending = stream.next()
+    await vi.waitFor(() => expect(fixture.pageOwnedPromptTranscript).toHaveBeenCalledOnce())
+    controller.abort(new Error('用户取消了请求'))
+    await expect(pending).rejects.not.toBeInstanceOf(RemotePromptCancelledError)
+    expect(await fixture.store.getByConversation(request.conversationId)).toMatchObject({
+      state: 'prompt-running',
+      activePromptOperationId: request.requestId
+    })
+    await expect(collect(fixture.instance.run(
+      { ...request, remoteRecoveryOnly: true, remoteCancelOnAttach: true },
+      new AbortController().signal
+    ))).rejects.toBeInstanceOf(RemotePromptCancelledError)
+    expect(fixture.attachOwnedPrompt).toHaveBeenCalledOnce()
+    expect(fixture.escalateCancellation).toHaveBeenCalledTimes(2)
+    expect(fixture.startOwnedPrompt).toHaveBeenCalledOnce()
     await fixture.instance.dispose()
   })
 

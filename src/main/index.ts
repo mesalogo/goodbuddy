@@ -234,6 +234,7 @@ let isQuitting = false
 let removeIpcHandlers: (() => Promise<void>) | undefined
 let removeFeedbackIpcHandler: (() => void) | undefined
 let removeDeviceSharingIpc: (() => void) | undefined
+let stopDeviceSharingSync: (() => Promise<void>) | undefined
 let removeWecomIpc: (() => void) | undefined
 let wecomService: WecomCliService | undefined
 let removeFeishuIpc: (() => void) | undefined
@@ -1678,8 +1679,16 @@ if (hasSingleInstanceLock) {
     startupMark('main:load-main-window')
     removeWecomIpc = registerWecomIpc(mainWindow, startupWecomService)
     removeFeishuIpc = registerFeishuIpc(mainWindow, startupFeishuService)
-    const sharingService = new DeviceSharingService(join(app.getPath('userData'), 'device-sharing-settings.json'), app.getVersion(), 10_000, settingsStore)
+    const sharingService = new DeviceSharingService(join(app.getPath('userData'), 'device-sharing-settings.json'), app.getVersion(), 10_000, settingsStore, async () => {
+      // Distributed model profiles changed: same activation and selection repair as a settings save.
+      await reconfigureRuntimes()
+      channelSettingsStore.reportRuntimeSelectionRepairs(
+        await startupAssistantDatabase.repairConversationRuntimeSelections(await settingsStore.getPublicSettings())
+      )
+    })
     removeDeviceSharingIpc = registerDeviceSharingIpc(mainWindow, sharingService)
+    sharingService.startDistributionSync()
+    stopDeviceSharingSync = () => sharingService.stopDistributionSync()
     removeDesktopUpdateIpc = registerDesktopUpdateIpc(mainWindow, desktopUpdateService)
     officeService = new OfficeService(mainWindow, join(mainModuleDirectory, 'office-file-worker.js'), async source => {
       if (source.kind === 'attachment') {
@@ -1824,6 +1833,7 @@ app.on('before-quit', (event) => {
           () => feedbackService?.dispose(),
           () => removeFeedbackIpcHandler?.(),
           () => removeDeviceSharingIpc?.(),
+          () => stopDeviceSharingSync?.(),
           () => removeOfficeIpc?.(),
           () => removeDesktopUpdateIpc?.(),
           () => desktopUpdateService?.dispose(),

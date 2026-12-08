@@ -7,7 +7,8 @@ import {
   AGENT_PROTOCOL_LIMITS,
   AGENT_PROTOCOL_VERSION,
   AgentConnectionChannels,
-  ChannelProtocolError,
+  RETIRED_CHANNEL_ID_WINDOW,
+  positiveAgentSequenceSchema,
   acpBindingCursorsSchema,
   acpCompletePromptRequestSchema,
   acpCompletePromptResultSchema,
@@ -75,9 +76,6 @@ import {
 } from '../../shared/remote-agent-contracts'
 import type { AgentAttachTransport } from './agent-attach-transport'
 
-const MAXIMUM_PENDING_REQUESTS = 256
-const MAXIMUM_RETIRED_CHANNELS = 4_096
-const MAXIMUM_CHANNEL_QUEUE_ITEMS = 256
 const MAXIMUM_CHANNEL_QUEUE_BYTES =
   AGENT_PROTOCOL_LIMITS.maximumBufferedProtocolBytes
 const CHANNEL_CLOSE_METHOD = 'channel/close'
@@ -358,14 +356,6 @@ export class AgentProtocolBinaryChannel {
       this.#queueBytes -= queued.frame.payload.byteLength
       return Promise.resolve(this.#consumable(queued))
     }
-    if (this.#waiters.length >= MAXIMUM_CHANNEL_QUEUE_ITEMS) {
-      return Promise.reject(
-        new AgentProtocolClientError(
-          'Too many binary Agent frame readers',
-          'capacity'
-        )
-      )
-    }
     return new Promise((resolve, reject) => {
       const waiter: BinaryWaiter = { resolve, reject, signal }
       if (signal !== undefined) {
@@ -403,9 +393,8 @@ export class AgentProtocolBinaryChannel {
       return
     }
     if (
-      this.#queue.length >= MAXIMUM_CHANNEL_QUEUE_ITEMS ||
       this.#queueBytes + frame.payload.byteLength >
-        MAXIMUM_CHANNEL_QUEUE_BYTES
+      MAXIMUM_CHANNEL_QUEUE_BYTES
     ) {
       throw new AgentProtocolClientError(
         'Binary Agent receive queue is full',
@@ -479,7 +468,9 @@ export class AgentProtocolClient {
   readonly #abandoned = new Map<string, AbandonedRequest>()
   readonly #binaryChannels = new Map<string, AgentProtocolBinaryChannel>()
   readonly #retired = new Set<string>()
-  readonly #allocatedEpochs = new Set<string>()
+  // Allocated epochs are every value below #nextChannelEpoch, except values
+  // skipped because a resumed binary channel had already registered them.
+  readonly #registeredEpochs = new Set<string>()
   #nextChannelEpoch = 1n
   #nextChannelNumber = 1
   #closed = false
@@ -535,17 +526,6 @@ export class AgentProtocolClient {
   ): Promise<AgentProtocolResult<M>> {
     this.#assertOpen()
     options.signal?.throwIfAborted()
-    if (
-      this.#pending.size + this.#abandoned.size >=
-      MAXIMUM_PENDING_REQUESTS
-    ) {
-      return Promise.reject(
-        new AgentProtocolClientError(
-          'Agent protocol request tracking limit reached',
-          'capacity'
-        )
-      )
-    }
     const definition = AGENT_PROTOCOL_METHODS[method]
     const parsedParams = definition.params.parse(params)
     const { state, requestId } = this.#allocateChannel('control')
@@ -603,13 +583,17 @@ export class AgentProtocolClient {
     nextOutboundSequence?: string
   }): AgentProtocolBinaryChannel {
     this.#assertOpen()
-    if (this.#allocatedEpochs.has(input.channelEpoch)) {
+    if (
+      this.#registeredEpochs.has(input.channelEpoch) ||
+      BigInt(positiveAgentSequenceSchema.parse(input.channelEpoch)) <
+        this.#nextChannelEpoch
+    ) {
       throw new AgentProtocolClientError(
         'Agent channel epoch cannot be reused in a connection',
         'protocol'
       )
     }
-    const state = this.#openChannel({
+    const state = this.#channels.open({
       channelId: input.channelId,
       channelEpoch: input.channelEpoch,
       inboundDirection: 'agent-to-main',
@@ -625,7 +609,7 @@ export class AgentProtocolClient {
       state,
       input.kind
     )
-    this.#allocatedEpochs.add(input.channelEpoch)
+    this.#registeredEpochs.add(input.channelEpoch)
     this.#binaryChannels.set(input.channelId, channel)
     return channel
   }
@@ -658,14 +642,14 @@ export class AgentProtocolClient {
     }
     try {
       if (notifyPeer && !this.#closed) {
-        const notification = jsonRpcNotificationSchema.parse({
+        const notification = {
           jsonrpc: '2.0',
           method: CHANNEL_CLOSE_METHOD,
-          params: channelCloseRequestSchema.parse({
+          params: {
             channelId: channel.channelId,
             channelEpoch: channel.channelEpoch
-          })
-        })
+          }
+        }
         await this.sendOnChannel(
           channel.state,
           'control',
@@ -722,13 +706,10 @@ export class AgentProtocolClient {
     channel: AgentChannelState,
     acknowledgedSequence: string
   ): Promise<void> {
-    const value = frameAcknowledgmentSchema.parse({
-      acknowledgedSequence
-    })
     await this.sendOnChannel(
       channel,
       'ack',
-      Buffer.from(JSON.stringify(value), 'utf8')
+      Buffer.from(JSON.stringify({ acknowledgedSequence }), 'utf8')
     )
   }
 
@@ -829,7 +810,7 @@ export class AgentProtocolClient {
           'protocol'
         )
       }
-      this.#settlePending(pending)
+      this.#settlePending(pending, pending.response)
       return
     }
     if (
@@ -959,15 +940,14 @@ export class AgentProtocolClient {
     const channelId = `main-${this.#nextChannelNumber}-${entropy}`
     this.#nextChannelNumber += 1
     while (
-      this.#allocatedEpochs.has(this.#nextChannelEpoch.toString())
+      this.#registeredEpochs.has(this.#nextChannelEpoch.toString())
     ) {
       this.#nextChannelEpoch += 1n
     }
     const channelEpoch = this.#nextChannelEpoch.toString()
     this.#nextChannelEpoch += 1n
-    this.#allocatedEpochs.add(channelEpoch)
     return {
-      state: this.#openChannel({
+      state: this.#channels.open({
         channelId,
         channelEpoch,
         inboundDirection: 'agent-to-main'
@@ -976,30 +956,10 @@ export class AgentProtocolClient {
     }
   }
 
-  #openChannel(options: Parameters<AgentConnectionChannels['open']>[0]): AgentChannelState {
-    try {
-      return this.#channels.open(options)
-    } catch (error) {
-      if (error instanceof ChannelProtocolError && error.code === 'channel-lifetime-exhausted') {
-        // No request has been sent on this channel. Retire the transport so the
-        // connection manager can reattach accepted work using a fresh generation.
-        // Leaving it ready would make every subsequent allocation fail forever.
-        const closed = new AgentProtocolClientError('Agent connection channel budget exhausted; reconnect required', 'closed', error)
-        this.#close(closed)
-        throw closed
-      }
-      throw error
-    }
-  }
-
-  #settlePending(pending: PendingRequest): void {
-    const response = pending.response
-    if (response === undefined) {
-      throw new AgentProtocolClientError(
-        'Agent channel closed before its response',
-        'protocol'
-      )
-    }
+  #settlePending(
+    pending: PendingRequest,
+    response: NonNullable<PendingRequest['response']>
+  ): void {
     this.#pending.delete(pending.channel.channelId)
     this.#channels.close(pending.channel.channelId)
     this.#retireId(pending.channel.channelId)
@@ -1053,13 +1013,8 @@ export class AgentProtocolClient {
 
   #retireId(channelId: string): void {
     this.#retired.add(channelId)
-    if (this.#retired.size > MAXIMUM_RETIRED_CHANNELS) {
-      this.#close(
-        new AgentProtocolClientError(
-          'Agent channel identity lifetime exhausted',
-          'capacity'
-        )
-      )
+    if (this.#retired.size > RETIRED_CHANNEL_ID_WINDOW) {
+      this.#retired.delete(this.#retired.values().next().value!)
     }
   }
 

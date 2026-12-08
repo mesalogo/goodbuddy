@@ -35,7 +35,6 @@ async function createJournal(
       terminalReserveEvents: 2,
       maximumDurationMs: 60_000
     },
-    maximumControllerBytes: 500,
     maximumDaemonBytes: 1_000,
     terminalReserveBytes: 50,
     ...overrides
@@ -63,7 +62,6 @@ describe('EventJournal event streams', () => {
     journal.close()
 
     const reopened = new EventJournal(path, {
-      maximumControllerBytes: 500,
       maximumDaemonBytes: 1_000
     })
     expect(
@@ -115,7 +113,6 @@ describe('EventJournal event streams', () => {
         terminalReserveEvents: 2,
         maximumDurationMs: 60_000
       },
-      maximumControllerBytes: 20,
       maximumDaemonBytes: 30,
       terminalReserveBytes: 5
     })
@@ -296,7 +293,6 @@ describe('EventJournal event streams', () => {
         terminalReserveEvents: 2,
         maximumDurationMs: 60_000
       },
-      maximumControllerBytes: 20,
       maximumDaemonBytes: 30,
       terminalReserveBytes: 2
     })
@@ -336,7 +332,6 @@ describe('EventJournal event streams', () => {
     corrupt.close()
 
     const repaired = new EventJournal(path, {
-      maximumControllerBytes: 500,
       maximumDaemonBytes: 1_000
     })
     expect(() =>
@@ -351,7 +346,6 @@ describe('EventJournal event streams', () => {
 
   it('accounts for event and ACP bytes together and releases pruned quota', async () => {
     const { journal } = await createJournal({
-      maximumControllerBytes: 6,
       maximumDaemonBytes: 8,
       terminalReserveBytes: 0
     })
@@ -360,18 +354,6 @@ describe('EventJournal event streams', () => {
       eventClass: 'data',
       payload: new Uint8Array(4)
     })
-    expect(() =>
-      journal.appendAcpFrame({
-        controllerId: 'controller-1',
-        bindingId: 'binding-controller-limit',
-        channelEpoch: '1',
-        direction: 'runtime-to-main',
-        sequence: '1',
-        payload: new Uint8Array(3)
-      })
-    ).toThrow(
-      expect.objectContaining({ level: 'controller' })
-    )
     journal.appendAcpFrame({
       controllerId: 'controller-2',
       bindingId: 'binding-daemon-limit',
@@ -464,53 +446,41 @@ describe('EventJournal event streams', () => {
 })
 
 describe('EventJournal ACP directional journals', () => {
-  it('enforces ACP frame caps before insert without advancing the journal cursor', async () => {
+  it('bounds unacknowledged ACP frames only by daemon bytes, not frame counts', async () => {
     const { journal } = await createJournal({
-      maximumAcpChannelFrames: 1,
-      maximumAcpControllerFrames: 2,
-      maximumAcpDaemonFrames: 3
+      maximumDaemonBytes: 1_001,
+      terminalReserveBytes: 0
     })
-    const append = (
-      controllerId: string,
-      bindingId: string,
-      sequence = '1'
-    ) =>
+    const append = (sequence: number) =>
       journal.appendAcpFrame({
-        controllerId,
-        bindingId,
+        controllerId: 'controller-1',
+        bindingId: 'binding-chatty',
         channelEpoch: '1',
         direction: 'runtime-to-main',
-        sequence,
+        sequence: String(sequence),
         payload: Uint8Array.of(1)
       })
-    append('controller-1', 'binding-1')
-    expect(() => append('controller-1', 'binding-1', '2')).toThrow(
-      expect.objectContaining({ level: 'stream' })
-    )
-    expect(
-      journal.getAcpCursor(
-        'binding-1',
-        '1',
-        'runtime-to-main'
-      )?.journaledSequence
-    ).toBe('1')
-    append('controller-1', 'binding-2')
-    expect(() => append('controller-1', 'binding-3')).toThrow(
-      expect.objectContaining({ level: 'controller' })
-    )
-    append('controller-2', 'binding-4')
-    expect(() => append('controller-2', 'binding-5')).toThrow(
+    for (let sequence = 1; sequence <= 1_001; sequence += 1) {
+      append(sequence)
+    }
+    expect(() => append(1_002)).toThrow(
       expect.objectContaining({ level: 'daemon' })
     )
     expect(
       journal.getAcpCursor(
-        'binding-5',
+        'binding-chatty',
         '1',
         'runtime-to-main'
-      )
-    ).toBeUndefined()
+      )?.journaledSequence
+    ).toBe('1001')
+    journal.acknowledgeAcpFromMain({
+      bindingId: 'binding-chatty',
+      channelEpoch: '1',
+      sequence: '1001'
+    })
+    expect(append(1_002).created).toBe(true)
     journal.close()
-  })
+  }, 30_000)
 
   it('transactionally prunes delivered outbound frames without retiring cursor history', async () => {
     const { journal } = await createJournal()
@@ -578,9 +548,8 @@ describe('EventJournal ACP directional journals', () => {
 
   it('releases outbound frame capacity as each non-replayable input is delivered', async () => {
     const { journal } = await createJournal({
-      maximumAcpChannelFrames: 1,
-      maximumAcpControllerFrames: 1,
-      maximumAcpDaemonFrames: 1
+      maximumDaemonBytes: 1,
+      terminalReserveBytes: 0
     })
     const identity = {
       controllerId: 'controller-1',

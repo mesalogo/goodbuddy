@@ -3,21 +3,24 @@ import { createServer } from 'node:http'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import { DeviceSharingService } from './device-sharing-service'
-import type { SharingDevice, SharingPublication } from '../shared/device-sharing-contracts'
-import type { SharingModelCatalog } from '../shared/device-sharing-contracts'
+import { afterEach, expect, it, vi } from 'vitest'
+import { DeviceSharingService, managedModelProfileId } from './device-sharing-service'
+import type { SharingDevice, SharingModelDistribution, SharingPublication } from '../shared/device-sharing-contracts'
 import { RuntimeSettingsStore } from './runtime-settings-store'
 
 const cleanup: (() => Promise<unknown>)[] = []
+const cipher = { isAvailable: () => true, encrypt: (value: string) => Buffer.from(value).reverse(), decrypt: (value: Buffer) => Buffer.from(value).reverse().toString('utf8') }
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn() })
 async function setup(timeout = 1000) {
   const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-sharing-'))
   cleanup.push(() => rm(directory, { recursive: true, force: true }))
   const devices: SharingDevice[] = []
   const publications: SharingPublication[] = []
-  const models: SharingModelCatalog = { items: [] }
+  const models: SharingModelDistribution = { revision: 'r1', gatewayKeyActive: true, items: [] }
+  const heartbeatExtra: { checkIntervalSeconds?: number } = {}
   const requests: { path: string; method: string; body: Record<string, unknown> }[] = []
+  const pathFailures = new Map<string, number>()
+  let issuedKeys = 0
   let failure = 0
   let stall = false
   const authorizations: (string | undefined)[] = []
@@ -31,7 +34,16 @@ async function setup(timeout = 1000) {
     const path = request.url!
     requests.push({ path, method: request.method!, body })
     let value: unknown
-    if (path.endsWith('/devices/register')) {
+    const failed = [...pathFailures].find(([suffix]) => path.endsWith(suffix))
+    if (failed) { response.writeHead(failed[1], { 'Content-Type': 'application/json' }).end(JSON.stringify({ code: 'TEST', message: 'test failure' })); return }
+    if (path.endsWith('/heartbeat')) value = { configRevision: models.revision, gatewayKeyActive: models.gatewayKeyActive, at: '2026-12-01T00:00:00.000Z', ...heartbeatExtra }
+    else if (path.endsWith('/gateway-key')) {
+      if (!models.items.some(item => item.routeType === 'gateway')) { response.writeHead(409, { 'Content-Type': 'application/json' }).end(JSON.stringify({ code: 'NO_GATEWAY_CONFIG' })); return }
+      models.gatewayKeyActive = true
+      value = { key: `device-key-${++issuedKeys}`, keyId: crypto.randomUUID(), modelIds: ['alias'] }
+      response.statusCode = 201
+    } else if (path.endsWith('/receipts')) { response.writeHead(204).end(); return }
+    else if (path.endsWith('/devices/register')) {
       value = { ...body, registrationStatus: 'approved', registeredAt: '2026-10-01', updatedAt: '2026-10-01' }
       devices.splice(0, devices.length, value as SharingDevice)
     } else if (path.endsWith('/status')) value = devices[0]
@@ -51,29 +63,185 @@ async function setup(timeout = 1000) {
   cleanup.push(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   const file = join(directory, 'settings.json')
-  const modelSettings = new RuntimeSettingsStore(join(directory, 'models.json'), { isAvailable: () => false, encrypt: () => { throw new Error('unused') }, decrypt: () => { throw new Error('unused') } }, {})
-  const service = new DeviceSharingService(file, 'test-version', timeout, modelSettings)
+  const modelsFile = join(directory, 'models.json')
+  const modelSettings = new RuntimeSettingsStore(modelsFile, cipher, {})
+  const changes: number[] = []
+  const service = new DeviceSharingService(file, 'test-version', timeout, modelSettings, () => { changes.push(1) })
   await service.saveSettings({ name: 'Desktop', serverUrl: url })
-  return { service, file, url, requests, publications, devices, models, modelSettings, authorizations, fail: (code: number) => { failure = code }, stall: () => { stall = true } }
+  return { service, file, modelsFile, url, requests, publications, devices, models, heartbeatExtra, modelSettings, authorizations, changes,
+    restart: () => new DeviceSharingService(file, 'restarted', timeout, modelSettings),
+    failPath: (suffix: string, code = 0) => { if (code) pathFailures.set(suffix, code); else pathFailures.delete(suffix) },
+    fail: (code: number) => { failure = code }, stall: () => { stall = true } }
 }
 
-it('imports both endpoint types, deduplicates and rejects stale releases or server selection', async () => {
-  const { service, models, modelSettings, url } = await setup()
+function item(routeType: 'gateway' | 'custom', id: string = routeType, overrides: Partial<SharingModelDistribution['items'][number]> = {}): SharingModelDistribution['items'][number] {
+  return { id, releaseId: `${id}-release`, name: `${routeType} config`, version: '1', model: 'chat', baseURL: `http://192.168.0.2/${routeType}/v1`,
+    protocol: 'openai-chat-completions', routeType, authentication: 'client-supplied-api-key', ...overrides }
+}
+const paths = (requests: { path: string }[]) => requests.map(request => request.path.replace('/api/v1/device-sharing/', ''))
+
+it('applies a changed revision automatically: one device key for gateway items, custom items keep the user key', async () => {
+  const context = await setup()
+  const { service, models, modelSettings, url, requests, file, changes } = context
   await service.registerDevice()
   const before = await modelSettings.getPublicSettings()
-  for (const routeType of ['gateway', 'custom'] as const) models.items.push({ id: routeType, releaseId: 'release', name: routeType,
-    version: '1', model: 'chat', baseURL: `http://192.168.0.2/${routeType}/v1`, protocol: 'openai-chat-completions', routeType, authentication: 'client-supplied-api-key' })
-  expect(await service.getModelConfigs()).toEqual(models)
-  for (const item of models.items) {
-    const input = { serverUrl: url, id: item.id, releaseId: item.releaseId }
-    expect(await service.importModelConfig(input)).toEqual({ imported: true })
-    expect(await service.importModelConfig(input)).toEqual({ imported: false })
-    await expect(service.importModelConfig({ ...input, releaseId: 'old' })).rejects.toThrow('重新获取')
-    await expect(service.importModelConfig({ ...input, serverUrl: 'http://other.example' })).rejects.toThrow('Server 已改变')
+  const customId = managedModelProfileId(url, 'custom')
+  // A profile imported manually by the previous client version becomes managed instead of duplicated.
+  await modelSettings.applyManagedModelProfiles({ upserts: [{ id: customId, name: 'Old import', baseUrl: 'http://192.168.0.9/v1', modelName: 'old', protocol: 'openai-chat-completions', apiKey: { action: 'replace', value: 'user-key' } }], removeIds: [] })
+  models.items.push(item('gateway'), item('gateway', 'gateway-2', { model: 'chat-2' }), item('custom'))
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
+  expect(requests[0]!.body).toEqual({ appVersion: 'test-version', platform: process.platform })
+  expect(requests[3]!.body).toEqual({ revision: 'r1', results: models.items.map(entry => ({ id: entry.id, releaseId: entry.releaseId, status: 'applied' })) })
+  const resolved = await modelSettings.getResolvedSettings()
+  expect(resolved.modelProfiles).toHaveLength(before.modelProfiles.length + 3)
+  expect(resolved.modelProfiles.find(profile => profile.id === managedModelProfileId(url, 'gateway'))).toMatchObject({ name: 'gateway config · chat', baseUrl: 'http://192.168.0.2/gateway/v1', apiKey: 'device-key-1' })
+  expect(resolved.modelProfiles.find(profile => profile.id === managedModelProfileId(url, 'gateway-2'))).toMatchObject({ modelName: 'chat-2', apiKey: 'device-key-1' })
+  expect(resolved.modelProfiles.find(profile => profile.id === customId)).toMatchObject({ name: 'custom config · chat', baseUrl: 'http://192.168.0.2/custom/v1', modelName: 'chat', apiKey: 'user-key' })
+  expect(resolved.defaultModelProfileId).toBe(before.defaultModelProfileId)
+  expect(changes).toHaveLength(1)
+  const stored = JSON.parse(await readFile(file, 'utf8'))
+  expect(stored).toMatchObject({ version: 1, modelDistribution: { serverUrl: url, appliedRevision: 'r1' } })
+  expect(stored.modelDistribution.modelProfileIds).toHaveLength(3)
+  expect(await readFile(file, 'utf8')).not.toContain('device-key')
+  expect(await service.getDistributionStatus()).toMatchObject({ serverUrl: url, status: 'applied', items: [{ id: 'gateway', status: 'applied' }, { id: 'gateway-2' }, { id: 'custom', routeType: 'custom' }] })
+
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat'])
+  // A restart shows the applied revision without issuing another key.
+  const restarted = context.restart()
+  requests.length = 0
+  await restarted.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs'])
+  expect(await restarted.getDistributionStatus()).toMatchObject({ status: 'applied', items: [{ status: 'applied' }, { status: 'applied' }, { status: 'applied' }] })
+})
+
+it('re-issues the device key when the server reports it inactive and deletes items that are no longer distributed', async () => {
+  const { service, models, modelSettings, url, requests, file } = await setup()
+  await service.registerDevice()
+  models.items.push(item('gateway'), item('custom'))
+  await service.syncDistribution()
+  models.gatewayKeyActive = false
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
+  expect((await modelSettings.getResolvedSettings()).modelProfiles.find(profile => profile.id === managedModelProfileId(url, 'gateway'))?.apiKey).toBe('device-key-2')
+  models.items = [item('custom')]; models.revision = 'r2'
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'receipts'])
+  const ids = (await modelSettings.getPublicSettings()).modelProfiles.map(profile => profile.id)
+  expect(ids).not.toContain(managedModelProfileId(url, 'gateway'))
+  expect(ids).toContain(managedModelProfileId(url, 'custom'))
+  expect(JSON.parse(await readFile(file, 'utf8')).modelDistribution).toEqual({ serverUrl: url, appliedRevision: 'r2', modelProfileIds: [managedModelProfileId(url, 'custom')] })
+})
+
+it('reports failures without advancing the applied revision and retries whole-run failures on the next tick', async () => {
+  const context = await setup()
+  const { service, models, requests, file, failPath } = context
+  await service.registerDevice()
+  models.items.push(item('gateway'))
+  failPath('/receipts', 500)
+  await service.syncDistribution()
+  expect(await service.getDistributionStatus()).toMatchObject({ status: 'failed', message: expect.stringContaining('HTTP 500') })
+  expect(JSON.parse(await readFile(file, 'utf8')).modelDistribution.appliedRevision).toBeUndefined()
+  failPath('/receipts')
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
+  expect(JSON.parse(await readFile(file, 'utf8')).modelDistribution.appliedRevision).toBe('r1')
+
+  // An item the local settings reject is reported; the same revision is not re-applied
+  // every minute (that would rotate the device key), but a restart retries it.
+  models.items.push(item('custom', 'bad', { model: 'bad model' })); models.revision = 'r2'
+  requests.length = 0
+  await service.syncDistribution()
+  expect(requests.at(-1)!.body.results).toEqual([
+    { id: 'gateway', releaseId: 'gateway-release', status: 'applied' },
+    { id: 'bad', releaseId: 'bad-release', status: 'failed', message: expect.stringContaining('modelName') }
+  ])
+  expect(await service.getDistributionStatus()).toMatchObject({ status: 'failed', items: [{ status: 'applied' }, { status: 'failed' }] })
+  expect(JSON.parse(await readFile(file, 'utf8')).modelDistribution.appliedRevision).toBe('r1')
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat'])
+  requests.length = 0
+  await context.restart().syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
+})
+
+it('skips quietly while unregistered or not approved and never requests a key without gateway items', async () => {
+  const { service, models, requests, failPath } = await setup()
+  await service.syncDistribution()
+  expect(requests).toEqual([])
+  await service.registerDevice()
+  failPath('/heartbeat', 403)
+  requests.length = 0
+  await service.syncDistribution()
+  expect(await service.getDistributionStatus()).toBeNull()
+  expect(paths(requests)).toEqual(['heartbeat'])
+  failPath('/heartbeat')
+  models.items.push(item('custom'))
+  requests.length = 0
+  await service.syncDistribution()
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'receipts'])
+  expect(await service.getDistributionStatus()).toMatchObject({ status: 'applied' })
+})
+
+it('runs one apply at a time and removes the previous server profiles after a server change', async () => {
+  const first = await setup()
+  const { service, models, modelSettings, url, file } = first
+  await service.registerDevice()
+  models.items.push(item('custom'))
+  await Promise.all([service.syncDistribution(), service.syncDistribution()])
+  expect(first.requests.filter(request => request.path.endsWith('/model-configs'))).toHaveLength(1)
+  const second = await setup()
+  second.models.items.push(item('custom'))
+  await service.saveSettings({ name: 'Desktop', serverUrl: second.url })
+  expect(await service.getDistributionStatus()).toBeNull()
+  await service.registerDevice()
+  await service.syncDistribution()
+  const ids = (await modelSettings.getPublicSettings()).modelProfiles.map(profile => profile.id)
+  expect(ids).not.toContain(managedModelProfileId(url, 'custom'))
+  expect(ids).toContain(managedModelProfileId(second.url, 'custom'))
+  expect(JSON.parse(await readFile(file, 'utf8')).modelDistribution.serverUrl).toBe(second.url)
+})
+
+it('starts with an immediate check, triggers after registration and stops on shutdown', async () => {
+  const { service, models, requests } = await setup()
+  models.items.push(item('custom'))
+  service.startDistributionSync()
+  await service.registerDevice()
+  await expect.poll(() => paths(requests).includes('receipts')).toBe(true)
+  await service.stopDistributionSync()
+  requests.length = 0
+  await service.saveSettings({ name: 'Renamed', serverUrl: 'http://127.0.0.1:9' })
+  expect(requests).toEqual([])
+})
+
+it('schedules the next check from the server interval and reports a failed manual check', async () => {
+  const { service, heartbeatExtra, requests, failPath } = await setup()
+  await service.registerDevice()
+  heartbeatExtra.checkIntervalSeconds = 1
+  const timeout = vi.spyOn(globalThis, 'setTimeout')
+  try {
+    service.startDistributionSync()
+    await expect.poll(() => paths(requests).includes('heartbeat')).toBe(true)
+    // Clamped to the 15 s minimum; the device keeps connecting out on its own schedule.
+    await expect.poll(() => timeout.mock.calls.some(([, delay]) => delay === 15_000)).toBe(true)
+    heartbeatExtra.checkIntervalSeconds = 120
+    expect(await service.checkDistributionNow()).toMatchObject({ status: 'applied', items: [] })
+    expect(timeout.mock.calls.at(-1)?.[1]).toBe(120_000)
+    failPath('/heartbeat', 503)
+    await expect(service.checkDistributionNow()).rejects.toThrow('503')
+    failPath('/heartbeat')
+    await expect(service.checkDistributionNow()).resolves.toMatchObject({ status: 'applied' })
+  } finally {
+    timeout.mockRestore()
+    await service.stopDistributionSync()
   }
-  expect((await modelSettings.getPublicSettings()).modelProfiles).toHaveLength(before.modelProfiles.length + 2)
-  models.items = []
-  await expect(service.importModelConfig({ serverUrl: url, id: 'gateway', releaseId: 'release' })).rejects.toThrow('重新获取')
 })
 
 it('persists one identity across concurrent first reads, saves and restarts without accepting renderer identity', async () => {
@@ -170,4 +338,35 @@ it('restores the authenticated member context from the server status response', 
   devices[0]!.authenticationMode = 'account'
   devices[0]!.member = { id: 'member-1', username: 'member-one', displayName: 'Member one' }
   expect(await service.getCatalog()).toMatchObject({ authenticationMode: 'account', member: { username: 'member-one' } })
+})
+
+it('uploads a picked knowledge file as multipart with the device credential and rejects oversized files locally', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-persona-knowledge-'))
+  cleanup.push(() => rm(directory, { recursive: true, force: true }))
+  let received: { type?: string; auth?: string; body: string } | undefined
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    received = { type: request.headers['content-type'], auth: request.headers.authorization, body: Buffer.concat(chunks).toString() }
+    response.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'source', name: 'notes', kind: 'knowledge', owned: true }))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanup.push(() => new Promise(resolve => server.close(resolve)))
+  const filePath = join(directory, 'sharing.json')
+  const service = new DeviceSharingService(filePath, 'test')
+  const serverUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  await service.saveSettings({ name: 'Desktop', serverUrl })
+  await writeFile(`${filePath}.credentials`, JSON.stringify({ [serverUrl]: 'c'.repeat(64) }))
+  const file = join(directory, 'notes.md')
+  await writeFile(file, 'Support code ORCHID-58')
+  await expect(service.uploadPersonaKnowledge(file)).resolves.toEqual({ id: 'source', name: 'notes', kind: 'knowledge', owned: true })
+  expect(received?.type).toMatch(/^multipart\/form-data; boundary=/)
+  expect(received?.auth).toBe(`Bearer ${'c'.repeat(64)}`)
+  expect(received?.body).toContain('filename="notes.md"')
+  expect(received?.body).toContain('Support code ORCHID-58')
+  const huge = join(directory, 'huge.pdf')
+  await writeFile(huge, Buffer.alloc(10 * 1024 * 1024 + 1))
+  received = undefined
+  await expect(service.uploadPersonaKnowledge(huge)).rejects.toThrow('10 MiB')
+  expect(received).toBeUndefined()
 })

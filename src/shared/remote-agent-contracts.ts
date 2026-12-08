@@ -186,9 +186,8 @@ export type RemotePromptOperationPreparation = z.infer<
 export const REMOTE_SEMANTIC_TRANSCRIPT_LIMITS = {
   maximumEventsPerPage: 256,
   maximumPageBytes: 768 * 1024,
-  maximumEventsPerPrompt: 10_000,
   maximumEventBytes: 512 * 1024,
-  maximumTranscriptBytes: 16 * 1024 * 1024,
+  maximumUnacknowledgedTranscriptBytes: 64 * 1024 * 1024,
   maximumPromptBlocks: 256,
   maximumPromptBytes: 16 * 1024 * 1024
 } as const

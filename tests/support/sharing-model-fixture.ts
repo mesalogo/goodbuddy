@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 
-/** Isolated real-server publication setup; secrets are never returned to Renderer. */
+/** Isolated real-server distribution setup; secrets are never returned to Renderer. Returns user-supplied custom keys. */
 export async function publishSharingModels(directory: string, serverUrl: string, deviceId: string) {
   let cookie = ''
   async function request(path: string, body: unknown, method = 'POST') {
@@ -22,14 +22,13 @@ export async function publishSharingModels(directory: string, serverUrl: string,
   const key = env?.DEEPSEEK_API_KEY
   const keys = new Map<string, string>()
   if (envFile) assert.ok(key, 'DEEPSEEK_API_KEY is required for real validation')
-  if (key) {
-    const upstream = await request('gateway/upstreams', { name: 'Import validation', baseUrl: baseURL, protocol: 'openai-chat-completions', authentication: 'api-key', credentialAction: 'replace', apiKey: key, enabled: true })
-    const mapped = await request('gateway/models', { alias: 'import-test', upstreamId: upstream.id, remoteModel: model, enabled: true })
-    const owner = await request('organization/members', { username: 'import-user', displayName: 'Import test', email: '', password: 'isolated-member-password' })
-    const credential = await request('gateway/access-keys', { name: 'Import test', modelIds: [mapped.id], ownerMemberId: owner.id, expiresAt: null })
-    keys.set('Gateway import', credential.key)
-    keys.set('Custom import', key)
-  }
+  // The gateway alias must exist for ShareServer to issue a device key; without a real
+  // provider the upstream key is a placeholder and no model call is made.
+  const upstream = await request('gateway/upstreams', { name: 'Distribution validation', baseUrl: baseURL, protocol: 'openai-chat-completions', authentication: 'api-key', credentialAction: 'replace', apiKey: key ?? 'placeholder-upstream-key', enabled: true })
+  await request('gateway/models', { alias: 'import-test', upstreamId: upstream.id, remoteModel: model, enabled: true })
+  // Gateway items use the per-device key ShareServer issues during apply; only the
+  // custom item needs the user's own key.
+  if (key) keys.set('Custom import', key)
   for (const routeType of ['gateway', 'custom']) {
     const name = routeType === 'gateway' ? 'Gateway import' : 'Custom import'
     const fields = { version: '1', routeType, baseUrl: routeType === 'gateway' ? `${serverUrl}/api/v1/gateway/v1` : baseURL,

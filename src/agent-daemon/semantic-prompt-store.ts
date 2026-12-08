@@ -53,8 +53,7 @@ export class SemanticPromptStoreError extends Error {
 export class SemanticPromptStore {
   readonly #database: DatabaseSync
   readonly #now: () => number
-  readonly #maximumEventsPerPrompt: number
-  readonly #maximumTranscriptBytes: number
+  readonly #maximumUnacknowledgedBytes: number
   readonly #maximumRetainedAcknowledgedOperations: number
   #closed = false
 
@@ -62,36 +61,16 @@ export class SemanticPromptStore {
     path: string,
     options: {
       now?: () => number
-      maximumEventsPerPrompt?: number
-      maximumTranscriptBytes?: number
+      maximumUnacknowledgedBytes?: number
       maximumRetainedAcknowledgedOperations?: number
     } = {}
   ) {
     this.#now = options.now ?? Date.now
-    this.#maximumEventsPerPrompt =
-      options.maximumEventsPerPrompt ??
-      REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPrompt
-    this.#maximumTranscriptBytes =
-      options.maximumTranscriptBytes ??
-      REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumTranscriptBytes
+    this.#maximumUnacknowledgedBytes =
+      options.maximumUnacknowledgedBytes ??
+      REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumUnacknowledgedTranscriptBytes
     this.#maximumRetainedAcknowledgedOperations =
       options.maximumRetainedAcknowledgedOperations ?? 4_096
-    if (
-      !Number.isSafeInteger(this.#maximumEventsPerPrompt) ||
-      this.#maximumEventsPerPrompt < 2 ||
-      !Number.isSafeInteger(this.#maximumTranscriptBytes) ||
-      this.#maximumTranscriptBytes <=
-        REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventBytes ||
-      !Number.isSafeInteger(
-        this.#maximumRetainedAcknowledgedOperations
-      ) ||
-      this.#maximumRetainedAcknowledgedOperations < 1
-    ) {
-      throw new SemanticPromptStoreError(
-        'Semantic prompt retention limit is invalid',
-        'state'
-      )
-    }
     this.#database = openPrivateSqliteDatabase(path)
     this.#database.exec(`
       PRAGMA journal_mode = WAL;
@@ -321,22 +300,18 @@ export class SemanticPromptStore {
     return this.#transaction(() => {
       const row = this.#require(input.bindingId, input.operationId)
       const terminal = input.terminalState !== undefined
+      // transcript_bytes counts payload bytes the Desktop has not yet ACKed.
       if (
-        (
-          terminal
-            ? row.latest_sequence >= this.#maximumEventsPerPrompt
-            : row.latest_sequence >= this.#maximumEventsPerPrompt - 1
-        ) ||
         row.transcript_bytes + payloadBytes >
           (
             terminal
-              ? this.#maximumTranscriptBytes
-              : this.#maximumTranscriptBytes -
+              ? this.#maximumUnacknowledgedBytes
+              : this.#maximumUnacknowledgedBytes -
                 REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventBytes
           )
       ) {
         throw new SemanticPromptStoreError(
-          'Semantic transcript prompt quota reached',
+          'Semantic transcript unacknowledged quota reached',
           'capacity'
         )
       }
@@ -494,11 +469,19 @@ export class SemanticPromptStore {
       if (sequence > row.acknowledged_sequence) {
         this.#database.prepare(`
           UPDATE semantic_prompt_operations
-          SET acknowledged_sequence = ?, updated_at = ?
+          SET acknowledged_sequence = ?, updated_at = ?,
+              transcript_bytes = transcript_bytes - (
+                SELECT COALESCE(SUM(payload_bytes), 0)
+                FROM semantic_prompt_events
+                WHERE binding_id = ? AND operation_id = ? AND sequence <= ?
+              )
           WHERE binding_id = ? AND operation_id = ?
         `).run(
           sequence,
           this.#timestamp(),
+          input.bindingId,
+          input.operationId,
+          sequence,
           input.bindingId,
           input.operationId
         )

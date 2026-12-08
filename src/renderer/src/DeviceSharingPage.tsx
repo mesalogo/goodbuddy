@@ -129,7 +129,7 @@ export function DeviceSharingPage({ notify }: { notify: (input: AppNotificationI
           {catalog?.member && <p>{t('sharing.authentication.linked', { name: catalog.member.displayName, username: catalog.member.username })}</p>}
         </form>
       </section>}
-      {settings && <SharingModelConfigs key={settings.serverUrl} serverUrl={settings.serverUrl} disabled={!canPublish} notify={notify} />}
+      {settings && <SharingModelConfigs key={settings.serverUrl} />}
       <section className="device-sharing__section" aria-labelledby="sharing-devices">
         <h2 id="sharing-devices">{t('sharing.devices')}</h2>
         {myDevices.length === 0 && <EmptyState title={t('sharing.noDevices')} description={t('sharing.registerFirst')} />}

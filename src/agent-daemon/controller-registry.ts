@@ -55,9 +55,6 @@ export class ControllerRegistry {
     this.#now = options.now ?? Date.now
     this.#leaseMs = options.leaseMs ?? 24 * 60 * 60 * 1000
     this.#storagePath = options.storagePath
-    if (!Number.isSafeInteger(this.#leaseMs) || this.#leaseMs < 1) {
-      throw new RangeError('Invalid controller lease duration')
-    }
     this.#load()
   }
 
@@ -78,9 +75,6 @@ export class ControllerRegistry {
       record.generation === 0 ? undefined : record.generation
     const previousConnectionId = record.connectionId
     record.generation += 1
-    if (record.generation > 0xffff_ffff) {
-      throw new RangeError('Controller generation exhausted')
-    }
     record.connectionId = `conn-${randomBytes(18).toString('base64url')}`
     record.attached = true
     record.previousGeneration = previousGeneration

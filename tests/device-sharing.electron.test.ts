@@ -58,7 +58,7 @@ it.skipIf(!process.env.GOODBUDDY_SHARING_SERVER_ROOT)('uses the real ShareServer
     try {
       expect(await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject) }), output).toBe(0)
       expect(timedOut).toBe(false)
-      expect(output).toContain('SHARING_MODEL_IMPORT_OK')
+      expect(output).toContain('SHARING_MODEL_DISTRIBUTION_OK')
       expect(output).toContain('SHARING_ACCOUNT_REGISTRATION_OK')
       if (process.env.GOODBUDDY_SHARING_MODEL_ENV) expect(output).toContain('SHARING_PERSONAS_OK')
       process.stdout.write(output)

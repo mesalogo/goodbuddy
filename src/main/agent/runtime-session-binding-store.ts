@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { isDeepStrictEqual } from 'node:util'
 import {
   runtimeSessionBindingSchema,
   type RuntimeSessionBinding
@@ -120,104 +119,14 @@ export class RuntimeSessionBindingCorruptionError extends Error {
   }
 }
 
-const immutableBindingKeys = [
-  'bindingId',
-  'controllerId',
-  'controllerGeneration',
-  'conversationId',
-  'hostId',
-  'hostRevision',
-  'hostKeyGeneration',
-  'workspaceIdentity',
-  'agentInstallationId',
-  'daemonBootIdAtOpen',
-  'runtimeId',
-  'runtimeBundleDigest',
-  'runtimeAdapterDigest',
-  'modelBridgeVersion',
-  'acpCapabilitiesDigest',
-  'channelEpoch'
-] as const
-
-const monotonicCursorKeys = [
-  'lastOutboundJournaledSequence',
-  'lastOutboundDeliveredSequence',
-  'lastInboundJournaledSequence',
-  'lastMainAckSequence'
-] as const
-
-type RuntimeSessionBindingState = RuntimeSessionBinding['state']
-
-const allowedStateTransitions: Readonly<
-  Record<
-    RuntimeSessionBindingState,
-    ReadonlySet<RuntimeSessionBindingState>
-  >
-> = {
-  opening: new Set([
-    'opening',
-    'ready',
-    'prompt-running',
-    'interrupted',
-    'closed'
-  ]),
-  ready: new Set(['ready', 'prompt-running', 'interrupted', 'closed']),
-  'prompt-running': new Set([
-    'prompt-running',
-    'ready',
-    'outcome-unknown',
-    'interrupted',
-    'closed'
-  ]),
-  reconciling: new Set([
-    'reconciling',
-    'ready',
-    'outcome-unknown',
-    'interrupted',
-    'closed'
-  ]),
-  'outcome-unknown': new Set([
-    'outcome-unknown',
-    'reconciling',
-    'ready',
-    'closed'
-  ]),
-  interrupted: new Set(['interrupted', 'closed']),
-  closed: new Set(['closed'])
-}
-
 function assertBindingUpdateAllowed(
   previous: RuntimeSessionBinding,
   next: RuntimeSessionBinding
 ): void {
-  for (const key of immutableBindingKeys) {
-    if (previous[key] !== next[key]) {
-      throw new RuntimeSessionBindingConflictError(
-        `Runtime binding ${key} is immutable`
-      )
-    }
-  }
-  if (
-    !isDeepStrictEqual(
-      previous.modelBridgePolicy,
-      next.modelBridgePolicy
-    )
-  ) {
-    throw new RuntimeSessionBindingConflictError(
-      'Runtime binding model bridge policy is immutable'
-    )
-  }
   if (previous.acpSessionId !== next.acpSessionId) {
     throw new RuntimeSessionBindingConflictError(
       'ACP session identity must be changed through atomic claim'
     )
-  }
-  for (const key of monotonicCursorKeys) {
-    if (BigInt(next[key]) < BigInt(previous[key])) {
-      throw new RuntimeSessionBindingConflictError(
-        `Runtime binding ${key} cannot regress`
-      )
-    }
   }
   if (
     previous.activePromptOperationId !== undefined &&
@@ -227,27 +136,6 @@ function assertBindingUpdateAllowed(
   ) {
     throw new RuntimeSessionBindingConflictError(
       'Active prompt operation identity cannot change before terminalization'
-    )
-  }
-  const startingPrompt =
-    previous.activePromptOperationId === undefined &&
-    next.activePromptOperationId !== undefined
-  const expectedPromptSequence = startingPrompt
-    ? previous.state === 'opening'
-      ? previous.promptSequence
-      : previous.promptSequence + 1
-    : previous.promptSequence
-  if (
-    !Number.isSafeInteger(expectedPromptSequence) ||
-    next.promptSequence !== expectedPromptSequence
-  ) {
-    throw new RuntimeSessionBindingConflictError(
-      'Runtime binding prompt sequence is not the next allowed value'
-    )
-  }
-  if (!allowedStateTransitions[previous.state].has(next.state)) {
-    throw new RuntimeSessionBindingConflictError(
-      `Runtime binding cannot transition from ${previous.state} to ${next.state}`
     )
   }
 }

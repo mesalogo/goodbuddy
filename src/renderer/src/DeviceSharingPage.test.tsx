@@ -1,19 +1,23 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DeviceSharingPage } from './DeviceSharingPage'
-import type { DeviceSharingApi, SharingCatalog, SharingPublicationDraft } from '../../shared/device-sharing-contracts'
+import type { DeviceSharingApi, SharingCatalog, SharingDistributionStatus, SharingPublicationDraft } from '../../shared/device-sharing-contracts'
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const settings = { deviceId: 'mine', name: 'My desktop', serverUrl: 'http://127.0.0.1:8787' }
-function setup(initial: Partial<SharingCatalog> = {}) {
+function setup(initial: Partial<SharingCatalog> = {}, distribution: SharingDistributionStatus | null = null) {
   const catalog: SharingCatalog = { devices: [], publications: [], ...initial }
+  const distributionListeners = new Set<(status: SharingDistributionStatus | null) => void>()
   const sharing = {
     getPersonas: vi.fn(async () => ({ personas: [], canCreate: true, models: [], sources: [], subjects: { members: [], groups: [] } })),
     savePersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     transitionPersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     chatPersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     cancelPersonaChat: vi.fn(async () => undefined),
-    getModelConfigs: vi.fn(async () => ({ items: [{ id: 'config', releaseId: 'release', name: 'Team', version: '1', model: 'chat', baseURL: 'http://192.168.0.2/v1', protocol: 'openai-chat-completions' as const, routeType: 'gateway' as const, authentication: 'client-supplied-api-key' as const }] })),
-    importModelConfig: vi.fn(async () => ({ imported: true })),
+    pickPersonaKnowledge: vi.fn(async () => []),
+    uploadPersonaKnowledge: vi.fn(async () => { throw new Error('unused') }),
+    getDistributionStatus: vi.fn(async (): Promise<SharingDistributionStatus | null> => distribution),
+    onDistributionChanged: vi.fn((listener: (status: SharingDistributionStatus | null) => void) => { distributionListeners.add(listener); return () => { distributionListeners.delete(listener) } }),
+    checkDistributionNow: vi.fn(async (): Promise<SharingDistributionStatus | null> => distribution),
     getSettings: vi.fn(async () => settings), saveSettings: vi.fn(async input => ({ ...settings, ...input })),
     getCatalog: vi.fn(async () => structuredClone(catalog)),
     registerDevice: vi.fn(async () => {
@@ -29,7 +33,7 @@ function setup(initial: Partial<SharingCatalog> = {}) {
   vi.stubGlobal('goodbuddy', { sharing })
   const notify = vi.fn()
   render(<DeviceSharingPage notify={notify} />)
-  return { sharing, catalog, notify }
+  return { sharing, catalog, notify, push: (status: SharingDistributionStatus | null) => act(() => { for (const listener of distributionListeners) listener(status) }) }
 }
 it('registers, publishes independent knowledge flags, revokes and refreshes actual returned rows', async () => {
   const { sharing, notify } = setup()
@@ -54,18 +58,40 @@ it('registers, publishes independent knowledge flags, revokes and refreshes actu
   expect(sharing.revoke).toHaveBeenCalledWith('publication')
   expect(notify).toHaveBeenCalledWith({ tone: 'success', message: '发布条目已撤销' })
 })
-it('fetches on demand and imports the selected release after registration', async () => {
-  const { sharing, notify } = setup()
-  await waitFor(() => expect(screen.getByRole('button', { name: '注册本机' })).toBeEnabled())
-  expect(sharing.getModelConfigs).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: '获取模型配置' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: '注册本机' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: '获取模型配置' })).toBeEnabled())
-  fireEvent.click(screen.getByRole('button', { name: '获取模型配置' }))
-  const button = await screen.findByRole('button', { name: '导入模型' })
-  fireEvent.click(button)
-  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tone: 'success', message: expect.stringContaining('模型已导入') })))
-  expect(sharing.importModelConfig).toHaveBeenCalledWith({ serverUrl: settings.serverUrl, id: 'config', releaseId: 'release' })
+it('shows the distributed model status read-only and follows pushed updates', async () => {
+  const { push } = setup({}, null)
+  const section = await screen.findByRole('region', { name: '服务器下发的模型配置' })
+  await waitFor(() => expect(within(section).getByText('尚未同步')).toBeInTheDocument())
+  // The only control is the manual check; distributed configs themselves are read-only.
+  expect(within(section).getAllByRole('button').map(button => button.textContent)).toEqual(['立即检查'])
+  await push({ serverUrl: settings.serverUrl, checkedAt: '2026-12-01T08:00:00.000Z', status: 'failed', items: [
+    { id: 'gateway', releaseId: 'r1', name: 'Team', model: 'chat', routeType: 'gateway', status: 'applied' },
+    { id: 'custom', releaseId: 'r2', name: 'Own', model: 'bad model', routeType: 'custom', status: 'failed', message: 'modelName: 模型名称包含不支持的字符' }
+  ] })
+  await waitFor(() => {
+    expect(within(section).getByText('Team · chat').closest('article')).toHaveTextContent('网关 · 已应用')
+    expect(within(section).getByText('Own · bad model').closest('article')).toHaveTextContent('自定义 · 应用失败modelName: 模型名称包含不支持的字符')
+    expect(within(section).getByText(/上次检查：/)).toBeInTheDocument()
+    expect(within(section).getByText(/请在模型设置中为对应连接填写自己的 API Key/)).toBeInTheDocument()
+  })
+  await push({ serverUrl: settings.serverUrl, checkedAt: '2026-12-01T08:01:00.000Z', status: 'failed', message: 'Sharing HTTP 503: down', items: [] })
+  await waitFor(() => {
+    expect(within(section).getByText('同步失败，将在下次检查时重试：Sharing HTTP 503: down')).toBeInTheDocument()
+    expect(within(section).getByText('暂无下发的模型配置')).toBeInTheDocument()
+  })
+})
+it('checks now on request and reports an unreachable server', async () => {
+  const { sharing } = setup({}, null)
+  const section = await screen.findByRole('region', { name: '服务器下发的模型配置' })
+  const status = { serverUrl: settings.serverUrl, checkedAt: '2026-12-01T08:00:00.000Z', status: 'applied' as const, items: [] }
+  sharing.checkDistributionNow.mockResolvedValueOnce(status)
+  fireEvent.click(within(section).getByRole('button', { name: '立即检查' }))
+  await waitFor(() => expect(within(section).getByText('暂无下发的模型配置')).toBeInTheDocument())
+  sharing.checkDistributionNow.mockRejectedValueOnce(new Error('fetch failed'))
+  fireEvent.click(within(section).getByRole('button', { name: '立即检查' }))
+  expect(await within(section).findByRole('alert')).toHaveTextContent('无法连接服务器：fetch failed')
+  expect(within(section).getByText('暂无下发的模型配置')).toBeInTheDocument()
+  expect(sharing.checkDistributionNow).toHaveBeenCalledTimes(2)
 })
 it('preserves unsaved input on failure and does not offer revocation for other device IDs', async () => {
   const { sharing, catalog, notify } = setup()

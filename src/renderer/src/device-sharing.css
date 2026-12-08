@@ -4,6 +4,7 @@
 .device-sharing__panel { display: grid; min-width: 0; gap: var(--space-4); }
 .device-sharing__section { min-width: 0; margin: 0; padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-raised); box-shadow: var(--shadow-card); }
 .device-sharing__section h2 { margin: 0; font-size: var(--font-section-title); }
+.device-sharing__section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .device-sharing__section h3 { margin: 0; font-size: var(--font-body); }
 .device-sharing__section > p { margin-block: var(--space-2) 0; }
 .device-sharing small, .device-sharing p { color: var(--text-secondary); }
@@ -39,3 +40,9 @@
   .device-sharing__account-fields { grid-template-columns: 1fr; }
   .device-sharing__publication-form > fieldset > label:nth-child(1), .device-sharing__publication-form > fieldset > label:nth-child(2), .device-sharing__publication-form > fieldset > fieldset { grid-column: auto; }
 }
+.device-sharing__publication-form > .device-sharing__preview, .device-sharing__publication-form > h3 { grid-column: 1 / -1; }
+.device-sharing__preview { display: grid; grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
+.device-sharing__preview dt { color: var(--text-secondary); }
+.device-sharing__preview dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.device-sharing__preview ul { margin: 0; padding-inline-start: var(--space-4); }
+.device-sharing__publication-form fieldset legend { padding-inline: var(--space-1); font-size: var(--font-body); }

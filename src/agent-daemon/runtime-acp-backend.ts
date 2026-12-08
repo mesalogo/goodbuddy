@@ -20,7 +20,6 @@ import {
   acpOpenChannelResultSchema,
   acpReconcilePromptRequestSchema as promptReconciliationSchema,
   agentIdentifierSchema,
-  positiveAgentSequenceSchema,
   sha256DigestSchema,
   type AgentFrame
 } from '../shared/agent-protocol'
@@ -73,7 +72,6 @@ import { EventJournalCapacityError } from './event-journal'
 const ZERO_CURSOR = '0'
 const DEFAULT_MAXIMUM_BINDINGS = 128
 const DEFAULT_MAXIMUM_CONTROLLER_BINDINGS = 32
-const DEFAULT_MAXIMUM_LIFETIME_BINDINGS = 4_096
 const DEFAULT_MAXIMUM_PENDING_CONTROL = 256
 const DEFAULT_MAXIMUM_PENDING_INPUT_PER_BINDING = 128
 const DEFAULT_MAXIMUM_PENDING_INPUT_GLOBAL = 1_024
@@ -83,7 +81,6 @@ const DEFAULT_MAXIMUM_PENDING_OUTPUT_BYTES_PER_BINDING =
   AGENT_PROTOCOL_LIMITS.runEventJournalBytes
 const DEFAULT_MAXIMUM_PENDING_OUTPUT_BYTES_GLOBAL =
   AGENT_PROTOCOL_LIMITS.maximumBufferedProtocolBytes
-const DEFAULT_MAXIMUM_OPERATIONS_PER_BINDING = 1_000
 const DEFAULT_DISPOSE_TIMEOUT_MS = 10_000
 const OWNED_PROMPT_CANCEL_GRACE_MS = 1_000
 const SHARED_PROCESS_IDLE_MS = 0
@@ -242,7 +239,6 @@ export type RuntimeAcpProcessLaunch = {
 export type RuntimeAcpBackendLimits = {
   maximumBindings: number
   maximumControllerBindings: number
-  maximumLifetimeBindings: number
   maximumPendingControl: number
   maximumPendingInputPerBinding: number
   maximumPendingInputGlobal: number
@@ -250,7 +246,6 @@ export type RuntimeAcpBackendLimits = {
   maximumPendingOutputGlobal: number
   maximumPendingOutputBytesPerBinding: number
   maximumPendingOutputBytesGlobal: number
-  maximumOperationsPerBinding: number
 }
 
 export type RuntimeAcpBackendOptions = {
@@ -367,7 +362,6 @@ export class RuntimeAcpBackend {
   readonly #sharedProcesses = new Map<string, SharedProcess>()
   readonly #boundConnectionSignals = new WeakSet<AbortSignal>()
   #nextChannelEpoch: bigint
-  #lifetimeBindings = 0
   #pendingControl = 0
   #pendingInputGlobal = 0
   #pendingOutputGlobal = 0
@@ -379,51 +373,29 @@ export class RuntimeAcpBackend {
 
   constructor(options: RuntimeAcpBackendOptions) {
     this.#options = options
+    const limits = options.limits ?? {}
     this.#limits = {
-      maximumBindings: boundedLimit(
-        options.limits?.maximumBindings,
-        DEFAULT_MAXIMUM_BINDINGS
-      ),
-      maximumControllerBindings: boundedLimit(
-        options.limits?.maximumControllerBindings,
-        DEFAULT_MAXIMUM_CONTROLLER_BINDINGS
-      ),
-      maximumLifetimeBindings: boundedLimit(
-        options.limits?.maximumLifetimeBindings,
-        DEFAULT_MAXIMUM_LIFETIME_BINDINGS
-      ),
-      maximumPendingControl: boundedLimit(
-        options.limits?.maximumPendingControl,
-        DEFAULT_MAXIMUM_PENDING_CONTROL
-      ),
-      maximumPendingInputPerBinding: boundedLimit(
-        options.limits?.maximumPendingInputPerBinding,
-        DEFAULT_MAXIMUM_PENDING_INPUT_PER_BINDING
-      ),
-      maximumPendingInputGlobal: boundedLimit(
-        options.limits?.maximumPendingInputGlobal,
-        DEFAULT_MAXIMUM_PENDING_INPUT_GLOBAL
-      ),
-      maximumPendingOutputPerBinding: boundedLimit(
-        options.limits?.maximumPendingOutputPerBinding,
-        DEFAULT_MAXIMUM_PENDING_OUTPUT_PER_BINDING
-      ),
-      maximumPendingOutputGlobal: boundedLimit(
-        options.limits?.maximumPendingOutputGlobal,
-        DEFAULT_MAXIMUM_PENDING_OUTPUT_GLOBAL
-      ),
-      maximumPendingOutputBytesPerBinding: boundedLimit(
-        options.limits?.maximumPendingOutputBytesPerBinding,
-        DEFAULT_MAXIMUM_PENDING_OUTPUT_BYTES_PER_BINDING
-      ),
-      maximumPendingOutputBytesGlobal: boundedLimit(
-        options.limits?.maximumPendingOutputBytesGlobal,
+      maximumBindings: limits.maximumBindings ?? DEFAULT_MAXIMUM_BINDINGS,
+      maximumControllerBindings:
+        limits.maximumControllerBindings ?? DEFAULT_MAXIMUM_CONTROLLER_BINDINGS,
+      maximumPendingControl:
+        limits.maximumPendingControl ?? DEFAULT_MAXIMUM_PENDING_CONTROL,
+      maximumPendingInputPerBinding:
+        limits.maximumPendingInputPerBinding ??
+        DEFAULT_MAXIMUM_PENDING_INPUT_PER_BINDING,
+      maximumPendingInputGlobal:
+        limits.maximumPendingInputGlobal ?? DEFAULT_MAXIMUM_PENDING_INPUT_GLOBAL,
+      maximumPendingOutputPerBinding:
+        limits.maximumPendingOutputPerBinding ??
+        DEFAULT_MAXIMUM_PENDING_OUTPUT_PER_BINDING,
+      maximumPendingOutputGlobal:
+        limits.maximumPendingOutputGlobal ?? DEFAULT_MAXIMUM_PENDING_OUTPUT_GLOBAL,
+      maximumPendingOutputBytesPerBinding:
+        limits.maximumPendingOutputBytesPerBinding ??
+        DEFAULT_MAXIMUM_PENDING_OUTPUT_BYTES_PER_BINDING,
+      maximumPendingOutputBytesGlobal:
+        limits.maximumPendingOutputBytesGlobal ??
         DEFAULT_MAXIMUM_PENDING_OUTPUT_BYTES_GLOBAL
-      ),
-      maximumOperationsPerBinding: boundedLimit(
-        options.limits?.maximumOperationsPerBinding,
-        DEFAULT_MAXIMUM_OPERATIONS_PER_BINDING
-      )
     }
     const initialEpoch = Math.max(1, Math.trunc(options.now?.() ?? Date.now()))
     this.#nextChannelEpoch = BigInt(
@@ -517,15 +489,6 @@ export class RuntimeAcpBackend {
       BigInt(cursor.deliveredSequence) >= BigInt(frame.header.sequence)
     ) {
       return
-    }
-    if (
-      cursor === undefined ||
-      BigInt(cursor.journaledSequence) < BigInt(frame.header.sequence)
-    ) {
-      throw new RuntimeAcpBackendError(
-        'ACP input was not durably journaled before delivery',
-        'identity'
-      )
     }
     if (
       binding.inputBytes + frame.payload.byteLength >
@@ -853,7 +816,6 @@ export class RuntimeAcpBackend {
       poisoned: false
     }
     this.#bindings.set(request.bindingId, binding)
-    this.#lifetimeBindings += 1
     this.#bindConnectionLifetime(binding, context.signal)
     return openResult
   }
@@ -1060,15 +1022,6 @@ export class RuntimeAcpBackend {
       throw new RuntimeAcpBackendError(
         'Another prompt operation is still active',
         'conflict'
-      )
-    }
-    if (
-      binding.operations.size >=
-      this.#limits.maximumOperationsPerBinding
-    ) {
-      throw new RuntimeAcpBackendError(
-        'ACP binding operation lifetime is exhausted',
-        'capacity'
       )
     }
 
@@ -1359,6 +1312,7 @@ export class RuntimeAcpBackend {
       preparationDigest,
       promptSequence: preparation.promptSequence
     })
+    pruneSupersededOperations(binding, preparation.operationId)
     binding.activeOperationId = preparation.operationId
     binding.nextModelRound = 0
     if (
@@ -2789,8 +2743,7 @@ export class RuntimeAcpBackend {
     if (
       active.length >= this.#limits.maximumBindings ||
       active.filter((binding) => binding.controllerId === controllerId)
-        .length >= this.#limits.maximumControllerBindings ||
-      this.#lifetimeBindings >= this.#limits.maximumLifetimeBindings
+        .length >= this.#limits.maximumControllerBindings
     ) {
       throw new RuntimeAcpBackendError(
         'ACP binding capacity reached',
@@ -2970,15 +2923,7 @@ export class RuntimeAcpBackend {
   }
 
   #allocateChannelEpoch(): string {
-    if (this.#nextChannelEpoch > BigInt(Number.MAX_SAFE_INTEGER)) {
-      throw new RuntimeAcpBackendError(
-        'ACP channel epoch lifetime is exhausted',
-        'capacity'
-      )
-    }
-    const epoch = positiveAgentSequenceSchema.parse(
-      this.#nextChannelEpoch.toString()
-    )
+    const epoch = this.#nextChannelEpoch.toString()
     this.#nextChannelEpoch += 1n
     return epoch
   }
@@ -3069,14 +3014,18 @@ function rejectAfter<T>(
   })
 }
 
-function boundedLimit(value: number | undefined, fallback: number): number {
-  const candidate = value ?? fallback
-  if (
-    !Number.isSafeInteger(candidate) ||
-    candidate < 1 ||
-    candidate > Number.MAX_SAFE_INTEGER
-  ) {
-    throw new RangeError('Invalid Runtime ACP backend limit')
+// A newly prepared operation supersedes retries and reconciliation of earlier
+// ones. Drain still waits for the Desktop to ACK an Agent-owned terminal.
+function pruneSupersededOperations(
+  binding: BindingState,
+  nextOperationId: string
+): void {
+  for (const [operationId, operation] of binding.operations) {
+    if (
+      operationId !== nextOperationId &&
+      !(operation.ownedPromptStarted && !operation.terminalAcknowledged)
+    ) {
+      binding.operations.delete(operationId)
+    }
   }
-  return candidate
 }

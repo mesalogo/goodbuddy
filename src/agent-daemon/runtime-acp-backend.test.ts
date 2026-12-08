@@ -1419,6 +1419,60 @@ describe('RuntimeAcpBackend', () => {
     expect(fixture.process.stops).toEqual([])
   })
 
+  it('accepts more than 1,000 sequential prompts on one binding', async () => {
+    const fixture = harness()
+    await open(fixture)
+    for (let index = 1; index <= 1_005; index += 1) {
+      const identity = {
+        bindingId: 'binding-1',
+        operationId: `request-${index}`,
+        requestId: `request-${index}`
+      }
+      await invoke(
+        fixture,
+        'runtime/preparePrompt',
+        fixture.preparation({
+          operationId: identity.operationId,
+          requestId: identity.requestId
+        })
+      )
+      await invoke(fixture, 'runtime/completePrompt', identity)
+    }
+    expect(fixture.process.completions).toBe(1_005)
+    await expect(
+      invoke(fixture, 'runtime/reconcilePrompt', {
+        bindingId: 'binding-1',
+        operationId: 'request-1005',
+        requestId: 'request-1005'
+      })
+    ).resolves.toMatchObject({ status: 'terminal', terminalState: 'completed' })
+    await expect(
+      invoke(fixture, 'runtime/reconcilePrompt', {
+        bindingId: 'binding-1',
+        operationId: 'request-1004',
+        requestId: 'request-1004'
+      })
+    ).rejects.toMatchObject({ code: 'identity' })
+  }, 30_000)
+
+  it('keeps opening bindings after more than 4,096 have been opened and closed', async () => {
+    const fixture = harness()
+    for (let index = 0; index <= 4_096; index += 1) {
+      const bindingId = `binding-${index}`
+      const channel = await invoke(fixture, 'runtime/openAcpChannel', {
+        ...fixture.openRequest,
+        bindingId
+      }) as { channelId: string; channelEpoch: string }
+      await invoke(fixture, 'runtime/closeAcpChannel', {
+        bindingId,
+        channelId: channel.channelId,
+        channelEpoch: channel.channelEpoch,
+        reason: 'released'
+      })
+    }
+    expect(fixture.journal.retired).toHaveLength(4_097)
+  }, 30_000)
+
   it('rejects completion conflicts and unsafe stable reopen', async () => {
     const fixture = harness()
     await open(fixture)

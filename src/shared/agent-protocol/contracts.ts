@@ -17,12 +17,8 @@ export const AGENT_PROTOCOL_LIMITS = {
   maximumEventPayloadBytes: 1024 * 1024,
   runEventJournalBytes: 8 * 1024 * 1024,
   runTerminalReserveBytes: 512 * 1024,
-  controllerJournalBytes: 128 * 1024 * 1024,
   daemonJournalBytes: 512 * 1024 * 1024,
-  runPendingEvents: 1_000,
-  maximumAcpFramesPerChannel: 1_000,
-  maximumAcpFramesPerController: 32_000,
-  maximumAcpFramesPerDaemon: 128_000
+  runPendingEvents: 1_000
 } as const
 
 const identifierPattern = /^[A-Za-z0-9](?:[A-Za-z0-9._:-]{0,127})$/u

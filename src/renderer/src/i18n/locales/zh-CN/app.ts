@@ -9,7 +9,7 @@ export const app = {
   },
   sharing: {
     authentication: { title: '注册认证方式', anonymous: '匿名设备', account: '用户名和密码', username: '成员用户名', password: '成员密码', anonymousHelp: '不使用成员账号，按网关允许的方式登记设备；是否需要审批由网关决定。', accountHelp: '使用本站成员账号验证并绑定设备，不是管理员登录。密码仅用于本次注册，提交后清空且不保存；后续连接使用设备凭据。', linked: '设备已关联成员：{{name}}（{{username}}）' },
-    models: { title: '服务器模型配置', help: '获取管理员向本设备或所属用户组发布的稳定版配置。导入后在模型设置中填写 API Key 并测试连接。已导入的模型保留本地设置；需要重新导入时先在模型设置中删除旧条目。', fetch: '获取模型配置', empty: '暂无向本设备发布的稳定版模型配置。', gateway: '网关地址', custom: '自定义地址', import: '导入模型', imported: '模型已导入，请在模型设置中填写 API Key 并测试连接。', exists: '该模型已导入，已保留本地设置。' },
+    models: { title: '服务器下发的模型配置', help: '本机定期连接服务器检查管理员发布的配置并自动应用，服务器不会主动连接本机。网关配置自动使用本设备的访问密钥。', checkNow: '立即检查', checking: '正在检查…', checkFailed: '无法连接服务器：{{message}}', waitingTitle: '尚未同步', waiting: '设备获批后会自动检查管理员下发的模型配置。', emptyTitle: '暂无下发的模型配置', empty: '管理员尚未向本设备或所属用户组下发稳定版模型配置。', lastSync: '上次检查：{{time}}', syncFailed: '同步失败，将在下次检查时重试：{{message}}', loadFailed: '无法读取同步状态：{{message}}', gateway: '网关', custom: '自定义', applied: '已应用', failed: '应用失败', customKey: '自定义配置不包含密钥，请在模型设置中为对应连接填写自己的 API Key。' },
     title: '设备共享（技术预览）', boundary: '连接 ShareServer 共享目录。注册按服务器策略自动接纳或等待管理员审批，后续请求使用设备凭据。注册记录不代表设备在线；此页不提供远程执行或知识内容访问。',
     registrationStatus: {
       unregistered: '尚未注册，请点击注册设备。', approved: '设备已接纳，可以使用共享目录。',
@@ -38,7 +38,19 @@ export const app = {
       withdraw: '撤回共享', withdrawHelp: '撤回后其他成员不能继续调用；之后可由本设备编辑并重新发布。', confirmWithdraw: '确认撤回分身', cancelWithdraw: '取消撤回', withdrawnNotice: '分身已撤回',
       savedNotice: '分身配置已保存到服务器', save: '保存分身配置', cancelEdit: '取消编辑',
       fields: { name: '分身名称', description: '分身说明', instructions: '角色与回答规则', model: '服务器执行模型', modelPlaceholder: '请选择模型', sources: '可选站点知识', members: '允许使用的成员', groups: '允许使用的用户组', status: '发布状态' },
-      sourcesHelp: '可不选择知识。选择后使用者须有来源下载权；匿名设备不能选择成员知识。支持 TXT、Markdown、CSV、JSON、LOG。不会上传本地资料。',
+      sourcesHelp: '可不选择知识。可选服务器上已有的资料，或添加本地文件；最多 8 份，送入模型的文字合计不超过 60,000 字。支持 TXT、MD、CSV、JSON、LOG、PDF、DOCX、XLSX、PPTX，单个文件最大 10 MiB。只上传你在这里添加的文件。',
+      knowledge: '知识资料', skill: '说明型 Skill', noSkill: '不加载 Skill', skillHelp: '只把 Skill 的工作说明交给分身，不授予工具权限；使用者也须获准使用该 Skill。',
+      addLocal: '添加本地文件', removeLocal: '移除', localSize: '{{size}} KB · 发布时上传', tooManySources: '最多选择 8 份知识资料。', fileTooLarge: '{{name}} 超过 10 MiB，未添加。',
+      accessLabel: '分身使用者对「{{name}}」', access: { own: '需自有资料权限', answer: '仅用于分身回答', download: '允许下载' },
+      accessHelp: '“仅用于分身回答”：使用者通过分身得到回答，但不能查看或下载原文。只能为你自己的资料设置；授权对象变化时服务器自动同步。',
+      review: '检查并保存', preview: {
+        title: '确认要保存到服务器的内容', server: '将保存到 {{serverUrl}}，由服务器运行分身。',
+        instructions: '角色与回答规则（全文保存在服务器；服务器管理员可查看，分身使用者看不到）', model: '执行模型', skill: 'Skill', sources: '已选服务器资料', uploads: '将上传的本地文件', none: '无',
+        audience: '可使用的成员和用户组', noAudience: '暂未授权任何成员或用户组', status: '发布状态',
+        privacy: '除上面列出的文件外，不会上传本地文件、记忆、对话记录或密钥。',
+        confirm: '确认并保存', back: '返回修改', uploading: '正在上传 {{name}}…'
+      },
+      loadedSkill: '本次加载 Skill：{{name}} · {{version}}', answerOnly: '仅用于回答',
       chatLabel: '分身对话', chatTitle: '{{name}} · AI 对话', chatHelp: '当前为独立文本问答；问题和回答只保留在当前页面。',
       question: '向分身提问', send: '发送问题', cancelAnswer: '取消回答', answerTitle: 'AI 回答 · {{model}}',
       source: '[S{{index}}] {{name}} · {{filename}} · 版本 {{version}}'

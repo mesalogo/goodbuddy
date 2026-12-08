@@ -9119,14 +9119,24 @@ describe('registerIpcHandlers agent terminal state', () => {
   it.each([false, true])('recovers user Stop only while its remote result is uncertain (confirmed=%s)', async (confirmed) => {
     let remoteSignal: AbortSignal | undefined
     let statusConsumed = false
+    const runs: { remoteRecoveryOnly?: boolean; remoteCancelOnAttach?: boolean }[] = []
     const remoteRuntime = {
       runtimeId: 'opencode',
       capability: 'chat',
       supportsToolExecution: true,
       async *run(
-        request: { requestId: string; onRemotePromptSubmitted?: () => void },
+        request: {
+          requestId: string
+          onRemotePromptSubmitted?: () => void
+          remoteRecoveryOnly?: boolean
+          remoteCancelOnAttach?: boolean
+        },
         signal: AbortSignal
       ) {
+        runs.push(request)
+        if (request.remoteRecoveryOnly) {
+          throw new RemotePromptCancelledError('请求已取消')
+        }
         remoteSignal = signal
         request.onRemotePromptSubmitted?.()
         yield {
@@ -9181,6 +9191,12 @@ describe('registerIpcHandlers agent terminal state', () => {
         '00000000-0000-4000-8000-000000000759'
     })
     await vi.waitFor(() => expect(statusConsumed).toBe(true))
+    harness.assistantDatabase.listRecoverableRemoteTasks.mockReturnValue([{
+      taskId: requestId, projectId, conversationId: 'managed-ssh-stop-conversation',
+      currentUserMessageId: '00000000-0000-4000-8000-000000000758',
+      currentAssistantMessageId: '00000000-0000-4000-8000-000000000759',
+      instructions: 'stop this', status: 'interrupted'
+    }])
 
     harness.cancelHandler?.(
       trustedEvent(harness.webContents),
@@ -9203,6 +9219,8 @@ describe('registerIpcHandlers agent terminal state', () => {
       await vi.waitFor(() => expect(
         harness.assistantDatabase.updateTaskStatus
       ).toHaveBeenCalledWith(requestId, 'interrupted', '请求已取消'))
+      await vi.waitFor(() => expect(runs).toHaveLength(2))
+      expect(runs[1]).toMatchObject({ remoteRecoveryOnly: true, remoteCancelOnAttach: true })
     }
     await harness.dispose()
   })

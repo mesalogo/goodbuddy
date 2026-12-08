@@ -418,8 +418,8 @@ async function dropLink(test: Harness, fault?: Fault): Promise<void> {
 }
 
 /**
- * Worst case once faults stop: one failed reconnect, one refused resume that
- * retires the entry, then a fresh connect.
+ * Worst case once faults stop: one failed reconnect, then a connect that
+ * either resumes or continues as a new controller.
  */
 async function acquireWithin(
   test: Harness,
@@ -482,10 +482,10 @@ describe('remote Agent connection recovery against the real daemon', () => {
     await expect(test.acquire()).rejects.toMatchObject({
       disposition: 'transient'
     })
-    await expect(test.acquire()).rejects.toThrow(
-      'Agent refused the stable controller generation resume'
-    )
-    await test.acquire()
+    // The daemon refuses the stale predecessor; Main continues as a new
+    // controller instead of surfacing an error.
+    const fresh = await test.acquire()
+    expect(test.daemon.resumed(fresh.client.connectionId)).toBe(false)
     await dropLink(test)
     const resumed = await test.acquire()
 
@@ -498,9 +498,6 @@ describe('remote Agent connection recovery against the real daemon', () => {
     test.daemon.restart()
     await tick()
 
-    await expect(test.acquire()).rejects.toThrow(
-      'Agent daemon boot changed before controller resume'
-    )
     expect((await test.acquire()).status.daemonBootId).toBe('boot-2')
     await dropLink(test)
     const resumed = await test.acquire()

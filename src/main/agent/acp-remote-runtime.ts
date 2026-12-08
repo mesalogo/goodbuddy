@@ -20,15 +20,10 @@ import type {
   AgentRuntimeStatus
 } from '../../shared/contracts'
 import {
-  assertRemotePromptAcceptanceMatchesPreparation,
   REMOTE_SEMANTIC_TRANSCRIPT_LIMITS,
-  remoteOwnedPromptStartResultSchema,
-  remotePromptOperationAcceptanceSchema,
   remotePromptOperationPreparationSchema,
-  remoteSemanticTranscriptEventSchema,
-  remoteSemanticTranscriptPageResultSchema,
-  runtimeSessionBindingSchema,
   UNBOUNDED_REMOTE_PROMPT_DEADLINE,
+  type RemoteOwnedPromptStartResult,
   type RemotePromptOperationAcceptance,
   type RemotePromptOperationPreparation,
   type RuntimeSessionBinding
@@ -105,7 +100,6 @@ export type AcpRemoteRuntimeOptions = {
     bindingId: string,
     transcript?: { channelEpoch: string }
   ) => Promise<RemoteRuntimeChannel>
-  maxConcurrentChannels?: number
   bindingStore: RuntimeSessionBindingStore
   assertHostCurrent: (
     identity: Readonly<
@@ -125,7 +119,6 @@ export type AcpRemoteRuntimeOptions = {
   operationTimeoutMs?: number
   /** Optional test/operator override. Production prompts are Runtime-controlled. */
   promptTimeoutMs?: number
-  maxPendingUpdates?: number
   maxPendingUpdateBytes?: number
   usage?: {
     runtime: RuntimeModelUsageEvent['runtime']
@@ -218,16 +211,13 @@ type ChannelContext = {
   channelHasClosed: boolean
   channelClose?: Promise<void>
   channelCloseWaiters: Set<() => void>
-  permitHeld: boolean
 }
 
 const DEFAULT_MAX_EVENT_CHARACTERS = 100_000
 const DEFAULT_MAX_REQUEST_OUTPUT_BYTES = 1_000_000
 const DEFAULT_OPERATION_TIMEOUT_MS = 30_000
 const DEFAULT_CANCELLATION_GRACE_MS = 1_500
-const DEFAULT_MAX_PENDING_UPDATES = 1_000
 const DEFAULT_MAX_PENDING_UPDATE_BYTES = 4 * 1024 * 1024
-const DEFAULT_MAX_CONCURRENT_CHANNELS = 8
 
 function digest(value: unknown): string {
   return `sha256:${createHash('sha256')
@@ -373,8 +363,6 @@ export class AcpRemoteRuntime implements AgentRuntime {
   private readonly drainWaiters = new Set<() => void>()
   private readonly contexts = new Map<string, ChannelContext>()
   private readonly allContexts = new Set<ChannelContext>()
-  private readonly channelPermitWaiters = new Set<() => boolean>()
-  private activeChannelPermits = 0
   private readonly directContext?: ChannelContext
   private directContextClaimed = false
 
@@ -384,32 +372,16 @@ export class AcpRemoteRuntime implements AgentRuntime {
         'AcpRemoteRuntime requires exactly one channel or channelFactory'
       )
     }
-    if (
-      options.maxConcurrentChannels !== undefined &&
-      (
-        !Number.isSafeInteger(options.maxConcurrentChannels) ||
-        options.maxConcurrentChannels < 1 ||
-        options.maxConcurrentChannels > 64
-      )
-    ) {
-      throw new RangeError(
-        'maxConcurrentChannels must be an integer between 1 and 64'
-      )
-    }
     if (options.channel) {
-      this.directContext = this.createContext(options.channel, false)
+      this.directContext = this.createContext(options.channel)
     }
   }
 
-  private createContext(
-    channel: RemoteRuntimeChannel,
-    permitHeld: boolean
-  ): ChannelContext {
+  private createContext(channel: RemoteRuntimeChannel): ChannelContext {
     const context: ChannelContext = {
       channel,
       channelHasClosed: false,
-      channelCloseWaiters: new Set(),
-      permitHeld
+      channelCloseWaiters: new Set()
     }
     this.allContexts.add(context)
     void channel.closed.then(
@@ -435,71 +407,8 @@ export class AcpRemoteRuntime implements AgentRuntime {
       .then(() => context.channel.close())
       .finally(() => {
         this.allContexts.delete(context)
-        if (context.permitHeld) {
-          context.permitHeld = false
-          this.releaseChannelPermit()
-        }
       })
     return context.channelClose
-  }
-
-  private get maximumConcurrentChannels(): number {
-    return this.options.channelFactory
-      ? this.options.maxConcurrentChannels ??
-          DEFAULT_MAX_CONCURRENT_CHANNELS
-      : 1
-  }
-
-  private async acquireChannelPermit(signal?: AbortSignal): Promise<void> {
-    if (this.activeChannelPermits < this.maximumConcurrentChannels) {
-      this.activeChannelPermits += 1
-      return
-    }
-    let active = true
-    let permitGranted = false
-    let resolvePermit: (() => void) | undefined
-    const granted = new Promise<void>((resolve) => {
-      resolvePermit = resolve
-    })
-    const waiter = (): boolean => {
-      if (!active) {
-        return false
-      }
-      active = false
-      permitGranted = true
-      this.activeChannelPermits += 1
-      resolvePermit?.()
-      return true
-    }
-    this.channelPermitWaiters.add(waiter)
-    try {
-      await this.awaitLocalOperation(
-        '等待可用远端通道',
-        granted,
-        signal
-      )
-    } catch (error) {
-      if (permitGranted) {
-        this.releaseChannelPermit()
-      }
-      throw error
-    } finally {
-      active = false
-      this.channelPermitWaiters.delete(waiter)
-    }
-  }
-
-  private releaseChannelPermit(): void {
-    this.activeChannelPermits = Math.max(
-      0,
-      this.activeChannelPermits - 1
-    )
-    for (const waiter of this.channelPermitWaiters) {
-      this.channelPermitWaiters.delete(waiter)
-      if (waiter()) {
-        break
-      }
-    }
   }
 
   private async createConversationContext(
@@ -522,7 +431,6 @@ export class AcpRemoteRuntime implements AgentRuntime {
       this.contexts.set(conversationId, this.directContext)
       return this.directContext
     }
-    await this.acquireChannelPermit(signal)
     let context: ChannelContext | undefined
     let channelPromise: Promise<RemoteRuntimeChannel> | undefined
     try {
@@ -532,20 +440,17 @@ export class AcpRemoteRuntime implements AgentRuntime {
         channelPromise,
         signal
       )
-      context = this.createContext(channel, true)
+      context = this.createContext(channel)
       this.assertUsable(context)
       this.contexts.set(conversationId, context)
       return context
     } catch (error) {
       if (context) {
         await this.closeContext(context).catch(() => undefined)
-      } else {
-        this.releaseChannelPermit()
-        if (channelPromise) {
-          void channelPromise
-            .then((channel) => channel.close())
-            .catch(() => undefined)
-        }
+      } else if (channelPromise) {
+        void channelPromise
+          .then((channel) => channel.close())
+          .catch(() => undefined)
       }
       throw error
     }
@@ -927,12 +832,12 @@ export class AcpRemoteRuntime implements AgentRuntime {
       context.channel.getBindingCursors(binding.bindingId),
       signal
     )
-    const next = runtimeSessionBindingSchema.parse({
+    const next: RuntimeSessionBinding = {
       ...binding,
       ...patch,
       ...cursors,
       channelEpoch: context.channel.channelEpoch
-    })
+    }
     await this.awaitLocalOperation(
       '保存会话绑定',
       this.options.bindingStore.put(next),
@@ -944,12 +849,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
   private async persistInterrupted(
     binding: RuntimeSessionBinding
   ): Promise<RuntimeSessionBinding> {
-    const interrupted = runtimeSessionBindingSchema.parse({
-      ...binding,
-      state: binding.activePromptOperationId
-        ? 'outcome-unknown'
-        : 'interrupted'
-    })
+    const interrupted = this.unknownBinding(binding)
     await this.awaitLocalOperation(
       '保存中断会话绑定',
       this.options.bindingStore.put(interrupted)
@@ -960,11 +860,11 @@ export class AcpRemoteRuntime implements AgentRuntime {
   private async persistClosedBinding(
     binding: RuntimeSessionBinding
   ): Promise<RuntimeSessionBinding> {
-    const closed = runtimeSessionBindingSchema.parse({
+    const closed: RuntimeSessionBinding = {
       ...binding,
       state: 'closed',
       activePromptOperationId: undefined
-    })
+    }
     await this.awaitLocalOperation(
       '保存已拒绝会话绑定',
       this.options.bindingStore.put(closed)
@@ -984,10 +884,10 @@ export class AcpRemoteRuntime implements AgentRuntime {
         '只能替换没有活动请求的远端 ACP 会话绑定'
       )
     }
-    const closed = runtimeSessionBindingSchema.parse({
+    const closed: RuntimeSessionBinding = {
       ...binding,
       state: 'closed'
-    })
+    }
     await this.awaitLocalOperation(
       '关闭不兼容会话绑定',
       this.options.bindingStore.put(closed),
@@ -998,18 +898,19 @@ export class AcpRemoteRuntime implements AgentRuntime {
   private unknownBinding(
     binding: RuntimeSessionBinding
   ): RuntimeSessionBinding {
-    return runtimeSessionBindingSchema.parse({
+    return {
       ...binding,
       state: binding.activePromptOperationId
         ? 'outcome-unknown'
         : 'interrupted'
-    })
+    }
   }
 
   private async reconcilePromptOperation(
     context: ChannelContext,
     binding: RuntimeSessionBinding,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    retainRunning = false
   ): Promise<{
     binding: RuntimeSessionBinding
     terminal: boolean
@@ -1042,6 +943,10 @@ export class AcpRemoteRuntime implements AgentRuntime {
         signal
       )
       return { binding: terminal, terminal: true }
+    }
+    if (retainRunning && (result === undefined || result.status === 'running')) {
+      // Keep the accepted task attachable so recovery can finish the cancellation.
+      return { binding, terminal: false }
     }
     const unknown = this.unknownBinding(binding)
     await this.awaitLocalOperation(
@@ -1183,9 +1088,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
       request,
       modelBridge
     )
-    let raw: RemotePromptOperationAcceptance
+    let acceptance: RemotePromptOperationAcceptance
     try {
-      raw = await this.awaitOperation(
+      acceptance = await this.awaitOperation(
         context,
         '启动远端请求',
         request.imageToolBinding || request.storyGraphBinding
@@ -1197,23 +1102,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
       await modelBridge?.close('prompt-preparation-failed')
       throw error
     }
-    const acceptance =
-      remotePromptOperationAcceptanceSchema.parse(raw)
-    try {
-      assertRemotePromptAcceptanceMatchesPreparation(
-        preparation,
-        acceptance
-      )
-    } catch {
-      await modelBridge?.close('prompt-acceptance-mismatch')
-      throw new Error('远端请求启动响应与稳定操作身份不匹配')
-    }
-    if (
-      Date.parse(acceptance.deadlineAt) <= Date.now() ||
-      !context.channel.isCurrentGeneration()
-    ) {
+    if (!context.channel.isCurrentGeneration()) {
       await modelBridge?.close('prompt-acceptance-invalid')
-      throw new Error('远端请求启动响应已过期或连接代际已失效')
+      throw new Error('远端请求启动响应的连接代际已失效')
     }
     context.channel.setRecoveryBoundary?.(
       acceptance.deadlineAt,
@@ -1267,10 +1158,10 @@ export class AcpRemoteRuntime implements AgentRuntime {
     if (result.clean && !result.poisoned) {
       return binding
     }
-    const unknown = runtimeSessionBindingSchema.parse({
+    const unknown: RuntimeSessionBinding = {
       ...binding,
       state: 'outcome-unknown'
-    })
+    }
     await this.awaitLocalOperation(
       '保存模型请求结果未知会话绑定',
       this.options.bindingStore.put(unknown)
@@ -1319,7 +1210,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
     bindingId: string,
     context: ChannelContext
   ): RuntimeSessionBinding {
-    return runtimeSessionBindingSchema.parse({
+    return {
       bindingId,
       ...this.options.identity,
       controllerGeneration: context.channel.generation,
@@ -1337,12 +1228,13 @@ export class AcpRemoteRuntime implements AgentRuntime {
             )
           }),
       state: 'opening',
+      promptSequence: 0,
       channelEpoch: context.channel.channelEpoch,
       lastOutboundJournaledSequence: '0',
       lastOutboundDeliveredSequence: '0',
       lastInboundJournaledSequence: '0',
       lastMainAckSequence: '0'
-    })
+    }
   }
 
   private async openSession(
@@ -1360,20 +1252,12 @@ export class AcpRemoteRuntime implements AgentRuntime {
       request.remoteRecoveryOnly === true &&
       !(
         binding?.state === 'prompt-running' &&
-        binding.activePromptOperationId === request.requestId
+        binding.activePromptOperationId === request.requestId &&
+        this.bindingIdentityMatches(binding)
       )
     ) {
       throw new RemotePromptRecoveryUnavailableError(
-        '没有可安全附加的远端 Agent 请求，且恢复不会重放任务'
-      )
-    }
-    if (
-      request.remoteRecoveryOnly === true &&
-      binding &&
-      !this.bindingIdentityMatches(binding)
-    ) {
-      throw new RemotePromptRecoveryUnavailableError(
-        '原远端 Agent 或 Runtime 已变更，无法恢复原请求且不会重放任务'
+        '没有可安全附加的原远端 Agent 请求，且恢复不会重放任务'
       )
     }
     if (
@@ -1471,22 +1355,18 @@ export class AcpRemoteRuntime implements AgentRuntime {
             '远端 Agent 已有请求与当前恢复身份不匹配'
           )
         }
-        let attached: ReturnType<
-          typeof remoteOwnedPromptStartResultSchema.parse
-        >
+        let attached: RemoteOwnedPromptStartResult
         try {
-          attached = remoteOwnedPromptStartResultSchema.parse(
-            await this.awaitOperation(
-              context,
-              '附加远端 Agent 请求',
-              context.channel.attachOwnedPrompt!({
-                bindingId: binding.bindingId,
-                operationId: request.requestId,
-                requestId: request.requestId
-              }),
-              signal,
-              false
-            )
+          attached = await this.awaitOperation(
+            context,
+            '附加远端 Agent 请求',
+            context.channel.attachOwnedPrompt!({
+              bindingId: binding.bindingId,
+              operationId: request.requestId,
+              requestId: request.requestId
+            }),
+            signal,
+            false
           )
         } catch (error) {
           if (
@@ -1501,13 +1381,6 @@ export class AcpRemoteRuntime implements AgentRuntime {
             )
           }
           throw error
-        }
-        if (
-          attached.bindingId !== binding.bindingId ||
-          attached.operationId !== request.requestId ||
-          attached.requestId !== request.requestId
-        ) {
-          throw new Error('远端 Agent 请求附加身份不匹配')
         }
         binding = await this.awaitLocalOperation(
           '声明 Agent 会话身份',
@@ -1571,9 +1444,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
           {
             state: 'prompt-running',
             activePromptOperationId: request.requestId,
-            promptSequence: nextPromptSequence(
-              binding.promptSequence
-            )
+            promptSequence: binding.promptSequence + 1
           },
           signal
         )
@@ -1841,9 +1712,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
           {
             state: 'prompt-running',
             activePromptOperationId: request.requestId,
-            promptSequence: nextPromptSequence(
-              current.binding.promptSequence
-            )
+            promptSequence: current.binding.promptSequence + 1
           },
           signal
         )
@@ -1993,18 +1862,10 @@ export class AcpRemoteRuntime implements AgentRuntime {
   }
 
   private pendingUpdateLimitReached(prompt: ActivePrompt): boolean {
-    const maximumItems = Math.max(
-      1,
-      this.options.maxPendingUpdates ?? DEFAULT_MAX_PENDING_UPDATES
-    )
-    const maximumBytes = Math.max(
+    return prompt.pendingUpdateBytes >= Math.max(
       1,
       this.options.maxPendingUpdateBytes ??
         DEFAULT_MAX_PENDING_UPDATE_BYTES
-    )
-    return (
-      prompt.updates.length >= maximumItems ||
-      prompt.pendingUpdateBytes >= maximumBytes
     )
   }
 
@@ -2641,43 +2502,37 @@ export class AcpRemoteRuntime implements AgentRuntime {
     signal.addEventListener('abort', cancel, { once: true })
     try {
       this.assertHostCurrent(context, binding)
+      if (recoveringOwnedPrompt && request.remoteCancelOnAttach) {
+        void escalate(new Error('用户取消了请求'))
+      }
       if (!session.ownedPromptAttached) {
         const promptText = promptWithUntrustedConversationHistory(
           request,
           session.sendHistoryWithNextPrompt
         )
         request.onRemotePromptSubmitted?.()
-        const started = remoteOwnedPromptStartResultSchema.parse(
-          await this.awaitOperation(
-            context,
-            '启动 Agent 托管请求',
-            context.channel.startOwnedPrompt!({
-              bindingId: binding.bindingId,
-              operationId,
-              requestId: operationId,
-              ...(binding.acpSessionId.startsWith('opening-')
-                ? {}
-                : { acpSessionId: binding.acpSessionId }),
-              prompt: [
-                { type: 'text', text: promptText },
-                ...(request.images ?? []).map((image) => ({
-                  type: 'image' as const,
-                  data: image.data,
-                  mimeType: image.mediaType
-                }))
-              ]
-            }),
-            signal,
-            false
-          )
+        const started = await this.awaitOperation(
+          context,
+          '启动 Agent 托管请求',
+          context.channel.startOwnedPrompt!({
+            bindingId: binding.bindingId,
+            operationId,
+            requestId: operationId,
+            ...(binding.acpSessionId.startsWith('opening-')
+              ? {}
+              : { acpSessionId: binding.acpSessionId }),
+            prompt: [
+              { type: 'text', text: promptText },
+              ...(request.images ?? []).map((image) => ({
+                type: 'image' as const,
+                data: image.data,
+                mimeType: image.mediaType
+              }))
+            ]
+          }),
+          signal,
+          false
         )
-        if (
-          started.bindingId !== binding.bindingId ||
-          started.operationId !== operationId ||
-          started.requestId !== operationId
-        ) {
-          throw new Error('远端 Agent 请求启动身份不匹配')
-        }
         binding = await this.awaitLocalOperation(
           '声明 Agent 会话身份',
           this.options.bindingStore.claimAcpSession(
@@ -2707,43 +2562,26 @@ export class AcpRemoteRuntime implements AgentRuntime {
       const acknowledgeThrough = async (
         acknowledgedSequence: string
       ): Promise<void> => {
-        const acknowledged =
-          await context.channel.ackOwnedPromptTranscript!({
-            bindingId: binding.bindingId,
-            operationId,
-            acknowledgedSequence
-          })
-        if (
-          acknowledged.bindingId !== binding.bindingId ||
-          acknowledged.operationId !== operationId ||
-          BigInt(acknowledged.acknowledgedSequence) <
-            BigInt(acknowledgedSequence)
-        ) {
-          throw new Error('远端 Agent 语义记录确认身份不匹配')
-        }
+        await context.channel.ackOwnedPromptTranscript!({
+          bindingId: binding.bindingId,
+          operationId,
+          acknowledgedSequence
+        })
       }
       for (;;) {
-        const page = remoteSemanticTranscriptPageResultSchema.parse(
-          await this.awaitOperation(
-            context,
-            '读取 Agent 语义记录',
-            context.channel.pageOwnedPromptTranscript!({
-              bindingId: binding.bindingId,
-              operationId,
-              afterSequence,
-              limit:
-                REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPage
-            }),
-            signal,
-            false
-          )
+        const page = await this.awaitOperation(
+          context,
+          '读取 Agent 语义记录',
+          context.channel.pageOwnedPromptTranscript!({
+            bindingId: binding.bindingId,
+            operationId,
+            afterSequence,
+            limit:
+              REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPage
+          }),
+          signal,
+          false
         )
-        if (
-          page.bindingId !== binding.bindingId ||
-          page.operationId !== operationId
-        ) {
-          throw new Error('远端 Agent 语义记录身份不匹配')
-        }
         if (page.events.length > 0) {
           transcriptPollDelayMs = 100
         }
@@ -2751,9 +2589,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
         // Entries at or behind the cursor are skipped, including replayed tails.
         const pageFinalSequence = page.events.reduce((latest, event) =>
           BigInt(event.sequence) > BigInt(latest) ? event.sequence : latest, afterSequence)
-        for (const rawEvent of page.events) {
-          const transcriptEvent =
-            remoteSemanticTranscriptEventSchema.parse(rawEvent)
+        for (const transcriptEvent of page.events) {
           if (
             BigInt(transcriptEvent.sequence) <=
             BigInt(afterSequence)
@@ -2849,15 +2685,12 @@ export class AcpRemoteRuntime implements AgentRuntime {
             prompt.completed = true
             binding =
               terminal.state === 'outcome-unknown'
-                ? runtimeSessionBindingSchema.parse({
-                    ...binding,
-                    state: 'outcome-unknown'
-                  })
-                : runtimeSessionBindingSchema.parse({
+                ? { ...binding, state: 'outcome-unknown' }
+                : {
                     ...binding,
                     state: 'ready',
                     activePromptOperationId: undefined
-                  })
+                  }
             await this.awaitLocalOperation(
               '保存 Agent 请求终态',
               this.options.bindingStore.put(binding)
@@ -2946,7 +2779,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
         if (signal.aborted) {
           const reconciled = await this.reconcilePromptOperation(
             context,
-            binding
+            binding,
+            undefined,
+            true
           )
           session.binding = reconciled.terminal
             ? await this.persistClosedBinding(reconciled.binding)
@@ -3562,17 +3397,6 @@ export class AcpRemoteRuntime implements AgentRuntime {
     )
     this.notifyDrain()
   }
-}
-
-function nextPromptSequence(current: number): number {
-  if (
-    !Number.isSafeInteger(current) ||
-    current < 0 ||
-    current >= Number.MAX_SAFE_INTEGER
-  ) {
-    throw new Error('远端 Runtime 请求序列已耗尽')
-  }
-  return current + 1
 }
 
 function transcriptSessionNotification(

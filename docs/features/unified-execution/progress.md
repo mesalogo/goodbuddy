@@ -1,5 +1,110 @@
 # 进度与证据
 
+## 2026-12-07 Remote Agent: remove limits and checks that ended working sessions
+
+Following the robustness fixes below, a KISS review removed defensive code that
+could fail a normal long session or that duplicated a check made elsewhere. The
+remaining rules are in the
+[remote Host design](../remote-host/technical-design.md).
+
+- Removed limits that ended working sessions: the Agent's lifetime cap of 4096
+  opened bindings, the 1000-operations-per-binding cap, the per-channel,
+  per-Desktop and frame-count journal quotas, the 10,000-events-per-prompt cap,
+  and the 16 MiB total transcript cap. A prompt now limits only unacknowledged
+  transcript bytes (64 MiB); the 512 MiB daemon journal bound makes output wait
+  instead of failing.
+- Desktop: a refused `controller/resume` continues as a new controller instead
+  of a terminal error, and a daemon that reports `starting` is retried. Removed
+  the 8-conversation semaphore, request and queue count caps (byte bounds stay),
+  the clock-skew acceptance deadline check, duplicate schema parses and identity
+  re-checks, and the binding-store transition table and field-equality checks.
+  The binding store still rejects changing the active prompt operation while a
+  prompt runs and changing the ACP session outside the atomic claim.
+- Remaining boundary: while the Desktop is detached, a Runtime that stalls at
+  the daemon journal bound can make a later resume wait until its deadline.
+
+Validation:
+
+- New regressions: 1005 prompts on one binding, 4097 bindings over a daemon
+  lifetime, unacknowledged journal frames, and unacknowledged transcript bytes.
+- `npm run typecheck` and `npm run lint` passed.
+- `npm run test:fast`: 583 files and 7169 tests passed, 5 files failed. All five
+  start Electron, which aborts with "Running as root without --no-sandbox" on
+  this machine.
+- Shared Host (this machine), current source built into a test Agent with the
+  installed Agent's Node and the real OpenCode Runtime, no external model calls:
+  `--daemon-restart`, `--channel-budget` (12,300 requests), `--reopen-channel`,
+  `--catch-up`, `--live-channel-budget`, `--start-response-loss` and
+  `--prepare-loss` passed. `--live-disconnect` failed with the same assertion as
+  unchanged upstream `c73f1097`. On a fresh HOME the first OpenCode runs timed
+  out at initialize because models.dev is unreachable from the Host; HEAD and
+  the current source both passed once that HOME was warm.
+## 2026-12-07 Remote Agent connection and cancellation robustness
+
+A review of the recent gbagent robustness commits found four reachable
+failures. The rules are in the
+[remote Host design](../remote-host/technical-design.md); this entry records
+the fixes and their evidence.
+
+- After an Agent daemon restart, a cached managed Runtime kept its connection
+  lease, and `reconnect()` failed with "boot changed before controller resume"
+  until the Desktop restarted. The first acquisition after the restart also
+  failed while another lease was held. The pooled connection entry now
+  handshakes as a new controller on the same lease instead of failing.
+- Every request and transcript page used one channel from a 4096-per-connection
+  lifetime budget. An active session exhausted it in minutes, and the forced
+  reconnect also cut in-flight direct tools. The lifetime cap is removed; only
+  the active-channel cap and a FIFO window of 4096 recently closed IDs remain.
+  A closed protocol client now also disposes its attach transport.
+- Post-attach `agent/status`, `agent/capabilities` and `controller/resume`
+  had no abort signal, so a stalled daemon could hold the shared connect promise
+  forever. They now use the attach timeout.
+- Stop while the Agent was unreachable saved the binding as `outcome-unknown`.
+  Recovery then rejected it, the task showed failed while the Agent task kept
+  running, and a new message could start a second concurrent task. The binding
+  now stays `prompt-running`; Main records the Stop in memory and the next
+  recovery attach sends operation cancellation. Stop during recovery backoff is
+  recorded the same way.
+
+Kept by product decision: Agent model gateway retries of `ECONNRESET` before
+response headers, which can reach the provider up to three times for one call.
+
+Validation:
+
+- New regressions fail on the previous source and pass now: four connection
+  manager cases (retained lease reconnect after restart, first acquire while a
+  lease is retained, attach transport disposal, readiness timeout), the Runtime
+  cancel-while-unreachable case, and the IPC Stop-to-recovery cancellation.
+  Channel-state and protocol-client tests now open and close three times the
+  ID window on one connection.
+- `npm run typecheck` and `npm run lint` passed.
+- `npm run test:fast`: 576 files passed, 11 failed. Every failure is outside
+  the changed code: Electron utility-process suites abort because this Linux
+  machine runs as root without a sandbox, and `App.test.tsx` renderer cases
+  do not import any changed module. `ipc.test.ts` passed in full when rerun
+  alone. All remote-agent, Agent daemon and ACP Runtime suites passed.
+- Shared Linux x64 Host (this development machine is `192.168.0.23` /
+  `10.7.0.23`), current source bundled into `/root/tmp` with the installed
+  Agent's Node/koffi and the installed OpenCode Runtime registry; the running
+  user daemon was not touched and test directories were removed afterwards:
+  - `--daemon-restart` passed: the retained lease reconnected to the new boot
+    and ran a fresh command (2 attaches).
+  - `--channel-budget` passed: 12,300 sequential status requests on one
+    connection without a reconnect, then the existing relay-outage recovery.
+  - `--live-channel-budget` passed: 12,300 requests while a real OpenCode prompt
+    stayed active, 1 attach, 1 prompt start, readiness before terminal.
+  - `--catch-up`, `--start-response-loss` and `--reopen-channel` passed, each
+    with exactly one prompt start per turn.
+  - `--live-disconnect` fails ("Catch-up must finish while the real Runtime
+    remains active", ready 0). It fails identically on upstream `c73f1097`
+    without this change (2 runs each), so it is pre-existing and still open.
+  - External model calls: **0**. Right after a Host reboot, OpenCode
+    `initialize` stalled for over 30 s in several runs while `models.dev` was
+    unreachable; later runs started normally.
+  The probe's `--daemon-restart`, `--channel-budget` and `--live-channel-budget`
+  assertions were updated to the new behavior. Installed Desktop UI and a
+  physical network outage were not tested.
+
 ## 2026-11-22 Local OpenCode dynamic MCP tools
 
 The embedded OpenCode adapter previously allowed only the initial tool names

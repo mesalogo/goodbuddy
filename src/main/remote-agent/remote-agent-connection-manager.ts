@@ -2,9 +2,6 @@ import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
   AGENT_PROTOCOL_VERSION,
-  agentCapabilitySchema,
-  daemonCapabilitiesSchema,
-  daemonStatusSchema,
   protocolVersionSchema,
   sha256DigestSchema,
   type DaemonCapabilities,
@@ -25,6 +22,7 @@ import {
 } from './agent-attach-transport'
 import {
   AgentProtocolClient,
+  AgentRpcError,
   type AgentProtocolClientError
 } from './agent-protocol-client'
 import type {
@@ -43,7 +41,6 @@ import type {
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000
 const DEFAULT_ATTACH_TIMEOUT_MS = 10_000
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
-const MAXIMUM_CONNECTIONS = 32
 
 export interface RemoteAgentTargetResolver {
   resolve(hostId: string): Promise<SshConnectionPoolTarget>
@@ -221,23 +218,6 @@ export class RemoteAgentConnectionManager {
     this.#heartbeatIntervalMs =
       options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.#observeFailure = options.observeFailure
-    if (
-      this.#goodBuddyVersion.length < 1 ||
-      Buffer.byteLength(this.#goodBuddyVersion, 'utf8') > 64
-    ) {
-      throw new Error('Invalid GoodBuddy version for Agent attach')
-    }
-    if (
-      !Number.isSafeInteger(this.#idleTimeoutMs) ||
-      this.#idleTimeoutMs < 0 ||
-      !Number.isSafeInteger(this.#attachTimeoutMs) ||
-      this.#attachTimeoutMs < 1 ||
-      this.#attachTimeoutMs > 60_000 ||
-      !Number.isSafeInteger(this.#heartbeatIntervalMs) ||
-      this.#heartbeatIntervalMs < 1
-    ) {
-      throw new RangeError('Invalid remote Agent connection timeout')
-    }
   }
 
   async acquire(
@@ -259,12 +239,6 @@ export class RemoteAgentConnectionManager {
       // One atomic resolver call supplies the complete current host target.
       target = await this.#resolver.resolve(hostId)
       signal?.throwIfAborted()
-      if (target.host.id !== hostId) {
-        throw terminalError(
-          'Resolved SSH Host identity does not match the request',
-          'host-identity'
-        )
-      }
       identity = this.#identity(target, installation)
     } catch (error) {
       const classified = classifyConnectionError(error)
@@ -279,13 +253,6 @@ export class RemoteAgentConnectionManager {
     }
     let entry = this.#entries.get(identity.cacheKey)
     if (entry === undefined) {
-      if (this.#entries.size >= MAXIMUM_CONNECTIONS) {
-        throw new RemoteAgentConnectionError(
-          'Remote Agent connection cache is full',
-          'transient',
-          'network'
-        )
-      }
       const controller = new AbortController()
       entry = {
         key: identity.cacheKey,
@@ -301,7 +268,7 @@ export class RemoteAgentConnectionManager {
         waiters: 0,
         clientChangeListeners: new Set()
       }
-      entry.connectPromise = this.#connect(entry, target, false)
+      entry.connectPromise = this.#connect(entry, target)
       this.#entries.set(identity.cacheKey, entry)
       this.#syncHostConnectionState(hostId)
     } else if (
@@ -425,8 +392,7 @@ export class RemoteAgentConnectionManager {
 
   async #connect(
     entry: ConnectionEntry,
-    target: SshConnectionPoolTarget,
-    requireExactResume: boolean
+    target: SshConnectionPoolTarget
   ): Promise<ActiveConnection> {
     let sshLease: SshConnectionLease | undefined
     let transport: AgentAttachTransport | undefined
@@ -473,55 +439,40 @@ export class RemoteAgentConnectionManager {
         !this.#isStale(entry)
       ) {
         // The daemon has already counted this attach as the latest generation.
-        // Record it now, so a failure later in connect cannot leave Main one
-        // generation behind. Recovery bindings are preserved; `previous` keeps
-        // the predecessor needed for the resume below.
+        // Record it now, so a lost reply later in connect cannot leave Main one
+        // generation behind and turn the next resume into a refusal. `previous`
+        // keeps the predecessor needed for the resume below.
         await this.#controllerState.updateConnectionPreservingRecovery({
           ...previous,
           previousConnectionId: client.connectionId,
           previousGeneration: client.generation
         })
       }
+      // The attach timer aborts this signal; an Agent that stalls after attach
+      // must not leave shared connect/reconnect promises pending forever.
       const requestOptions = { signal: entry.controller.signal }
-      const status = daemonStatusSchema.parse(
-        await client.request('agent/status', {}, requestOptions)
+      const status = await client.request(
+        'agent/status',
+        {},
+        requestOptions
       )
-      const capabilities = daemonCapabilitiesSchema.parse(
-        await client.request('agent/capabilities', {}, requestOptions)
+      const capabilities = await client.request(
+        'agent/capabilities',
+        {},
+        requestOptions
       )
-      this.#validateDaemon(entry, transport, status, capabilities)
-      if (previous !== undefined) {
-        const bootChanged =
-          previous.daemonBootId !== transport.welcome.daemonBootId
-        const capabilityChanged =
-          previous.capabilityGeneration !== capabilities.generation
-        const resumable =
-          !bootChanged &&
-          !capabilityChanged &&
-          (await this.#resume(
-            client,
-            previous,
-            transport.welcome.daemonBootId,
-            capabilities.generation,
-            entry.controller.signal
-          ))
-        if (!resumable && requireExactResume) {
-          const error = bootChanged
-            ? terminalError('Agent daemon boot changed before controller resume', 'daemon-status')
-            : capabilityChanged
-              ? terminalError('Agent capability generation changed before controller resume', 'capability')
-              : terminalError('Agent refused the stable controller generation resume', 'protocol')
-          // The predecessor can no longer resume, but a new request may connect
-          // to this validated daemon. Do not poison the shared acquisition cache.
-          entry.failure = error
-          this.#reportFailure('connect', `remote.connection.${error.reason}`, error)
-          this.#disposeEntry(entry)
-          throw error
-        } else if (!resumable) {
-          // Stale predecessor (e.g. an attach the daemon counted but Main never
-          // persisted). Start fresh so the refusal cannot become sticky.
-          previous = undefined
-        }
+      this.#validateDaemon(entry, status)
+      if (
+        previous !== undefined &&
+        (previous.daemonBootId !== transport.welcome.daemonBootId ||
+          previous.capabilityGeneration !== capabilities.generation ||
+          !(await this.#resume(client, previous, entry.controller.signal)))
+      ) {
+        // The attach already made this connection the current controller. When
+        // the old generation cannot be resumed (daemon restart, capability
+        // change, or refused takeover), continue as a new controller on the same
+        // entry; retained leases rebuild their own Runtime state.
+        previous = undefined
       }
       if (this.#isStale(entry)) {
         throw new RemoteAgentConnectionError(
@@ -646,48 +597,34 @@ export class RemoteAgentConnectionManager {
     )
   }
 
-  /** Returns false when the daemon explicitly refuses the predecessor. */
+  /** Returns false when the Agent refuses to prove the previous controller generation. */
   async #resume(
     client: AgentProtocolClient,
     previous: ControllerConnectionState,
-    daemonBootId: string,
-    capabilityGeneration: number,
     signal: AbortSignal
   ): Promise<boolean> {
-    if (previous.daemonBootId !== daemonBootId) {
-      throw terminalError(
-        'Agent daemon boot changed before controller resume',
-        'daemon-status'
-      )
-    }
-    if (previous.capabilityGeneration !== capabilityGeneration) {
-      throw terminalError(
-        'Agent capability generation changed before controller resume',
-        'capability'
-      )
-    }
     let result
     try {
       result = await client.request('controller/resume', {
         previousGeneration: previous.previousGeneration,
         previousConnectionId: previous.previousConnectionId,
-        daemonBootId,
+        daemonBootId: previous.daemonBootId,
         capabilityGeneration: previous.capabilityGeneration
       }, { signal })
     } catch (error) {
-      // A lost reply or timeout is a transport failure, not a refusal.
-      throw new RemoteAgentConnectionError(
-        'Remote Agent controller resume request failed',
-        'transient',
-        'network',
-        error
-      )
+      if (signal.aborted) {
+        throw signal.reason
+      }
+      if (error instanceof AgentRpcError) {
+        return false
+      }
+      throw error
     }
     return (
       result.resumed &&
       result.generation === client.generation &&
-      result.daemonBootId === daemonBootId &&
-      result.capabilityGeneration === capabilityGeneration
+      result.daemonBootId === previous.daemonBootId &&
+      result.capabilityGeneration === previous.capabilityGeneration
     )
   }
 
@@ -719,19 +656,15 @@ export class RemoteAgentConnectionManager {
 
   #validateDaemon(
     entry: ConnectionEntry,
-    transport: AgentAttachTransport,
-    status: DaemonStatus,
-    capabilities: DaemonCapabilities
+    status: DaemonStatus
   ): void {
     const expected = entry.installation
     if (
-      status.state !== 'ready' ||
       status.installationId !== expected.installationId ||
-      status.binaryDigest !== expected.binaryDigest ||
-      status.daemonBootId !== transport.welcome.daemonBootId
+      status.binaryDigest !== expected.binaryDigest
     ) {
       throw terminalError(
-        'GoodBuddy Agent daemon is not ready with the expected installation',
+        'GoodBuddy Agent daemon does not report the expected installation',
         'daemon-status'
       )
     }
@@ -745,16 +678,6 @@ export class RemoteAgentConnectionManager {
         'platform'
       )
     }
-    const protocol = protocolVersion(expected)
-    if (
-      status.protocol.major !== protocol.major ||
-      status.protocol.minor > protocol.minor
-    ) {
-      throw terminalError(
-        'GoodBuddy Agent status reports an incompatible protocol',
-        'protocol'
-      )
-    }
     if (
       expected.agentVersion !== undefined &&
       status.agentVersion !== expected.agentVersion
@@ -764,10 +687,12 @@ export class RemoteAgentConnectionManager {
         'installation'
       )
     }
-    if (capabilities.generation < 1) {
-      throw terminalError(
-        'GoodBuddy Agent capability state is invalid',
-        'capability'
+    if (status.state !== 'ready') {
+      // A just-restarted daemon reports 'starting' until it finishes booting.
+      throw new RemoteAgentConnectionError(
+        'GoodBuddy Agent daemon is not ready yet',
+        'transient',
+        'daemon-status'
       )
     }
   }
@@ -904,24 +829,16 @@ export class RemoteAgentConnectionManager {
           )
         )
       }
-      const client = active.client
-      const generation = client.generation
       const previousCapabilities = active.capabilities
-      const capabilities = daemonCapabilitiesSchema.parse(
-        await client.request(
-          'agent/capabilities',
-          {},
-          { signal: entry.controller.signal }
-        )
+      const capabilities = await active.client.request(
+        'agent/capabilities',
+        {},
+        { signal: entry.controller.signal }
       )
-      const current = entry.connection
       if (
         this.#entries.get(entry.key) !== entry ||
-        current !== active ||
-        entry.connectionState !== 'ready' ||
-        current.client !== client ||
-        client.generation !== generation ||
-        current.capabilities !== previousCapabilities
+        entry.connection !== active ||
+        entry.connectionState !== 'ready'
       ) {
         throw new RemoteAgentConnectionError(
           'Remote Agent capability refresh became stale',
@@ -929,12 +846,6 @@ export class RemoteAgentConnectionManager {
           'network'
         )
       }
-      this.#validateDaemon(
-        entry,
-        active.transport,
-        active.status,
-        capabilities
-      )
       if (isDeepStrictEqual(capabilities, previousCapabilities)) {
         return previousCapabilities
       }
@@ -995,7 +906,7 @@ export class RemoteAgentConnectionManager {
       entry.controller = new AbortController()
       entry.connectionState = 'connecting'
       this.#syncHostConnectionState(entry.hostId)
-      entry.connectPromise = this.#connect(entry, target, true)
+      entry.connectPromise = this.#connect(entry, target)
       await entry.connectPromise
     })()
     entry.reconnectPromise = reconnect.finally(() => {
@@ -1030,6 +941,9 @@ export class RemoteAgentConnectionManager {
     )
     this.#syncHostConnectionState(entry.hostId)
     active?.unsubscribeClose()
+    // A client can close (for example on a protocol error) while its attach
+    // stream is still open; release it so the Agent drops the old connection.
+    active?.transport.dispose()
     active?.sshLease.release()
     if (entry.refs === 0 && entry.waiters === 0) {
       this.#scheduleIdle(entry)
@@ -1234,47 +1148,19 @@ function validateInstallation(
       'platform'
     )
   }
-  const requiredCapabilities = (input.requiredCapabilities ?? []).map(
-    (requirement) => ({
-      name: agentCapabilitySchema.shape.name.parse(requirement.name),
-      ...(requirement.minimumVersion === undefined
-        ? {}
-        : { minimumVersion: requirement.minimumVersion }),
-      ...(requirement.exactVersion === undefined
-        ? {}
-        : { exactVersion: requirement.exactVersion }),
-      critical: requirement.critical
-    })
-  )
-  for (const requirement of requiredCapabilities) {
-    const versions = [
-      requirement.minimumVersion,
-      requirement.exactVersion
-    ].filter((value): value is number => value !== undefined)
-    if (
-      versions.length !== 1 ||
-      !Number.isSafeInteger(versions[0]) ||
-      versions[0]! < 1 ||
-      versions[0]! > 65_535
-    ) {
-      throw new Error('Invalid required Agent capability version')
-    }
-  }
   return {
     ...input,
     installationId,
     binaryDigest,
     protocol,
-    requiredCapabilities
+    requiredCapabilities: input.requiredCapabilities ?? []
   }
 }
 
 function protocolVersion(
   installation: RemoteAgentInstallationIdentity
 ): { major: number; minor: number } {
-  return protocolVersionSchema.parse(
-    installation.protocol ?? AGENT_PROTOCOL_VERSION
-  )
+  return installation.protocol ?? AGENT_PROTOCOL_VERSION
 }
 
 function recoveryStateKey(
