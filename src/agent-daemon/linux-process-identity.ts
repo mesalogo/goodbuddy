@@ -7,6 +7,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { assertAbsoluteManagedPath } from './managed-paths'
 import { inspectDarwinProcess } from './darwin-process-identity'
+import { parseLinuxProcStat } from './runtime-process-identity'
 
 const linuxProcessIdentitySchema = z
   .object({
@@ -54,11 +55,15 @@ export class LinuxProcessInspector {
       }
     }
     try {
-      const starttime = parseStarttime(
+      const stat = parseLinuxProcStat(
         this.#fileSystem.readText(
           join(this.#procRoot, String(pid), 'stat')
         )
       )
+      if (stat.pid !== pid) {
+        throw new Error('Linux process stat PID does not match its path')
+      }
+      const starttime = stat.startTimeTicks.toString()
       const executableLink = this.#fileSystem.readLink(
         join(this.#procRoot, String(pid), 'exe')
       )
@@ -114,23 +119,6 @@ export class LinuxProcessInspector {
   }
 }
 
-function parseStarttime(contents: string): string {
-  const close = contents.lastIndexOf(')')
-  if (close < 2 || contents[close + 1] !== ' ') {
-    throw new Error('Linux process stat is malformed')
-  }
-  const starttime = contents
-    .slice(close + 2)
-    .trim()
-    .split(/\s+/u)[19]
-  if (
-    starttime === undefined ||
-    !/^(?:0|[1-9][0-9]*)$/u.test(starttime)
-  ) {
-    throw new Error('Linux process stat identity is malformed')
-  }
-  return starttime
-}
 
 const nodeProcFileSystem: LinuxProcFileSystem = {
   readText: (path) => readFileSync(path, 'utf8'),

@@ -73,12 +73,6 @@ export class RemoteEventBatcher<TEvent> {
       options.flushIntervalMs ?? REMOTE_EVENT_BATCH_FLUSH_INTERVAL_MS
     this.maximumEvents =
       options.maximumEvents ?? REMOTE_EVENT_BATCH_MAXIMUM_EVENTS
-    if (this.flushIntervalMs <= 0) {
-      throw new Error('flushIntervalMs must be positive')
-    }
-    if (!Number.isSafeInteger(this.maximumEvents) || this.maximumEvents < 1) {
-      throw new Error('maximumEvents must be a positive integer')
-    }
   }
 
   get size(): number {

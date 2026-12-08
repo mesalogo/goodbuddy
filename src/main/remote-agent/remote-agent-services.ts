@@ -142,7 +142,6 @@ export class RemoteAgentServices {
 
     await settle(() => this.installationManager.dispose())
     await settle(() => this.connectionManager.dispose())
-    await settle(() => this.controllerState.flush())
     await settle(() => this.controllerState.dispose())
     await settle(() => this.sshPool.dispose())
 

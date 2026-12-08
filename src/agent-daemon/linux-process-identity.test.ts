@@ -128,7 +128,7 @@ function procFileSystem(options: {
 }
 
 function procStat(starttime: string, name = 'agent'): string {
-  const fields = ['S']
+  const fields = ['S', '1', '4242', '4242']
   while (fields.length < 19) {
     fields.push('0')
   }

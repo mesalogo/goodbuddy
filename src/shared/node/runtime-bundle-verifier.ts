@@ -1,16 +1,14 @@
 import { binaryTargetArchitecture } from './binary-target'
 import type { AgentPlatform } from '../agent-target'
 import {
-  createHash,
   createPublicKey,
   verify
 } from 'node:crypto'
-import { createReadStream, lstatSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import {
   lstat,
   open,
-  readFile,
-  readdir
+  readFile
 } from 'node:fs/promises'
 import {
   basename,
@@ -74,68 +72,12 @@ export type LoadRegisteredRuntimeBundleOptions =
     registered: RuntimeRegistryEntry
   }
 
-export async function verifyRuntimeBundle(
-  bundleDirectoryInput: string,
-  options: VerifyRuntimeBundleOptions
-): Promise<VerifiedRuntimeBundle> {
-  const verified = await verifyPublishedRuntimeBundle(
-    bundleDirectoryInput,
-    options
-  )
-  const { bundleDirectory, manifest } = verified
-  const inventory = await inventoryBundleFiles(
-    bundleDirectory,
-    options.uid
-  )
-  const declaredPaths = new Set(
-    manifest.files.map((file) => file.path)
-  )
-  for (const file of manifest.files) {
-    const filePath = join(
-      bundleDirectory,
-      ...file.path.split('/')
-    )
-    const stat = inventory.get(file.path)
-    if (stat === undefined) {
-      throw new Error(`Runtime payload is missing: ${file.path}`)
-    }
-    if (stat.size !== file.size) {
-      throw new Error(`Runtime payload size mismatch: ${file.path}`)
-    }
-    if ((await sha256File(filePath)) !== file.sha256) {
-      throw new Error(`Runtime payload hash mismatch: ${file.path}`)
-    }
-    if (
-      shouldEnforceMode(options) &&
-      modeString(stat.mode) !== file.mode
-    ) {
-      throw new Error(`Runtime payload mode mismatch: ${file.path}`)
-    }
-  }
-
-  const actualPaths = new Set(inventory.keys())
-  const expectedPaths = new Set([
-    ...declaredPaths,
-    MANIFEST_FILE_NAME,
-    SIGNATURE_FILE_NAME
-  ])
-  if (
-    actualPaths.size !== expectedPaths.size ||
-    [...actualPaths].some((path) => !expectedPaths.has(path))
-  ) {
-    throw new Error(
-      'Runtime bundle contains undeclared or missing files'
-    )
-  }
-
-  return verified
-}
-
 /**
- * Authenticates a package-installer-published Runtime from signed metadata and
- * bounded entrypoint metadata. The installer already hashed every payload
- * file while extracting it.
+ * Authenticates a published Runtime from signed metadata and bounded
+ * entrypoint metadata. Payload bytes are hashed once, when the signed Agent
+ * package or the remote package installer extracts them.
  */
+
 export async function verifyPublishedRuntimeBundle(
   bundleDirectoryInput: string,
   options: VerifyRuntimeBundleOptions
@@ -569,58 +511,6 @@ async function readSignature(
   return Buffer.from(text.trim(), 'base64')
 }
 
-async function inventoryBundleFiles(
-  bundleDirectory: string,
-  uid = process.getuid?.()
-): Promise<Map<string, Awaited<ReturnType<typeof lstat>>>> {
-  const files = new Map<
-    string,
-    Awaited<ReturnType<typeof lstat>>
-  >()
-  const pending = [bundleDirectory]
-  while (pending.length > 0) {
-    const current = pending.pop()
-    if (current === undefined) {
-      continue
-    }
-    for (const entry of await readdir(current, {
-      withFileTypes: true
-    })) {
-      const absolutePath = join(current, entry.name)
-      if (entry.isSymbolicLink()) {
-        throw new Error(
-          `Runtime bundle cannot contain a symlink: ${absolutePath}`
-        )
-      }
-      const stat = await lstat(absolutePath)
-      if (entry.isDirectory()) {
-        assertOwnedDirectory(
-          stat,
-          absolutePath,
-          uid
-        )
-        pending.push(absolutePath)
-      } else if (entry.isFile()) {
-        assertOwnedRegularFile(
-          stat,
-          absolutePath,
-          uid
-        )
-        files.set(
-          relative(bundleDirectory, absolutePath)
-            .split(sep)
-            .join('/'),
-          stat
-        )
-      } else {
-        throw new Error(
-          `Runtime bundle contains an unsupported file: ${absolutePath}`
-        )
-      }
-    }
-  }
-  return files
-}
 
 function assertOwnedDirectory(
   stat: Awaited<ReturnType<typeof lstat>>,
@@ -693,13 +583,6 @@ function assertAbsoluteManagedPath(path: string): string {
   return path
 }
 
-async function sha256File(filePath: string): Promise<string> {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(filePath)) {
-    hash.update(chunk as Buffer)
-  }
-  return hash.digest('hex')
-}
 
 async function assertElfArchitecture(
   filePath: string,

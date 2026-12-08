@@ -62,7 +62,7 @@ binding 和 native model-call ledger 应通过既有 storage facade 访问。文
 4. 在 Main 组合处注入已有 typed port；调用者等待 Promise，不保存第二份可写事实。
 5. 为提交前、提交后响应前、取消、失败、重试、关闭和重启增加针对性断言。
 
-操作应表达业务动作，例如 `appendRemoteTaskEventsBatch`、`publishDocument` 或
+操作应表达业务动作，例如 `appendRemoteTaskEventsOnce`、`publishDocument` 或
 `transition`。不要暴露 `executeSql`、任意方法代理、通用对象代理或把 repository
 整个返回给调用者。一个已有操作能表达需求时，扩展其参数或返回值并更新权威文档，
 不要平行创建同义 operation。
@@ -180,7 +180,7 @@ Main/Renderer 指标和样本条件。功能测试通过不等于并发预算通
 | --- | --- |
 | 在已有 storage domain 增加命名 operation，并由 owner 完成事务 | 在 Main 新建同一 SQLite 的第二个连接、同步回退或隐藏 writer |
 | 先在 Main 完成模型/解析，再把不可变 DTO 交给 owner 原子发布 | 在 SQLite 事务内 `await` 模型、网络、IPC 或文件回调 |
-| `storage.call('assistant', 'appendRemoteTaskEventsBatch', [batch], { signal })`，提交后再 ACK | 暴露 `executeSql`、任意 repository proxy，或把 live repository/callback 放进 DTO |
+| `storage.call('assistant', 'appendRemoteTaskEventsOnce', [batch], { signal })`，提交后再 ACK | 暴露 `executeSql`、任意 repository proxy，或把 live repository/callback 放进 DTO |
 | 使用同一 output handle 进行预览、分页、历史引用和 release | 每个工具结果写一个临时全文，再复制到 history 或用最终回答代替全文 |
 | child 退出确认后删除创建者拥有的 launch material | 按目录前缀、年龄或路径位置删除未知归属的用户文件 |
 | 取消在途请求并等待 settlement，再归还容量 | 调用方停止等待后立即释放槽位，或取消一个请求时杀共享宿主 |

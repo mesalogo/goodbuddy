@@ -67,6 +67,7 @@ import { promptWithUntrustedConversationHistory } from './runtime-conversation-h
 import { isTransientRemoteRecoveryError } from '../remote-agent/remote-task-recovery'
 
 const REMOTE_INITIALIZATION_RETRY_DELAYS_MS = [1_000, 2_000, 5_000] as const
+const OWNED_TRANSCRIPT_QUESTION_WAIT_MS = 1_000
 
 type BindingIdentity = Pick<
   RuntimeSessionBinding,
@@ -470,7 +471,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
     operation: string,
     promise: Promise<T>,
     signal?: AbortSignal,
-    failChannel = true
+    failChannel = true,
+    // The Agent may hold this request open for up to this long by design.
+    remoteWaitMs = 0
   ): Promise<T> {
     signal?.throwIfAborted()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -479,7 +482,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(
         () => reject(new RemoteOperationTimeoutError(operation)),
-        this.operationTimeoutMs
+        this.operationTimeoutMs + remoteWaitMs
       )
     })
     const closed = new Promise<never>((_resolve, reject) => {
@@ -826,12 +829,16 @@ export class AcpRemoteRuntime implements AgentRuntime {
     patch: Partial<RuntimeSessionBinding> = {},
     signal?: AbortSignal
   ): Promise<RuntimeSessionBinding> {
-    const cursors = await this.awaitOperation(
-      context,
-      '读取会话游标',
-      context.channel.getBindingCursors(binding.bindingId),
-      signal
-    )
+    // Agent-owned prompts have no binary ACP journal; transcript recovery
+    // uses semantic sequences, so their binding cursors never advance.
+    const cursors = this.options.modelProfile !== undefined
+      ? {}
+      : await this.awaitOperation(
+          context,
+          '读取会话游标',
+          context.channel.getBindingCursors(binding.bindingId),
+          signal
+        )
     const next: RuntimeSessionBinding = {
       ...binding,
       ...patch,
@@ -2557,8 +2564,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
       }
 
       let afterSequence = request.remoteSemanticAfterSequence ?? '0'
-      let transcriptPollDelayMs = 100
       let recoveryReady = false
+      // Consumed and committed, but not yet ACKed; carried by the next read.
+      let unacknowledgedThrough: string | undefined
       const acknowledgeThrough = async (
         acknowledgedSequence: string
       ): Promise<void> => {
@@ -2569,6 +2577,14 @@ export class AcpRemoteRuntime implements AgentRuntime {
         })
       }
       for (;;) {
+        // Recovery must report catch-up promptly. A question resolved between
+        // reads changes no transcript event, so bound that wait by the old
+        // polling interval while this prompt shows a question.
+        const waitMs = request.remoteRecoveryOnly && !recoveryReady
+          ? 0
+          : [...this.pendingQuestions.values()].some(pending => pending.prompt === prompt)
+            ? OWNED_TRANSCRIPT_QUESTION_WAIT_MS
+            : REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumPageWaitMs
         const page = await this.awaitOperation(
           context,
           '读取 Agent 语义记录',
@@ -2577,14 +2593,17 @@ export class AcpRemoteRuntime implements AgentRuntime {
             operationId,
             afterSequence,
             limit:
-              REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPage
+              REMOTE_SEMANTIC_TRANSCRIPT_LIMITS.maximumEventsPerPage,
+            waitMs,
+            ...(unacknowledgedThrough === undefined
+              ? {}
+              : { acknowledgedSequence: unacknowledgedThrough })
           }),
           signal,
-          false
+          false,
+          waitMs
         )
-        if (page.events.length > 0) {
-          transcriptPollDelayMs = 100
-        }
+        unacknowledgedThrough = undefined
         let pageAcknowledgedThrough: string | undefined
         // Entries at or behind the cursor are skipped, including replayed tails.
         const pageFinalSequence = page.events.reduce((latest, event) =>
@@ -2717,11 +2736,8 @@ export class AcpRemoteRuntime implements AgentRuntime {
             return
           }
         }
-        if (pageAcknowledgedThrough !== undefined) {
-          await acknowledgeThrough(pageAcknowledgedThrough)
-        }
+        unacknowledgedThrough = pageAcknowledgedThrough
         if (page.hasMore) {
-          transcriptPollDelayMs = 100
           continue
         }
         const pendingNotifications = (page.pendingQuestions ?? []).map(question =>
@@ -2751,17 +2767,13 @@ export class AcpRemoteRuntime implements AgentRuntime {
         }
         if (!recoveryReady && request.remoteRecoveryOnly) {
           signal.throwIfAborted()
+          if (unacknowledgedThrough !== undefined) {
+            await acknowledgeThrough(unacknowledgedThrough)
+            unacknowledgedThrough = undefined
+          }
           recoveryReady = true
           request.onRemoteRecoveryReady?.()
         }
-        await delayOwnedTranscriptPoll(
-          signal,
-          transcriptPollDelayMs
-        )
-        transcriptPollDelayMs = Math.min(
-          1_000,
-          transcriptPollDelayMs * 2
-        )
       }
     } catch (error) {
       interruptedTransport = context.channelHasClosed ||
@@ -2840,7 +2852,7 @@ export class AcpRemoteRuntime implements AgentRuntime {
             if (retained?.activePromptOperationId === request.requestId) throw error
           } catch { throw error }
           yield { requestId: request.requestId, type: 'status', message: `远端连接中断，正在重新准备请求（${attempt + 1}/3）` }
-          await delayOwnedTranscriptPoll(signal, delayMs)
+          await delayInitializationRetry(signal, delayMs)
         }
       }
     } finally {
@@ -3488,7 +3500,7 @@ function transcriptTerminal(
   }
 }
 
-async function delayOwnedTranscriptPoll(
+async function delayInitializationRetry(
   signal: AbortSignal,
   delayMs: number
 ): Promise<void> {

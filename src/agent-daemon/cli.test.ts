@@ -340,11 +340,6 @@ describe('Agent CLI fixed command contract', () => {
     if (process.platform !== 'win32') {
       chmodSync(paths.stateDirectory, 0o700)
     }
-    writeFileSync(
-      resolve(paths.stateDirectory, 'installation-identity'),
-      Buffer.alloc(32, 7),
-      { mode: 0o600 }
-    )
     const attach = vi.fn(async (options) => {
       const connectionId = 'connection-diagnostic'
       writeFileSync(
@@ -403,10 +398,7 @@ describe('Agent CLI fixed command contract', () => {
       `${AGENT_PROTOCOL_FAILURE_STDERR_PREFIX}dispatch/process\n`
     )
     expect(attach).toHaveBeenCalledWith(
-      expect.objectContaining({
-        socketPath: paths.socketPath,
-        secret: Buffer.alloc(32, 7)
-      })
+      expect.objectContaining({ socketPath: paths.socketPath })
     )
     expect(loadRegisteredInstallation).toHaveBeenCalledOnce()
     expect(verifyInstallation).not.toHaveBeenCalled()

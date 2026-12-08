@@ -20,7 +20,6 @@ import { SemanticPromptStore } from '../src/agent-daemon/semantic-prompt-store'
 import { RuntimeOwnerRegistry } from '../src/agent-daemon/runtime-owner-registry'
 import { attachRelay } from '../src/agent-daemon/private-endpoint'
 import { createLinuxPeerIdentityProvider } from '../src/agent-daemon/peer-identity-provider'
-import { readPrivateSecret } from '../src/agent-daemon/managed-paths'
 import { AGENT_PROTOCOL_VERSION } from '../src/shared/agent-protocol'
 import { ControllerStateStore, JsonControllerStateFile } from '../src/main/remote-agent/controller-state-store'
 import { RemoteAgentConnectionManager } from '../src/main/remote-agent/remote-agent-connection-manager'
@@ -33,9 +32,14 @@ import type { SshConnectionLease, SshConnectionPoolTarget } from '../src/main/ss
 
 async function main(): Promise<void> {
   assert.equal(process.platform, 'linux')
+  // Only this process's --real-stream relay may hold the provider key; the
+  // in-process Agent and its Runtime children must not inherit it.
+  const relayProvider = { baseUrl: process.env.ANTHROPIC_BASE_URL, apiKey: process.env.ANTHROPIC_API_KEY }
+  delete process.env.ANTHROPIC_BASE_URL
+  delete process.env.ANTHROPIC_API_KEY
   if (process.argv[2] === '--relay') {
     const root = process.argv[3]!
-    await attachRelay({ socketPath: join(root, 'agent.sock'), secret: readPrivateSecret(join(root, 'state/installation-identity')), input: process.stdin, output: process.stdout })
+    await attachRelay({ socketPath: join(root, 'agent.sock'), input: process.stdin, output: process.stdout })
     return
   }
   const peerIdentityProvider = await createLinuxPeerIdentityProvider({ loadKoffi: async () => createRequire(process.argv[1]!)('koffi') })
@@ -52,7 +56,9 @@ async function main(): Promise<void> {
   const closedChannel = process.argv[2] === '--closed-channel' || realModel
   const toolFailure = process.argv[2] === '--tool-failure'
   const providerFailure = process.argv[2] === '--provider-failure'
-  const catchUp = process.argv[2] === '--catch-up' || liveChannelBudget || prepareLoss || startResponseLoss || liveDisconnect || closedChannel || toolFailure || reopenChannel || providerFailure || gatewayReset
+  // Streams one real Anthropic-protocol response; the key stays in this probe's relay.
+  const realStream = process.argv[2] === '--real-stream'
+  const catchUp = process.argv[2] === '--catch-up' || liveChannelBudget || prepareLoss || startResponseLoss || liveDisconnect || closedChannel || toolFailure || reopenChannel || providerFailure || gatewayReset || realStream
   const retirement = process.argv[2] === '--retirement' || runtimeCrash || catchUp
   const directRetirement = process.argv[2] === '--direct-retirement'
   const directDisconnect = process.argv[2] === '--direct-disconnect'
@@ -101,6 +107,14 @@ async function main(): Promise<void> {
   try {
     await daemon.start()
     const first = await manager.acquire('probe-host', installation)
+    // Retirement is checked on an interval; wait for the reported state instead of a fixed delay.
+    const waitForDraining = async () => {
+      for (let i = 0; i < 160; i++) {
+        if ((await first.client.request('agent/status', {})).draining) return
+        await delay(50)
+      }
+      assert.fail('A superseded Agent must start draining')
+    }
     if (process.argv[2] === '--daemon-restart') {
       const oldBoot = first.status.daemonBootId
       await daemon.stop()
@@ -146,7 +160,7 @@ async function main(): Promise<void> {
         if (result.kind !== 'result') throw new Error('Expected tool output')
         const output = result.result.outputReferences![0]!
         superseded = true
-        await delay(750)
+        await waitForDraining()
         assert.equal(retired, false, 'Completed direct output must survive until release')
         await assert.rejects(invoke({ kind: 'call', callId: randomUUID(), name: 'process_execute', arguments: { command: 'echo unexpected > should-not-exist' } }), /draining/)
         let cursor = 0, copied = ''
@@ -170,20 +184,24 @@ async function main(): Promise<void> {
         }
         assert.equal(pids.length, 2)
         superseded = true
-        await delay(500)
+        await waitForDraining()
         assert.equal(retired, false, 'Active direct command must block retirement')
         if (directShutdown) await daemon.stop()
         else children.at(-1)!.kill()
         assert.equal(await pending, true)
-        for (let i = 0; !directShutdown && !retired && i < 100; i++) await delay(50)
+        for (let i = 0; !directShutdown && !retired && i < 200; i++) await delay(50)
         for (const pid of pids) assert.throws(() => process.kill(pid, 0), /ESRCH/)
       }
-      for (let i = 0; !directShutdown && !retired && i < 100; i++) await delay(50)
+      for (let i = 0; !directShutdown && !retired && i < 200; i++) await delay(50)
       if (!directShutdown) assert.equal(retired, true)
       assert(!(await readdir(root)).includes('should-not-exist'))
-      assert(!(await readdir(join(root, 'state'))).some(name => name.startsWith('model-tools-')))
+      // The shared output directory lives until shutdown; released calls leave no files in it.
+      for (const name of (await readdir(join(root, 'state'))).filter(name => name.startsWith('model-tools-'))) {
+        assert.deepEqual(await readdir(join(root, 'state', name)), [])
+      }
       first.release()
       await daemon.stop()
+      assert(!(await readdir(join(root, 'state'))).some(name => name.startsWith('model-tools-')))
       process.stdout.write(`${JSON.stringify({ passed: true, directRetirement, directDisconnect, directShutdown, realProcessTree: true, outputCleanup: true, externalModelCalls: 0 })}\n`)
       return
     }
@@ -197,7 +215,43 @@ async function main(): Promise<void> {
       let resetPhase: 'exhaust' | 'body' | 'recover' = 'exhaust'
       let attempts = 0
       let firstBody = ''
+      const streamTiming: { upstreamStatus?: number; upstreamFirstByte?: number; upstreamEnd?: number; upstreamChunks: number; errorPreview: string; relayError?: string } = { upstreamChunks: 0, errorPreview: '' }
       const server = createServer((modelRequest, response) => {
+        if (realStream) {
+          void (async () => {
+            assert(realModelCalls < 2, 'Real streaming probe allows two provider requests')
+            realModelCalls++
+            const chunks: Buffer[] = []
+            for await (const chunk of modelRequest) chunks.push(Buffer.from(chunk))
+            const base = new URL(relayProvider.baseUrl!)
+            const basePath = base.pathname.replace(/\/+$/u, '')
+            const upstreamUrl = new URL(`${basePath.endsWith('/v1') ? basePath : `${basePath}/v1`}/messages`, base)
+            // The key is added only here; the Agent profile uses authentication 'none'.
+            const upstream = await fetch(upstreamUrl, {
+              method: 'POST', body: Buffer.concat(chunks), signal: AbortSignal.timeout(110_000),
+              headers: { 'content-type': 'application/json', 'accept-encoding': 'identity',
+                'anthropic-version': modelRequest.headers['anthropic-version'] as string ?? '2023-06-01',
+                'x-api-key': relayProvider.apiKey! }
+            })
+            streamTiming.upstreamStatus = upstream.status
+            response.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'text/event-stream' })
+            for await (const chunk of upstream.body!) {
+              streamTiming.upstreamFirstByte ??= performance.now()
+              streamTiming.upstreamChunks++
+              if (upstream.status !== 200 && streamTiming.errorPreview.length < 300) {
+                streamTiming.errorPreview += Buffer.from(chunk).toString('utf8').slice(0, 300)
+              }
+              response.write(chunk)
+            }
+            streamTiming.upstreamEnd = performance.now()
+            response.end()
+          })().catch((error: unknown) => {
+            streamTiming.relayError = String(error).slice(0, 200)
+            if (!response.headersSent) response.writeHead(502)
+            response.end()
+          })
+          return
+        }
         if (gatewayReset) {
           void (async () => {
             let body = ''
@@ -310,14 +364,14 @@ async function main(): Promise<void> {
           let attachments = 0
           let channels = 0
           let progressConnections = 0
-          let interrupt = !prepareLoss && !startResponseLoss && !toolFailure && !reopenChannel && !providerFailure && !gatewayReset
+          let interrupt = !prepareLoss && !startResponseLoss && !toolFailure && !reopenChannel && !providerFailure && !gatewayReset && !realStream
           let exhaust = liveChannelBudget
           const bindings = new MemoryRuntimeSessionBindingStore()
           const controllerId = await controllerState.getControllerId()
           const createInstance = () => new AcpRemoteRuntime({
             runtimeId: 'opencode', label: 'Recovery probe', workspacePath: root,
             bindingStore: bindings, assertHostCurrent: () => {},
-            operationTimeoutMs: realModel || gatewayReset ? 110_000 : 30_000,
+            operationTimeoutMs: realModel || gatewayReset || realStream ? 110_000 : 30_000,
             identity: {
               controllerId, controllerGeneration: first.client.generation,
               hostId: 'probe-host', hostRevision: 1, hostKeyGeneration: 1,
@@ -325,7 +379,12 @@ async function main(): Promise<void> {
               daemonBootIdAtOpen: first.status.daemonBootId, runtimeBundleDigest: runtime.bundleDigest,
               runtimeAdapterDigest: registered.entry.runtimeAdapterDigest
             },
-            modelProfile: { profileId: 'local-probe', modelProfileDigest: `sha256:${'b'.repeat(64)}`,
+            modelProfile: realStream
+              ? { profileId: 'local-probe', modelProfileDigest: `sha256:${'b'.repeat(64)}`,
+                  provider: 'anthropic', baseUrl: `http://127.0.0.1:${address.port}`, model: process.env.GB_PROBE_MODEL_NAME!,
+                  protocol: 'anthropic-messages', authentication: 'none', capabilities: { imageInput: false },
+                  limits: { maximumOutputTokens: 1024, requestTimeoutMilliseconds: 120_000 } }
+              : { profileId: 'local-probe', modelProfileDigest: `sha256:${'b'.repeat(64)}`,
               provider: 'openai', baseUrl: `http://127.0.0.1:${address.port}/v1`, model: realModel ? process.env.GB_PROBE_MODEL_NAME! : 'probe-model',
               protocol: realModel ? process.env.GB_PROBE_MODEL_PROTOCOL as 'openai-responses' | 'openai-chat-completions' : 'openai-chat-completions', authentication: 'none', capabilities: { imageInput: false },
               limits: { maximumOutputTokens: realModel ? 1024 : 16, requestTimeoutMilliseconds: realModel ? 120_000 : 60_000 } },
@@ -408,6 +467,31 @@ async function main(): Promise<void> {
           const controller = new AbortController()
           let pending: Promise<unknown> | undefined
           try {
+            if (realStream) {
+              const started = performance.now()
+              let firstText: number | undefined
+              let done: number | undefined
+              let textEvents = 0
+              let text = ''
+              const errors: string[] = []
+              for await (const event of instance.run({ ...prompt, requestId: randomUUID(), conversationId: randomUUID(),
+                prompt: 'Count from 1 to 60, one number per line. Output only the numbers. Do not call any tools.' }, AbortSignal.timeout(110_000))) {
+                if (event.type === 'text') { firstText ??= performance.now(); textEvents++; text += event.delta }
+                if (event.type === 'error') errors.push(event.message.slice(0, 200))
+                if (event.type === 'done') done = performance.now()
+              }
+              const relative = (value: number | undefined) => value === undefined ? null : Math.round(value - started)
+              const summary = { runtime: runtime.runtimeId, providerCalls: realModelCalls, upstreamStatus: streamTiming.upstreamStatus,
+                upstreamChunks: streamTiming.upstreamChunks, upstreamFirstByteMs: relative(streamTiming.upstreamFirstByte),
+                upstreamEndMs: relative(streamTiming.upstreamEnd), desktopFirstTextMs: relative(firstText), desktopDoneMs: relative(done),
+                textEvents, lastLine: text.trim().split('\n').at(-1), errors, relayError: streamTiming.relayError,
+                errorPreview: streamTiming.errorPreview || undefined }
+              const streamed = firstText !== undefined && streamTiming.upstreamEnd !== undefined && firstText < streamTiming.upstreamEnd
+              const passed = errors.length === 0 && done !== undefined && streamTiming.upstreamStatus === 200 && streamed
+              process.stdout.write(`${JSON.stringify({ passed, streamedBeforeUpstreamEnd: streamed, ...summary })}\n`)
+              if (!passed) process.exitCode = 1
+              return
+            }
             if (gatewayReset) {
               await writeFile(join(root, 'fixture.txt'), 'GB_GATEWAY_TOOL_OK\n')
               const counts: number[] = []
@@ -472,12 +556,15 @@ async function main(): Promise<void> {
               return
             }
             if (reopenChannel) {
+              const turnMs: number[] = []
               for (let turn = 0; turn < 3; turn++) {
+                const turnStarted = performance.now()
                 const events = []
                 for await (const event of instance.run({ ...prompt, requestId: randomUUID() }, AbortSignal.timeout(30_000))) events.push(event)
                 assert(events.some(event => event.type === 'done'), `Turn ${turn + 1} must finish`)
                 assert(!events.some(event => event.type === 'error'))
                 assert.equal((await bindings.getByConversation(prompt.conversationId))?.state, 'ready')
+                turnMs.push(Math.round(performance.now() - turnStarted))
                 // Desktop Runtime eviction preserves the ready session binding;
                 // another project can keep the shared Host connection alive.
                 await instance.dispose()
@@ -485,7 +572,16 @@ async function main(): Promise<void> {
               }
               assert.equal(starts, 3)
               assert.equal(attaches, 1, 'All turns must share one healthy connection')
-              process.stdout.write(`${JSON.stringify({ passed: true, reopenChannel, realRuntime: runtime.runtimeId, promptStarts: starts, connections: attaches, channels, externalModelCalls: 0 })}\n`)
+              // Same instance, binding stays connected: the shared Runtime process is reused.
+              const connectedTurnMs: number[] = []
+              for (let turn = 0; turn < 2; turn++) {
+                const turnStarted = performance.now()
+                const events = []
+                for await (const event of instance.run({ ...prompt, requestId: randomUUID() }, AbortSignal.timeout(30_000))) events.push(event)
+                assert(events.some(event => event.type === 'done'))
+                connectedTurnMs.push(Math.round(performance.now() - turnStarted))
+              }
+              process.stdout.write(`${JSON.stringify({ passed: true, reopenChannel, realRuntime: runtime.runtimeId, promptStarts: starts, connections: attaches, channels, turnMs, connectedTurnMs, externalModelCalls: 0 })}\n`)
               return
             }
             if (toolFailure) {
@@ -600,10 +696,10 @@ async function main(): Promise<void> {
         let retired = false
         void daemon.retired.then(() => { retired = true })
         superseded = true
-        await delay(750)
+        await waitForDraining()
         assert.equal(retired, false, 'Live Desktop must retain time to ACK')
         children.at(-1)!.kill()
-        for (let i = 0; !retired && i < 100; i++) await delay(50)
+        for (let i = 0; !retired && i < 200; i++) await delay(50)
         assert.equal(retired, true, 'Disconnected cancelled binding must not block retirement')
         await daemon.stop()
         const retained = new SemanticPromptStore(join(root, 'state/semantic-prompts.sqlite'))

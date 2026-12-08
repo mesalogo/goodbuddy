@@ -59,7 +59,7 @@ import type {
   ProtocolMethodContext,
   ProtocolMethodHandler
 } from './protocol-server'
-import { AgentOwnedAcpPrompt } from './agent-owned-acp-prompt'
+import { AgentOwnedAcpPrompt, ownedPromptStartDigest } from './agent-owned-acp-prompt'
 import { AgentAcpConnection } from './agent-acp-connection'
 import type { SemanticPromptStore } from './semantic-prompt-store'
 import {
@@ -417,24 +417,31 @@ export class RuntimeAcpBackend {
           .then(({ started }) => started),
       'runtime/attachPrompt': (params, context) =>
         this.#enqueuePublicControl(() => this.#attachOwnedPrompt(params, context)),
-      'runtime/respondToQuestion': (params, context) =>
-        this.#enqueuePublicControl(async () => {
-          const request = remoteQuestionResponseSchema.parse(params)
-          this.#assertControllerLive(context)
-          const binding = this.#bindings.get(request.bindingId)
-          if (!binding?.ownedAcp || binding.activeOperationId !== request.operationId ||
-            binding.controllerId !== context.controller.controllerId ||
-            binding.controllerGeneration !== context.controller.generation ||
-            binding.connectionId !== context.controller.connectionId) {
-            throw new RuntimeAcpBackendError('Question reply identity does not match', 'identity')
-          }
-          await binding.ownedAcp.respondToQuestion(request)
-          return {}
-        }),
-      'runtime/pagePromptTranscript': (params, context) =>
-        this.#enqueuePublicControl(() => this.#pageOwnedPrompt(params, context)),
-      'runtime/ackPromptTranscript': (params, context) =>
-        this.#enqueuePublicControl(() => this.#ackOwnedPrompt(params, context)),
+      // Transcript reads, ACKs and question replies touch one
+      // operation and never mutate binding lifecycle, so they bypass the global
+      // control queue instead of waiting behind another binding's launch or stop.
+      'runtime/respondToQuestion': async (params, context) => {
+        this.#assertNotDisposed()
+        const request = remoteQuestionResponseSchema.parse(params)
+        this.#assertControllerLive(context)
+        const binding = this.#bindings.get(request.bindingId)
+        if (!binding?.ownedAcp || binding.activeOperationId !== request.operationId ||
+          binding.controllerId !== context.controller.controllerId ||
+          binding.controllerGeneration !== context.controller.generation ||
+          binding.connectionId !== context.controller.connectionId) {
+          throw new RuntimeAcpBackendError('Question reply identity does not match', 'identity')
+        }
+        await binding.ownedAcp.respondToQuestion(request)
+        return {}
+      },
+      'runtime/pagePromptTranscript': (params, context) => {
+        this.#assertNotDisposed()
+        return this.#pageOwnedPrompt(params, context)
+      },
+      'runtime/ackPromptTranscript': (params, context) => {
+        this.#assertNotDisposed()
+        return this.#ackOwnedPrompt(params, context)
+      },
       'runtime/completePrompt': (params, context) =>
         this.#enqueuePublicControl(() => this.#complete(params, context)),
       'runtime/getAcpCursors': (params, context) =>
@@ -1407,13 +1414,13 @@ export class RuntimeAcpBackend {
     const request = remoteOwnedPromptStartRequestSchema.parse(params)
     const binding = this.#bindingForContext(request.bindingId, context)
     const prepared = binding.operations.get(request.operationId)
+    const canonicalRequest = canonicalJson(request)
+    const startDigest = ownedPromptStartDigest(canonicalRequest)
     const existing = this.#options.semanticPrompts?.findStarted({
       bindingId: request.bindingId,
       operationId: request.operationId,
       controllerId: context.controller.controllerId,
-      startDigest: `sha256:${createHash('sha256')
-        .update(canonicalJson(request))
-        .digest('hex')}`
+      startDigest
     })
     if (existing !== undefined) {
       if (prepared !== undefined) {
@@ -1438,7 +1445,11 @@ export class RuntimeAcpBackend {
         'conflict'
       )
     }
-    if (Buffer.byteLength(canonicalJson(request.prompt)) > prepared.budget.maximumInputBytes) {
+    // The canonical prompt is embedded verbatim in the canonical request, so
+    // its size is the difference from the same request with an empty prompt.
+    const promptBytes = Buffer.byteLength(canonicalRequest) -
+      Buffer.byteLength(canonicalJson({ ...request, prompt: [] })) + 2
+    if (promptBytes > prepared.budget.maximumInputBytes) {
       throw new RuntimeAcpBackendError('Prompt input quota reached', 'capacity')
     }
     if (binding.ownedAcp === undefined) {
@@ -1491,7 +1502,7 @@ export class RuntimeAcpBackend {
     const owner = binding.ownedAcp
     // Native initialization must not hold the global control queue: cancellation,
     // watchdogs and other bindings still need to make progress while it waits.
-    const started = owner.start(request).then(result => {
+    const started = owner.start(request, startDigest).then(result => {
       if (binding.ownedAcp === owner && binding.activeOperationId === request.operationId) {
         prepared.ownedPromptStarted = true
         if (binding.ownedPromptStartTimer !== undefined) {
@@ -1558,24 +1569,31 @@ export class RuntimeAcpBackend {
     return task
   }
 
-  #pageOwnedPrompt(
+  async #pageOwnedPrompt(
     params: unknown,
     context: ProtocolMethodContext
   ) {
-    const request = remoteSemanticTranscriptPageRequestSchema.parse(params)
-    this.#assertControllerLive(context)
-    if (this.#options.semanticPrompts === undefined) {
-      throw new RuntimeAcpBackendError(
-        'Semantic prompt recovery is unavailable',
-        'process'
-      )
+    const { acknowledgedSequence, waitMs, ...request } =
+      remoteSemanticTranscriptPageRequestSchema.parse(params)
+    const store = this.#semanticPromptStore(context)
+    if (acknowledgedSequence !== undefined) {
+      this.#acknowledgeOwnedPrompt(store, { ...request, acknowledgedSequence }, context)
     }
-    const page = this.#options.semanticPrompts.page({
-      ...request,
-      controllerId: context.controller.controllerId
-    })
-    const binding = this.#bindings.get(request.bindingId)
-    return { ...page, pendingQuestions: binding?.ownedAcp?.pendingQuestions(request.operationId) ?? [] }
+    const read = () => {
+      const page = store.page({ ...request, controllerId: context.controller.controllerId })
+      const binding = this.#bindings.get(request.bindingId)
+      return { ...page, pendingQuestions: binding?.ownedAcp?.pendingQuestions(request.operationId) ?? [] }
+    }
+    const page = read()
+    if (
+      waitMs === undefined || waitMs === 0 || page.events.length > 0 ||
+      (page.state !== 'starting' && page.state !== 'running')
+    ) {
+      return page
+    }
+    await store.waitForChange(request.bindingId, request.operationId, waitMs, context.signal)
+    this.#assertNotDisposed()
+    return read()
   }
 
   #ackOwnedPrompt(
@@ -1583,6 +1601,10 @@ export class RuntimeAcpBackend {
     context: ProtocolMethodContext
   ) {
     const request = remoteSemanticTranscriptAckRequestSchema.parse(params)
+    return this.#acknowledgeOwnedPrompt(this.#semanticPromptStore(context), request, context)
+  }
+
+  #semanticPromptStore(context: ProtocolMethodContext): SemanticPromptStore {
     this.#assertControllerLive(context)
     if (this.#options.semanticPrompts === undefined) {
       throw new RuntimeAcpBackendError(
@@ -1590,13 +1612,21 @@ export class RuntimeAcpBackend {
         'process'
       )
     }
-    const result = this.#options.semanticPrompts.acknowledge({
+    return this.#options.semanticPrompts
+  }
+
+  #acknowledgeOwnedPrompt(
+    store: SemanticPromptStore,
+    request: { bindingId: string; operationId: string; acknowledgedSequence: string },
+    context: ProtocolMethodContext
+  ) {
+    const result = store.acknowledge({
       ...request,
       controllerId: context.controller.controllerId
     })
     const operation = this.#bindings.get(request.bindingId)?.operations.get(request.operationId)
     if (operation?.ownedPromptStarted) {
-      const terminal = this.#options.semanticPrompts.attach(
+      const terminal = store.attach(
         request.bindingId, request.operationId, context.controller.controllerId
       )
       operation.terminalAcknowledged = terminal.state !== 'starting' && terminal.state !== 'running' &&
@@ -1772,21 +1802,7 @@ export class RuntimeAcpBackend {
             )
           }
           const roundIndex = binding.nextModelRound
-          let exchanged
-          try {
-            exchanged = await this.#options.modelGateway!.dispatch(
-              {
-                bindingId: binding.request.bindingId,
-                operationId: preparation.operationId,
-                promptSequence: preparation.promptSequence,
-                roundIndex,
-                profileDigest: policy.modelProfileDigest,
-                profile
-              },
-              request,
-              context.signal
-            )
-          } catch (error) {
+          const reportModelFailure = (error: unknown): void => {
             if (
               error instanceof AgentModelGatewayError &&
               ['cancelled', 'outcome-unknown', 'response-too-large', 'timeout']
@@ -1808,10 +1824,39 @@ export class RuntimeAcpBackend {
                 )
               }).catch(() => undefined)
             }
+          }
+          let exchanged
+          try {
+            exchanged = await this.#options.modelGateway!.dispatch(
+              {
+                bindingId: binding.request.bindingId,
+                operationId: preparation.operationId,
+                promptSequence: preparation.promptSequence,
+                roundIndex,
+                profileDigest: policy.modelProfileDigest,
+                profile
+              },
+              request,
+              context.signal
+            )
+          } catch (error) {
+            reportModelFailure(error)
             throw error
           }
+          const body = exchanged.response.body
           return {
-            response: exchanged.response,
+            response: {
+              ...exchanged.response,
+              // Provider failures after headers surface while the body streams.
+              body: (async function* () {
+                try {
+                  yield* body
+                } catch (error) {
+                  reportModelFailure(error)
+                  throw error
+                }
+              })()
+            },
             acknowledgeDelivery: async () => {
               try {
                 await exchanged.acknowledgeDelivery()
@@ -2208,7 +2253,7 @@ export class RuntimeAcpBackend {
     if (binding.activeOperationId !== undefined || !binding.process) return
     const group = binding.sharedProcess
     if (group) {
-      if ([...group.bindings].some(peer => peer.activeOperationId !== undefined)) return
+      if (sharedProcessInUse(group)) return
       await this.#stopSharedProcess(group, 'binding-closed')
     } else {
       await binding.process.stop({
@@ -2493,11 +2538,11 @@ export class RuntimeAcpBackend {
   }
 
   #scheduleSharedIdle(group: SharedProcess): void {
-    if ([...group.bindings].some(binding => binding.activeOperationId !== undefined) || group.exited || this.#disposed || group.idleTimer) return
+    if (sharedProcessInUse(group) || group.exited || this.#disposed || group.idleTimer) return
     group.idleTimer = setTimeout(() => {
       group.idleTimer = undefined
       void this.#enqueueControl(async () => {
-        if (![...group.bindings].some(binding => binding.activeOperationId !== undefined)) {
+        if (!sharedProcessInUse(group)) {
           await this.#stopSharedProcess(group, 'binding-closed')
         }
       }).catch(() => undefined)
@@ -2931,6 +2976,14 @@ export class RuntimeAcpBackend {
   #now(): number {
     return this.#options.now?.() ?? Date.now()
   }
+}
+
+// A connected binding keeps its warm native Session in the shared process;
+// a disconnected binding uses it only while its prompt is still running.
+function sharedProcessInUse(group: SharedProcess): boolean {
+  return [...group.bindings].some(binding =>
+    binding.activeOperationId !== undefined || binding.transportState !== 'detached'
+  )
 }
 
 function assertProcessIdentity(identity: RuntimeAcpProcessIdentity): void {

@@ -6,9 +6,8 @@ import {
 } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import {
-  verifyRuntimeBundle,
-  type VerifiedRuntimeBundle,
-  type VerifyRuntimeBundleOptions
+  verifyPublishedRuntimeBundle,
+  type VerifiedRuntimeBundle
 } from '../../shared/node/runtime-bundle-verifier'
 import {
   type AgentArchitecture,
@@ -33,15 +32,9 @@ import { isMissingPathError } from './path-errors'
 const MAXIMUM_METADATA_BYTES = 1024 * 1024
 const digestDirectoryPattern = /^[a-f0-9]{64}$/u
 
-type RuntimeBundleVerifier = (
-  bundleDirectory: string,
-  options: VerifyRuntimeBundleOptions
-) => Promise<VerifiedRuntimeBundle>
-
 export type RemoteRuntimeResourceLoaderOptions = {
   runtimeId?: 'opencode' | 'continue'
   verificationEnvironment?: 'production' | 'test'
-  verifyRuntimeBundle?: RuntimeBundleVerifier
 }
 
 type CanonicalMetadata<T> = {
@@ -69,7 +62,6 @@ export async function loadVerifiedRemoteRuntimeResourceBundle(
   architecture: AgentArchitecture,
   options: RemoteRuntimeResourceLoaderOptions = {}
 ): Promise<VerifiedRemoteRuntimeResourceBundle> {
-  assertSafeVerificationInjection(options)
   const verificationEnvironment =
     options.verificationEnvironment ?? 'production'
   const metadata =
@@ -77,8 +69,8 @@ export async function loadVerifiedRemoteRuntimeResourceBundle(
   const bundleDirectory = await resolveSingleDigestDirectory(
     getBundledRemoteRuntimeRoot(paths, architecture, options.runtimeId)
   )
-  const verifier = options.verifyRuntimeBundle ?? verifyRuntimeBundle
-  const verified = await verifier(bundleDirectory, {
+  // The signed Agent package descriptor already covers every Runtime file.
+  const verified = await verifyPublishedRuntimeBundle(bundleDirectory, {
     architecture,
     releaseKeyRegistry: metadata.releaseKeyRegistry,
     runtimeLock: metadata.runtimeLock,
@@ -118,18 +110,6 @@ export async function loadRemoteRuntimeVerificationMetadata(
   }
 }
 
-function assertSafeVerificationInjection(
-  options: RemoteRuntimeResourceLoaderOptions
-): void {
-  if (
-    options.verifyRuntimeBundle !== undefined &&
-    options.verificationEnvironment !== 'test'
-  ) {
-    throw new Error(
-      'Injected Runtime bundle verification is allowed only in test verification'
-    )
-  }
-}
 
 async function readCanonicalMetadata<T>(
   filePathInput: string,

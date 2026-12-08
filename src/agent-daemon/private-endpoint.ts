@@ -2,7 +2,6 @@ import {
   chmodSync,
   lstatSync
 } from 'node:fs'
-import { randomBytes } from 'node:crypto'
 import {
   createConnection,
   createServer,
@@ -22,9 +21,6 @@ import {
 } from '../shared/agent-protocol'
 import { ControllerRegistry, type ControllerLease } from './controller-registry'
 import {
-  InstallationChallengeVerifier
-} from './installation-challenge'
-import {
   assertAbsoluteManagedPath,
   ensurePrivateDirectory
 } from './managed-paths'
@@ -35,24 +31,14 @@ const MAXIMUM_HANDSHAKE_BYTES = 4096
 const DEFAULT_MAXIMUM_CONNECTIONS = 64
 const ENDPOINT_CLOSE_TIMEOUT_MS = 2_000
 
-const challengePacketSchema = z
+// The private socket directory and the SO_PEERCRED same-UID check are the
+// authentication; the request only names the controller and protocol.
+const attachRequestPacketSchema = z
   .object({
-    type: z.literal('challenge'),
-    version: z.literal(1),
-    serverNonce: agentIdentifierSchema,
-    expiresAt: z.number().int().safe().nonnegative()
-  })
-  .strict()
-
-const challengeResponsePacketSchema = z
-  .object({
-    type: z.literal('response'),
+    type: z.literal('attach'),
     version: z.literal(1),
     controllerId: agentIdentifierSchema,
-    clientNonce: agentIdentifierSchema,
-    protocol: protocolVersionSchema,
-    // A SHA-256 HMAC is canonical Base64URL, not an application identifier.
-    response: z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u)
+    protocol: protocolVersionSchema
   })
   .strict()
 
@@ -74,7 +60,6 @@ export type AuthenticatedAttach = {
 export class PrivateEndpoint {
   readonly #socketPath: string
   readonly #peerIdentity: UnixPeerIdentityProvider
-  readonly #challenge: InstallationChallengeVerifier
   readonly #controllers: ControllerRegistry
   readonly #onAttach: (attach: AuthenticatedAttach) => void | Promise<void>
   readonly #onConnectionFailure?: (error: unknown) => void
@@ -91,7 +76,6 @@ export class PrivateEndpoint {
   constructor(options: {
     socketPath: string
     peerIdentity: UnixPeerIdentityProvider
-    challenge: InstallationChallengeVerifier
     controllers: ControllerRegistry
     onAttach: (attach: AuthenticatedAttach) => void | Promise<void>
     onConnectionFailure?: (error: unknown) => void
@@ -103,7 +87,6 @@ export class PrivateEndpoint {
   }) {
     this.#socketPath = assertAbsoluteManagedPath(options.socketPath)
     this.#peerIdentity = options.peerIdentity
-    this.#challenge = options.challenge
     this.#controllers = options.controllers
     this.#onAttach = options.onAttach
     this.#onConnectionFailure = options.onConnectionFailure
@@ -230,36 +213,15 @@ export class PrivateEndpoint {
     if (expectedUid === undefined || peer.uid !== expectedUid) {
       throw new Error('Attach peer is not the current user')
     }
-    const challenge = this.#challenge.issue()
+    const request = attachRequestPacketSchema.parse(await readPacket(socket))
     this.#assertOpen(socket)
-    await writePacket(socket, {
-      type: 'challenge',
-      version: 1,
-      ...challenge
-    })
-    const response = challengeResponsePacketSchema.parse(
-      await readPacket(socket)
-    )
-    this.#assertOpen(socket)
-    const controllerId = response.controllerId
     if (
-      !this.#challenge.verify({
-        serverNonce: challenge.serverNonce,
-        clientNonce: response.clientNonce,
-        controllerId,
-        response: response.response
-      })
-    ) {
-      throw new Error('Installation challenge failed')
-    }
-    if (
-      response.protocol.major !== this.#protocol.major ||
-      response.protocol.minor < this.#protocol.minor
+      request.protocol.major !== this.#protocol.major ||
+      request.protocol.minor < this.#protocol.minor
     ) {
       throw new Error('Attach protocol version is incompatible')
     }
-    this.#assertOpen(socket)
-    const controller = this.#controllers.attach(controllerId)
+    const controller = this.#controllers.attach(request.controllerId)
     this.#assertOpen(socket)
     await writePacket(socket, attachWelcomeSchema.parse({
       type: 'goodbuddy-agent-welcome',
@@ -268,8 +230,7 @@ export class PrivateEndpoint {
       generation: controller.generation,
       installationId: this.#installationId,
       binaryDigest: this.#binaryDigest,
-      daemonBootId: this.#daemonBootId,
-      serverNonce: challenge.serverNonce
+      daemonBootId: this.#daemonBootId
     }))
     this.#assertOpen(socket)
     socket.setTimeout(0)
@@ -292,7 +253,6 @@ export class PrivateEndpoint {
 
 export async function attachRelay(options: {
   socketPath: string
-  secret: Uint8Array
   input: NodeJS.ReadableStream
   output: NodeJS.WritableStream
   ensureEndpoint?: (
@@ -324,37 +284,22 @@ export async function attachRelay(options: {
       await waitForConnection(socket)
     }
     socket.pause()
-    const challengeResult = challengePacketSchema.safeParse(
-      await readPacket(socket)
-    )
-    if (!challengeResult.success) {
-      throw new Error('Daemon returned an invalid challenge')
-    }
-    const challenge = challengeResult.data
-    const verifier = new InstallationChallengeVerifier(options.secret)
     await writePacket(socket, {
-      type: 'response',
+      type: 'attach',
       version: 1,
       controllerId: preface.controllerId,
-      clientNonce: preface.clientNonce,
-      protocol: preface.protocol,
-      response: verifier.createResponse({
-        serverNonce: challenge.serverNonce,
-        clientNonce: preface.clientNonce,
-        controllerId: preface.controllerId
-      })
+      protocol: preface.protocol
     })
     const welcomeResult = attachWelcomeSchema.safeParse(
       await readPacket(socket)
     )
     if (!welcomeResult.success) {
-      throw new Error('Daemon rejected attach authentication')
+      throw new Error('Daemon rejected the attach request')
     }
     welcome = welcomeResult.data
     if (
       welcome.protocol.major !== preface.protocol.major ||
-      welcome.protocol.minor > preface.protocol.minor ||
-      welcome.serverNonce !== challenge.serverNonce
+      welcome.protocol.minor > preface.protocol.minor
     ) {
       throw new Error('Daemon returned an incompatible attach welcome')
     }
@@ -381,7 +326,6 @@ export async function attachRelay(options: {
 
 export async function probeAuthenticatedEndpoint(options: {
   socketPath: string
-  secret: Buffer
   installationId: string
   binaryDigest: string
   protocol: AttachPreface['protocol']
@@ -398,25 +342,14 @@ export async function probeAuthenticatedEndpoint(options: {
   try {
     await waitForConnection(socket)
     socket.pause()
-    const challenge = challengePacketSchema.parse(await readPacket(socket))
-    const verifier = new InstallationChallengeVerifier(options.secret)
-    const controllerId = 'lifecycle-health'
-    const clientNonce = `health-${randomBytes(24).toString('base64url')}`
     await writePacket(socket, {
-      type: 'response',
+      type: 'attach',
       version: 1,
-      controllerId,
-      clientNonce,
-      protocol: options.protocol,
-      response: verifier.createResponse({
-        serverNonce: challenge.serverNonce,
-        clientNonce,
-        controllerId
-      })
+      controllerId: 'lifecycle-health',
+      protocol: options.protocol
     })
     const welcome = attachWelcomeSchema.parse(await readPacket(socket))
     if (
-      welcome.serverNonce !== challenge.serverNonce ||
       welcome.installationId !== options.installationId ||
       welcome.binaryDigest !== options.binaryDigest ||
       welcome.protocol.major !== options.protocol.major ||
@@ -464,15 +397,11 @@ function endpointAbsenceReason(
 
 async function readRelayPreface(
   input: NodeJS.ReadableStream
-): Promise<Pick<
-  AttachPreface,
-  'protocol' | 'controllerId' | 'clientNonce'
->> {
+): Promise<Pick<AttachPreface, 'protocol' | 'controllerId'>> {
   const parsed = attachPrefaceSchema.parse(await readStreamPacket(input))
   return {
     protocol: parsed.protocol,
-    controllerId: parsed.controllerId,
-    clientNonce: parsed.clientNonce
+    controllerId: parsed.controllerId
   }
 }
 

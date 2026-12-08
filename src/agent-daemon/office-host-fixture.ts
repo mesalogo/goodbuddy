@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AgentDaemon } from './daemon'
 import { createLinuxPeerIdentityProvider } from './peer-identity-provider'
@@ -14,8 +13,7 @@ async function main(): Promise<void> {
     peerIdentityProvider: await createLinuxPeerIdentityProvider() })
   await daemon.start()
   try {
-    await attachRelay({ socketPath, secret: readFileSync(join(stateDirectory, 'installation-identity')),
-      input: process.stdin, output: process.stdout })
+    await attachRelay({ socketPath, input: process.stdin, output: process.stdout })
   } finally { await daemon.stop() }
 }
 void main().catch(error => { console.error(error); process.exitCode = 1 })

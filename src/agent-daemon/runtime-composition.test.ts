@@ -16,7 +16,7 @@ import {
   createRuntimeBundleTestFixture,
   TEST_REMOTE_RUNTIME_LOCK
 } from './runtime-bundle-test-fixture'
-import { verifyRuntimeBundle } from './runtime-bundle-verifier'
+import { verifyPublishedRuntimeBundle } from './runtime-bundle-verifier'
 import {
   createProductionRuntimeProtocol,
   derivePrivateModelBridgeDirectory,
@@ -85,7 +85,7 @@ describe('production Runtime composition', () => {
       `${JSON.stringify(TEST_REMOTE_RUNTIME_LOCK, null, 2)}\n`,
       { mode: 0o600 }
     )
-    const verified = await verifyRuntimeBundle(
+    const verified = await verifyPublishedRuntimeBundle(
       fixture.bundleDirectory,
       {
         architecture: 'x64',

@@ -1,88 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import {
-  acpBindingCursorsSchema,
-  agentIdentifierSchema,
-  agentSequenceSchema,
-  positiveAgentSequenceSchema
-} from '../../shared/agent-protocol'
+import { agentIdentifierSchema } from '../../shared/agent-protocol'
 import {
   isMissingFileError,
   isolateCorruptSettingsFile,
   writeJsonFileAtomically
 } from '../settings-file-utils'
 
-// Connection records and ACP recovery bindings are deliberately uncapped.
-// Rejecting a new record would block connecting to a Host or opening a
-// conversation channel, and a read-side cap would make a file the writer
+// Connection records are deliberately uncapped. Rejecting a new record would
+// block connecting to a Host, and a read-side cap would make a file the writer
 // legitimately produced unloadable. Records stay small (no payloads), are
-// replaced per cache key, cleared on Host invalidation, and ACP bindings
-// are dropped whenever the daemon boot or capability generation changes.
-const ACP_BINDING_WRITE_DELAY_MS = 25
-
-const eventCursorSchema = z
-  .object({
-    streamId: agentIdentifierSchema,
-    streamEpoch: positiveAgentSequenceSchema,
-    acknowledgedSequence: agentSequenceSchema
-  })
-  .strict()
-
-const acpRecoveryBindingSchema = z
-  .object({
-    bindingId: agentIdentifierSchema,
-    channelId: agentIdentifierSchema,
-    channelEpoch: positiveAgentSequenceSchema,
-    cursors: acpBindingCursorsSchema
-  })
-  .strict()
-
+// replaced per cache key, and are cleared on Host invalidation.
 const connectionStateSchema = z
   .object({
     cacheKey: z.string().regex(/^[a-f0-9]{64}$/u),
     hostId: agentIdentifierSchema,
-    installationId: agentIdentifierSchema,
-    protocolMajor: z.number().int().min(0).max(65_535),
     previousConnectionId: agentIdentifierSchema,
     previousGeneration: z.number().int().min(1).max(0xffff_ffff),
     daemonBootId: agentIdentifierSchema,
-    capabilityGeneration: z.number().int().min(1).max(0xffff_ffff),
-    acpBindings: z
-      .array(acpRecoveryBindingSchema)
-      .default([])
+    capabilityGeneration: z.number().int().min(1).max(0xffff_ffff)
   })
   .strict()
-  .superRefine((state, context) => {
-    const bindingIds = new Set<string>()
-    for (let index = 0; index < state.acpBindings.length; index += 1) {
-      const bindingId = state.acpBindings[index]!.bindingId
-      if (bindingIds.has(bindingId)) {
-        context.addIssue({
-          code: 'custom',
-          path: ['acpBindings', index, 'bindingId'],
-          message: 'ACP recovery binding identities must be unique'
-        })
-      }
-      bindingIds.add(bindingId)
-    }
-  })
-
-const compatibleConnectionStateSchema = z
-  .object({
-    // Legacy fields: validated for shape only and then discarded.
-    eventCursors: z.array(eventCursorSchema).optional(),
-    nonterminalOperationIds: z.array(agentIdentifierSchema).optional(),
-    acpBindingIds: z.array(agentIdentifierSchema).optional()
-  })
-  .passthrough()
-  .transform((state) => {
-    const migrated = { ...state }
-    delete migrated.eventCursors
-    delete migrated.nonterminalOperationIds
-    delete migrated.acpBindingIds
-    return connectionStateSchema.parse(migrated)
-  })
 
 const persistedControllerStateSchema = z
   .object({
@@ -106,18 +45,18 @@ const persistedControllerStateSchema = z
     }
   })
 
+// Older Desktops also stored ACP cursors, installation/protocol identity, and
+// event cursors per connection. None of them is read any more, so they are
+// stripped on load and omitted from the next write.
 const persistedControllerStateReadSchema = z
   .object({
     version: z.literal(1),
     controllerId: agentIdentifierSchema,
-    connections: z.array(compatibleConnectionStateSchema)
+    connections: z.array(connectionStateSchema.strip())
   })
   .strict()
   .transform((state) => persistedControllerStateSchema.parse(state))
 
-export type ControllerAcpRecoveryBinding = z.infer<
-  typeof acpRecoveryBindingSchema
->
 export type ControllerConnectionState = z.infer<
   typeof connectionStateSchema
 >
@@ -181,8 +120,6 @@ export class ControllerStateStore {
   #state?: PersistedControllerState
   #load?: Promise<PersistedControllerState>
   #updates: Promise<void> = Promise.resolve()
-  #acpBindingWriteTimer?: ReturnType<typeof setTimeout>
-  #acpBindingsDirty = false
   #disposed = false
 
   constructor(file: string | ControllerStateFile) {
@@ -223,105 +160,6 @@ export class ControllerStateStore {
     })
   }
 
-  updateConnectionPreservingRecovery(
-    connection: ControllerConnectionState
-  ): Promise<void> {
-    const parsed = connectionStateSchema.parse(connection)
-    return this.#queue(async () => {
-      const state = structuredClone(await this.#ensureLoaded())
-      const index = state.connections.findIndex(
-        (candidate) => candidate.cacheKey === parsed.cacheKey
-      )
-      if (index < 0) {
-        throw new Error('Controller connection state is unavailable')
-      }
-      const current = state.connections[index]!
-      state.connections[index] = connectionStateSchema.parse({
-        ...parsed,
-        acpBindings: current.acpBindings
-      })
-      await this.#writeState(state)
-    })
-  }
-
-  updateAcpBinding(
-    cacheKey: string,
-    bindingId: string,
-    binding: ControllerAcpRecoveryBinding | undefined
-  ): Promise<void> {
-    assertCacheKey(cacheKey)
-    const parsedBindingId = agentIdentifierSchema.parse(bindingId)
-    let parsed =
-      binding === undefined
-        ? undefined
-        : acpRecoveryBindingSchema.parse(binding)
-    if (parsed !== undefined && parsed.bindingId !== parsedBindingId) {
-      throw new Error('Controller ACP recovery binding identity mismatch')
-    }
-    return this.#queue(async () => {
-      const state = await this.#ensureLoaded()
-      const connection = state.connections.find(
-        (candidate) => candidate.cacheKey === cacheKey
-      )
-      if (connection === undefined) {
-        throw new Error('Controller connection state is unavailable')
-      }
-      const previous = connection.acpBindings.find(
-        (candidate) => candidate.bindingId === parsedBindingId
-      )
-      if (
-        parsed !== undefined &&
-        previous !== undefined
-      ) {
-        const candidate = parsed
-        const channelChanged =
-          candidate.channelId !== previous.channelId
-        const epochChanged =
-          candidate.channelEpoch !== previous.channelEpoch
-        const isOpenClaim = Object.values(
-          candidate.cursors
-        ).every((value) => value === '0')
-        const cursorsRegress = Object.keys(candidate.cursors).some(
-          (key) =>
-            BigInt(
-              candidate.cursors[
-                key as keyof typeof candidate.cursors
-              ]
-            ) <
-            BigInt(
-              previous.cursors[
-                key as keyof typeof previous.cursors
-              ]
-            )
-        )
-        if (
-          channelChanged ||
-          (epochChanged && !isOpenClaim)
-        ) {
-          throw new Error(
-            'Controller ACP recovery identity or cursors cannot regress'
-          )
-        }
-        if (!epochChanged && cursorsRegress) {
-          if (!isOpenClaim) {
-            throw new Error(
-              'Controller ACP recovery identity or cursors cannot regress'
-            )
-          }
-          parsed = previous
-        }
-      }
-      connection.acpBindings = connection.acpBindings.filter(
-        (candidate) => candidate.bindingId !== parsedBindingId
-      )
-      if (parsed !== undefined) {
-        connection.acpBindings.push(parsed)
-      }
-      this.#acpBindingsDirty = true
-      this.#scheduleAcpBindingWrite()
-    })
-  }
-
   removeConnection(cacheKey: string): Promise<void> {
     assertCacheKey(cacheKey)
     return this.#queue(async () => {
@@ -352,20 +190,7 @@ export class ControllerStateStore {
     })
   }
 
-  async flush(): Promise<void> {
-    await this.#enqueue(async () => {
-      await this.#writePendingAcpBindings()
-    })
-  }
-
   dispose(): void {
-    if (this.#acpBindingsDirty) {
-      clearTimeout(this.#acpBindingWriteTimer)
-      this.#acpBindingWriteTimer = undefined
-      void this.#enqueue(async () => {
-        await this.#writePendingAcpBindings()
-      }).catch(() => undefined)
-    }
     this.#disposed = true
   }
 
@@ -420,10 +245,6 @@ export class ControllerStateStore {
     if (this.#disposed) {
       return Promise.reject(new Error('Controller state store is closed'))
     }
-    return this.#enqueue(operation)
-  }
-
-  #enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.#updates.then(operation, operation)
     this.#updates = result.then(
       () => undefined,
@@ -432,35 +253,9 @@ export class ControllerStateStore {
     return result
   }
 
-  #scheduleAcpBindingWrite(): void {
-    if (this.#acpBindingWriteTimer !== undefined) {
-      return
-    }
-    this.#acpBindingWriteTimer = setTimeout(() => {
-      this.#acpBindingWriteTimer = undefined
-      void this.#queue(async () => {
-        await this.#writePendingAcpBindings()
-      }).catch(() => undefined)
-    }, ACP_BINDING_WRITE_DELAY_MS)
-  }
-
-  async #writePendingAcpBindings(): Promise<void> {
-    if (!this.#acpBindingsDirty) {
-      return
-    }
-    const state = await this.#ensureLoaded()
-    await this.#file.write(state)
-    this.#acpBindingsDirty = false
-  }
-
   async #writeState(state: PersistedControllerState): Promise<void> {
     await this.#file.write(state)
     this.#state = state
-    this.#acpBindingsDirty = false
-    if (this.#acpBindingWriteTimer !== undefined) {
-      clearTimeout(this.#acpBindingWriteTimer)
-      this.#acpBindingWriteTimer = undefined
-    }
   }
 }
 

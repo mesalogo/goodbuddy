@@ -85,24 +85,14 @@ export class ProtocolRemoteWorkspaceTransport
       )
       assertConnectionIdentity(projectBinding, resolution, connection)
       assertConnectionStatus(resolution, connection.status)
-      const capabilities = await connection.client.request(
-        'agent/capabilities',
-        {},
-        { signal }
-      )
-      signal?.throwIfAborted()
-      assertWorkspaceReadCapability(capabilities)
-      if (
-        capabilities.generation !==
-        connection.capabilities.generation
-      ) {
-        throw staleGenerationError()
-      }
+      // The connection manager fetched these at attach for this controller
+      // generation; asking the Agent again would only repeat the same answer.
+      assertWorkspaceReadCapability(connection.capabilities)
       const lease = createLease({
         binding: projectBinding,
         resolution,
         connection,
-        acquiredCapabilityGeneration: capabilities.generation
+        acquiredCapabilityGeneration: connection.capabilities.generation
       })
       retained = true
       return lease
@@ -194,17 +184,7 @@ function createLease(state: LeaseState): RemoteWorkspaceTransportLease {
   ): Promise<AgentProtocolResult<M>> => {
     signal?.throwIfAborted()
     const client = currentClient()
-    const capabilities = state.connection.capabilities
-    assertWorkspaceReadCapability(capabilities)
-    if (
-      capabilities.generation !==
-      state.acquiredCapabilityGeneration
-    ) {
-      throw staleGenerationError()
-    }
-    if (currentClient() !== client) {
-      throw staleGenerationError()
-    }
+    assertWorkspaceReadCapability(state.connection.capabilities)
     return await client.request(method, params, { signal })
   }
 

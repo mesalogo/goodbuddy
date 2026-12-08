@@ -109,6 +109,8 @@ export async function verifyExtractedAgentPackage(options: {
   desktopVersion: string
   trustedRegistry: AgentReleaseKeyRegistry
   verificationEnvironment?: AgentVerificationEnvironment
+  /** False for content this Desktop already hashed when it installed it. */
+  hashPayload?: boolean
 }): Promise<VerifiedAgentPackage> {
   const rootDirectory = resolve(options.rootDirectory)
   await assertRealDirectory(rootDirectory, 'Agent package directory')
@@ -168,7 +170,11 @@ export async function verifyExtractedAgentPackage(options: {
   ) {
     throw new Error('Agent package content identity is invalid')
   }
-  await verifyDeclaredFiles(rootDirectory, descriptor)
+  await verifyDeclaredFiles(
+    rootDirectory,
+    descriptor,
+    options.hashPayload !== false
+  )
 
   const agentRuntimeLock = JSON.parse(
     (
@@ -185,7 +191,9 @@ export async function verifyExtractedAgentPackage(options: {
       registry,
       runtimeLock: agentRuntimeLock as never,
       verificationEnvironment:
-        options.verificationEnvironment ?? 'production'
+        options.verificationEnvironment ?? 'production',
+      // verifyDeclaredFiles covers every agent/ file against the signed descriptor.
+      hashPayload: false
     }
   )
   if (
@@ -601,7 +609,8 @@ function descriptorContentDigest(
 
 async function verifyDeclaredFiles(
   rootDirectory: string,
-  descriptor: AgentPackageDescriptor
+  descriptor: AgentPackageDescriptor,
+  hashPayload: boolean
 ): Promise<void> {
   const declared = new Set(descriptor.files.map((file) => file.path))
   const actual = await listRegularFiles(rootDirectory)
@@ -626,7 +635,7 @@ async function verifyDeclaredFiles(
       !status.isFile() ||
       status.isSymbolicLink() ||
       status.size !== file.size ||
-      (await sha256File(filePath)) !== file.sha256
+      (hashPayload && (await sha256File(filePath)) !== file.sha256)
     ) {
       throw new Error(
         `Agent package payload verification failed: ${file.path}`

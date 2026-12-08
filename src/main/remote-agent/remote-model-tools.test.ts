@@ -11,8 +11,18 @@ import { ProtocolRemoteWorkspaceTransportError } from './protocol-remote-workspa
 const context = { conversationId: 'conversation', runtimeTarget: 'model' as const }
 function fixture(invoke: (action: RemoteModelToolsAction) => Promise<RemoteModelToolsResult>) {
   const modelTools = vi.fn(invoke)
-  const workspace = { getIdentity: vi.fn(async () => ({})), modelTools } as unknown as RemoteWorkspaceAccess
-  return { modelTools, workspace }
+  const importFile = vi.fn<(path: string, data: Buffer, signal?: AbortSignal) => Promise<void>>(async () => undefined)
+  const workspace = { getIdentity: vi.fn(async () => ({})), modelTools, importFile } as unknown as RemoteWorkspaceAccess
+  return { modelTools, importFile, workspace }
+}
+function memoryBacking(): { stored: Map<string, Buffer>; backingStore: PagedOutputBackingStore } {
+  const stored = new Map<string, Buffer>()
+  return { stored, backingStore: {
+    create: async (_owner, handle) => { stored.set(handle, Buffer.alloc(0)) },
+    append: async (_owner, handle, value) => { stored.set(handle, Buffer.concat([stored.get(handle)!, value])) },
+    finish: async () => {}, read: async (_owner, handle, cursor, length) => stored.get(handle)!.subarray(cursor, cursor + length),
+    release: async (_owner, handle) => { stored.delete(handle) }
+  } }
 }
 
 describe('RemoteModelTools', () => {
@@ -20,15 +30,25 @@ describe('RemoteModelTools', () => {
     new AgentProtocolClientError('connection closed', 'closed'),
     new ProtocolRemoteWorkspaceTransportError('connection generation lost', 'stale-generation')
   ])('keeps a known tool result when the connection closes during release: %s', async error => {
-    const result = { parts: [{ type: 'text' as const, text: 'write completed' }], contextBytes: 15 }
     const test = fixture(async action => {
-      if (action.kind === 'call') return { kind: 'result', result }
+      if (action.kind === 'call') return { kind: 'result', result: { parts: [{ type: 'text', text: 'write completed' }], contextBytes: 15, outputReferences: [{ handle: 'process:host', nextCursor: 1, totalBytes: 2 }] } }
+      if (action.kind === 'read') return { kind: 'page', page: { handle: 'process:host', content: 'xy', cursor: 0, nextCursor: 2, totalBytes: 2, eof: true } }
       throw error
     })
+    const tools = new RemoteModelTools(test.workspace, { outputStore: { backingStore: memoryBacking().backingStore } })
+    try {
+      await expect(tools.callTool('process_execute', { command: 'write once' }, new AbortController().signal, context)).resolves.toMatchObject({ parts: [{ text: 'write completed' }] })
+      expect(test.modelTools.mock.calls.map(([action]) => action.kind)).toEqual(['call', 'read', 'release'])
+    } finally { await tools.dispose() }
+  })
+
+  it('sends no release for a completed call without output references', async () => {
+    const result = { parts: [{ type: 'text' as const, text: 'done' }], contextBytes: 4 }
+    const test = fixture(async () => ({ kind: 'result', result }))
     const tools = new RemoteModelTools(test.workspace, {})
     try {
-      await expect(tools.callTool('process_execute', { command: 'write once' }, new AbortController().signal, context)).resolves.toEqual(result)
-      expect(test.modelTools.mock.calls.map(([action]) => action.kind)).toEqual(['call', 'release'])
+      await expect(tools.callTool('process_execute', { command: 'echo' }, new AbortController().signal, context)).resolves.toEqual(result)
+      expect(test.modelTools.mock.calls.map(([action]) => action.kind)).toEqual(['call'])
     } finally { await tools.dispose() }
   })
 
@@ -92,7 +112,7 @@ describe('RemoteModelTools', () => {
     await started
     controller.abort()
     await pending
-    expect(test.modelTools.mock.calls.map(([action]) => action.kind)).toEqual(['call', 'cancel', 'release'])
+    expect(test.modelTools.mock.calls.map(([action]) => action.kind)).toEqual(['call', 'cancel'])
     await tools.dispose()
   })
 
@@ -104,7 +124,7 @@ describe('RemoteModelTools', () => {
     await expect(tools.callTool('process_execute', { command: 'echo' }, AbortSignal.abort(), context)).rejects.toThrow()
     expect(test.modelTools).not.toHaveBeenCalled()
     await expect(tools.callTool('workspace_read_text', { path: 'missing' }, new AbortController().signal, context)).rejects.toBeInstanceOf(RecoverableModelToolError)
-    expect(test.modelTools.mock.calls.at(-1)?.[0].kind).toBe('release')
+    expect(test.modelTools.mock.calls.map(([action]) => action.kind)).toEqual(['call'])
     await tools.dispose()
   })
 
@@ -147,7 +167,7 @@ describe('RemoteModelTools', () => {
     await tools.dispose()
   })
 
-  it('writes multi-chunk attachments through gbagent without overwriting earlier chunks', async () => {
+  it('creates the attachment once and streams its bytes through workspace import', async () => {
     const test = fixture(async action => action.kind === 'call'
       ? { kind: 'result', result: { parts: [{ type: 'text', text: 'ok' }], contextBytes: 2 } }
       : { kind: 'done' })
@@ -160,10 +180,8 @@ describe('RemoteModelTools', () => {
         .map(([action]) => action)
         .filter((action): action is Extract<RemoteModelToolsAction, { kind: 'call' }> => action.kind === 'call')
         .map(action => String(action.arguments.command))
-      expect(commands).toHaveLength(15)
-      expect(commands[0]).toContain('| base64 -d > ')
-      expect(commands[1]).toContain('| base64 -d >> ')
-      expect(commands.at(-1)).toContain('| base64 -d >> ')
+      expect(commands).toEqual(['mkdir -p .goodbuddy/sessions/conversation/attachments/attachment && : > .goodbuddy/sessions/conversation/attachments/attachment/original.zip'])
+      expect(test.importFile).toHaveBeenCalledExactlyOnceWith(paths[file.path], Buffer.alloc(700_000, 7), expect.any(AbortSignal))
     } finally { await tools.dispose() }
   })
 })

@@ -36,8 +36,13 @@ import {
   createUnixModelBridgeExchange,
   MODEL_BRIDGE_BROKER_SOCKET_NAME,
   ModelBridgeBrokerServer,
-  type ModelBridgeExchange
+  modelBridgeResponseBody,
+  type ModelBridgeExchange,
+  type ModelBridgeExchangeResult
 } from './model-bridge-broker'
+import { AgentModelCallLedger, AgentModelGateway, createAgentModelCallId } from './agent-model-gateway'
+import { createServer, type ServerResponse } from 'node:http'
+import { mkdirSync } from 'node:fs'
 
 const temporaryPaths: string[] = []
 const modelBridgeRouteToken = 'A'.repeat(43)
@@ -779,15 +784,19 @@ describe('model bridge Unix broker', () => {
           type: string
           requestId: string
         }
-        const response = Buffer.from(JSON.stringify(
-          packet.type === 'model-request'
-            ? { version: 1, type: 'model-response', requestId: packet.requestId, ok: true, response: validResponse }
-            : { version: 1, type: 'delivery-accepted', requestId: packet.requestId }
-        ))
-        const frame = Buffer.alloc(4 + response.length)
-        frame.writeUInt32BE(response.length)
-        response.copy(frame, 4)
-        this.push(frame)
+        const packets = packet.type === 'model-request'
+          ? [
+              { version: 2, type: 'model-response', requestId: packet.requestId, ok: true, status: validResponse.status, headers: validResponse.headers },
+              { version: 2, type: 'response-end', requestId: packet.requestId }
+            ]
+          : [{ version: 2, type: 'delivery-accepted', requestId: packet.requestId }]
+        for (const value of packets) {
+          const response = Buffer.from(JSON.stringify(value))
+          const frame = Buffer.alloc(4 + response.length)
+          frame.writeUInt32BE(response.length)
+          response.copy(frame, 4)
+          this.push(frame)
+        }
         callback()
       }
     })
@@ -803,7 +812,7 @@ describe('model bridge Unix broker', () => {
       }, { requestId: 'delayed-connect', signal: new AbortController().signal })
       expect('response' in result).toBe(true)
       if ('response' in result) {
-        expect(result.response).toEqual(validResponse)
+        expect(await readExchange(result)).toEqual({ status: 201, headers: validResponse.headers, body: '' })
         await result.acknowledgeDelivery()
       }
     } finally {
@@ -855,10 +864,11 @@ describe('model bridge Unix broker', () => {
         requestId: 'request-a',
         signal: new AbortController().signal
       })
-      expect(
-        'response' in exchanged ? exchanged.response : exchanged
-      ).toEqual(validResponse)
+      expect('response' in exchanged).toBe(true)
       if ('response' in exchanged) {
+        expect(await readExchange(exchanged)).toEqual({
+          status: 201, headers: validResponse.headers, body: '{"ok":true}'
+        })
         await exchanged.acknowledgeDelivery()
       }
       expect(dispatch).toHaveBeenCalledWith(request, {
@@ -903,12 +913,7 @@ describe('model bridge Unix broker', () => {
         )
         expect('response' in exchanged).toBe(true)
         if ('response' in exchanged) {
-          expect(
-            Buffer.from(
-              exchanged.response.bodyBase64,
-              'base64'
-            ).byteLength
-          ).toBe(responseBody.byteLength)
+          expect((await readExchange(exchanged)).body.length).toBe(responseBody.byteLength)
           await exchanged.acknowledgeDelivery()
         }
       } finally {
@@ -985,6 +990,226 @@ describe('model bridge Unix broker', () => {
     }
   )
 })
+
+describe('model bridge response streaming', () => {
+  const runOnUnix = process.platform === 'win32' ? it.skip : it
+
+  async function streamingBridge(dispatch: ConstructorParameters<typeof ModelBridgeBrokerServer>[0]['dispatch']) {
+    const broker = new ModelBridgeBrokerServer({ scratchDirectory: privateTemporaryDirectory(), dispatch })
+    await broker.listen()
+    const proxy = new ModelBridgeLoopbackProxy({ exchange: createUnixModelBridgeExchange({ socketPath: broker.socketPath }) })
+    const origin = await proxy.listen()
+    return { origin, close: async () => { await proxy.close(); await broker.close() } }
+  }
+
+  runOnUnix('forwards body chunks before dispatch finishes and acknowledges after the end', async () => {
+    const release = gate()
+    const acknowledgeDelivery = vi.fn(async () => undefined)
+    const failDelivery = vi.fn()
+    const bridge = await streamingBridge(async () => ({
+      response: {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+        body: (async function* () {
+          yield Buffer.from('data: one\n\n')
+          await release.promise
+          yield Buffer.from('data: two\n\n')
+        })()
+      },
+      acknowledgeDelivery,
+      failDelivery
+    }))
+    try {
+      const { response, reader } = await postStream(bridge.origin)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')).toBe('text/event-stream')
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe('data: one\n\n')
+      expect(acknowledgeDelivery).not.toHaveBeenCalled()
+      release.resolve()
+      expect(await readText(reader)).toBe('data: two\n\n')
+      await vi.waitFor(() => expect(acknowledgeDelivery).toHaveBeenCalledOnce())
+      expect(failDelivery).not.toHaveBeenCalled()
+    } finally {
+      release.resolve()
+      await bridge.close()
+    }
+  })
+
+  runOnUnix('aborts dispatch when the Runtime disconnects mid-stream', async () => {
+    let dispatchSignal: AbortSignal | undefined
+    const acknowledgeDelivery = vi.fn(async () => undefined)
+    const failDelivery = vi.fn()
+    const bridge = await streamingBridge(async (_request, context) => {
+      dispatchSignal = context.signal
+      return {
+        response: {
+          status: 200,
+          headers: {},
+          body: (async function* () {
+            yield Buffer.from('partial')
+            await new Promise((_resolve, reject) => {
+              context.signal.addEventListener('abort', () => reject(context.signal.reason), { once: true })
+            })
+          })()
+        },
+        acknowledgeDelivery,
+        failDelivery
+      }
+    })
+    try {
+      const client = new AbortController()
+      const { reader } = await postStream(bridge.origin, client.signal)
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe('partial')
+      client.abort()
+      await vi.waitFor(() => expect(dispatchSignal?.aborted).toBe(true))
+      await vi.waitFor(() => expect(failDelivery).toHaveBeenCalled())
+      expect(acknowledgeDelivery).not.toHaveBeenCalled()
+    } finally {
+      await bridge.close()
+    }
+  })
+
+  runOnUnix('fails the HTTP body instead of ending it cleanly when the provider body fails', async () => {
+    const acknowledgeDelivery = vi.fn(async () => undefined)
+    const failDelivery = vi.fn()
+    const bridge = await streamingBridge(async () => ({
+      response: {
+        status: 200,
+        headers: {},
+        body: (async function* () {
+          yield Buffer.from('partial')
+          throw new Error('provider stream reset')
+        })()
+      },
+      acknowledgeDelivery,
+      failDelivery
+    }))
+    try {
+      const { reader } = await postStream(bridge.origin)
+      await expect(readText(reader)).rejects.toThrow()
+      await vi.waitFor(() => expect(failDelivery).toHaveBeenCalled())
+      expect(acknowledgeDelivery).not.toHaveBeenCalled()
+    } finally {
+      await bridge.close()
+    }
+  })
+
+  runOnUnix('streams a provider response through the real gateway and records delivery', async () => {
+    const root = privateTemporaryDirectory()
+    mkdirSync(join(root, 'bridge'), { mode: 0o700 })
+    const releases = [gate(), gate()]
+    const providerClosed = [gate(), gate()]
+    const held: ServerResponse[] = []
+    const provider = createServer((request, response) => {
+      request.resume()
+      request.once('end', () => {
+        const index = held.length
+        const release = releases[index]!
+        held.push(response)
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.write('data: one\n\n')
+        response.once('close', () => providerClosed[index]!.resolve())
+        void release.promise.then(() => response.end('data: two\n\n'))
+      })
+    })
+    await new Promise<void>(done => provider.listen(0, '127.0.0.1', done))
+    const port = (provider.address() as net.AddressInfo).port
+    const ledger = new AgentModelCallLedger(join(root, 'calls.sqlite'))
+    const gateway = new AgentModelGateway({ ledger })
+    const profile = {
+      profileId: 'profile-1', modelProfileDigest: `sha256:${'a'.repeat(64)}`, provider: 'openai' as const,
+      baseUrl: `http://127.0.0.1:${port}/v1`, model: 'model-1', protocol: 'openai-chat-completions' as const,
+      authentication: 'api-key' as const, apiKey: 'provider-key', capabilities: { imageInput: false }, limits: {}
+    }
+    const contexts: Array<Parameters<AgentModelGateway['dispatch']>[0]> = []
+    const broker = new ModelBridgeBrokerServer({
+      scratchDirectory: join(root, 'bridge'),
+      dispatch: (request, dispatchContext) => {
+        const context = {
+          bindingId: 'binding-1', operationId: dispatchContext.requestId, promptSequence: 0, roundIndex: 0,
+          profileDigest: profile.modelProfileDigest, profile
+        }
+        contexts.push(context)
+        return gateway.dispatch(context, request, dispatchContext.signal)
+      }
+    })
+    await broker.listen()
+    const proxy = new ModelBridgeLoopbackProxy({ exchange: createUnixModelBridgeExchange({ socketPath: broker.socketPath }) })
+    const origin = await proxy.listen()
+    try {
+      const { response, reader } = await postStream(origin)
+      expect(response.status).toBe(200)
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe('data: one\n\n')
+      expect(held[0]?.writableEnded).toBe(false)
+      const callId = createAgentModelCallId(contexts[0]!)
+      expect(ledger.get(callId)).toMatchObject({ status: 'dispatched' })
+      releases[0]!.resolve()
+      expect(await readText(reader)).toBe('data: two\n\n')
+      await vi.waitFor(() => expect(ledger.get(callId)).toMatchObject({ status: 'completed', response_delivered: 1 }))
+      await expect(gateway.dispatch(contexts[0]!, {
+        method: 'POST', path: '/v1/chat/completions', headers: {}, bodyBase64: Buffer.from('{"model":"model-1"}').toString('base64')
+      }, new AbortController().signal)).rejects.toMatchObject({ code: 'already-dispatched' })
+
+      const cancelled = new AbortController()
+      const second = await postStream(origin, cancelled.signal)
+      expect(Buffer.from((await second.reader.read()).value!).toString()).toBe('data: one\n\n')
+      cancelled.abort()
+      // The provider sees its connection close without ending its response.
+      await providerClosed[1]!.promise
+      expect(held[1]?.writableEnded).toBe(false)
+      const secondId = createAgentModelCallId(contexts[1]!)
+      await vi.waitFor(() => expect(ledger.get(secondId)).toMatchObject({ status: 'outcome-unknown' }))
+    } finally {
+      for (const release of releases) release.resolve()
+      await proxy.close()
+      await broker.close()
+      ledger.close()
+      provider.closeAllConnections()
+      await new Promise<void>(done => provider.close(() => done()))
+    }
+  })
+})
+async function readExchange(result: ModelBridgeExchangeResult): Promise<{
+  status: number
+  headers: RemoteModelGatewayResponse['headers']
+  body: string
+}> {
+  const chunks: Uint8Array[] = []
+  for await (const chunk of modelBridgeResponseBody(result.response)) chunks.push(chunk)
+  return {
+    status: result.response.status,
+    headers: result.response.headers,
+    body: Buffer.concat(chunks).toString('utf8')
+  }
+}
+
+function gate() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+async function postStream(origin: string, signal?: AbortSignal): Promise<{
+  response: Response
+  reader: ReadableStreamDefaultReader<Uint8Array>
+}> {
+  const response = await fetch(`${origin}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${MODEL_BRIDGE_SDK_AUTH_SENTINEL}` },
+    body: '{"model":"model-1","stream":true}',
+    signal
+  })
+  return { response, reader: response.body!.getReader() }
+}
+
+async function readText(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text
+    text += Buffer.from(value).toString('utf8')
+  }
+}
 
 function privateTemporaryDirectory(): string {
   const path = mkdtempSync(join(tmpdir(), 'goodbuddy-model-bridge-'))

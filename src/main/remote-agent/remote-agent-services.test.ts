@@ -43,7 +43,6 @@ const controlPlanePackageInstaller =
 function harness(overrides: {
   installationDispose?: () => Promise<void>
   connectionDispose?: () => Promise<void>
-  controllerFlush?: () => Promise<void>
   controllerDispose?: () => void
   poolDispose?: () => void
   invalidateHost?: (hostId: string) => Promise<void>
@@ -58,7 +57,6 @@ function harness(overrides: {
     dispose: vi.fn(overrides.poolDispose ?? (() => undefined))
   }
   const controllerState = {
-    flush: vi.fn(overrides.controllerFlush ?? (async () => undefined)),
     dispose: vi.fn(overrides.controllerDispose ?? (() => undefined))
   }
   const installationManager = {
@@ -254,12 +252,9 @@ describe('RemoteAgentServices', () => {
         order.push('connections')
         throw connectionError
       },
-      controllerFlush: async () => {
-        order.push('controller-flush')
-        throw controllerError
-      },
       controllerDispose: () => {
         order.push('controller-dispose')
+        throw controllerError
       },
       poolDispose: () => {
         order.push('ssh-pool')
@@ -283,13 +278,11 @@ describe('RemoteAgentServices', () => {
     expect(order).toEqual([
       'installer',
       'connections',
-      'controller-flush',
       'controller-dispose',
       'ssh-pool'
     ])
     expect(instance.installationManager.dispose).toHaveBeenCalledOnce()
     expect(instance.connectionManager.dispose).toHaveBeenCalledOnce()
-    expect(instance.controllerState.flush).toHaveBeenCalledOnce()
     expect(instance.controllerState.dispose).toHaveBeenCalledOnce()
     expect(instance.sshPool.dispose).toHaveBeenCalledOnce()
   })

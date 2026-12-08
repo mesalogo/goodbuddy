@@ -257,9 +257,6 @@ describe('createManagedRemoteAcpRuntime', () => {
     })
     const registerBinaryChannel = vi.fn(() => { throw new Error('ACP stream must not be registered') })
     Object.assign(fixture.connection.client, { registerBinaryChannel, onClose: () => () => {} })
-    Object.assign(fixture.connection, {
-      updateAcpBinding: vi.fn(async () => {}), flushAcpBindings: vi.fn(async () => {})
-    })
     const runtime = await createManagedRemoteAcpRuntime(fixture.options)
     try {
       const channel = await remoteHarness.instances[0]!.options.channelFactory('binding-1') as import('../agent/remote-runtime-channel').RemoteRuntimeChannel
@@ -344,7 +341,7 @@ describe('createManagedRemoteAcpRuntime', () => {
       fixture.options.agentServices.connectionManager.acquire
     ).toHaveBeenCalledWith('host-1', expect.objectContaining({
       requiredCapabilities: [
-        { name: 'runtime/acp', exactVersion: 6, critical: true }
+        { name: 'runtime/acp', exactVersion: 7, critical: true }
       ]
     }))
 
@@ -406,6 +403,26 @@ describe('createManagedRemoteAcpRuntime', () => {
     await runtime.dispose()
     expect(fixture.workspaceClose).toHaveBeenCalledTimes(2)
     expect(fixture.releaseConnection).toHaveBeenCalledOnce()
+    // Runs reuse the capabilities the connection fetched on attach.
+    expect(fixture.connection.refreshCapabilities).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a run when the reconnected Agent no longer advertises the Runtime', async () => {
+    const fixture = harness()
+    const runtime = await createManagedRemoteAcpRuntime(fixture.options)
+    fixture.connection.state = 'offline'
+    vi.mocked(fixture.connection.reconnect).mockImplementationOnce(async () => {
+      fixture.connection.client.generation = 6
+      fixture.connection.capabilities = {
+        ...capabilities(),
+        runtimes: [{ ...capabilities().runtimes[0]!, bundleDigest: digest('9') }]
+      }
+      fixture.connection.state = 'ready'
+    })
+    await expect(collect(runtime.run(request('request-1'), new AbortController().signal)))
+      .rejects.toThrow(/current OpenCode Runtime/iu)
+    expect(fixture.connection.refreshCapabilities).toHaveBeenCalledOnce()
+    await runtime.dispose()
   })
 
   it('rejects a stale channel factory lease after a transport change', async () => {
@@ -591,7 +608,7 @@ function capabilities() {
   return {
     generation: 7,
     capabilities: [
-      { name: 'runtime/acp', version: 6, critical: true }
+      { name: 'runtime/acp', version: 7, critical: true }
     ],
     runtimes: [
       {

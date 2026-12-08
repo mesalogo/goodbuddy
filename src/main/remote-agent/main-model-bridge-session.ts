@@ -8,7 +8,6 @@ import {
   encodeModelBridgeMessage,
   modelBridgeErrorMessageSchema,
   modelBridgePolicySchema,
-  modelBridgeResponseMessageSchema,
   type ModelBridgeIdentity,
   type ModelBridgePolicy,
   type ModelBridgeRequestMessage
@@ -240,13 +239,14 @@ export class MainModelBridgeSession {
             return
           }
           this.#active.phase = 'sending-response'
-          const responseMessage = modelBridgeResponseMessageSchema.parse({
+          // encodeModelBridgeMessage validates the complete message.
+          const responseMessage = {
             protocol: MODEL_BRIDGE_PROTOCOL,
             kind: 'response',
             identity: request.identity,
             requestDigest: request.requestDigest,
             response: parsedResponse
-          })
+          }
           try {
             await this.#sendMessage(responseMessage, controller.signal)
           } catch {

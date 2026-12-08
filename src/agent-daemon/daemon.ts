@@ -17,11 +17,9 @@ import type {
 } from '../shared/agent-protocol'
 import { ControllerRegistry } from './controller-registry'
 import { EventJournal } from './event-journal'
-import { InstallationChallengeVerifier } from './installation-challenge'
 import {
   ensurePrivateDirectory,
   ensurePrivateDirectoryTree,
-  readOrCreatePrivateSecret,
   writePrivateFileAtomic
 } from './managed-paths'
 import {
@@ -38,6 +36,10 @@ import { createWorkspaceProtocolMethods } from './workspace-protocol-methods'
 import { createDirectModelTools } from './direct-model-tools'
 import { WorkspaceRegistry } from './workspace-registry'
 import { AgentDiagnosticLog } from './diagnostic-log'
+
+// Retirement only follows an Agent update, so a slow check keeps the idle
+// daemon quiet without delaying any user-visible path.
+const RETIREMENT_CHECK_INTERVAL_MS = 5_000
 
 export type AgentDaemonOptions = {
   installationId: string
@@ -218,13 +220,7 @@ export class AgentDaemon {
         this.#stateDirectory
       )
       ensurePrivateDirectory(dirname(this.#socketPath))
-      const secret = readOrCreatePrivateSecret(
-        resolve(this.#stateDirectory, 'installation-identity')
-      )
-      const controllers = new ControllerRegistry({
-        now: this.#now,
-        storagePath: resolve(this.#stateDirectory, 'controllers.json')
-      })
+      const controllers = new ControllerRegistry({ now: this.#now })
       this.#events = new EventJournal(
         resolve(this.#stateDirectory, 'journal', 'events.sqlite'),
         { now: this.#now }
@@ -237,10 +233,6 @@ export class AgentDaemon {
       this.#workspaces = new WorkspaceRegistry({
         controllers,
         now: this.#now,
-        storagePath: resolve(
-          this.#stateDirectory,
-          'workspaces.json'
-        ),
         inspectGit: async (access, io) => await git.inspect(access, io)
       })
       this.#directModelTools = createDirectModelTools(this.#workspaces, this.#stateDirectory, this.#ripgrepExecutablePath)
@@ -362,9 +354,6 @@ export class AgentDaemon {
       this.#endpoint = new PrivateEndpoint({
         socketPath: this.#socketPath,
         peerIdentity: this.#peerIdentityProvider,
-        challenge: new InstallationChallengeVerifier(secret, {
-          now: this.#now
-        }),
         controllers,
         installationId: this.#installationId,
         binaryDigest: this.#binaryDigest,
@@ -485,7 +474,7 @@ export class AgentDaemon {
         }
         if (this.#state === 'ready') this.#scheduleRetirementCheck()
       })()
-    }, 250)
+    }, RETIREMENT_CHECK_INTERVAL_MS)
     this.#retirementTimer.unref()
   }
 

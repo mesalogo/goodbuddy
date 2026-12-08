@@ -51,6 +51,8 @@ export type VerifyAgentBundleOptions = {
   verificationEnvironment?: AgentVerificationEnvironment
   enforceFilesystemMode?: boolean
   filesystemPlatform?: NodeJS.Platform
+  /** False when the caller already hashed these files against another signed manifest. */
+  hashPayload?: boolean
 }
 
 export type VerifyBundledAgentOptions = {
@@ -159,7 +161,10 @@ export async function verifyAgentBundleDirectory(
     if (fileStat.size !== file.size) {
       throw new Error(`Agent payload size mismatch: ${file.path}`)
     }
-    if ((await sha256File(absolutePath)) !== file.sha256) {
+    if (
+      options.hashPayload !== false &&
+      (await sha256File(absolutePath)) !== file.sha256
+    ) {
       throw new Error(`Agent payload hash mismatch: ${file.path}`)
     }
     if (

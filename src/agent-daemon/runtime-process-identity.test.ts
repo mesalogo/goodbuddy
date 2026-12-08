@@ -20,6 +20,11 @@ describe('Linux Runtime process identity', () => {
     })
   })
 
+  it('accepts the lowercase traced-stop state', () => {
+    const fields = ['t', '10', '20', '30', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '42', '0']
+    expect(parseLinuxProcStat(`123 (node) ${fields.join(' ')}`).startTimeTicks).toBe(42n)
+  })
+
   it('round trips the minimal owner identity and detects PID reuse', () => {
     const identity = {
       bootId: '11111111-1111-1111-1111-111111111111',

@@ -11,7 +11,8 @@ import type {
   RuntimeAcpProcessOutput,
   RuntimeAcpProcessOwner
 } from './runtime-acp-backend'
-import { AgentOwnedAcpPrompt } from './agent-owned-acp-prompt'
+import { AgentOwnedAcpPrompt, ownedPromptStartDigest } from './agent-owned-acp-prompt'
+import { canonicalJson } from '../shared/agent-protocol/canonical'
 import { AgentAcpConnection } from './agent-acp-connection'
 import { SemanticPromptStore } from './semantic-prompt-store'
 
@@ -68,9 +69,9 @@ describe('AgentOwnedAcpPrompt', () => {
       createConnection: () => ({ initialize: () => new Promise(resolve => { initialize = resolve }), newSession, prompt }) as unknown as ClientSideConnection })
     const request = { bindingId: 'binding-1', operationId: 'operation-1', requestId: 'operation-1', prompt: [{ type: 'text' as const, text: 'test' }] }
     try {
-      const first = owner.start(request)
-      const replay = owner.start(request)
-      await expect(owner.start({ ...request, prompt: [{ type: 'text', text: 'different' }] })).rejects.toMatchObject({ code: 'conflict' })
+      const first = startOwned(owner, request)
+      const replay = startOwned(owner, request)
+      await expect(startOwned(owner, { ...request, prompt: [{ type: 'text', text: 'different' }] })).rejects.toMatchObject({ code: 'conflict' })
       initialize({ protocolVersion: 1 })
       expect(await first).toEqual(await replay)
       expect(newSession).toHaveBeenCalledOnce()
@@ -114,7 +115,7 @@ describe('AgentOwnedAcpPrompt', () => {
           controllerId: 'controller-1', preparationDigest: `sha256:${'a'.repeat(64)}`,
           promptSequence: index
         })
-        await owner.start({
+        await startOwned(owner, {
           bindingId: 'binding-1', operationId, requestId: operationId,
           prompt: [{ type: 'text', text: 'Continue' }]
         })
@@ -223,7 +224,7 @@ describe('AgentOwnedAcpPrompt', () => {
       requestId: 'operation-1',
       prompt: [{ type: 'text' as const, text: 'finish independently' }]
     }
-    await expect(owner.start(request)).resolves.toMatchObject({
+    await expect(startOwned(owner, request)).resolves.toMatchObject({
       state: 'running',
       sessionId: 'session-1'
     })
@@ -263,7 +264,7 @@ describe('AgentOwnedAcpPrompt', () => {
         limit: 10
       }).events.map((event) => event.kind)
     ).toEqual(['session-update', 'prompt-terminal'])
-    await expect(owner.start(request)).resolves.toMatchObject({
+    await expect(startOwned(owner, request)).resolves.toMatchObject({
       state: 'completed'
     })
     expect(prompt).toHaveBeenCalledOnce()
@@ -307,7 +308,7 @@ describe('AgentOwnedAcpPrompt', () => {
         }) as unknown as ClientSideConnection
     })
 
-    await owner.start({
+    await startOwned(owner, {
       bindingId: 'binding-1',
       operationId: 'operation-1',
       requestId: 'operation-1',
@@ -376,7 +377,7 @@ describe('AgentOwnedAcpPrompt', () => {
         }) as unknown as ClientSideConnection
     })
 
-    await owner.start({
+    await startOwned(owner, {
       bindingId: 'binding-1',
       operationId: 'operation-1',
       requestId: 'operation-1',
@@ -454,7 +455,7 @@ describe('AgentOwnedAcpPrompt', () => {
         } as unknown as ClientSideConnection
       }
     })
-    await owner.start({
+    await startOwned(owner, {
       bindingId: 'binding-1',
       operationId: 'operation-1',
       requestId: 'operation-1',
@@ -526,7 +527,7 @@ describe('AgentOwnedAcpPrompt', () => {
         } as unknown as ClientSideConnection
       }
     })
-    await owner.start({
+    await startOwned(owner, {
       bindingId: 'binding-1',
       operationId: 'operation-1',
       requestId: 'operation-1',
@@ -611,4 +612,11 @@ class MemoryProcess implements RuntimeAcpProcessOwner {
       await listener()
     }
   }
+}
+
+function startOwned(
+  owner: AgentOwnedAcpPrompt,
+  request: Parameters<AgentOwnedAcpPrompt['start']>[0]
+) {
+  return owner.start(request, ownedPromptStartDigest(canonicalJson(request)))
 }

@@ -327,7 +327,6 @@ describe('EventJournal event streams', () => {
       UPDATE event_streams
       SET stored_bytes = 0, stored_events = 0;
       UPDATE event_journal_usage SET total_bytes = 0;
-      DELETE FROM event_controller_usage;
     `)
     corrupt.close()
 
@@ -526,13 +525,6 @@ describe('EventJournal ACP directional journals', () => {
         afterSequence: '0'
       })
     ).toHaveLength(0)
-    expect(
-      journal.pruneReconciledAcpOutbound({
-        bindingId: 'binding-1',
-        channelEpoch: '9',
-        throughSequence: '1'
-      })
-    ).toBe(0)
     expect(
       journal.appendAcpFrame({
         controllerId: 'controller-1',
@@ -774,15 +766,6 @@ describe('EventJournal ACP directional journals', () => {
     expect(
       (
         check
-          .prepare(
-            'SELECT COUNT(*) AS count FROM retired_acp_channels'
-          )
-          .get() as { count: number }
-      ).count
-    ).toBe(2)
-    expect(
-      (
-        check
           .prepare('SELECT COUNT(*) AS count FROM acp_frames')
           .get() as { count: number }
       ).count
@@ -796,16 +779,110 @@ describe('EventJournal ACP directional journals', () => {
           .get() as { total_bytes: number }
       ).total_bytes
     ).toBe(0)
+    check.close()
+  })
+
+  it('tolerates late cursor updates for a retired channel and rejects older epochs', async () => {
+    const { journal } = await createJournal()
+    const frame = {
+      controllerId: 'controller-1',
+      bindingId: 'binding-late',
+      channelEpoch: '5',
+      direction: 'runtime-to-main' as const,
+      sequence: '1',
+      payload: new Uint8Array([1])
+    }
+    journal.appendAcpFrame(frame)
+    journal.retireAcpBinding(frame)
+    expect(() =>
+      journal.acknowledgeAcpFromMain({ ...frame, sequence: '1' })
+    ).not.toThrow()
+    expect(() =>
+      journal.markAcpDelivered({ ...frame, sequence: '1' })
+    ).not.toThrow()
+    expect(() =>
+      journal.acknowledgeAcpFromMain({ ...frame, bindingId: 'binding-unknown' })
+    ).toThrow(/does not exist/u)
+    expect(
+      journal.appendAcpFrame({ ...frame, channelEpoch: '6' }).created
+    ).toBe(true)
+    expect(() =>
+      journal.appendAcpFrame({ ...frame, channelEpoch: '4' })
+    ).toThrow(/obsolete/u)
+    expect(() =>
+      journal.appendAcpFrame({
+        ...frame,
+        controllerId: 'controller-2',
+        channelEpoch: '7'
+      })
+    ).toThrow(/another controller/u)
+    journal.close()
+  })
+
+  it('opens a journal written by a released Agent and discards its ACP channels', async () => {
+    const { journal, path } = await createJournal()
+    journal.appendAcpFrame({
+      controllerId: 'controller-old',
+      bindingId: 'binding-old',
+      channelEpoch: '3',
+      direction: 'runtime-to-main',
+      sequence: '1',
+      payload: new Uint8Array(40)
+    })
+    journal.close()
+    const released = new DatabaseSync(path)
+    released.exec(`
+      CREATE TABLE retired_acp_channels (
+        binding_id TEXT NOT NULL,
+        channel_epoch INTEGER NOT NULL,
+        direction TEXT NOT NULL,
+        controller_id TEXT NOT NULL,
+        journaled_sequence INTEGER NOT NULL,
+        PRIMARY KEY (binding_id, channel_epoch, direction)
+      ) STRICT;
+      INSERT INTO retired_acp_channels
+        VALUES ('binding-old', 2, 'runtime-to-main', 'controller-old', 9);
+      CREATE TABLE event_controller_usage (
+        controller_id TEXT PRIMARY KEY,
+        total_bytes INTEGER NOT NULL CHECK (total_bytes >= 0)
+      ) STRICT;
+      INSERT INTO event_controller_usage VALUES ('controller-old', 40);
+    `)
+    released.close()
+
+    const reopened = new EventJournal(path)
+    expect(
+      reopened.getAcpCursor('binding-old', '3', 'runtime-to-main')
+    ).toBeUndefined()
+    expect(
+      reopened.appendAcpFrame({
+        controllerId: 'controller-new',
+        bindingId: 'binding-old',
+        channelEpoch: '1',
+        direction: 'runtime-to-main',
+        sequence: '1',
+        payload: new Uint8Array([1])
+      }).created
+    ).toBe(true)
+    reopened.close()
+
+    const check = new DatabaseSync(path)
+    const tables = (
+      check
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all() as Array<{ name: string }>
+    ).map((row) => row.name)
+    expect(tables).not.toContain('retired_acp_channels')
+    expect(tables).not.toContain('event_controller_usage')
     expect(
       (
         check
           .prepare(
-            `SELECT total_bytes FROM event_controller_usage
-             WHERE controller_id = 'controller-1'`
+            'SELECT total_bytes FROM event_journal_usage WHERE id = 1'
           )
           .get() as { total_bytes: number }
       ).total_bytes
-    ).toBe(0)
+    ).toBe(1)
     check.close()
   })
 })

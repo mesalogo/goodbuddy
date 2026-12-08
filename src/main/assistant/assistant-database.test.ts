@@ -4215,31 +4215,19 @@ describe('AssistantDatabase', () => {
       status: 'completed'
     })
 
-    expect(initial.appendRemoteTaskEventOnce(event)).toBe(true)
-    expect(initial.appendRemoteTaskEventOnce(event)).toBe(false)
-    expect(
-      initial.getHighestCommittedRemoteTaskEventSequence(
-        event.bindingId,
-        event.operationId
-      )
-    ).toBe('1')
+    expect(initial.appendRemoteTaskEventsOnce([event])[0]).toBe(true)
+    expect(initial.appendRemoteTaskEventsOnce([event])[0]).toBe(false)
     expect(() =>
-      initial.appendRemoteTaskEventOnce({
+      initial.appendRemoteTaskEventsOnce([{
         ...event,
         payload: { text: '冲突内容' }
-      })
+      }])[0]
     ).toThrow('provenance conflicts')
     initial.close()
 
     const reopened = new AssistantDatabase(databasePath)
     reopened.initialize('C:\\Workspace')
-    expect(reopened.appendRemoteTaskEventOnce(event)).toBe(false)
-    expect(
-      reopened.getHighestCommittedRemoteTaskEventSequence(
-        event.bindingId,
-        event.operationId
-      )
-    ).toBe('1')
+    expect(reopened.appendRemoteTaskEventsOnce([event])[0]).toBe(false)
     reopened.appendTaskEvent(taskId, 'ordinary', { local: true })
     reopened.close()
 
@@ -4273,122 +4261,14 @@ describe('AssistantDatabase', () => {
     const cleaned = new AssistantDatabase(databasePath)
     cleaned.initialize('C:\\Workspace')
     cleaned.clearAssistantData()
-    expect(
-      cleaned.getHighestCommittedRemoteTaskEventSequence(
-        event.bindingId,
-        event.operationId
-      )
-    ).toBe('0')
     cleaned.close()
-  })
-
-  it('atomically commits ordered remote task event batches', async () => {
-    const directory = await mkdtemp(
-      join(tmpdir(), 'goodbuddy-remote-task-event-batch-')
-    )
-    temporaryDirectories.push(directory)
-    const databasePath = join(directory, 'assistant.sqlite')
-    const taskId = '00000000-0000-4000-8000-000000000207'
-    const database = new AssistantDatabase(databasePath)
-    database.initialize('C:\\Workspace')
-    database.createTask({
-      id: taskId,
-      title: '远程事件批次',
-      instructions: '验证批次事务',
-      status: 'completed'
-    })
-    const provenance = {
-      taskId,
-      bindingId: 'binding-event-batch',
-      operationId: 'operation-event-batch'
-    }
-    const batch = [
-      {
-        ...provenance,
-        semanticSequence: '1',
-        eventIndex: 0,
-        kind: 'reasoning',
-        payload: { text: '分析' }
-      },
-      {
-        ...provenance,
-        semanticSequence: '1',
-        eventIndex: 1,
-        kind: 'output',
-        payload: { text: '第一段' }
-      },
-      {
-        ...provenance,
-        semanticSequence: '2',
-        eventIndex: 0,
-        kind: 'output',
-        payload: { text: '第二段' }
-      }
-    ]
-
-    expect(database.appendRemoteTaskEventsBatch(batch)).toBe('2')
-    expect(database.appendRemoteTaskEventsBatch(batch)).toBe('2')
+    const cleanedRows = new DatabaseSync(databasePath)
     expect(
-      database.getHighestCommittedRemoteTaskEventSequence(
-        provenance.bindingId,
-        provenance.operationId
-      )
-    ).toBe('2')
-    database.appendRemoteTaskEventOnce({
-      ...provenance,
-      semanticSequence: '4',
-      eventIndex: 0,
-      kind: 'output',
-      payload: { text: '已保存的第四段' }
-    })
-    expect(() =>
-      database.appendRemoteTaskEventsBatch([
-        {
-          ...provenance,
-          semanticSequence: '3',
-          eventIndex: 0,
-          kind: 'output',
-          payload: { text: '必须回滚的第三段' }
-        },
-        {
-          ...provenance,
-          semanticSequence: '4',
-          eventIndex: 0,
-          kind: 'output',
-          payload: { text: '冲突的第四段' }
-        }
-      ])
-    ).toThrow('provenance conflicts')
-    expect(() =>
-      database.appendRemoteTaskEventOnce({
-        ...provenance,
-        semanticSequence: '01',
-        eventIndex: 0,
-        kind: 'output',
-        payload: {}
-      })
-    ).toThrow()
-    database.close()
-
-    const inspected = new DatabaseSync(databasePath)
-    expect(
-      inspected
-        .prepare(
-          `SELECT remote_semantic_sequence, remote_event_index
-           FROM task_events
-           WHERE remote_binding_id = ?
-             AND remote_operation_id = ?
-           ORDER BY CAST(remote_semantic_sequence AS INTEGER),
-                    remote_event_index`
-        )
-        .all(provenance.bindingId, provenance.operationId)
-    ).toEqual([
-      { remote_semantic_sequence: '1', remote_event_index: 0 },
-      { remote_semantic_sequence: '1', remote_event_index: 1 },
-      { remote_semantic_sequence: '2', remote_event_index: 0 },
-      { remote_semantic_sequence: '4', remote_event_index: 0 }
-    ])
-    inspected.close()
+      cleanedRows
+        .prepare('SELECT COUNT(*) AS count FROM task_events WHERE remote_binding_id = ?')
+        .get(event.bindingId)
+    ).toEqual({ count: 0 })
+    cleanedRows.close()
   })
 
   it('derives remote recovery evidence from semantic order across a restart', async () => {
@@ -4399,10 +4279,10 @@ describe('AssistantDatabase', () => {
     database.initialize('C:\\Workspace')
     const taskId = '00000000-0000-4000-8000-000000000702'
     database.createTask({ id: taskId, title: 'Recovery', instructions: 'Read' })
-    const append = (sequence: string, kind: string, payload: object) => database.appendRemoteTaskEventOnce({
+    const append = (sequence: string, kind: string, payload: object) => database.appendRemoteTaskEventsOnce([{
       taskId, bindingId: 'tool-recovery', operationId: taskId,
       semanticSequence: sequence, eventIndex: 0, kind, payload
-    })
+    }])[0]
     expect(database.hasRemoteResponseTextAfterToolFailure(taskId)).toBe(false)
     append('1', 'text', { delta: 'Before failure' })
     append('2', 'tool', { state: 'failed', callId: 'read' })

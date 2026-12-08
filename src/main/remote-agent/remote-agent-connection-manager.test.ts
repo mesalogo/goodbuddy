@@ -295,27 +295,14 @@ describe('RemoteAgentConnectionManager', () => {
     const test = harness(undefined, undefined, 60_000)
     try {
       const lease = await test.manager.acquire('host-1', installation)
-      await lease.updateAcpBinding('binding-1', {
-        bindingId: 'binding-1',
-        channelId: 'binding-1',
-        channelEpoch: '9',
-        cursors: {
-          lastOutboundJournaledSequence: '1',
-          lastOutboundDeliveredSequence: '1',
-          lastInboundJournaledSequence: '1',
-          lastMainAckSequence: '1'
-        }
-      })
-      await lease.flushAcpBindings()
       FakeProtocolClient.resumeOutcome = outcome
       test.clients[0]!.transportClose()
       await lease.reconnect()
       expect(lease.state).toBe('ready')
       expect(lease.client.generation).toBe(3)
       expect(test.clients[1]!.requests.some(request => request.method === 'controller/resume')).toBe(true)
-      await lease.flushAcpBindings()
       expect(test.stateFile.value).toMatchObject({
-        connections: [{ previousGeneration: 3, acpBindings: [] }]
+        connections: [{ previousGeneration: 3 }]
       })
       const fresh = await test.manager.acquire('host-1', installation)
       expect(fresh.client).toBe(lease.client)
@@ -868,17 +855,6 @@ describe('RemoteAgentConnectionManager', () => {
     const test = harness()
     const lease = await test.manager.acquire('host-1', installation)
     const originalClient = lease.client
-    await lease.updateAcpBinding('binding-1', {
-      bindingId: 'binding-1',
-      channelId: 'binding-1',
-      channelEpoch: '9',
-      cursors: {
-        lastOutboundJournaledSequence: '2',
-        lastOutboundDeliveredSequence: '2',
-        lastInboundJournaledSequence: '4',
-        lastMainAckSequence: '3'
-      }
-    })
     const changed = vi.fn()
     lease.onClientChange?.(changed)
 
@@ -901,121 +877,6 @@ describe('RemoteAgentConnectionManager', () => {
         daemonBootId: 'boot-1',
         capabilityGeneration: 1
       }
-    })
-    lease.release()
-    await test.manager.dispose()
-  })
-
-  it('persists ACP recovery cursors while the retained transport is offline', async () => {
-    const test = harness()
-    const lease = await test.manager.acquire('host-1', installation)
-    await lease.updateAcpBinding('binding-1', {
-      bindingId: 'binding-1',
-      channelId: 'binding-1',
-      channelEpoch: '9',
-      cursors: {
-        lastOutboundJournaledSequence: '2',
-        lastOutboundDeliveredSequence: '2',
-        lastInboundJournaledSequence: '3',
-        lastMainAckSequence: '1'
-      }
-    })
-    test.clients[0]!.transportClose()
-    expect(lease.state).toBe('offline')
-
-    await expect(
-      lease.updateAcpBinding('binding-1', {
-        bindingId: 'binding-1',
-        channelId: 'binding-1',
-        channelEpoch: '9',
-        cursors: {
-          lastOutboundJournaledSequence: '2',
-          lastOutboundDeliveredSequence: '2',
-          lastInboundJournaledSequence: '3',
-          lastMainAckSequence: '2'
-        }
-      })
-    ).resolves.toBeUndefined()
-    await expect(lease.flushAcpBindings()).resolves.toBeUndefined()
-    expect(test.stateFile.value).toMatchObject({
-      connections: [
-        {
-          acpBindings: [
-            {
-              bindingId: 'binding-1',
-              cursors: {
-                lastMainAckSequence: '2'
-              }
-            }
-          ]
-        }
-      ]
-    })
-
-    lease.release()
-    await expect(
-      lease.flushAcpBindings()
-    ).rejects.toThrow(/released/iu)
-    await test.manager.dispose()
-  })
-
-  it('preserves ACP cursors persisted while reconnect resume is in flight', async () => {
-    let finishResume!: () => void
-    const resumeGate = new Promise<void>((resolve) => {
-      finishResume = resolve
-    })
-    const test = harness(undefined, resumeGate)
-    const lease = await test.manager.acquire('host-1', installation)
-    await lease.updateAcpBinding('binding-1', {
-      bindingId: 'binding-1',
-      channelId: 'binding-1',
-      channelEpoch: '9',
-      cursors: {
-        lastOutboundJournaledSequence: '2',
-        lastOutboundDeliveredSequence: '2',
-        lastInboundJournaledSequence: '3',
-        lastMainAckSequence: '1'
-      }
-    })
-    await lease.flushAcpBindings()
-    test.clients[0]!.transportClose()
-    const reconnect = lease.reconnect()
-    await vi.waitFor(() =>
-      expect(
-        test.clients[1]?.requests.some(
-          (request) => request.method === 'controller/resume'
-        )
-      ).toBe(true)
-    )
-
-    await lease.updateAcpBinding('binding-1', {
-      bindingId: 'binding-1',
-      channelId: 'binding-1',
-      channelEpoch: '9',
-      cursors: {
-        lastOutboundJournaledSequence: '2',
-        lastOutboundDeliveredSequence: '2',
-        lastInboundJournaledSequence: '3',
-        lastMainAckSequence: '2'
-      }
-    })
-    await lease.flushAcpBindings()
-    finishResume()
-    await reconnect
-
-    expect(test.stateFile.value).toMatchObject({
-      connections: [
-        {
-          acpBindings: [
-            {
-              bindingId: 'binding-1',
-              cursors: {
-                lastMainAckSequence: '2'
-              }
-            }
-          ]
-        }
-      ]
     })
     lease.release()
     await test.manager.dispose()

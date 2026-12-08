@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { openPrivateSqliteDatabase } from '../shared/node/private-sqlite-database'
 import {
   REMOTE_SEMANTIC_TRANSCRIPT_LIMITS,
@@ -55,6 +55,8 @@ export class SemanticPromptStore {
   readonly #now: () => number
   readonly #maximumUnacknowledgedBytes: number
   readonly #maximumRetainedAcknowledgedOperations: number
+  readonly #statements = new Map<string, StatementSync>()
+  readonly #waiters = new Map<string, Set<() => void>>()
   #closed = false
 
   constructor(
@@ -74,7 +76,9 @@ export class SemanticPromptStore {
     this.#database = openPrivateSqliteDatabase(path)
     this.#database.exec(`
       PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = FULL;
+      -- WAL commits survive an Agent process crash. An OS crash may lose only
+      -- the newest commits; restart reports such prompts as outcome-unknown.
+      PRAGMA synchronous = NORMAL;
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS semantic_prompt_operations (
         binding_id TEXT NOT NULL,
@@ -120,8 +124,7 @@ export class SemanticPromptStore {
         WHERE state NOT IN ('starting', 'running')
           AND acknowledged_sequence = latest_sequence;
     `)
-    const orphaned = this.#database
-      .prepare(
+    const orphaned = this.#statement(
         `SELECT binding_id, operation_id
          FROM semantic_prompt_operations
          WHERE state IN ('starting', 'running')`
@@ -154,7 +157,7 @@ export class SemanticPromptStore {
     operationId: string
   }): void {
     if (protectedOperation === undefined) {
-      this.#database.prepare(`
+      this.#statement(`
         DELETE FROM semantic_prompt_operations
         WHERE (binding_id, operation_id) IN (
           SELECT binding_id, operation_id
@@ -168,7 +171,7 @@ export class SemanticPromptStore {
       `).run(this.#maximumRetainedAcknowledgedOperations)
       return
     }
-    this.#database.prepare(`
+    this.#statement(`
       DELETE FROM semantic_prompt_operations
       WHERE (binding_id, operation_id) IN (
         SELECT binding_id, operation_id
@@ -212,7 +215,7 @@ export class SemanticPromptStore {
       return { created: false }
     }
     const now = this.#timestamp()
-    this.#database.prepare(`
+    this.#statement(`
       INSERT INTO semantic_prompt_operations (
         binding_id, operation_id, request_id, controller_id,
         preparation_digest, prompt_sequence, state, created_at, updated_at
@@ -251,7 +254,7 @@ export class SemanticPromptStore {
         return { created: false, result: rowToStartResult(row) }
       }
       const now = this.#timestamp()
-      const result = this.#database.prepare(`
+      const result = this.#statement(`
         UPDATE semantic_prompt_operations
         SET start_digest = ?, session_id = ?, state = 'running',
             updated_at = ?
@@ -297,7 +300,7 @@ export class SemanticPromptStore {
         'capacity'
       )
     }
-    return this.#transaction(() => {
+    const event = this.#transaction(() => {
       const row = this.#require(input.bindingId, input.operationId)
       const terminal = input.terminalState !== undefined
       // transcript_bytes counts payload bytes the Desktop has not yet ACKed.
@@ -327,7 +330,7 @@ export class SemanticPromptStore {
         remoteSemanticTranscriptEventSchema.shape.kind.parse(input.kind)
       const payload =
         remoteSemanticTranscriptEventSchema.shape.payload.parse(input.payload)
-      this.#database.prepare(`
+      this.#statement(`
         INSERT INTO semantic_prompt_events (
           binding_id, operation_id, sequence, kind, payload_json,
           payload_bytes, created_at
@@ -341,7 +344,7 @@ export class SemanticPromptStore {
         payloadBytes,
         now
       )
-      this.#database.prepare(`
+      this.#statement(`
         UPDATE semantic_prompt_operations
         SET latest_sequence = ?, transcript_bytes = transcript_bytes + ?,
             state = COALESCE(?, state),
@@ -362,6 +365,44 @@ export class SemanticPromptStore {
         createdAt: now
       })
     })
+    this.notify(input.bindingId, input.operationId)
+    return event
+  }
+
+  /**
+   * Resolves after the next {@link notify} for this operation, the timeout,
+   * the signal, or store closure, whichever happens first.
+   */
+  waitForChange(
+    bindingId: string,
+    operationId: string,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<void> {
+    return new Promise(resolve => {
+      const key = operationKey(bindingId, operationId)
+      let waiters = this.#waiters.get(key)
+      if (waiters === undefined) {
+        waiters = new Set()
+        this.#waiters.set(key, waiters)
+      }
+      const set = waiters
+      const wake = (): void => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', wake)
+        set.delete(wake)
+        if (set.size === 0 && this.#waiters.get(key) === set) this.#waiters.delete(key)
+        resolve()
+      }
+      const timer = setTimeout(wake, timeoutMs)
+      signal?.addEventListener('abort', wake, { once: true })
+      set.add(wake)
+      if (this.#closed || signal?.aborted) wake()
+    })
+  }
+
+  notify(bindingId: string, operationId: string): void {
+    for (const wake of [...this.#waiters.get(operationKey(bindingId, operationId)) ?? []]) wake()
   }
 
   attach(
@@ -410,7 +451,7 @@ export class SemanticPromptStore {
     const row = this.#require(input.bindingId, input.operationId)
     this.#assertController(row, input.controllerId)
     const after = Number(BigInt(input.afterSequence))
-    const rows = this.#database.prepare(`
+    const rows = this.#statement(`
       SELECT sequence, kind, payload_json, payload_bytes, created_at
       FROM semantic_prompt_events
       WHERE binding_id = ? AND operation_id = ? AND sequence > ?
@@ -467,7 +508,7 @@ export class SemanticPromptStore {
         )
       }
       if (sequence > row.acknowledged_sequence) {
-        this.#database.prepare(`
+        this.#statement(`
           UPDATE semantic_prompt_operations
           SET acknowledged_sequence = ?, updated_at = ?,
               transcript_bytes = transcript_bytes - (
@@ -485,7 +526,7 @@ export class SemanticPromptStore {
           input.bindingId,
           input.operationId
         )
-        this.#database.prepare(`
+        this.#statement(`
           DELETE FROM semantic_prompt_events
           WHERE binding_id = ? AND operation_id = ? AND sequence <= ?
         `).run(
@@ -515,13 +556,26 @@ export class SemanticPromptStore {
 
   close(): void {
     if (!this.#closed) {
-      this.#database.close()
       this.#closed = true
+      this.#statements.clear()
+      this.#database.close()
+      for (const waiters of [...this.#waiters.values()]) {
+        for (const wake of [...waiters]) wake()
+      }
     }
   }
 
+  #statement(sql: string): StatementSync {
+    let statement = this.#statements.get(sql)
+    if (statement === undefined) {
+      statement = this.#database.prepare(sql)
+      this.#statements.set(sql, statement)
+    }
+    return statement
+  }
+
   #get(bindingId: string, operationId: string): OperationRow | undefined {
-    return this.#database.prepare(`
+    return this.#statement(`
       SELECT * FROM semantic_prompt_operations
       WHERE binding_id = ? AND operation_id = ?
     `).get(bindingId, operationId) as OperationRow | undefined
@@ -581,6 +635,10 @@ export class SemanticPromptStore {
       )
     }
   }
+}
+
+function operationKey(bindingId: string, operationId: string): string {
+  return `${bindingId}\u0000${operationId}`
 }
 
 function rowToStartResult(row: OperationRow): RemoteOwnedPromptStartResult {

@@ -142,15 +142,17 @@ export class EventJournal {
     pruneAcpInbound: StatementSync
     pruneAcpOutbound: StatementSync
     deleteAcpBindingFrames: StatementSync
-    archiveAcpInbound: StatementSync
-    archiveAcpOutbound: StatementSync
-    retireAcpInbound: StatementSync
-    retireAcpOutbound: StatementSync
+    deleteAcpBindingChannels: StatementSync
     getRetiredStream: StatementSync
-    getRetiredAcpChannel: StatementSync
-    getAcpEpochOwner: StatementSync
     insertAcpChannel: StatementSync
   }
+  // Latest ACP channel epoch per binding in this daemon lifetime. Bindings are
+  // in-memory only, so this is enough to reject late frames for a retired,
+  // obsolete, or foreign epoch without persisting retired channels.
+  readonly #acpEpochs = new Map<
+    string,
+    { controllerId: string; epoch: number; retired: boolean }
+  >()
 
   constructor(path: string, options: EventJournalOptions = {}) {
     this.#streamLimits = {
@@ -222,7 +224,12 @@ export class EventJournal {
         ON journal_events(
           controller_id, stream_id, stream_epoch, sequence
         );
-      CREATE TABLE IF NOT EXISTS acp_channels (
+      -- ACP bindings do not survive a daemon restart, so channels from an
+      -- earlier boot can never be resumed; dropping them frees their bytes.
+      DROP TABLE IF EXISTS retired_acp_channels;
+      DROP TABLE IF EXISTS acp_frames;
+      DROP TABLE IF EXISTS acp_channels;
+      CREATE TABLE acp_channels (
         binding_id TEXT NOT NULL,
         channel_epoch INTEGER NOT NULL CHECK (channel_epoch > 0),
         direction TEXT NOT NULL CHECK (
@@ -238,7 +245,7 @@ export class EventJournal {
           CHECK (stored_frames >= 0),
         PRIMARY KEY (binding_id, channel_epoch, direction)
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS acp_frames (
+      CREATE TABLE acp_frames (
         binding_id TEXT NOT NULL,
         channel_epoch INTEGER NOT NULL,
         direction TEXT NOT NULL,
@@ -259,14 +266,6 @@ export class EventJournal {
         stream_epoch INTEGER NOT NULL,
         last_sequence INTEGER NOT NULL,
         PRIMARY KEY (controller_id, stream_id, stream_epoch)
-      ) STRICT;
-      CREATE TABLE IF NOT EXISTS retired_acp_channels (
-        binding_id TEXT NOT NULL,
-        channel_epoch INTEGER NOT NULL,
-        direction TEXT NOT NULL,
-        controller_id TEXT NOT NULL,
-        journaled_sequence INTEGER NOT NULL,
-        PRIMARY KEY (binding_id, channel_epoch, direction)
       ) STRICT;
     `)
     this.#migrateAndRepairUsage()
@@ -393,59 +392,14 @@ export class EventJournal {
         `DELETE FROM acp_frames
          WHERE binding_id = ? AND channel_epoch = ?`
       ),
-      archiveAcpInbound: this.#database.prepare(
-        `INSERT OR IGNORE INTO retired_acp_channels (
-           binding_id, channel_epoch, direction, controller_id,
-           journaled_sequence
-         )
-         SELECT binding_id, channel_epoch, direction, controller_id,
-                journaled_sequence
-         FROM acp_channels
-         WHERE binding_id = ? AND channel_epoch = ?
-           AND direction = 'runtime-to-main'`
-      ),
-      archiveAcpOutbound: this.#database.prepare(
-        `INSERT OR IGNORE INTO retired_acp_channels (
-           binding_id, channel_epoch, direction, controller_id,
-           journaled_sequence
-         )
-         SELECT binding_id, channel_epoch, direction, controller_id,
-                journaled_sequence
-         FROM acp_channels
-         WHERE binding_id = ? AND channel_epoch = ?
-           AND direction = 'main-to-runtime'`
-      ),
-      retireAcpInbound: this.#database.prepare(
+      deleteAcpBindingChannels: this.#database.prepare(
         `DELETE FROM acp_channels
-         WHERE binding_id = ? AND channel_epoch = ?
-           AND direction = 'runtime-to-main'`
-      ),
-      retireAcpOutbound: this.#database.prepare(
-        `DELETE FROM acp_channels
-         WHERE binding_id = ? AND channel_epoch = ?
-           AND direction = 'main-to-runtime'`
+         WHERE binding_id = ? AND channel_epoch = ?`
       ),
       getRetiredStream: this.#database.prepare(
         `SELECT last_sequence FROM retired_event_streams
          WHERE controller_id = ? AND stream_id = ?
            AND stream_epoch = ?`
-      ),
-      getRetiredAcpChannel: this.#database.prepare(
-        `SELECT controller_id, journaled_sequence
-         FROM retired_acp_channels
-         WHERE binding_id = ? AND channel_epoch = ? AND direction = ?`
-      ),
-      getAcpEpochOwner: this.#database.prepare(
-        `SELECT controller_id, channel_epoch
-         FROM (
-           SELECT controller_id, channel_epoch, binding_id
-           FROM acp_channels
-           UNION ALL
-           SELECT controller_id, channel_epoch, binding_id
-           FROM retired_acp_channels
-         )
-         WHERE binding_id = ?
-         ORDER BY channel_epoch DESC LIMIT 1`
       ),
       insertAcpChannel: this.#database.prepare(
         `INSERT INTO acp_channels (
@@ -708,18 +662,7 @@ export class EventJournal {
         'runtime-to-main'
       )
       if (channel === undefined) {
-        const retired = this.#statements.getRetiredAcpChannel.get(
-          input.bindingId,
-          epoch,
-          'runtime-to-main'
-        ) as
-          | { controller_id: string; journaled_sequence: number }
-          | undefined
-        if (
-          retired !== undefined &&
-          sequenceNumber(input.sequence) ===
-            retired.journaled_sequence
-        ) {
+        if (this.#acpChannelRetired(input.bindingId, epoch)) {
           return 0
         }
         throw new EventJournalSequenceError('ACP channel does not exist')
@@ -755,84 +698,33 @@ export class EventJournal {
     agentIdentifierSchema.parse(input.controllerId)
     agentIdentifierSchema.parse(input.bindingId)
     positiveAgentSequenceSchema.parse(input.channelEpoch)
-    const changes = this.#transaction(() => {
-      const epoch = sequenceNumber(input.channelEpoch)
-      const inbound = this.#ensureAcpRetirementChannel({
-        ...input,
-        channelEpoch: epoch,
-        direction: 'runtime-to-main'
-      })
-      const outbound = this.#ensureAcpRetirementChannel({
-        ...input,
-        channelEpoch: epoch,
-        direction: 'main-to-runtime'
-      })
-      const storedFrames =
-        (inbound?.stored_frames ?? 0) +
-        (outbound?.stored_frames ?? 0)
-      this.#statements.archiveAcpInbound.run(input.bindingId, epoch)
-      this.#statements.archiveAcpOutbound.run(input.bindingId, epoch)
-      this.#statements.deleteAcpBindingFrames.run(
-        input.bindingId,
-        epoch
+    const epoch = sequenceNumber(input.channelEpoch)
+    const latest = this.#acpEpochs.get(input.bindingId)
+    if (
+      latest !== undefined &&
+      latest.epoch === epoch &&
+      latest.controllerId !== input.controllerId
+    ) {
+      throw new EventJournalSequenceError(
+        'ACP channel belongs to another controller'
       )
-      this.#statements.retireAcpInbound.run(input.bindingId, epoch)
-      this.#statements.retireAcpOutbound.run(input.bindingId, epoch)
-      return storedFrames
-    })
-    this.#checkpointAfterSubstantialPrune(changes)
-    return changes
-  }
-
-  pruneReconciledAcpOutbound(input: {
-    bindingId: string
-    channelEpoch: string
-    throughSequence: string
-  }): number {
-    agentIdentifierSchema.parse(input.bindingId)
-    positiveAgentSequenceSchema.parse(input.channelEpoch)
-    agentSequenceSchema.parse(input.throughSequence)
-    const changes = this.#transaction(() => {
-      const epoch = sequenceNumber(input.channelEpoch)
-      const through = sequenceNumber(input.throughSequence)
-      const channel = this.#getAcpChannel(
-        input.bindingId,
+    }
+    if (latest === undefined || epoch >= latest.epoch) {
+      this.#acpEpochs.set(input.bindingId, {
+        controllerId: input.controllerId,
         epoch,
-        'main-to-runtime'
-      )
-      if (
-        channel === undefined
-      ) {
-        const retired = this.#statements.getRetiredAcpChannel.get(
+        retired: true
+      })
+    }
+    const changes = this.#transaction(() => {
+      const frames = Number(
+        this.#statements.deleteAcpBindingFrames.run(
           input.bindingId,
-          epoch,
-          'main-to-runtime'
-        ) as
-          | { controller_id: string; journaled_sequence: number }
-          | undefined
-        if (
-          retired !== undefined &&
-          through <= retired.journaled_sequence
-        ) {
-          return 0
-        }
-        throw new EventJournalSequenceError(
-          'Cannot prune outbound ACP before delivery reconciliation'
-        )
-      }
-      if (through > channel.delivered_sequence) {
-        throw new EventJournalSequenceError(
-          'Cannot prune outbound ACP before delivery reconciliation'
-        )
-      }
-      const pruned = Number(
-        this.#statements.pruneAcpOutbound.run(
-          input.bindingId,
-          epoch,
-          through
+          epoch
         ).changes
       )
-      return pruned
+      this.#statements.deleteAcpBindingChannels.run(input.bindingId, epoch)
+      return frames
     })
     this.#checkpointAfterSubstantialPrune(changes)
     return changes
@@ -1044,30 +936,21 @@ export class EventJournal {
       }
       return existing
     }
-    if (
-      this.#statements.getRetiredAcpChannel.get(
-        input.bindingId,
-        epoch,
-        input.direction
-      ) !== undefined
-    ) {
-      throw new EventJournalSequenceError(
-        'ACP channel has already been reconciled'
-      )
-    }
-    const epochOwner = this.#statements.getAcpEpochOwner.get(
-      input.bindingId
-    ) as
-      | { controller_id: string; channel_epoch: number }
-      | undefined
-    if (
-      epochOwner !== undefined &&
-      (epoch < epochOwner.channel_epoch ||
-        epochOwner.controller_id !== input.controllerId)
-    ) {
-      throw new EventJournalSequenceError(
-        'ACP channel epoch is obsolete or belongs to another controller'
-      )
+    const latest = this.#acpEpochs.get(input.bindingId)
+    if (latest !== undefined) {
+      if (latest.retired && latest.epoch === epoch) {
+        throw new EventJournalSequenceError(
+          'ACP channel has already been reconciled'
+        )
+      }
+      if (
+        epoch < latest.epoch ||
+        latest.controllerId !== input.controllerId
+      ) {
+        throw new EventJournalSequenceError(
+          'ACP channel epoch is obsolete or belongs to another controller'
+        )
+      }
     }
     this.#statements.insertAcpChannel.run(
       input.bindingId,
@@ -1075,6 +958,11 @@ export class EventJournal {
       input.direction,
       input.controllerId
     )
+    this.#acpEpochs.set(input.bindingId, {
+      controllerId: input.controllerId,
+      epoch,
+      retired: false
+    })
     return this.#getAcpChannel(
       input.bindingId,
       epoch,
@@ -1096,45 +984,12 @@ export class EventJournal {
       | undefined
   }
 
-  #ensureAcpRetirementChannel(input: {
-    controllerId: string
-    bindingId: string
-    channelEpoch: number
-    direction: AcpFrameDirection
-  }): AcpChannelRow | undefined {
-    let channel = this.#getAcpChannel(
-      input.bindingId,
-      input.channelEpoch,
-      input.direction
+  #acpChannelRetired(bindingId: string, epoch: number): boolean {
+    const latest = this.#acpEpochs.get(bindingId)
+    return (
+      latest !== undefined &&
+      (epoch < latest.epoch || (latest.retired && epoch === latest.epoch))
     )
-    if (channel === undefined) {
-      const retired = this.#statements.getRetiredAcpChannel.get(
-        input.bindingId,
-        input.channelEpoch,
-        input.direction
-      ) as
-        | { controller_id: string; journaled_sequence: number }
-        | undefined
-      if (retired !== undefined) {
-        if (retired.controller_id !== input.controllerId) {
-          throw new EventJournalSequenceError(
-            'ACP channel belongs to another controller'
-          )
-        }
-        return undefined
-      }
-      channel = this.#ensureAcpChannel({
-        controllerId: input.controllerId,
-        bindingId: input.bindingId,
-        channelEpoch: input.channelEpoch.toString(),
-        direction: input.direction
-      })
-    } else if (channel.controller_id !== input.controllerId) {
-      throw new EventJournalSequenceError(
-        'ACP channel belongs to another controller'
-      )
-    }
-    return channel
   }
 
   #advanceAcpCursor(input: {
@@ -1155,18 +1010,7 @@ export class EventJournal {
         input.direction
       )
       if (channel === undefined) {
-        const retired = this.#statements.getRetiredAcpChannel.get(
-          input.bindingId,
-          epoch,
-          input.direction
-        ) as
-          | { controller_id: string; journaled_sequence: number }
-          | undefined
-        if (
-          retired !== undefined &&
-          sequenceNumber(input.sequence) ===
-            retired.journaled_sequence
-        ) {
+        if (this.#acpChannelRetired(input.bindingId, epoch)) {
           return 0
         }
         throw new EventJournalSequenceError('ACP channel does not exist')
@@ -1274,34 +1118,9 @@ export class EventJournal {
              CHECK (terminal_sequence >= 0)`
         )
       }
-      const channelColumns = new Set(
-        (
-          this.#database
-            .prepare('PRAGMA table_info(acp_channels)')
-            .all() as Array<{ name: string }>
-        ).map((column) => column.name)
-      )
-      if (!channelColumns.has('stored_bytes')) {
-        this.#database.exec(
-          `ALTER TABLE acp_channels
-           ADD COLUMN stored_bytes INTEGER NOT NULL DEFAULT 0
-             CHECK (stored_bytes >= 0)`
-        )
-      }
-      if (!channelColumns.has('stored_frames')) {
-        this.#database.exec(
-          `ALTER TABLE acp_channels
-           ADD COLUMN stored_frames INTEGER NOT NULL DEFAULT 0
-             CHECK (stored_frames >= 0)`
-        )
-      }
       this.#database.exec(`
         CREATE TABLE IF NOT EXISTS event_journal_usage (
           id INTEGER PRIMARY KEY CHECK (id = 1),
-          total_bytes INTEGER NOT NULL CHECK (total_bytes >= 0)
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS event_controller_usage (
-          controller_id TEXT PRIMARY KEY,
           total_bytes INTEGER NOT NULL CHECK (total_bytes >= 0)
         ) STRICT;
         INSERT OR IGNORE INTO event_journal_usage (id, total_bytes)
@@ -1309,25 +1128,9 @@ export class EventJournal {
 
         DROP TRIGGER IF EXISTS journal_events_usage_insert;
         DROP TRIGGER IF EXISTS journal_events_usage_delete;
-        DROP TRIGGER IF EXISTS acp_frames_usage_insert;
-        DROP TRIGGER IF EXISTS acp_frames_usage_delete;
         DROP TRIGGER IF EXISTS event_stream_controller_usage_insert;
-        DROP TRIGGER IF EXISTS acp_channel_controller_usage_insert;
+        DROP TABLE IF EXISTS event_controller_usage;
 
-        CREATE TRIGGER event_stream_controller_usage_insert
-        AFTER INSERT ON event_streams
-        BEGIN
-          INSERT OR IGNORE INTO event_controller_usage (
-            controller_id, total_bytes
-          ) VALUES (NEW.controller_id, 0);
-        END;
-        CREATE TRIGGER acp_channel_controller_usage_insert
-        AFTER INSERT ON acp_channels
-        BEGIN
-          INSERT OR IGNORE INTO event_controller_usage (
-            controller_id, total_bytes
-          ) VALUES (NEW.controller_id, 0);
-        END;
         CREATE TRIGGER journal_events_usage_insert
         AFTER INSERT ON journal_events
         BEGIN
@@ -1340,11 +1143,6 @@ export class EventJournal {
           UPDATE event_journal_usage
           SET total_bytes = total_bytes + NEW.byte_length
           WHERE id = 1;
-          INSERT INTO event_controller_usage (
-            controller_id, total_bytes
-          ) VALUES (NEW.controller_id, NEW.byte_length)
-          ON CONFLICT(controller_id) DO UPDATE
-          SET total_bytes = total_bytes + NEW.byte_length;
         END;
         CREATE TRIGGER journal_events_usage_delete
         AFTER DELETE ON journal_events
@@ -1358,9 +1156,6 @@ export class EventJournal {
           UPDATE event_journal_usage
           SET total_bytes = total_bytes - OLD.byte_length
           WHERE id = 1;
-          UPDATE event_controller_usage
-          SET total_bytes = total_bytes - OLD.byte_length
-          WHERE controller_id = OLD.controller_id;
         END;
         CREATE TRIGGER acp_frames_usage_insert
         AFTER INSERT ON acp_frames
@@ -1374,16 +1169,6 @@ export class EventJournal {
           UPDATE event_journal_usage
           SET total_bytes = total_bytes + NEW.byte_length
           WHERE id = 1;
-          INSERT INTO event_controller_usage (
-            controller_id, total_bytes
-          )
-          SELECT controller_id, NEW.byte_length
-          FROM acp_channels
-          WHERE binding_id = NEW.binding_id
-            AND channel_epoch = NEW.channel_epoch
-            AND direction = NEW.direction
-          ON CONFLICT(controller_id) DO UPDATE
-          SET total_bytes = total_bytes + NEW.byte_length;
         END;
         CREATE TRIGGER acp_frames_usage_delete
         AFTER DELETE ON acp_frames
@@ -1391,14 +1176,6 @@ export class EventJournal {
           UPDATE event_journal_usage
           SET total_bytes = total_bytes - OLD.byte_length
           WHERE id = 1;
-          UPDATE event_controller_usage
-          SET total_bytes = total_bytes - OLD.byte_length
-          WHERE controller_id = (
-            SELECT controller_id FROM acp_channels
-            WHERE binding_id = OLD.binding_id
-              AND channel_epoch = OLD.channel_epoch
-              AND direction = OLD.direction
-          );
           UPDATE acp_channels
           SET stored_bytes = stored_bytes - OLD.byte_length,
               stored_frames = stored_frames - 1
@@ -1430,47 +1207,9 @@ export class EventJournal {
                 AND stream_epoch = event_streams.stream_epoch
                 AND event_class = 'terminal'
             ), terminal_sequence);
-        UPDATE acp_channels
-        SET stored_bytes = (
-              SELECT COALESCE(SUM(byte_length), 0)
-              FROM acp_frames
-              WHERE binding_id = acp_channels.binding_id
-                AND channel_epoch = acp_channels.channel_epoch
-                AND direction = acp_channels.direction
-            ),
-            stored_frames = (
-              SELECT COUNT(*)
-              FROM acp_frames
-              WHERE binding_id = acp_channels.binding_id
-                AND channel_epoch = acp_channels.channel_epoch
-                AND direction = acp_channels.direction
-            );
-        DELETE FROM event_controller_usage;
-        INSERT INTO event_controller_usage (controller_id, total_bytes)
-        SELECT controller_id, SUM(bytes)
-        FROM (
-          SELECT controller_id, SUM(byte_length) AS bytes
-          FROM journal_events GROUP BY controller_id
-          UNION ALL
-          SELECT channel.controller_id, SUM(frame.byte_length) AS bytes
-          FROM acp_frames frame
-          JOIN acp_channels channel
-            ON channel.binding_id = frame.binding_id
-           AND channel.channel_epoch = frame.channel_epoch
-           AND channel.direction = frame.direction
-          GROUP BY channel.controller_id
-        )
-        GROUP BY controller_id;
-        INSERT OR IGNORE INTO event_controller_usage (
-          controller_id, total_bytes
-        )
-        SELECT controller_id, 0 FROM event_streams
-        UNION
-        SELECT controller_id, 0 FROM acp_channels;
         UPDATE event_journal_usage
         SET total_bytes =
-          (SELECT COALESCE(SUM(total_bytes), 0)
-           FROM event_controller_usage)
+          (SELECT COALESCE(SUM(byte_length), 0) FROM journal_events)
         WHERE id = 1;
       `)
       this.#database.exec('COMMIT')
