@@ -231,7 +231,7 @@ effective GitHub Actions variables. Before a release or same-tag rerun can
 publish, verify that repository-, organization-, or environment-level
 resolution exposes:
 
-- `ALIYUN_OSS_BUCKET=goodbuddy`
+- `ALIYUN_OSS_BUCKET=goodbuddy-releases`
 - `ALIYUN_OSS_ENDPOINT=https://oss-cn-beijing.aliyuncs.com`
 - a non-empty `ALIYUN_OIDC_PROVIDER_ARN` matching
   `acs:ram::*:oidc-provider/*`
@@ -246,6 +246,28 @@ examples. They must stay aligned with the trusted URL checks in
 `src/main/version-checker.ts`, `sites/app.js`, website validation, and related
 tests. A host, Bucket, Region, or CDN migration must update and validate every
 surface together before a new release.
+
+The production Bucket moved from `goodbuddy` to `goodbuddy-releases` (same
+Beijing Region, different Alibaba Cloud account). Keep the original `goodbuddy`
+Bucket read-only and online as the transition path:
+
+- Installed desktop versions before the migration release read only
+  `goodbuddy/releases/latest.json` and reject redirects or other hosts. Publish
+  the first migration release to both Buckets, each index pointing at its own
+  Bucket, before ending new uploads to the original Bucket.
+- Agent catalogs are cumulative and signed. Entries published before the
+  migration keep their signed `goodbuddy` mirror URLs, which current readers
+  still accept; those packages must remain in the original Bucket. Before the
+  first Agent release on the new Bucket, copy the original
+  `agent-releases/latest.json` and the catalog and signature it references
+  byte-for-byte so the workflow extends the existing history. Desktop versions
+  before the migration reject any catalog that contains `goodbuddy-releases`
+  URLs, including through the GitHub source, so release the migration desktop
+  version before the first Agent release on the new Bucket and document the
+  required desktop upgrade.
+- The LoongArch preview index has no signature; regenerate its
+  `latest.json` with `goodbuddy-releases` URLs after copying the version
+  objects.
 
 - Use GitHub OIDC and the RAM Role to obtain short-lived STS credentials.
   Never add long-lived AccessKeys to repository or environment secrets.
