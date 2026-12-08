@@ -21,7 +21,7 @@ if (!process.env.CANVAS_WHEEL_DRIVER) {
   const server = await createServer({
     configFile: false, root, cacheDir: join(profile, 'vite'),
     server: { host: '127.0.0.1', port: 0, watch: null },
-    optimizeDeps: { noDiscovery: true, include: ['fabric', 'quill', 'jspdf'] },
+    optimizeDeps: { noDiscovery: true, include: ['fabric', 'quill', 'jspdf', 'pdf-lib', 'perfect-freehand'] },
     plugins: [{
       name: 'canvas-wheel-fixture',
       configureServer(server) {
@@ -62,6 +62,8 @@ if (!process.env.CANVAS_WHEEL_DRIVER) {
                   ]
                 }, { disabled: saved });
                 await window.editor.flush();
+                // Notes open fitted to width; these geometry checks are defined at 100%.
+                layout.querySelector('.canvas-note-zoom-reset').click();
                 window.viewport = layout.querySelector('.canvas-note-viewport');
                 window.geometry = () => {
                   const page = layout.querySelector('.canvas-note-page').getBoundingClientRect();
@@ -84,6 +86,8 @@ if (!process.env.CANVAS_WHEEL_DRIVER) {
                   flow: { version: 1, ops: [{ insert: 'Wheel regression body text\\n' }] }
                 }, { disabled: mode === 'readonly', onChange: () => window.changes++ });
                 await window.editor.flush();
+                // Notes open fitted to width; scroll ranges are exercised at 100%.
+                document.querySelector('#host .canvas-note-zoom-reset').click();
                 if (mode !== 'readonly') document.querySelector('[data-tool="' + (mode === 'flow' ? 'flow-text' : 'pen') + '"]').click();
                 window.viewport = document.querySelector('.canvas-note-viewport');
                 window.beforeContent = JSON.stringify(window.editor.content());

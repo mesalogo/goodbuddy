@@ -5,12 +5,12 @@ import {
   FabricImage,
   FabricObject,
   IText,
-  PencilBrush,
   StaticCanvas
 } from 'fabric';
-import { jsPDF as JsPdf } from 'jspdf';
 import { mountFlowText, normalizeFlowContent } from './canvas-flow.mjs';
 import { mountContinuousPages } from './continuous-pages.mjs';
+import { isPressureStroke, PressureBrush } from './canvas-pressure-brush.mjs';
+import { invertMatrix, multiplyMatrix, writeCanvasPdf } from './canvas-pdf-export.mjs';
 
 const VERSION = 2;
 const HISTORY_LIMIT = 50;
@@ -20,7 +20,8 @@ const MAX_DIMENSION = 3000;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 const MAX_CANVAS_PIXELS = 24 * 1024 * 1024;
-const SERIAL_PROPS = ['canvasKind'];
+// Custom fields Fabric must serialize; attachment cards carry their file payload.
+const SERIAL_PROPS = ['canvasKind', 'name', 'mimeType', 'size', 'dataUrl'];
 const COMMON_OBJECT_KEYS = [
   'type', 'version', 'canvasKind', 'originX', 'originY', 'left', 'top', 'width',
   'height', 'fill', 'stroke', 'strokeWidth', 'strokeDashArray', 'strokeLineCap',
@@ -248,6 +249,43 @@ function rgba(hex, alpha) {
   if (!/^[0-9a-f]{6}$/i.test(full)) return `rgba(255,77,79,${alpha})`;
   const number = Number.parseInt(full, 16);
   return `rgba(${number >> 16},${(number >> 8) & 255},${number & 255},${alpha})`;
+}
+
+// Text lines of a floating text object, in page pixels, for the PDF text layer.
+// Each run's origin is the start of the line's baseline; y grows downward.
+function objectTextRuns(object) {
+  if ((object?.canvasKind !== 'text' && object?.canvasKind !== 'attachment')
+    || !Array.isArray(object.textLines)) return [];
+  const matrix = object.calcTransformMatrix();
+  const fontSize = Number(object.fontSize) || 16;
+  const runs = [];
+  let top = -object.height / 2;
+  object.textLines.forEach((line, index) => {
+    const width = object.getLineWidth(index);
+    if (String(line).trim() && width > 0) {
+      const left = -object.width / 2 + object._getLineLeftOffset(index);
+      runs.push({
+        matrix: multiplyMatrix(matrix, [1, 0, 0, 1, left, top + fontSize]),
+        fontSize,
+        width,
+        text: String(line)
+      });
+    }
+    top += object.getHeightOfLine(index);
+  });
+  return runs;
+}
+
+function canvasPngBytes(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('页面图像生成失败'));
+        return;
+      }
+      blob.arrayBuffer().then((buffer) => resolve(new Uint8Array(buffer)), reject);
+    }, 'image/png');
+  });
 }
 
 function copyPdfBytes(value) {
@@ -603,7 +641,9 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     height: pages[0].height,
     selection: true,
     preserveObjectStacking: true,
-    enableRetinaScaling: true
+    enableRetinaScaling: true,
+    // Pointer events carry pointerType and pressure for stylus input.
+    enablePointerEvents: true
   });
   const fabricContainer = annotationElement.parentElement;
   if (fabricContainer) {
@@ -791,8 +831,10 @@ export function mountCanvasNote(host, initialContent, options = {}) {
 
   function brushStyle() {
     if (!fabricCanvas.freeDrawingBrush) {
-      fabricCanvas.freeDrawingBrush = new PencilBrush(fabricCanvas);
+      fabricCanvas.freeDrawingBrush = new PressureBrush(fabricCanvas);
     }
+    // Highlighters keep a constant width; only the pen follows stylus pressure.
+    fabricCanvas.freeDrawingBrush.pressureEnabled = tool === 'pen';
     fabricCanvas.freeDrawingBrush.width = tool === 'highlight'
       ? Math.max(8, Number(style.width) * 4)
       : Math.max(1, Number(style.width));
@@ -1069,20 +1111,36 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     }
   }
 
+  // Flow text plus annotation objects on a transparent canvas at `density`.
+  // Also returns the text runs of floating text objects for the PDF text layer.
+  async function renderInkLayer(page, pageIndex, density = 1) {
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, Math.round(page.width * density));
+    layer.height = Math.max(1, Math.round(page.height * density));
+    const context = layer.getContext('2d');
+    if (!context) throw new Error('Canvas rendering is unavailable.');
+    context.drawImage(await flowEditor.renderPage(pageIndex, page.width, page.height, density), 0, 0, layer.width, layer.height);
+    const objectCanvas = new StaticCanvas(document.createElement('canvas'), {
+      width: page.width, height: page.height, enableRetinaScaling: false, renderOnAddRemove: false
+    });
+    const texts = [];
+    try {
+      await objectCanvas.loadFromJSON({ objects: cloneJson(page.objects) }, undefined, { signal: uiAbort.signal });
+      if (destroyed) throw new DOMException('Destroyed', 'AbortError');
+      context.drawImage(objectCanvas.toCanvasElement(density), 0, 0, layer.width, layer.height);
+      for (const object of objectCanvas.getObjects()) texts.push(...objectTextRuns(object));
+    } finally {
+      await objectCanvas.dispose();
+    }
+    return { canvas: layer, texts };
+  }
+
   async function renderPagePreview(page, pageIndex, scale) {
     const composite = document.createElement('canvas');
     await paintPageBackground(composite, page, displayDensity(page, scale));
     const context = composite.getContext('2d');
-    context.drawImage(await flowEditor.renderPage(pageIndex, page.width, page.height), 0, 0);
-    const objectCanvas = new StaticCanvas(document.createElement('canvas'), {
-      width: page.width, height: page.height, enableRetinaScaling: false, renderOnAddRemove: false
-    });
-    try {
-      await objectCanvas.loadFromJSON({ objects: cloneJson(page.objects) }, undefined, { signal: uiAbort.signal });
-      if (destroyed) throw new DOMException('Destroyed', 'AbortError');
-      objectCanvas.renderAll();
-      context.drawImage(objectCanvas.lowerCanvasEl, 0, 0);
-    } finally { await objectCanvas.dispose(); }
+    const { canvas } = await renderInkLayer(page, pageIndex, displayDensity(page, scale));
+    context.drawImage(canvas, 0, 0, page.width, page.height);
     composite.style.width = '100%';
     composite.style.height = '100%';
     composite.setAttribute('aria-hidden', 'true');
@@ -1167,12 +1225,16 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     emitChange();
   }
 
-  function applyStyleToSelection() {
+  function applyStyleToSelection(record = true) {
     const active = fabricCanvas.getActiveObjects();
     let changed = false;
     for (const object of active) {
       let objectChanged = false;
       if (object.canvasKind === 'text') {
+        object.set({ fill: style.color });
+        objectChanged = true;
+      } else if (isPressureStroke(object)) {
+        // The width of a pressure stroke is baked into its outline; only recolor it.
         object.set({ fill: style.color });
         objectChanged = true;
       } else if (object.canvasKind === 'highlight') {
@@ -1195,7 +1257,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     }
     if (changed) {
       fabricCanvas.requestRenderAll();
-      pushHistory();
+      if (record) pushHistory();
     }
   }
 
@@ -1239,6 +1301,12 @@ export function mountCanvasNote(host, initialContent, options = {}) {
       top: Math.min(object.top, Math.max(24, page.height - object.getScaledHeight() - 24))
     });
     object.setCoords();
+    // Like images and attachments, a pasted box must stay movable whatever tool was active.
+    if (tool !== 'select') {
+      tool = 'select';
+      applyMode();
+      fabricCanvas.setActiveObject(object);
+    }
     fabricCanvas.requestRenderAll();
     pushHistory();
   }
@@ -1270,11 +1338,12 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     pushHistory();
   }
 
-  function eraseObject(target) {
-    if (!target) return;
+  function eraseObject(target, record = true) {
+    if (!target) return false;
     fabricCanvas.remove(target);
     fabricCanvas.discardActiveObject();
-    pushHistory();
+    if (record) pushHistory();
+    return true;
   }
 
   async function addImageFile(file) {
@@ -1499,50 +1568,73 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     await flowEditor.flush();
     await syncFlowPages(flowEditor.pageCount());
 
-    let pdf = null;
-    for (let index = 0; index < pages.length; index += 1) {
-      if (destroyed) throw new DOMException('Destroyed', 'AbortError');
-      const page = pages[index];
-      const orientation = page.width > page.height ? 'landscape' : 'portrait';
-      if (!pdf) {
-        pdf = new JsPdf({
-          orientation,
-          unit: 'px',
-          format: [page.width, page.height],
-          hotfixes: ['px_scaling'],
-          compress: true
-        });
-      } else {
-        pdf.addPage([page.width, page.height], orientation);
+    const frame = flowEditor.frame();
+    const flowRuns = flowEditor.textRuns();
+    const exportPages = pages.slice();
+    const inkTexts = new Map();
+    const bytes = await writeCanvasPdf(exportPages.map((page) => ({
+      width: page.width,
+      height: page.height,
+      ...(page.background.type === 'pdf'
+        ? { pdf: { key: pdfReference(page.background).key, pageNumber: page.background.page } }
+        : {})
+    })), {
+      isCancelled: () => destroyed,
+      async readSource(key) {
+        const page = exportPages.find((item) => item.background.type === 'pdf'
+          && pdfReference(item.background).key === key);
+        return copyPdfBytes(await options.readPdf(pdfReference(page.background).value));
+      },
+      async pdfTransform(index) {
+        const page = exportPages[index];
+        const documentProxy = await getPdfDocument(page.background);
+        const pdfPage = await documentProxy.getPage(page.background.page);
+        try {
+          const viewport = pdfPage.getViewport({ scale: 1 });
+          // Page pixels -> PDF.js viewport pixels -> the original page's user space.
+          return multiplyMatrix(invertMatrix(viewport.transform), [
+            viewport.width / page.width, 0, 0, viewport.height / page.height, 0, 0
+          ]);
+        } finally {
+          try { pdfPage.cleanup(); } catch { /* already cleaned */ }
+        }
+      },
+      async renderImage(index, withBackground) {
+        const page = exportPages[index];
+        // 2x (192 dpi) keeps handwriting and rendered text sharp when printed.
+        const density = Math.min(2, Math.sqrt(MAX_CANVAS_PIXELS / (page.width * page.height)));
+        const { canvas: ink, texts } = await renderInkLayer(page, index, density);
+        inkTexts.set(index, texts);
+        let output = ink;
+        if (withBackground) {
+          output = document.createElement('canvas');
+          output.className = 'canvas-note-export-page';
+          await paintPageBackground(output, page, density);
+          const context = output.getContext('2d', { alpha: false });
+          if (!context) throw new Error('Canvas rendering is unavailable.');
+          context.setTransform(1, 0, 0, 1, 0, 0);
+          context.drawImage(ink, 0, 0, output.width, output.height);
+        } else if (!page.objects.length && !flowEditor.hasContent()) {
+          return null;
+        }
+        return canvasPngBytes(output);
+      },
+      textRuns(index) {
+        const page = exportPages[index];
+        const x = Math.max(0, Math.round((page.width - frame.width) / 2));
+        const y = Math.max(0, Math.round((page.height - frame.height) / 2));
+        return [
+          ...flowRuns.filter((run) => run.pageIndex === index).map((run) => ({
+            matrix: [1, 0, 0, 1, x + run.x, y + run.y + run.height * 0.8],
+            fontSize: run.fontSize,
+            width: run.width,
+            text: run.text
+          })),
+          ...(inkTexts.get(index) || [])
+        ];
       }
-
-      const composite = document.createElement('canvas');
-      composite.className = 'canvas-note-export-page';
-      await paintPageBackground(composite, page);
-      const context = composite.getContext('2d', { alpha: false });
-      if (!context) throw new Error('Canvas rendering is unavailable.');
-      const textLayer = await flowEditor.renderPage(index, page.width, page.height);
-      context.drawImage(textLayer, 0, 0, page.width, page.height);
-
-      const objectElement = document.createElement('canvas');
-      objectElement.className = 'canvas-note-export-objects';
-      const objectCanvas = new StaticCanvas(objectElement, {
-        width: page.width,
-        height: page.height,
-        enableRetinaScaling: false,
-        renderOnAddRemove: false
-      });
-      try {
-        await objectCanvas.loadFromJSON({ objects: cloneJson(page.objects) });
-        objectCanvas.renderAll();
-        context.drawImage(objectCanvas.lowerCanvasEl, 0, 0, page.width, page.height);
-      } finally {
-        await objectCanvas.dispose();
-      }
-      pdf.addImage(composite, 'PNG', 0, 0, page.width, page.height, undefined, 'FAST');
-    }
+    });
     if (destroyed) throw new DOMException('Destroyed', 'AbortError');
-    const bytes = new Uint8Array(pdf.output('arraybuffer'));
     await options.savePdf(bytes, suggestedPdfName);
   }
 
@@ -1586,10 +1678,26 @@ export function mountCanvasNote(host, initialContent, options = {}) {
   fabricCanvas.on('selection:created', updateControls);
   fabricCanvas.on('selection:updated', updateControls);
   fabricCanvas.on('selection:cleared', updateControls);
+  // Dragging the eraser removes every object it passes; one history step per gesture.
+  let erasing = false;
+  let erasedDuringGesture = false;
   fabricCanvas.on('mouse:down', (event) => {
     if (destroyed || restoring || busy || readOnly) return;
     if (tool === 'text' && !event.target) addText(event.e);
-    else if (tool === 'eraser') eraseObject(event.target);
+    else if (tool === 'eraser') {
+      erasing = true;
+      erasedDuringGesture = eraseObject(event.target, false);
+    }
+  });
+  fabricCanvas.on('mouse:move', (event) => {
+    if (!erasing || tool !== 'eraser' || destroyed || restoring || busy || readOnly) return;
+    if (eraseObject(event.target, false)) erasedDuringGesture = true;
+  });
+  fabricCanvas.on('mouse:up', () => {
+    if (!erasing) return;
+    erasing = false;
+    if (erasedDuringGesture && !destroyed && !restoring) pushHistory();
+    erasedDuringGesture = false;
   });
   fabricCanvas.on('mouse:dblclick', (event) => {
     const object = event.target;
@@ -1643,10 +1751,17 @@ export function mountCanvasNote(host, initialContent, options = {}) {
       }
     }, { signal: uiAbort.signal });
   }
+  // The picker fires `input` continuously while dragging; record one history step on `change`.
   colorInput.addEventListener('input', () => {
     style = { ...style, color: colorInput.value };
     if (fabricCanvas.isDrawingMode) brushStyle();
-    applyStyleToSelection();
+    applyStyleToSelection(false);
+  }, { signal: uiAbort.signal });
+  colorInput.addEventListener('change', () => {
+    if (destroyed || readOnly) return;
+    style = { ...style, color: colorInput.value };
+    applyStyleToSelection(false);
+    pushHistory();
   }, { signal: uiAbort.signal });
   widthSelect.addEventListener('change', () => {
     style = { ...style, width: Math.max(1, Number(widthSelect.value) || 1) };
@@ -1733,15 +1848,27 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) return;
     if (tool === 'flow-text' && target instanceof Element && target.closest('.canvas-flow-layer')) return;
-    const file = event.clipboardData?.files?.[0];
+    if (fabricCanvas.getActiveObject()?.isEditing) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    // Some sources (e.g. screenshots) expose the file only through clipboard items.
+    const file = Array.from(clipboard.files || [])[0]
+      || Array.from(clipboard.items || [])
+        .map((item) => item.kind === 'file' ? item.getAsFile() : null)
+        .find(Boolean);
     if (file) {
       event.preventDefault();
       enqueueBusy(() => IMAGE_MIME_TYPES.has(file.type) ? addImageFile(file) : addAttachmentFile(file));
       return;
     }
-    const text = event.clipboardData?.getData('text/plain') || '';
+    const text = clipboard.getData('text/plain') || '';
     if (text) {
       event.preventDefault();
+      // In global-text mode the paste belongs to the flow document, never a floating text box.
+      if (tool === 'flow-text') {
+        if (!flowEditor.insertText(text)) reportError('无法粘贴到全局文本');
+        return;
+      }
       enqueueBusy(() => { addPastedText(text); });
     }
   }, { capture: true, signal: uiAbort.signal });
@@ -1769,37 +1896,6 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     } catch {
       reportError('附件无法下载');
     }
-  }, { signal: uiAbort.signal });
-  root.addEventListener('paste', (event) => {
-    if (destroyed || busy || readOnly) return;
-    const target = event.target;
-    if (
-      target instanceof HTMLInputElement
-      || target instanceof HTMLSelectElement
-      || target instanceof HTMLTextAreaElement
-      || target instanceof Element && target.closest('.canvas-flow-layer')
-    ) {
-      return;
-    }
-    const active = fabricCanvas.getActiveObject();
-    if (active?.isEditing) return;
-
-    const clipboard = event.clipboardData;
-    if (!clipboard) return;
-    const files = Array.from(clipboard.files || []);
-    const itemFile = Array.from(clipboard.items || [])
-      .map((item) => item.kind === 'file' ? item.getAsFile() : null)
-      .find(Boolean);
-    const file = files[0] || itemFile;
-    if (file) {
-      event.preventDefault();
-      enqueueBusy(() => file.type.startsWith('image/') ? addImageFile(file) : addAttachment(file));
-      return;
-    }
-    const text = clipboard.getData('text/plain');
-    if (!text) return;
-    event.preventDefault();
-    addPastedText(text);
   }, { signal: uiAbort.signal });
   root.addEventListener('keydown', (event) => {
     if (destroyed || busy || readOnly) return;

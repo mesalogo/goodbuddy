@@ -1,4 +1,4 @@
-/* global window, document, getComputedStyle, requestAnimationFrame, Image */
+/* global window, document, getComputedStyle, requestAnimationFrame, Image, setTimeout */
 import Quill from 'quill';
 import { jsPDF as JsPdf } from 'jspdf';
 import { mountCanvasNote } from '../../src/renderer/src/magic-canvas/canvas-note.mjs';
@@ -66,8 +66,15 @@ export async function setupZoom(scale) {
       image.src = scaled[0].dataUrl;
       await image.decode();
       const background = host.querySelector('.canvas-note-background');
-      const pixel = background.getContext('2d').getImageData(40, 40, 1, 1).data;
-      const paper = background.getContext('2d').getImageData(200, 40, 1, 1).data;
+      // The background is painted at zoom x devicePixelRatio, so sample logical page points.
+      const sample = (x, y) => {
+        const ratio = background.width / 794;
+        return background.getContext('2d').getImageData(Math.floor(x * ratio), Math.floor(y * ratio), 1, 1).data;
+      };
+      const expectedWidth = Math.floor(794 * Math.max(1, (window.devicePixelRatio || 1) * scale));
+      for (let i = 0; i < 100 && background.width !== expectedWidth; i++) await new Promise(resolve => setTimeout(resolve, 20));
+      const pixel = sample(40, 40);
+      const paper = sample(200, 40);
       const viewport = host.querySelector('.canvas-note-viewport');
       const pageHeight = host.querySelector('.canvas-note-page').getBoundingClientRect().height;
       const maxY = viewport.scrollHeight - viewport.clientHeight;

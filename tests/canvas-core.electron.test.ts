@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { expect, it } from 'vitest'
@@ -22,7 +22,7 @@ it('preserves annotations when flow removes the active page and renders scoped t
       })
     } }],
     server: { host: '127.0.0.1', port: 0, watch: null },
-    optimizeDeps: { noDiscovery: true, include: ['fabric', 'quill', 'jspdf', 'react', 'react-dom/client', 'react-i18next'] }
+    optimizeDeps: { noDiscovery: true, include: ['fabric', 'quill', 'jspdf', 'pdf-lib', 'perfect-freehand', 'react', 'react-dom/client', 'react-i18next'] }
   })
   try {
     await server.listen()
@@ -91,6 +91,27 @@ it('preserves annotations when flow removes the active page and renders scoped t
     expect(result.continuousObjects).toBe(1)
     expect(result.continuousPreservesContent).toBe(true)
     expect(result.savedCaptureCount).toBe(2)
+    // Stylus input produces a filled, variable-width outline instead of a constant stroke.
+    expect(result.pressureStroke).toMatchObject({ stroke: null })
+    expect(typeof result.pressureStroke.fill).toBe('string')
+    // The export keeps the imported page's own text and adds the flow text as a searchable layer.
+    const pdfjsRoot = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const task = pdfjs.getDocument({
+      data: Uint8Array.from(Buffer.from(result.exportedBase64, 'base64')),
+      BinaryDataFactory: class { async fetch({ kind, filename }: { kind: string; filename: string }) {
+        const folder = ({ cMapUrl: 'cmaps', standardFontDataUrl: 'standard_fonts', wasmUrl: 'wasm' } as Record<string, string>)[kind]!
+        return new Uint8Array(await readFile(join(pdfjsRoot, folder, filename)))
+      } },
+      useWorkerFetch: false, isEvalSupported: false
+    } as Parameters<typeof pdfjs.getDocument>[0])
+    try {
+      const exportedPdf = await task.promise
+      const page = await exportedPdf.getPage(1)
+      const text = (await page.getTextContent()).items.map(item => 'str' in item ? item.str : '').join('')
+      expect(text).toContain('Original PDF text')
+      expect(text.replace(/\s/g, '')).toContain('Searchableflow搜索正文')
+    } finally { await task.destroy() }
     const database = new AssistantDatabase(join(directory, 'assistant.sqlite'))
     try {
       database.initialize(directory)

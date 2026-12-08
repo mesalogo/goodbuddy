@@ -87,6 +87,15 @@ describe('canvas flow content', () => {
     expect(editor.content().ops[0]).toEqual({ insert: { attachment } });
   });
 
+  it('inserts pasted text at the last cursor position and ignores it while inactive', () => {
+    const { editor, quill } = mount({ version: 1, ops: [{ insert: 'abcdef\n' }] });
+    expect(editor.insertText('X')).toBe(false);
+    editor.setActive(true);
+    quill.setSelection(3, 2, 'api');
+    expect(editor.insertText('one\r\ntwo')).toBe(true);
+    expect(editor.text()).toBe('abcone\ntwof');
+  });
+
   it('[probe] reloads a saved attachment', () => {
     const attachment = {
       name: 'notes.txt', mimeType: 'text/plain', size: 5,

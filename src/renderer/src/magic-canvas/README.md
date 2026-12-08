@@ -99,9 +99,20 @@ reference refreshes the viewer. It does not own a modal or persistence.
   `assets` array. No PeopleLib draft tokens, file paths, or resource IPC are used.
 - Native PDF text is extracted into each PDF background's `text` field. Scanned
   PDF pages remain renderable without fabricated text or automatic OCR calls.
-- PDF export downloads a Blob using jsPDF. Each output page is a raster
-  composite, preserving visual annotations and flow text. The exported PDF does
-  not retain the imported PDF's searchable text layer.
+- PDF export (`canvas-pdf-export.mjs`, pdf-lib loaded on demand) copies imported
+  PDF pages as vector pages, keeping their original text layer, and overlays
+  flow text and annotations as a transparent 2x (192 dpi) PNG. Template pages,
+  and PDF pages whose source cannot be copied (encrypted or malformed), are a
+  2x raster composite. Flow text and floating text objects get an invisible
+  text layer (non-embedded `STSong-Light`, `UniGB-UTF16-H`) for search and copy;
+  its glyph boxes approximate the rendered text.
+- Pen input with `pointerType: "pen"` uses `PointerEvent.pressure`
+  (`canvas-pressure-brush.mjs`, perfect-freehand) and stores a filled `Path`
+  outline with no stroke; recoloring changes its fill and width changes do not
+  apply. Mouse, touch and the highlighter keep constant-width strokes. Fabric
+  pointer events are enabled for this.
+- The eraser removes every object it is dragged across, as one undo step.
+  Color-picker drags record one history step on `change`.
 - Flow export writes actual numbered/bullet/checked/unchecked marker spans,
   including nested decimal/letter/Roman numbering and list indentation. It does
   not rely on Quill's editor-only pseudo-elements.
@@ -131,7 +142,8 @@ content and Base64 assets in memory; removing quotas does not make these paths
 streaming. The 24 Mi-pixel rendering safeguard, page dimensions, undo history
 depth and separate AI request context bounds remain in place.
 
-Vite imports Fabric, jsPDF and Quill as modules. PDF.js, its worker URL and
+Vite imports Fabric, perfect-freehand and Quill as modules; pdf-lib loads only
+when exporting. PDF.js, its worker URL and
 binary asset map load asynchronously only when a PDF is imported or displayed;
 opening ordinary notes or template-only canvases does not initialize PDF.js.
 Each PDF uses an explicit module Worker, avoiding PDF.js's blob

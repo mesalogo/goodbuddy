@@ -149,8 +149,9 @@ async function canvasRegression() {
   host.querySelector<HTMLButtonElement>('[data-tool="text"]')!.click()
   const annotationCanvas = host.querySelector<HTMLCanvasElement>('.upper-canvas')!
   const rect = annotationCanvas.getBoundingClientRect()
-  annotationCanvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: rect.left + 50, clientY: rect.top + 70, button: 0 }))
-  annotationCanvas.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: rect.left + 50, clientY: rect.top + 70, button: 0 }))
+  const pointer = { bubbles: true, clientX: rect.left + 50, clientY: rect.top + 70, button: 0, pointerId: 1, isPrimary: true, pointerType: 'mouse' }
+  annotationCanvas.dispatchEvent(new PointerEvent('pointerdown', pointer))
+  annotationCanvas.dispatchEvent(new PointerEvent('pointerup', pointer))
   const beforeLayoutToggle = await editor.flush()
   layout.value = 'paged'; layout.dispatchEvent(new Event('change', { bubbles: true }))
   const afterLayoutToggle = await editor.flush()
@@ -167,6 +168,47 @@ async function canvasRegression() {
   try { await editor.capturePages({ pageStart: 999, pageLimit: 1 }) } catch { invalidRangeRejected = true }
   await editor.destroy()
   host.remove()
+  mark('pressure-and-export')
+  const exportHost = document.createElement('div')
+  exportHost.className = 'magic-canvas-editor'
+  document.body.append(exportHost)
+  const sourcePdf = new jsPDF()
+  sourcePdf.text('Original PDF text', 20, 20)
+  const sourceBytes = sourcePdf.output('arraybuffer')
+  let exported: Uint8Array | null = null
+  editor = mountCanvasNote(exportHost, undefined, {
+    onError: error => errors.push(error),
+    pickPdf: async () => ({ assetId: 'source-pdf', name: 'source.pdf' }),
+    readPdf: async () => sourceBytes.slice(0),
+    savePdf: async (bytes: Uint8Array) => { exported = bytes }
+  })
+  await editor.flush()
+  exportHost.querySelector<HTMLButtonElement>('.canvas-note-import-pdf')!.click()
+  await editor.flush()
+  exportHost.querySelector<HTMLButtonElement>('[data-tool="pen"]')!.click()
+  const penCanvas = exportHost.querySelector<HTMLCanvasElement>('.upper-canvas')!
+  const penRect = penCanvas.getBoundingClientRect()
+  const pen = (type: string, step: number, pressure: number) => {
+    const target = type === 'pointerdown' ? penCanvas : document
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: penRect.left + 60 + step * 8, clientY: penRect.top + 200,
+      button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, isPrimary: true, pointerType: 'pen', pressure }))
+  }
+  pen('pointerdown', 0, 0.1)
+  for (let step = 1; step <= 20; step++) pen('pointermove', step, step / 20)
+  pen('pointerup', 20, 0)
+  exportHost.querySelector<HTMLButtonElement>('[data-tool="flow-text"]')!.click()
+  const exportQuill = Quill.find(exportHost.querySelector('.canvas-flow-quill')!) as Quill
+  exportQuill.setText('Searchable flow 搜索正文\n', 'user')
+  const pressureContent = await editor.flush()
+  exportHost.querySelector<HTMLButtonElement>('.canvas-note-export-pdf')!.click()
+  for (let i = 0; i < 400 && !exported; i++) await new Promise(resolve => setTimeout(resolve, 25))
+  await editor.flush()
+  await editor.destroy()
+  exportHost.remove()
+  const pressureStroke = pressureContent.pages[0].objects.find((object: { canvasKind?: string }) => object.canvasKind === 'pen')
+  let exportedBase64 = ''
+  for (const byte of exported ?? new Uint8Array()) exportedBase64 += String.fromCharCode(byte)
+  exportedBase64 = btoa(exportedBase64)
   mark('flow-history')
   const layer = document.createElement('div')
   const toolbar = document.createElement('div')
@@ -209,7 +251,8 @@ async function canvasRegression() {
     continuousObjects: beforeLayoutToggle.pages[1].objects.length,
     checklistBefore, checklistAfter, overflowErrors,
     importedPdfPages: importedPdf.pages.length, extendedPdfPages: extendedPdf.pages.length, restoredPdfPages: restoredPdf.pages.length,
-    acceptedLength, undoneLength, retainedRedo, redoneLength }
+    acceptedLength, undoneLength, retainedRedo, redoneLength,
+    pressureStroke: pressureStroke ? { fill: pressureStroke.fill, stroke: pressureStroke.stroke ?? null } : null, exportedBase64 }
 }
 
 Object.assign(window, { canvasRegression })

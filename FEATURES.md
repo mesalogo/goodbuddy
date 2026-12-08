@@ -854,8 +854,9 @@ records are listed separately and do not introduce another feature status.
   attachment cards can be moved and double-clicked to download. Adding a file
   keeps the canvas editor instead of switching to flowing text.
   Import PDFs as page backgrounds
-  with native text extraction, then export a raster PDF of text and annotations;
-  exported PDFs do not retain a searchable text layer. Manual saves store entry
+  with native text extraction, then export a PDF that keeps imported pages and
+  their text layer, with searchable flow and floating text. Stylus pens draw
+  pressure-sensitive strokes. Manual saves store entry
   bodies and binary assets in local note files; SQLite retains metadata, indexes,
   revisions, todos and comments. Backups must coordinate SQLite and the notes
   directory; there is no one-click backup action. Undo/redo

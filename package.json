@@ -309,6 +309,14 @@
         "to": "licenses/quill-BSD-3-Clause.txt"
       },
       {
+        "from": "node_modules/pdf-lib/LICENSE.md",
+        "to": "licenses/pdf-lib-MIT.txt"
+      },
+      {
+        "from": "node_modules/perfect-freehand/LICENSE",
+        "to": "licenses/perfect-freehand-MIT.txt"
+      },
+      {
         "from": "node_modules/pdfjs-dist/LICENSE",
         "to": "licenses/pdfjs-Apache-2.0.txt"
       },
@@ -425,7 +433,9 @@
     "node-pty": "^1.2.0-beta.15",
     "npm": "11.19.0",
     "onnxruntime-web": "^1.23.2",
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "^6.2.108",
+    "perfect-freehand": "1.2.3",
     "playwright": "1.64.1",
     "ppu-paddle-ocr": "^6.4.0",
     "qrcode": "^1.5.4",

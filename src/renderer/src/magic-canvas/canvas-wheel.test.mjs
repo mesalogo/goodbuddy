@@ -16,7 +16,7 @@ vi.mock('fabric', () => ({
     async loadFromJSON() {}
     async dispose() {}
   },
-  FabricImage: class {}, IText: class {}, PencilBrush: class {}, StaticCanvas: class {}
+  FabricImage: class {}, IText: class {}, Path: class {}, PencilBrush: class {}, StaticCanvas: class {}
 }));
 vi.mock('./canvas-flow.mjs', () => ({
   normalizeFlowContent: () => null,

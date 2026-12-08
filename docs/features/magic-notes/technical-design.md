@@ -489,12 +489,16 @@ comments or alters PNG/PDF export dimensions. See the
 [view zoom implementation](../../../src/renderer/src/magic-canvas/README.md#view-zoom)
 for controls, bounds, page-switch policy and observer cleanup.
 
-Paper templates, pen, highlighter, whole-object eraser, selection/transforms,
-floating text, images and PDF page backgrounds are integrated. Native PDF text
-is stored on its background for search and analysis; scanned pages remain visual
-without automatic OCR. The toolbar exports a raster PDF through jsPDF, composing
-background, flow text and annotations per page. It does not retain a searchable
-PDF text layer. `capturePages()` provides PNG data URLs for AI input, not a PNG
+Paper templates, pressure-sensitive pen, highlighter, drag object eraser,
+selection/transforms, floating text, images and PDF page backgrounds are
+integrated. Native PDF text is stored on its background for search and analysis;
+scanned pages remain visual without automatic OCR. The toolbar exports a PDF
+through pdf-lib: imported PDF pages are copied as vector pages with their
+original text layer, and flow text and annotations are overlaid as a 2x image;
+template pages are 2x raster composites. Flow text and floating text add an
+invisible, searchable text layer; see the
+[canvas core](../../../src/renderer/src/magic-canvas/README.md#editing-and-assets).
+`capturePages()` provides PNG data URLs for AI input, not a PNG
 download button. Undo/redo is per annotation page or Quill mode; page operations
 and PDF imports are not global undo steps.
 

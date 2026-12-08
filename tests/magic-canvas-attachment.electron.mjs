@@ -1,6 +1,7 @@
 // Run with: node tests/magic-canvas-attachment.electron.mjs
 // Real Electron regression for pasting/adding file attachments to a canvas note.
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import console from 'node:console';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -22,7 +23,7 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
   const server = await createServer({
     configFile: false, root, cacheDir: join(profile, 'vite'),
     server: { host: '127.0.0.1', port: 0, watch: null },
-    optimizeDeps: { noDiscovery: true, include: ['fabric', 'quill', 'jspdf'] },
+    optimizeDeps: { noDiscovery: true, include: ['fabric', 'quill', 'jspdf', 'pdf-lib', 'perfect-freehand'] },
     plugins: [{
       name: 'canvas-attachment-fixture',
       configureServer(vite) {
@@ -62,14 +63,18 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
               };
               window.activeTool = () => target('.canvas-note-tool-group .canvas-note-active')?.dataset.tool || null;
               window.pickTool = (name) => target('[data-tool="' + name + '"]').click();
-              window.cardCount = () => document.querySelectorAll('.canvas-flow-attachment').length;
+              // Attachments are selectable, transformable canvas objects (see technical-design.md).
+              const cards = () => window.editor.content().pages.flatMap((page) => page.objects)
+                .filter((object) => object.canvasKind === 'attachment');
+              window.cardCount = () => cards().length;
+              window.cardName = () => cards()[0]?.name || null;
               window.cardCentre = () => {
-                const rect = target('.canvas-flow-attachment')?.getBoundingClientRect();
-                return rect ? { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) } : null;
-              };
-              window.cardIcon = () => {
-                const icon = target('.canvas-flow-attachment img');
-                return icon ? { src: icon.getAttribute('src') || icon.src, width: icon.naturalWidth } : null;
+                const card = cards()[0];
+                if (!card) return null;
+                const rect = target('.upper-canvas').getBoundingClientRect();
+                const scale = rect.width / 794;
+                return { x: Math.round(rect.x + (card.left + card.width * (card.scaleX || 1) / 2) * scale),
+                  y: Math.round(rect.y + (card.top + card.height * (card.scaleY || 1) / 2) * scale) };
               };
             </script></body></html>`));
         });
@@ -121,10 +126,12 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
     try { await action(); passed++; console.log('PASS', name); }
     catch (error) { failures.push(name); console.error('FAIL', name, error.message); }
   }
-  async function click(point) {
+  async function click(point, clickCount = 1) {
     win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
-    win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 });
-    win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 });
+    for (let count = 1; count <= clickCount; count++) {
+      win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: count });
+      win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: count });
+    }
     await sleep(400);
   }
   const mount = async (content) => { await run(`mount(${content ? JSON.stringify(content) : ''})`); await sleep(150); };
@@ -135,20 +142,18 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
     await win.loadURL(process.argv[2]);
     for (let i = 0; i < 200 && !await run('typeof mount === "function"'); i++) await sleep(50);
 
+    // A new card is selected so it can be dragged straight away, which needs the select tool.
     for (const tool of ['select', 'pen', 'flow-text']) {
-      await check(`${tool}: pasted file becomes a card and keeps the current tool`, async () => {
+      await check(`${tool}: pasted file becomes a selected card`, async () => {
         await mount();
         await run(`pickTool('${tool}')`);
         await sleep(200);
         assert.equal(await run('pasteFile("hello.txt", "text/plain", "hello world")'), true);
         await settleCard();
         assert.equal(await run('cardCount()'), 1);
-        assert.equal(await run('activeTool()'), tool);
+        assert.equal(await run('cardName()'), 'hello.txt');
+        assert.equal(await run('activeTool()'), 'select');
         assert.deepEqual(await run('errors'), []);
-        for (let i = 0; i < 40 && !(await run('cardIcon()')).width; i++) await sleep(50);
-        const icon = await run('cardIcon()');
-        assert.match(icon.src, /document\.svg/);
-        assert.ok(icon.width > 0, 'workspace icon must load');
       });
     }
 
@@ -160,10 +165,11 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
       await sleep(300);
       // Text mode accepts text only; the paste must not silently create a file card.
       assert.equal(await run('activeTool()'), 'flow-text');
+      assert.equal(await run('cardCount()'), 0);
       assert.deepEqual(await run('errors'), []);
     });
 
-    await check('toolbar attachment button keeps the tool and adds a card (also in text mode)', async () => {
+    await check('toolbar attachment button adds a selected card (also in text mode)', async () => {
       for (const tool of ['pen', 'flow-text']) {
         await mount();
         await run(`pickTool('${tool}')`);
@@ -171,8 +177,7 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
         await run('chooseFile("sheet.xlsx", "application/vnd.ms-excel", "x")');
         await settleCard();
         assert.equal(await run('cardCount()'), 1, tool);
-        assert.equal(await run('activeTool()'), tool);
-        assert.match((await run('cardIcon()')).src, /table\.svg/);
+        assert.equal(await run('activeTool()'), 'select');
       }
     });
 
@@ -188,13 +193,23 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
       await run('chooseFile("keep.custom", "application/x-custom", "payload")');
       await settleCard();
       const saved = await run('editor.flush()');
+      const card = saved.pages[0].objects.find((object) => object.canvasKind === 'attachment');
+      assert.equal(card?.name, 'keep.custom');
+      assert.equal(card?.mimeType, 'application/x-custom');
+      assert.equal(card?.dataUrl, 'data:application/x-custom;base64,' + Buffer.from('payload').toString('base64'));
       await mount(saved);
       assert.equal(await run('cardCount()'), 1);
+      assert.equal(await run('cardName()'), 'keep.custom');
+      const before = downloads.length;
+      await click(await run('cardCentre()'), 2);
+      assert.equal(downloads.length, before + 1, 'reopened card still downloads');
+      await sleep(200);
+      assert.equal(await readFile(join(downloadDirectory, 'keep.custom'), 'utf8'), 'payload');
       assert.deepEqual(await run('errors'), []);
     });
 
     for (const tool of ['select', 'flow-text']) {
-      await check(`${tool}: real click downloads the original bytes`, async () => {
+      await check(`${tool}: double-click downloads the original bytes`, async () => {
         await mount();
         await run(`pickTool('${tool}')`);
         await sleep(200);
@@ -202,8 +217,8 @@ if (!process.env.CANVAS_ATTACHMENT_DRIVER) {
         await run(`chooseFile("${name}", "text/plain", "content for ${tool}")`);
         await settleCard();
         const before = downloads.length;
-        await click(await run('cardCentre()'));
-        assert.equal(downloads.length, before + 1, 'exactly one download per click');
+        await click(await run('cardCentre()'), 2);
+        assert.equal(downloads.length, before + 1, 'exactly one download per double-click');
         assert.equal(downloads.at(-1), name);
         await sleep(200);
         assert.equal(await readFile(join(downloadDirectory, name), 'utf8'), `content for ${tool}`);

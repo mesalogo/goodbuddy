@@ -461,6 +461,26 @@ export function mountFlowText(layerHost, toolbarHost, initialContent, options = 
       scheduleLayout();
       return true;
     },
+    insertText(text) {
+      const value = String(text || '').replace(/\r\n?/g, '\n');
+      if (!value || !active) return false;
+      // Pastes that land outside the editor (blurred caret) continue at the last cursor position.
+      const saved = quill.getSelection() || quill.selection?.savedRange;
+      const end = Math.max(0, quill.getLength() - 1);
+      const index = Math.min(Math.max(0, Number(saved?.index) || 0), end);
+      const length = Math.min(Math.max(0, Number(saved?.length) || 0), end - index);
+      const wasEnabled = quill.isEnabled();
+      quill.enable(true);
+      try {
+        if (length) quill.deleteText(index, length, 'user');
+        quill.insertText(index, value, 'user');
+        quill.setSelection(index + value.length, 0, 'user');
+      } finally {
+        quill.enable(wasEnabled);
+      }
+      scheduleLayout();
+      return true;
+    },
     removePageBreak(pageId) {
       const index = findPageBreak(pageId);
       if (index < 0) return false;
@@ -528,10 +548,63 @@ export function mountFlowText(layerHost, toolbarHost, initialContent, options = 
       const start = boundary(pageIndex);
       return quill.getText(start, boundary(pageIndex + 1) - start);
     },
-    async renderPage(pageIndex, pageWidth, pageHeight) {
+    frame() {
+      return { width: layout.width, height: layout.height };
+    },
+    // Visible text runs with page-local geometry in flow-frame pixels, used for a PDF text layer.
+    textRuns() {
+      const range = document.createRange();
+      if (typeof range.getClientRects !== 'function') return [];
+      const rootRect = surface.getBoundingClientRect();
+      const scale = rootRect.width / layout.width || 1;
+      const span = layout.width + layout.gap;
+      const runs = [];
+      let run = null;
+      const finish = () => {
+        if (run && run.text.trim()) runs.push(run);
+        run = null;
+      };
+      const walker = document.createTreeWalker(surface, 4 /* NodeFilter.SHOW_TEXT */);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest('.ql-ui, .ql-cursor, .canvas-flow-attachment')) continue;
+        const fontSize = parseFloat(getComputedStyle(parent).fontSize) || 16;
+        const value = node.data;
+        for (let offset = 0; offset < value.length;) {
+          const size = value.codePointAt(offset) > 0xffff ? 2 : 1;
+          const character = value.slice(offset, offset + size);
+          range.setStart(node, offset);
+          range.setEnd(node, offset + size);
+          offset += size;
+          if (character === '\uFEFF') continue;
+          const rect = Array.from(range.getClientRects()).find((item) => item.width > 0 && item.height > 0);
+          if (!rect) continue;
+          const left = (rect.left - rootRect.left) / scale;
+          const top = (rect.top - rootRect.top) / scale;
+          const width = rect.width / scale;
+          const height = rect.height / scale;
+          const pageIndex = Math.max(0, Math.floor((left + 0.5) / span));
+          const x = left - pageIndex * span;
+          if (run && run.pageIndex === pageIndex && run.fontSize === fontSize
+            && Math.abs(run.y - top) < height / 2
+            && Math.abs(run.x + run.width - x) < fontSize * 0.6) {
+            run.text += character;
+            run.width = x + width - run.x;
+            run.height = Math.max(run.height, height);
+          } else {
+            finish();
+            run = { pageIndex, x, y: top, width, height, fontSize, text: character };
+          }
+        }
+      }
+      finish();
+      return runs;
+    },
+    async renderPage(pageIndex, pageWidth, pageHeight, density = 1) {
       const canvas = document.createElement('canvas');
-      canvas.width = pageWidth;
-      canvas.height = pageHeight;
+      const scale = Math.max(1, Number(density) || 1);
+      canvas.width = Math.max(1, Math.round(pageWidth * scale));
+      canvas.height = Math.max(1, Math.round(pageHeight * scale));
       if (!hasFlowBody(content())) return canvas;
       const clone = surface.cloneNode(true);
       const originals = [surface, ...surface.querySelectorAll('*')];
@@ -589,7 +662,8 @@ export function mountFlowText(layerHost, toolbarHost, initialContent, options = 
       const serialized = new XMLSerializer().serializeToString(clone);
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pageWidth}" height="${pageHeight}"><foreignObject x="${x}" y="${y}" width="${layout.width}" height="${layout.height}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${layout.width}px;height:${layout.height}px;overflow:hidden;font-family:'Microsoft YaHei','Segoe UI',sans-serif;font-size:16px;line-height:1.7;color:#111827">${serialized}</div></foreignObject></svg>`;
       const image = await imageFromUrl(dataUrl(svg));
-      canvas.getContext('2d')?.drawImage(image, 0, 0, pageWidth, pageHeight);
+      // SVG sources rasterize at the destination size, so higher densities stay sharp.
+      canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
       return canvas;
     },
     destroy() {
