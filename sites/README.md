@@ -113,11 +113,13 @@ https://github.com/mesalogo/goodbuddy/releases/latest
 
 校验规则与桌面更新检查保持一致：索引只能指向稳定 SemVer 版本，必须恰好
 包含 Windows、macOS、Linux 的 x64 / arm64 六个匹配目标；每个目标必须提供
-准确的格式和扩展名（Windows 两种、macOS 仅 DMG、Linux 三种），正的安全整数大小、64 字符小写十六进制 SHA-256、
-全局唯一文件名，以及位于
+准确的格式和扩展名（Windows 两种、macOS 仅 DMG、Linux 三种），正的安全整数大小、64 字符小写十六进制 SHA-256
+和全局唯一文件名；GitHub 回退地址必须完全匹配。下载链接不读取索引里的
+`url`，而是由已校验的文件名拼出
 `https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/releases/v${version}/`
-下、对文件名进行 URL 编码的精确地址。校验清单和 GitHub 回退地址也必须
-完全匹配，所有地址都不得包含凭据、端口、查询参数或片段。
+下、对文件名进行 URL 编码的地址；桌面更新同样按文件名从该前缀下载，并在
+下载后核对大小和 SHA-256。因此从旧 Bucket 原样复制、`url` 仍指向旧 Bucket
+的索引也会链接到新 Bucket。
 
 安装包文件名必须与发布生成器完全一致：Windows 使用
 `GoodBuddy-${version}-windows-${arch}-setup.exe` 与
@@ -149,8 +151,9 @@ releases/
 immutable 缓存；`latest.json` 应使用 `application/json` 和短缓存或
 `no-cache`。`SHA256SUMS` 必须只记录 DEB 文件名，不得记录构建容器绝对路径。
 
-官网只读取以下严格结构，且仅接受北京 OSS
-`releases/loongarch-preview/v<goodBuddyVersion>/` 下的精确 HTTPS 地址：
+官网只读取以下严格结构，下载链接同样由文件名拼出北京 OSS
+`releases/loongarch-preview/v<goodBuddyVersion>/` 下的 HTTPS 地址，不读取
+`artifact.url`、`manifestUrl` 或 `checksumUrl`：
 
 ```json
 {

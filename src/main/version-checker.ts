@@ -376,23 +376,6 @@ function sameFile(left: ReleaseFile, right: ReleaseFile): boolean {
   )
 }
 
-function assertExactMirrorUrl(
-  value: string,
-  expected: string,
-  label: string
-): void {
-  const url = new URL(value)
-  if (
-    url.href !== expected ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error(`${label} is not a trusted mirror URL`)
-  }
-}
-
 function validateMirrorIndex(
   index: z.infer<typeof mirrorReleaseIndexSchema>,
   platform: ReleasePlatform,
@@ -417,10 +400,6 @@ function validateMirrorIndex(
     throw new Error('Mirror release index targets are incomplete')
   }
 
-  const releaseBase = new URL(
-    `v${index.version}/`,
-    GOODBUDDY_MIRROR_RELEASE_INDEX_URL
-  )
   for (const key of targetKeys) {
     const target = index.targets[key]
     if (!target || `${target.platform}-${target.arch}` !== key) {
@@ -440,20 +419,10 @@ function validateMirrorIndex(
     ) {
       throw new Error(`Mirror release files are invalid: ${key}`)
     }
-    for (const file of files) {
-      assertExactMirrorUrl(
-        file.url,
-        new URL(encodeURIComponent(file.name), releaseBase).href,
-        'Mirror release file'
-      )
-    }
   }
 
-  assertExactMirrorUrl(
-    index.checksumUrl,
-    new URL('SHA256SUMS', releaseBase).href,
-    'Mirror checksum manifest'
-  )
+  // Index URLs are informational: downloads are built from the mirror root and
+  // file name (desktopUpdateUrl) and verified by size and SHA-256.
   if (index.fallbackUrl !== `${RELEASE_WEB_ROOT}/latest`) {
     throw new Error('Mirror fallback release URL is invalid')
   }

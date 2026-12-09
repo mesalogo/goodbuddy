@@ -214,34 +214,23 @@ test("rejects swapped x64 and arm64 target records", () => {
   });
 });
 
-test("rejects duplicate files and any non-canonical release URL", () => {
+test("rejects duplicate files and links every file to this Bucket", () => {
   expectRejected((index) => {
     const duplicate = index.targets["windows-x64"].files.nsis;
     index.targets["windows-arm64"].files.nsis.name = duplicate.name;
     index.targets["windows-arm64"].files.nsis.url = duplicate.url;
   });
 
-  for (const changeUrl of [
-    (url) => url.replace("https://", "http://"),
-    (url) => url.replace("goodbuddy-releases.", "user:pass@goodbuddy-releases."),
-    (url) => url.replace("goodbuddy-releases.", "goodbuddy."),
-    (url) => url.replace(".com/", ".com:444/"),
-    (url) => `${url}?download=1`,
-    (url) => `${url}#asset`,
-    (url) => url.replace("/releases/v1.2.3/", "/releases/v9.9.9/"),
-    (url) => url.replace("GoodBuddy-", "OtherBuddy-"),
-  ]) {
-    expectRejected((index) => {
-      const file = index.targets["linux-arm64"].files.AppImage;
-      file.url = changeUrl(file.url);
-    });
-  }
+  const index = validIndex();
+  const file = index.targets["linux-arm64"].files.AppImage;
+  const canonical = file.url;
+  file.url = canonical.replace("goodbuddy-releases.", "goodbuddy.");
+  index.checksumUrl = index.checksumUrl.replace("goodbuddy-releases.", "goodbuddy.");
+  validateReleaseIndex(index);
+  assert.equal(file.url, canonical);
 });
 
-test("requires exact checksum and GitHub fallback URLs", () => {
-  expectRejected((index) => {
-    index.checksumUrl += "?raw=1";
-  });
+test("requires the exact GitHub fallback URL", () => {
   expectRejected((index) => {
     index.fallbackUrl = "https://github.com/mesalogo/goodbuddy/releases";
   });
@@ -252,7 +241,7 @@ test("accepts the isolated immutable LoongArch preview index", () => {
   assert.equal(validateLoongArchPreviewIndex(index), index);
 });
 
-test("binds the LoongArch preview to its stable version and exact OSS prefix", () => {
+test("binds the LoongArch preview to its stable version and OSS prefix", () => {
   for (const version of ["v1.2.3", "1.2.3-rc.1", "1.2"]) {
     expectLoongArchPreviewRejected((index) => {
       index.goodBuddyVersion = version;
@@ -262,17 +251,14 @@ test("binds the LoongArch preview to its stable version and exact OSS prefix", (
     index.previewVersion = "1.2.3-loong64-preview.0";
   });
   expectLoongArchPreviewRejected((index) => {
-    index.artifact.url = index.artifact.url.replace(
-      "/releases/loongarch-preview/v1.2.3/",
-      "/releases/v1.2.3/",
-    );
-  });
-  expectLoongArchPreviewRejected((index) => {
-    index.manifestUrl += "?download=1";
-  });
-  expectLoongArchPreviewRejected((index) => {
     index.unexpected = true;
   });
+
+  const index = validLoongArchPreviewIndex();
+  const canonical = index.artifact.url;
+  index.artifact.url = canonical.replace("goodbuddy-releases.", "goodbuddy.");
+  validateLoongArchPreviewIndex(index);
+  assert.equal(index.artifact.url, canonical);
 });
 
 test("requires one canonical LoongArch DEB with bounded metadata", () => {

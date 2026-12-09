@@ -141,7 +141,6 @@
 
     const releaseBase = new URL(`v${index.version}/`, mirrorIndexUrl);
     const seenNames = new Set();
-    const seenUrls = new Set();
 
     for (const key of targetKeys) {
       const definition = targetDefinitions[key];
@@ -191,21 +190,12 @@
         assert(!seenNames.has(file.name), `发布文件名重复：${file.name}`);
         seenNames.add(file.name);
 
-        const expectedUrl = new URL(
-          encodeURIComponent(file.name),
-          releaseBase,
-        ).href;
-        assertExactUrl(file.url, expectedUrl, "发布文件地址");
-        assert(!seenUrls.has(file.url), `发布文件地址重复：${file.url}`);
-        seenUrls.add(file.url);
+        // Links always come from the verified file name under this Bucket, so an
+        // index copied from another Bucket still downloads from here.
+        file.url = new URL(encodeURIComponent(file.name), releaseBase).href;
       }
     }
 
-    assertExactUrl(
-      index.checksumUrl,
-      new URL("SHA256SUMS", releaseBase).href,
-      "校验清单地址",
-    );
     assertExactUrl(index.fallbackUrl, fallbackUrl, "GitHub 回退地址");
     return index;
   };
@@ -275,21 +265,7 @@
       `v${index.goodBuddyVersion}/`,
       loongArchPreviewIndexUrl,
     );
-    assertExactUrl(
-      index.artifact.url,
-      new URL(encodeURIComponent(expectedName), previewBase).href,
-      "龙芯预览文件地址",
-    );
-    assertExactUrl(
-      index.manifestUrl,
-      new URL("preview-manifest.json", previewBase).href,
-      "龙芯预览 manifest 地址",
-    );
-    assertExactUrl(
-      index.checksumUrl,
-      new URL("SHA256SUMS", previewBase).href,
-      "龙芯预览校验清单地址",
-    );
+    index.artifact.url = new URL(encodeURIComponent(expectedName), previewBase).href;
     return index;
   };
 

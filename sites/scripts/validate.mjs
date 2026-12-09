@@ -569,7 +569,6 @@ for (const rule of [
   "macos-arm64",
   "linux-x64",
   "linux-arm64",
-  "SHA256SUMS",
   "encodeURIComponent(file.name)",
   "!url.username",
   "!url.password",

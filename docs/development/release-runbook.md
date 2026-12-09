@@ -242,10 +242,13 @@ workflow; do not assume a similarly named UI environment such as `Production`
 contains the active variables.
 
 The Bucket and Endpoint are a deployment contract, not interchangeable
-examples. They must stay aligned with the trusted URL checks in
-`src/main/version-checker.ts`, `sites/app.js`, website validation, and related
-tests. A host, Bucket, Region, or CDN migration must update and validate every
-surface together before a new release.
+examples. They must stay aligned with the mirror roots in
+`src/main/version-checker.ts`, `src/main/desktop-update-service.ts`,
+`sites/release-index.js`, website validation, and related tests. Desktop updates
+and website links derive installer URLs from that root and the verified file
+name; the `url` and `checksumUrl` fields in the index are informational. A host,
+Bucket, Region, or CDN migration must update and validate every surface
+together before a new release.
 
 The production Bucket moved from `goodbuddy` to `goodbuddy-releases` (same
 Beijing Region, different Alibaba Cloud account). Keep the original `goodbuddy`
@@ -265,9 +268,10 @@ Bucket read-only and online as the transition path:
   URLs, including through the GitHub source, so release the migration desktop
   version before the first Agent release on the new Bucket and document the
   required desktop upgrade.
-- The LoongArch preview index has no signature; regenerate its
-  `latest.json` with `goodbuddy-releases` URLs after copying the version
-  objects.
+- Desktop and LoongArch preview indexes copied byte-for-byte from the original
+  Bucket keep `goodbuddy` URLs; current readers ignore those fields and link to
+  `goodbuddy-releases`, so the copies need no rewrite. The next publication
+  writes new-Bucket URLs.
 
 - Use GitHub OIDC and the RAM Role to obtain short-lived STS credentials.
   Never add long-lived AccessKeys to repository or environment secrets.
@@ -342,8 +346,8 @@ Do not report a release complete until all of the following are verified:
    hash, launch, or send individual network probes to published installers
    unless the user explicitly requests that additional validation.
 4. The Beijing `releases/latest.json` returns HTTP 200, has the expected stable
-   version, exact six targets and 12 installer entries, the trusted Beijing
-   URLs, and the GitHub fallback URL. It must match the immutable
+   version, exact six targets and 12 installer entries, and the GitHub
+   fallback URL. It must match the immutable
    `releases/<tag>/site-release.json`. Fetching and comparing these small JSON
    metadata files is sufficient; rely on the successful publication job for
    its per-asset public checks.

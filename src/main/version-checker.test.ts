@@ -8,6 +8,7 @@ import {
   GOODBUDDY_MIRROR_RELEASE_INDEX_URL,
   VersionChecker
 } from './version-checker'
+import { desktopUpdateUrl } from './desktop-update-service'
 
 const latestVersion = '1.2.3'
 const manifestUrl =
@@ -652,7 +653,7 @@ describe('checkMirrorForUpdates', () => {
     })
   })
 
-  it('rejects redirects, incomplete targets, and untrusted file URLs', async () => {
+  it('rejects redirects and incomplete targets', async () => {
     const redirecting = vi.fn<typeof fetch>(async () =>
       new Response(null, {
         status: 302,
@@ -678,18 +679,29 @@ describe('checkMirrorForUpdates', () => {
         arch: 'x64'
       })
     ).rejects.toThrow('targets are incomplete')
+  })
 
-    const untrusted = mirrorIndexPayload()
-    untrusted.targets['windows-x64']!.files.nsis!.url =
-      'https://attacker.invalid/GoodBuddy.exe'
-    await expect(
-      checkMirrorForUpdates({
-        fetch: vi.fn<typeof fetch>(async () => jsonResponse(untrusted)),
-        currentVersion: '1.0.0',
-        platform: 'win32',
-        arch: 'x64'
-      })
-    ).rejects.toThrow('not a trusted mirror URL')
+  it('accepts an index whose URLs still name the original OSS Bucket', async () => {
+    const copied = mirrorIndexPayload()
+    const legacyRoot = 'https://goodbuddy.oss-cn-beijing.aliyuncs.com/'
+    const newRoot = 'https://goodbuddy-releases.oss-cn-beijing.aliyuncs.com/'
+    for (const target of Object.values(copied.targets)) {
+      for (const file of Object.values(target.files)) {
+        file.url = file.url.replace(newRoot, legacyRoot)
+      }
+    }
+    copied.checksumUrl = copied.checksumUrl.replace(newRoot, legacyRoot)
+
+    const result = await checkMirrorForUpdates({
+      fetch: vi.fn<typeof fetch>(async () => jsonResponse(copied)),
+      currentVersion: '1.0.0',
+      platform: 'win32',
+      arch: 'x64'
+    })
+    const setup = result.target.files.find((file) => file.name.endsWith('-setup.exe'))!
+    expect(desktopUpdateUrl('mirror', result.latestVersion, setup)).toBe(
+      `${newRoot}releases/v${latestVersion}/${setup.name}`
+    )
   })
 
   it('routes VersionChecker and download pages through the selected source', async () => {
