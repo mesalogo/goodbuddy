@@ -520,6 +520,22 @@ describe('conversation persistence contracts', () => {
     expect(localConversationSaveBatchSchema.parse(batch)).toEqual(batch)
   })
 
+  it('accepts a persona reply snapshot and rejects empty or oversized persona fields', () => {
+    const message = {
+      id: '00000000-0000-4000-8000-000000000330', role: 'assistant', content: '分身回答', createdAt: 1,
+      state: 'complete', expert: { kind: 'persona', id: 'persona-1', name: '法务助手' }
+    }
+    expect(conversationMessageSchema.parse(message)).toEqual(message)
+    for (const expert of [
+      { kind: 'persona', id: '', name: '法务助手' },
+      { kind: 'persona', id: 'p'.repeat(129), name: '法务助手' },
+      { kind: 'persona', id: 'persona-1', name: 'n'.repeat(121) },
+      { kind: 'persona', id: 'persona-1', name: '法务助手', selection: {} }
+    ]) {
+      expect(conversationMessageSchema.safeParse({ ...message, expert }).success).toBe(false)
+    }
+  })
+
   it('keeps legacy expert activities', () => {
     const legacy = {
       childTaskId: '00000000-0000-4000-8000-000000000321',

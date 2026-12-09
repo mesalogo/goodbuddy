@@ -74,6 +74,7 @@ import { formatAttachmentSize, resizeComposerTextarea } from "./composer-textare
 import { ComposerInput } from "./ComposerInput";
 import { composerInputValue, composerSelection, composerRange, setComposerSelection, type ComposerInputElement } from './composer-input-dom';
 import { ExternalReferenceMenu } from "./ExternalReferenceMenu";
+import { createPersonaReferenceStore } from "./persona-reference-store";
 import { textareaCaretPosition } from "./textarea-caret";
 import {
   activeMention,
@@ -154,7 +155,7 @@ export type ComposerProps = {
   /** Documents picked with `@`; empty sources disable the `@` menu. */
   referenceStore?: ExternalReferenceStore;
   referenceSources?: ExternalReferenceSources;
-  onResolveReferenceSource?: (provider: Exclude<ExternalReferenceProvider, 'local'>) => void;
+  onResolveReferenceSource?: (provider: Exclude<ExternalReferenceProvider, 'local' | 'persona'>) => void;
 };
 
 const noReferenceSources: ExternalReferenceSources = {};
@@ -258,6 +259,7 @@ export const Composer = memo(function Composer({
     refreshDirectories({ key: directoryKey, paths: next });
   };
   const [fallbackReferenceStore] = useState(createExternalReferenceStore);
+  const [personaReferences] = useState(() => createPersonaReferenceStore(() => window.goodbuddy.sharing.getPersonas()));
   const references = useExternalReferences(referenceStore ?? fallbackReferenceStore, conversationId);
   const referencesEnabled = referenceStore !== undefined && (knowledgeLibraries.some(library => library.kind !== 'external') || Object.keys(referenceSources).length > 0);
   const [mention, setMention] = useState<{ conversationId: string; start: number; query: string; anchor?: MentionAnchor }>();
@@ -810,6 +812,7 @@ export const Composer = memo(function Composer({
               onActiveIndexChange={setMentionIndex}
               onItemsChange={setMentionItems}
               onPick={pickReference}
+              personas={personaReferences}
               onResolve={(provider) => {
                 setMention(undefined);
                 if (provider === 'local') setMenus({ optionsOpen: true, knowledgeScopeOpen: true });

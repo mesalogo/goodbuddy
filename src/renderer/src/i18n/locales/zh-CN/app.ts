@@ -490,6 +490,7 @@ export const app = {
       agentFailed: 'Agent 执行上下文压缩失败'
     },
     sources: '来源：{{sources}}',
+    persona: { caption: 'AI 分身', userChip: '由数字分身「{{name}}」直接回答', waiting: '正在等待分身回答…' },
     citations: {
       view: '查看 {{count}} 条证据引用',
       retrieval: '检索：',
@@ -636,8 +637,10 @@ export const app = {
   composer: {
     references: {
       messageSummary: '引用文档（{{count}}）',
-      providers: { local: '本地知识库', feishu: '飞书', wecom: '企业微信' },
+      providers: { local: '本地知识库', feishu: '飞书', wecom: '企业微信', persona: '数字分身' },
       listLabel: '可引用的文档',
+      personaLoading: '正在读取分身…',
+      personaEmpty: '没有匹配的已发布分身',
       localScopeOff: '请先在当前对话中启用本地知识库。',
       status: { queued: '待解析', parsing: '解析中', indexing: '索引中', ready: '已就绪', failed: '解析失败' },
       typeToSearch: '输入文档标题搜索，选择后作为引用发送',
@@ -652,6 +655,7 @@ export const app = {
       wecomCategoryOff: '已关闭“文档管理”类别，无法搜索文档',
       defaultPrompt: '请阅读以下文档。'
     },
+    persona: { mixed: '分身消息不能同时引用文档或附件', empty: '请输入要问分身的问题', tooLong: '分身问题最多 8000 字' },
     menuSelection: '{{label}}：{{selection}}',
     inputLabel: '向 GoodBuddy 提问',
     imagePlaceholder: '描述你想生成的图片…',

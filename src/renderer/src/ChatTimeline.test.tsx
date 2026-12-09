@@ -13,7 +13,7 @@ import {
   type Message
 } from './ChatTimeline'
 import { readStylesheetBundle } from './stylesheet-bundle'
-import { formatExternalReferences } from './external-references'
+import { formatExternalReferences, formatPersonaFooter } from './external-references'
 
 const markdownRenderProbe = vi.hoisted(() => vi.fn())
 const htmlRenderProbe = vi.hoisted(() => vi.fn())
@@ -99,6 +99,24 @@ describe('ChatTimeline', () => {
     view.rerender(<ChatTimeline {...callbacks} artifactById={new Map()} conversationId="references"
       hiddenMessageCount={0} isUnusedConversation={false} locale="zh-CN" messageStartIndex={0} totalMessageCount={1} messages={[{ ...message, role: 'assistant' }]} />)
     expect(view.container).toHaveTextContent('knowledge_read')
+  })
+
+  it('shows the persona identity on its reply and a persona chip on the asking message', () => {
+    const body = '@法务助手 合同怎么改？'
+    const user: Message = { id: 'persona-question', role: 'user', state: 'complete', createdAt: 1,
+      content: `${body}\n\n${formatPersonaFooter({ id: 'p1', name: '法务助手' })}` }
+    const reply: Message = { id: 'persona-reply', role: 'assistant', state: 'complete', createdAt: 2, content: '建议改为…',
+      expert: { kind: 'persona', id: 'p1', name: '法务助手' }, sources: ['合同模板（模板.docx）'] }
+    const view = render(<ChatTimeline {...callbacks} artifactById={new Map()} conversationId="persona"
+      hiddenMessageCount={0} isUnusedConversation={false} locale="zh-CN" messageStartIndex={0} totalMessageCount={2} messages={[user, reply]} />)
+    const [question, answer] = view.container.querySelectorAll('article')
+    expect(within(question as HTMLElement).getByText(body)).toBeVisible()
+    expect(question).toHaveTextContent('由数字分身「法务助手」直接回答')
+    expect(question).not.toHaveTextContent('personaId')
+    expect(answer!.querySelector('.message__meta strong')).toHaveTextContent('法务助手')
+    expect(answer).not.toHaveTextContent('GoodBuddy')
+    expect(answer).toHaveTextContent('AI 分身')
+    expect(answer).toHaveTextContent('来源：合同模板（模板.docx）')
   })
 
   it('opens persisted tool and cancelled subagent output through the conversation-scoped reader', async () => {

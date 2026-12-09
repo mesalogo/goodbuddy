@@ -2,6 +2,7 @@ import { CONVERSATION_NOT_FOUND_CODE, withIpcNotFound } from '../shared/error-co
 import { startScheduleRunLimit } from './assistant/schedule-run-limit'
 import { registerKnowledgeIpcHandlers } from './knowledge/knowledge-ipc'
 import type { DesktopUpdateService } from './desktop-update-service'
+import type { DeviceSharingService } from './device-sharing-service'
 import { runCleanupBeforeDeadline } from './shutdown'
 import { registerModelSettingsIpcHandlers } from './model-settings-ipc'
 import { knowledgeReferenceKey, toKnowledgeReference } from '../shared/knowledge-reference'
@@ -39,6 +40,7 @@ import {
 import { readBoundedFile } from './workspace-file-access'
 import {
   agentQuestionResponseSchema,
+  agentPersonaRequestSchema,
   agentRequestSchema,
   browserBackRequestSchema,
   browserClickRequestSchema,
@@ -66,6 +68,7 @@ import {
   workspaceFileRequestSchema,
   workspaceOpenPathRequestSchema,
   type AgentEvent,
+  type AgentPersonaResult,
   type AgentRequest,
   type AppInfo,
   type BrowserLiveState,
@@ -1108,7 +1111,8 @@ export function registerIpcHandlers(
   wecomService?: Pick<WecomCliService, 'getEnabledCategories' | 'getSettings'> & Partial<Pick<WecomCliService, 'disconnect'>>,
   feishuService?: Pick<FeishuToolService, 'getEnabledCategories' | 'getSettings'>,
   getOfficeService?: () => import('./office-service').OfficeService | undefined,
-  desktopUpdateService?: DesktopUpdateService
+  desktopUpdateService?: DesktopUpdateService,
+  getDeviceSharingService?: () => Pick<DeviceSharingService, 'chatPersona'> | undefined
 ): () => Promise<void> {
   /** Feishu tools for one request, with the same message-session rule as WeCom. */
   const resolveFeishuCapability = async (
@@ -4780,6 +4784,81 @@ export function registerIpcHandlers(
           new DOMException('已停止自动恢复；远端任务状态需在连接恢复后确认', 'AbortError')
         )
       }
+    }
+  })
+
+  // A persona reply consumes its dispatched queue item like a Runtime run; the
+  // question goes to ShareServer and the renderer stores the answer.
+  registerHandler(ipcChannels.agentRunPersona, async (event, input: unknown): Promise<AgentPersonaResult> => {
+    assertTrustedSender(event, window)
+    if (executionPaused || shuttingDown) {
+      throw new Error('本地数据维护期间暂不接受新任务')
+    }
+    const request = agentPersonaRequestSchema.parse(input)
+    const sharing = getDeviceSharingService?.()
+    if (!sharing) {
+      throw new Error('设备共享尚未就绪，请稍后重试')
+    }
+    if (activeRequests.has(request.requestId) || preparingRequestConversations.has(request.requestId)) {
+      throw new Error('请求正在执行')
+    }
+    if (
+      reservedConversationQueueItems.get(request.conversationId)?.id !== request.queueItemId ||
+      [...activeRequestConversations.values()].some((lease) => lease.conversationId === request.conversationId) ||
+      [...preparingRequestConversations.values()].includes(request.conversationId)
+    ) {
+      throw new Error('当前对话已有执行中的请求')
+    }
+    preparingRequestConversations.set(request.requestId, request.conversationId)
+    let lease: ActiveRequestLease
+    try {
+      const dispatchTimeout = queueDispatchTimers.get(request.queueItemId)
+      if (dispatchTimeout) clearTimeout(dispatchTimeout)
+      queueDispatchTimers.delete(request.queueItemId)
+      const item = await assistantDatabase.getConversationQueueItem(request.queueItemId)
+      if (
+        !item ||
+        item.source !== 'user' ||
+        item.conversationId !== request.conversationId ||
+        !(await assistantDatabase.isConversationUserQueueItemDispatching(request.queueItemId))
+      ) {
+        throw new Error('待发送消息不存在或与当前对话不一致')
+      }
+      lease = await leaseActiveRequest(request.requestId, request.conversationId, new AbortController(), false)
+      reservedConversationQueueItems.delete(request.conversationId)
+      try {
+        await assistantDatabase.completeConversationUserQueueItem(request.queueItemId)
+        await contextManager.assets?.release('queue', request.queueItemId)
+        publishConversationQueueChange(request.conversationId)
+      } catch (error) {
+        await lease.release()
+        throw error
+      }
+    } finally {
+      // An item that never started keeps the conversation reserved; free it like agentRun does.
+      if (reservedConversationQueueItems.get(request.conversationId)?.id === request.queueItemId) {
+        reservedConversationQueueItems.delete(request.conversationId)
+        try {
+          await assistantDatabase.releaseConversationUserQueueItem(request.queueItemId)
+        } catch {
+          // The renderer may have released the item already.
+        }
+        readyConversationQueues.add(request.conversationId)
+        publishConversationQueueChange(request.conversationId)
+      }
+      preparingRequestConversations.delete(request.requestId)
+    }
+    try {
+      const answer = await sharing.chatPersona(
+        { id: request.personaId, requestId: request.requestId, message: request.message },
+        lease.controller.signal
+      )
+      return { status: 'completed', answer }
+    } catch (error) {
+      if (lease.controller.signal.aborted) return { status: 'cancelled' }
+      return { status: 'failed', message: error instanceof Error ? error.message : String(error) }
+    } finally {
+      await lease.release()
     }
   })
 

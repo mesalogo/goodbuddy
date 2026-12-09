@@ -3,6 +3,8 @@ import { unwrapIpcNotFound } from '../shared/error-codes'
 import {
   type AgentEvent,
   type AgentQuestionAnswer,
+  type AgentPersonaRequest,
+  type AgentPersonaResult,
   type AgentRequest,
   type AgentRuntimeDetection,
   type AgentRuntimeStatus,
@@ -334,6 +336,8 @@ const desktopApi: DesktopApi = {
     run: async (request: AgentRequest) => {
       await ipcRenderer.invoke(ipcChannels.agentRun, request)
     },
+    runPersona: (request: AgentPersonaRequest) =>
+      ipcRenderer.invoke(ipcChannels.agentRunPersona, request) as Promise<AgentPersonaResult>,
     cancel: async (requestId: string) => {
       await ipcRenderer.invoke(ipcChannels.agentCancel, requestId)
     },

@@ -51,6 +51,7 @@ import { ConversationAttachmentStorage } from './conversation-attachment-storage
 import { DocumentResultStorage } from './document-result-storage'
 import { ImageGenerationService } from './agent/image-generation-service'
 import { ApplicationSettingsStore } from './application-settings-store'
+import type { DeviceSharingService } from './device-sharing-service'
 import * as desktopNotification from './desktop-notification'
 import type { AgentExecutionRequest } from './agent/runtime'
 import type { SelectedRuntimeResolver } from './agent/selected-runtime-manager'
@@ -5174,7 +5175,7 @@ describe('registerIpcHandlers local conversation persistence', () => {
     const event = { sender: webContents, senderFrame: webContents.mainFrame }
     const setRestartPreparation = vi.fn()
     const args: unknown[] = [window, { capability: 'text' }, 'CommandOrControl+Shift+Space', {}, {}, { clear: vi.fn() }, {}, assistantDatabase, {}, vi.fn(async () => {})]
-    args[registerProductionIpcHandlers.length - 1] = { setRestartPreparation }
+    args[49] = { setRestartPreparation }
     const dispose = registerIpcHandlers(...args as Parameters<typeof registerProductionIpcHandlers>)
     const prepare = setRestartPreparation.mock.calls[0]![0] as () => Promise<() => void>
     webContents.send.mockImplementation((channel, requestId, reason) => {
@@ -5629,7 +5630,8 @@ describe('registerIpcHandlers agent terminal state', () => {
     nativeTerminalManager?: Parameters<typeof registerIpcHandlers>[40],
     applicationSettingsStore?: ApplicationSettingsStore,
     channelSettingsStore?: ChannelSettingsStore,
-    wecomService?: Parameters<typeof registerIpcHandlers>[46]
+    wecomService?: Parameters<typeof registerIpcHandlers>[46],
+    deviceSharing?: Pick<DeviceSharingService, 'chatPersona'>
   ) {
     runtime.getStatus ??= vi.fn(async () => ({
       id: runtime.runtimeId ?? 'model', available: true,
@@ -5873,6 +5875,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     if (applicationSettingsStore) args[14] = applicationSettingsStore
     args[13] = channelSettingsStore
     args[46] = wecomService
+    if (deviceSharing) args[50] = () => deviceSharing
     runtimeFactoryMocks.createModelProfileRuntime.mockReturnValue(runtime)
     const dispose = registerIpcHandlers(...args)
     return {
@@ -9726,6 +9729,97 @@ describe('registerIpcHandlers agent terminal state', () => {
       '[]'
     )
     await harness.dispose()
+  })
+
+  describe('persona replies', () => {
+    const conversationId = '00000000-0000-4000-8000-000000000761'
+    const itemId = '00000000-0000-4000-8000-000000000762'
+    const requestId = '00000000-0000-4000-8000-000000000763'
+    const answer = {
+      answer: '建议改为…', model: 'qwen3', aiGenerated: true as const,
+      sources: [{ id: 's1', name: '合同模板', versionId: 'v1', filename: '模板.docx' }]
+    }
+
+    async function dispatchedHarness(chatPersona: DeviceSharingService['chatPersona'] | undefined) {
+      const runtime = { runtimeId: 'model', capability: 'chat', supportsToolExecution: false, run: vi.fn() }
+      const harness = createHarness(runtime, undefined, undefined, false, undefined, undefined, undefined, false,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, chatPersona && { chatPersona })
+      const input = {
+        conversationId, runtimeSelection: { provider: 'model' as const }, includeMemoryContext: true,
+        prompt: '@法务助手 合同怎么改？', attachments: [], knowledgeLibraryIds: [], knowledgeRetrievalMode: 'auto' as const
+      }
+      const item = { id: itemId, conversationId, source: 'user' as const, label: input.prompt, createdAt: '2026-12-09T00:00:00.000Z' }
+      harness.assistantDatabase.enqueueConversationUserInput.mockReturnValue(item)
+      harness.assistantDatabase.listConversationQueueItems.mockReturnValueOnce([item]).mockReturnValue([])
+      harness.assistantDatabase.claimConversationQueueItem.mockReturnValueOnce({
+        source: 'user', item, payloadJson: JSON.stringify({ input, serializedContexts: '[]' })
+      })
+      harness.assistantDatabase.getConversationQueueItem.mockReturnValue(item)
+      await electronMocks.handlers.get(ipcChannels.conversationQueueEnqueueUser)?.(trustedEvent(harness.webContents), input)
+      await vi.waitFor(() => expect(harness.webContents.send).toHaveBeenCalledWith(
+        ipcChannels.conversationQueueDispatch, { item, input }))
+      const runPersona = (patch: Record<string, unknown> = {}) => electronMocks.handlers.get(ipcChannels.agentRunPersona)!(
+        trustedEvent(harness.webContents),
+        { requestId, conversationId, queueItemId: itemId, personaId: 'persona-1', message: '合同怎么改？', ...patch })
+      const branch = () => harness.branchHandler!(trustedEvent(harness.webContents), { sourceConversationId: conversationId, title: '分支' })
+      return { harness, runPersona, branch }
+    }
+
+    it('consumes the dispatched item and keeps the conversation executing until ShareServer answers', async () => {
+      let resolve!: (value: typeof answer) => void
+      const chatPersona = vi.fn<DeviceSharingService['chatPersona']>(() => new Promise(done => { resolve = done }))
+      const { harness, runPersona, branch } = await dispatchedHarness(chatPersona)
+      try {
+        const result = runPersona()
+        await vi.waitFor(() => expect(chatPersona).toHaveBeenCalledOnce())
+        expect(chatPersona).toHaveBeenCalledWith({ id: 'persona-1', requestId, message: '合同怎么改？' }, expect.any(AbortSignal))
+        expect(harness.assistantDatabase.completeConversationUserQueueItem).toHaveBeenCalledWith(itemId)
+        await expect(branch()).rejects.toThrow('当前会话仍有正在执行的请求')
+        resolve(answer)
+        await expect(result).resolves.toEqual({ status: 'completed', answer })
+        await expect(branch()).resolves.toBeDefined()
+        expect(harness.assistantDatabase.createTask).not.toHaveBeenCalled()
+      } finally { await harness.dispose() }
+    })
+
+    it('aborts the ShareServer call through agent cancel and reports provider errors', async () => {
+      const chatPersona = vi.fn<DeviceSharingService['chatPersona']>((_input, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('请求已取消')), { once: true })
+      }))
+      const { harness, runPersona } = await dispatchedHarness(chatPersona)
+      try {
+        const result = runPersona()
+        await vi.waitFor(() => expect(chatPersona).toHaveBeenCalledOnce())
+        harness.cancelHandler!(trustedEvent(harness.webContents), requestId)
+        await expect(result).resolves.toEqual({ status: 'cancelled' })
+        expect(chatPersona.mock.calls[0]![1]!.aborted).toBe(true)
+      } finally { await harness.dispose() }
+
+      const failing = await dispatchedHarness(vi.fn(async () => { throw new Error('Sharing HTTP 503: 分身模型不可用') }))
+      try {
+        await expect(failing.runPersona()).resolves.toEqual({ status: 'failed', message: 'Sharing HTTP 503: 分身模型不可用' })
+        await expect(failing.branch()).resolves.toBeDefined()
+      } finally { await failing.harness.dispose() }
+    })
+
+    it('rejects requests without the matching reservation or sharing service and releases the reservation', async () => {
+      const chatPersona = vi.fn<DeviceSharingService['chatPersona']>(async () => answer)
+      const { harness, runPersona } = await dispatchedHarness(chatPersona)
+      try {
+        await expect(runPersona({ queueItemId: '00000000-0000-4000-8000-000000000765' })).rejects.toThrow('当前对话已有执行中的请求')
+        harness.assistantDatabase.getConversationQueueItem.mockReturnValueOnce(undefined)
+        await expect(runPersona()).rejects.toThrow('待发送消息不存在或与当前对话不一致')
+        expect(harness.assistantDatabase.releaseConversationUserQueueItem).toHaveBeenCalledWith(itemId)
+        expect(harness.assistantDatabase.completeConversationUserQueueItem).not.toHaveBeenCalled()
+        expect(chatPersona).not.toHaveBeenCalled()
+      } finally { await harness.dispose() }
+
+      const unavailable = await dispatchedHarness(undefined)
+      try {
+        await expect(unavailable.runPersona()).rejects.toThrow('设备共享尚未就绪')
+      } finally { await unavailable.harness.dispose() }
+    })
   })
 
   it('releases the queue reservation when a dispatched run cannot start', async () => {

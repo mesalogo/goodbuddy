@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject, type TextareaHTMLAttributes } from 'react'
-import { Library } from 'lucide-react'
+import { CircleUserRound, Library } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ChannelIcon } from './ChannelIcon'
 import { referenceDraftParts, referenceDraftText, referenceToken, type ExternalDocumentReference } from './external-references'
@@ -198,6 +198,7 @@ export function ComposerInput({ value, conversationId, references, inputRef, onV
       <span data-reference-icon="local"><Library size={14} /></span>
       <span data-reference-icon="wecom"><ChannelIcon channel="wecom" size={14} /></span>
       <span data-reference-icon="feishu"><ChannelIcon channel="feishu" size={14} /></span>
+      <span data-reference-icon="persona"><CircleUserRound size={14} /></span>
     </span>
   </>
 }

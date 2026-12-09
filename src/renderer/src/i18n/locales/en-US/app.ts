@@ -506,6 +506,7 @@ export const app = {
       agentFailed: 'Agent execution context compression failed'
     },
     sources: 'Sources: {{sources}}',
+    persona: { caption: 'AI persona', userChip: 'Answered directly by persona "{{name}}"', waiting: 'Waiting for the persona to answer…' },
     citations: {
       view: 'View {{count}} evidence references',
       retrieval: 'Retrieved by: ',
@@ -656,8 +657,10 @@ export const app = {
   composer: {
     references: {
       messageSummary: 'Referenced documents ({{count}})',
-      providers: { local: 'Local knowledge', feishu: 'Feishu', wecom: 'WeCom' },
+      providers: { local: 'Local knowledge', feishu: 'Feishu', wecom: 'WeCom', persona: 'Personas' },
       listLabel: 'Documents to reference',
+      personaLoading: 'Loading personas…',
+      personaEmpty: 'No matching published persona',
       localScopeOff: 'Enable a local knowledge library for this conversation first.',
       status: { queued: 'Pending', parsing: 'Parsing', indexing: 'Indexing', ready: 'Ready', failed: 'Parsing failed' },
       typeToSearch: 'Type a document title to search. Picked documents are sent as references.',
@@ -672,6 +675,7 @@ export const app = {
       wecomCategoryOff: 'The Document management category is turned off, so documents cannot be searched',
       defaultPrompt: 'Please read the following documents.'
     },
+    persona: { mixed: 'A persona message cannot also reference documents or attachments', empty: 'Enter a question for the persona', tooLong: 'A persona question can be at most 8,000 characters' },
     menuSelection: '{{label}}: {{selection}}',
     inputLabel: 'Message GoodBuddy',
     imagePlaceholder: 'Describe the image you want to generate…',

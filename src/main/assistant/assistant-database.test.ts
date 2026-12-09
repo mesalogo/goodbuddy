@@ -143,11 +143,15 @@ it('persists the composer role per conversation and the role snapshot on replies
   const plain = { id: randomUUID(), title: 'No preference', updatedAt: 1000 }
   const reply = { id: randomUUID(), role: 'assistant' as const, content: 'Reviewed', state: 'complete' as const,
     createdAt: 900, expert: { kind: 'expert' as const, id: expertId, name: '代码审查专家' } }
+  const personaReply = { id: randomUUID(), role: 'assistant' as const, content: '分身回答', state: 'complete' as const,
+    createdAt: 901, expert: { kind: 'persona' as const, id: 'persona-1', name: '法务助手' }, sources: ['合同模板（模板.docx）'] }
   try {
-    database.saveLocalConversations([{ header, messages: [reply] }, { header: team, messages: [] }, { header: plain, messages: [] }])
+    database.saveLocalConversations([{ header, messages: [reply, personaReply] }, { header: team, messages: [] }, { header: plain, messages: [] }])
     database.close()
     database.initialize('C:\\Workspace')
-    expect(database.getConversation(header.id)).toMatchObject({ selectedExpertId: expertId, messages: [{ expert: reply.expert }] })
+    expect(database.getConversation(header.id)).toMatchObject({ selectedExpertId: expertId, messages: [
+      { expert: reply.expert }, { expert: personaReply.expert, sources: personaReply.sources }
+    ] })
     expect(database.getConversation(team.id).selectedExpertId).toBe('team')
     expect(database.getConversation(plain.id).selectedExpertId).toBeUndefined()
     database.saveLocalConversations([{ header: { ...header, selectedExpertId: undefined, updatedAt: 1001 }, messages: [] }])

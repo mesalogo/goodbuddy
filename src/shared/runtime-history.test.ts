@@ -37,6 +37,21 @@ describe('buildRuntimeHistory', () => {
     ])
   })
 
+  it('keeps persona questions and replies like any other turn', () => {
+    const question = '@法务助手 合同怎么改？\n\n由数字分身直接回答（用户用 @ 选择；不经过 Runtime）：\n1. 分身「法务助手」 personaId: p1'
+    expect(buildRuntimeHistory([
+      { id: id(1), role: 'user', content: question, state: 'complete' },
+      { id: id(2), role: 'assistant', content: '建议改为…', state: 'complete' },
+      { id: id(3), role: 'user', content: question, state: 'complete' },
+      { id: id(4), role: 'assistant', content: '', state: 'error', terminalStatus: 'failed', status: 'Sharing HTTP 503' }
+    ])).toEqual([
+      { id: id(1), role: 'user', content: question },
+      { id: id(2), role: 'assistant', content: '建议改为…' },
+      { id: id(3), role: 'user', content: question },
+      { id: id(4), role: 'assistant', content: failedResponseMarker }
+    ])
+  })
+
   it('skips streaming, empty and orphaned terminal messages', () => {
     expect(buildRuntimeHistory([
       { id: id(1), role: 'assistant', content: 'orphan', state: 'error', terminalStatus: 'cancelled' },

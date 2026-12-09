@@ -12,6 +12,30 @@
 
 真实联调复用 `tests/device-sharing.electron.test.ts`，设置 `GOODBUDDY_SHARING_SERVER_ROOT`、`GOODBUDDY_SHARING_TEST_HOST` 和 `GOODBUDDY_SHARING_MODEL_ENV` 后，经真实 UI、Preload、Main、HTTP 和模型提供商验证发布／问答／撤回。隔离目录在 `temp/device-sharing/`，测试 finally 清理。
 
+# 对话中 @ 数字分身（客户端）
+
+实现 [FR-M8](./prd.md#fr-m8-在对话中--数字分身) 与[对话 @ 分身规则](./logic-design.md#fr-m8-对话--分身规则)。
+
+- **候选**：`persona-reference-store.ts` 由 Composer 创建，首个订阅者（菜单打开）触发 `sharing.getPersonas()`，
+  以加载代次丢弃迟到响应；`ExternalReferenceMenu` 通过 `useSyncExternalStore` 读取并本地筛选。App 仅在
+  `isApplicationEnabled(settings, 'device-sharing')` 时把 `persona` 放入引用来源。
+- **消息格式**（`external-references.ts`）：用户消息内容为 `正文\n\n由数字分身直接回答（用户用 @ 选择；不经过 Runtime）：\n1. 分身「名称」 personaId: ID`。
+  `personaPrompt` 生成并校验，`personaMessage` 只解析完全一致的页脚，`referencedMessagePresentation` 返回正文与
+  `persona`，`personaRetryDraft` 还原含引用块的草稿。回复消息的 `expert` 为 `{ kind: 'persona', id, name }`
+  （`conversationMessageExpertSchema`，按原样保存在消息元数据中，无迁移）。
+- **派发**：`App.submit` 照常调用 `conversationQueue.enqueueUser`；收到派发且内容带分身页脚时调用
+  `persona-reply.ts` 的 `dispatchPersonaReply`，不调用 `agent.run`。它先 `saveLocal` 提问和等待中的回复，再调用
+  `agent.runPersona`，最后更新回复、调用 `releaseConversationQueueAfterRun`。
+- **IPC**：`agent:run-persona`，输入 `agentPersonaRequestSchema` `{ requestId, conversationId, queueItemId, personaId, message ≤ 8000 }`，
+  返回 `completed { answer }`、`failed { message }` 或 `cancelled`。Main 按 `agentRun` 的规则核对队列预留，
+  `leaseActiveRequest` 登记活动请求后完成队列项，再以该请求的 `AbortSignal` 调用
+  `DeviceSharingService.chatPersona(input, signal)`。`agent:cancel` 中止同一控制器；`DeviceSharingService` 的 125 秒超时保持不变。
+  `registerIpcHandlers` 通过最后一个参数 `getDeviceSharingService` 取得服务。
+- **验证**：`persona-reference.test.ts`、`ExternalReferences.test.tsx`、`ChatTimeline.test.tsx`、`App.test.tsx`（persona replies）、
+  `ipc.test.ts`（persona replies）、`assistant-contracts.test.ts`、`assistant-database.test.ts`、`runtime-history.test.ts`；
+  真实 App E2E `tests/persona-mention.electron.test.ts` 默认用测试内 ShareServer 桩（含停止），设置
+  `GOODBUDDY_SHARING_SERVER_ROOT`、`GOODBUDDY_SHARING_TEST_HOST`、`GOODBUDDY_SHARING_MODEL_ENV` 时改用隔离的真实 ShareServer 与真实模型。
+
 # 模型配置下发（客户端）
 
 实现 [FR-M7](./prd.md#fr-m7-模型配置自动下发) 与[下发规则](./logic-design.md#fr-m7-模型配置下发规则)。

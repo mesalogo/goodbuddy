@@ -26,6 +26,7 @@ import { defaultInAppShortcutSettings, type GlobalShortcutSettingsSnapshot } fro
 import { cancelledResponseMarker } from "../../shared/runtime-history";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import type { RuntimeNativeClientApi } from "./RuntimeNativeClientActions";
+import { formatPersonaFooter } from "./external-references";
 import { loadBrandingPreferences, saveBrandingPreferences } from "./branding";
 import type {
   AssistantProject,
@@ -348,6 +349,7 @@ const api: DesktopApi & RuntimeNativeClientApi = {
       detail: "Ready",
     })),
     run,
+    runPersona: vi.fn<DesktopApi["agent"]["runPersona"]>(async () => ({ status: "cancelled" as const })),
     cancel: vi.fn(async () => {}),
     respondQuestion: vi.fn(async () => {}),
     compactConversation: vi.fn(async () => ({
@@ -16127,5 +16129,90 @@ describe("App", () => {
       await screen.findByRole("heading", { name: "监督者" }),
     ).toBeInTheDocument();
     expect(api.agent.getStatus).toHaveBeenCalledOnce();
+  });
+
+  describe("persona replies", () => {
+    const persona = { provider: "persona" as const, id: "persona-1", title: "法务助手", description: "合同审阅" };
+    const question = "合同怎么改？";
+    const storedPrompt = `@法务助手 ${question}\n\n${formatPersonaFooter({ id: persona.id, name: persona.title })}`;
+
+    async function askPersona(text = ` ${question}`): Promise<HTMLElement> {
+      await api.updates!.updateSettings({ deviceSharingEnabled: true });
+      vi.mocked(api.sharing.getPersonas).mockResolvedValue({
+        personas: [{ id: persona.id, revision: 1, ownerId: "o", origin: "device", execution: "server", name: persona.title,
+          description: persona.description, modelId: "m", sourceIds: [], status: "published", createdAt: "", updatedAt: "" }],
+        canCreate: false, models: [], sources: [], subjects: { members: [], groups: [] },
+      });
+      render(<App />);
+      const input = await screen.findByRole("textbox", { name: "向 GoodBuddy 提问" });
+      await waitFor(() => expect(screen.getByLabelText("发送")).toBeInTheDocument());
+      fireEvent.change(input, { target: { value: "@法务", selectionStart: 3, selectionEnd: 3 } });
+      await screen.findByRole("option", { name: /法务助手/u });
+      await waitFor(() => expect(input).toHaveAttribute("aria-activedescendant"));
+      fireEvent.keyDown(input, { key: "Enter" });
+      // A picked reference turns the textarea into the inline chip editor.
+      const editor = await screen.findByRole("group", { name: "数字分身: 法务助手" }).then(chip => chip.closest<HTMLElement>("[contenteditable=true]")!);
+      editor.append(document.createTextNode(text));
+      fireEvent.input(editor);
+      await waitFor(() => expect(screen.getByLabelText("发送")).toBeEnabled());
+      fireEvent.click(screen.getByLabelText("发送"));
+      return editor;
+    }
+
+    it("answers through ShareServer instead of the Runtime and resumes the queue", async () => {
+      vi.mocked(api.agent.runPersona).mockResolvedValue({ status: "completed", answer: {
+        answer: "建议改为…", model: "qwen3", aiGenerated: true,
+        sources: [{ id: "s1", name: "合同模板", versionId: "v1", filename: "模板.docx" }],
+      } });
+      await askPersona();
+      expect(await screen.findByText("建议改为…")).toBeVisible();
+      expect(api.conversationQueue.enqueueUser).toHaveBeenCalledWith(expect.objectContaining({ prompt: storedPrompt, attachments: [] }));
+      const item = await vi.mocked(api.conversationQueue.enqueueUser).mock.results[0]!.value;
+      expect(api.agent.runPersona).toHaveBeenCalledWith({
+        requestId: expect.any(String), conversationId: item.conversationId, queueItemId: item.id, personaId: persona.id, message: question,
+      });
+      expect(api.agent.run).not.toHaveBeenCalled();
+      expect(screen.getByText("AI 分身")).toBeVisible();
+      expect(screen.getByText("由数字分身「法务助手」直接回答")).toBeVisible();
+      expect(screen.getByText(/合同模板（模板\.docx）/u)).toBeVisible();
+      await waitFor(() => expect(api.conversationQueue.ready).toHaveBeenCalledWith(item.conversationId));
+      const saves = vi.mocked(api.conversations.saveLocal).mock;
+      const firstSave = saves.calls.findIndex(([batch]) => batch.some(entry => entry.messages.some(message => message.content === storedPrompt)));
+      expect(saves.invocationCallOrder[firstSave]!).toBeLessThan(vi.mocked(api.agent.runPersona).mock.invocationCallOrder[0]!);
+      await waitFor(() => expect(saves.calls.flatMap(([batch]) => batch.flatMap(entry => entry.messages))).toContainEqual(
+        expect.objectContaining({ content: "建议改为…", state: "complete", expert: { kind: "persona", id: persona.id, name: persona.title } }),
+      ));
+    });
+
+    it("shows a failed persona reply and restores the persona reference for editing", async () => {
+      vi.mocked(api.agent.runPersona).mockResolvedValue({ status: "failed", message: "Sharing HTTP 503: 分身模型不可用" });
+      await askPersona();
+      expect(await screen.findByRole("alert", { name: "Sharing HTTP 503: 分身模型不可用" })).toBeVisible();
+      await waitFor(() => expect(api.conversationQueue.ready).toHaveBeenCalled());
+      fireEvent.click(screen.getByRole("button", { name: "重新编辑" }));
+      const editor = await screen.findByRole("textbox", { name: "向 GoodBuddy 提问" });
+      await waitFor(() => expect(within(editor).getByRole("group", { name: "数字分身: 法务助手" })).toBeInTheDocument());
+      expect(editor).toHaveTextContent(question);
+      expect(api.agent.run).not.toHaveBeenCalled();
+    });
+
+    it("cancels a waiting persona reply with Stop", async () => {
+      let finish!: (result: Awaited<ReturnType<DesktopApi["agent"]["runPersona"]>>) => void;
+      vi.mocked(api.agent.runPersona).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+      vi.mocked(api.agent.cancel).mockImplementation(async () => finish({ status: "cancelled" }));
+      await askPersona();
+      expect(await screen.findByText("正在等待分身回答…")).toBeVisible();
+      fireEvent.click(screen.getByLabelText("停止生成"));
+      await waitFor(() => expect(api.agent.cancel).toHaveBeenCalledWith(vi.mocked(api.agent.runPersona).mock.calls[0]![0].requestId));
+      expect(await screen.findByRole("status", { name: "任务已取消" })).toBeVisible();
+      await waitFor(() => expect(api.conversationQueue.ready).toHaveBeenCalled());
+    });
+
+    it("keeps the draft when the persona question is empty", async () => {
+      const input = await askPersona("");
+      expect(await screen.findByText("请输入要问分身的问题")).toBeVisible();
+      expect(api.conversationQueue.enqueueUser).not.toHaveBeenCalled();
+      expect(within(input).getByRole("group", { name: "数字分身: 法务助手" })).toBeInTheDocument();
+    });
   });
 });
