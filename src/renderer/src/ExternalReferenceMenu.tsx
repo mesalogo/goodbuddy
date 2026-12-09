@@ -1,5 +1,5 @@
-import { FileText, Library } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { CircleUserRound, FileText, Library } from 'lucide-react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChannelIcon } from './ChannelIcon'
 import {
@@ -9,10 +9,15 @@ import {
   type ExternalReferenceProvider,
   type ExternalReferenceSources
 } from './external-references'
+import { filterPersonaReferences, type PersonaReferenceState, type PersonaReferenceStore } from './persona-reference-store'
 import './external-references.css'
 
+type DocumentProvider = Exclude<ExternalReferenceProvider, 'persona'>
 const SEARCH_DELAY_MS = 250
-const providers: readonly ExternalReferenceProvider[] = ['local', 'feishu', 'wecom']
+const providers: readonly DocumentProvider[] = ['local', 'feishu', 'wecom']
+const noPersonaState: PersonaReferenceState = { state: 'done', items: [] }
+const noSubscription = (): (() => void) => () => undefined
+const getNoPersonaState = (): PersonaReferenceState => noPersonaState
 const noLibraryIds: readonly string[] = []
 // Stable empties: a fresh object or array each render would loop through onItemsChange.
 const noResults: Partial<Record<ExternalReferenceProvider, ProviderResult>> = {}
@@ -23,7 +28,7 @@ type ProviderResult =
   | { state: 'done'; items: ExternalDocumentReference[] }
   | { state: 'failed'; message: string }
 
-async function search(provider: ExternalReferenceProvider, query: string, libraryIds: readonly string[]): Promise<ExternalDocumentReference[]> {
+async function search(provider: DocumentProvider, query: string, libraryIds: readonly string[]): Promise<ExternalDocumentReference[]> {
   if (provider === 'local') {
     const docs = await window.goodbuddy.knowledge.searchDocuments({ libraryIds: [...libraryIds], query })
     return docs.map(doc => ({ provider, ...doc, title: /^https?:/u.test(doc.path) ? doc.title : doc.path.split(/[\\/]/u).pop() || doc.title }))
@@ -54,6 +59,7 @@ export function ExternalReferenceMenu({
   selected,
   draft,
   activeIndex,
+  personas,
   onActiveIndexChange,
   onItemsChange,
   onPick,
@@ -67,14 +73,18 @@ export function ExternalReferenceMenu({
   selected: readonly ExternalDocumentReference[]
   draft?: string
   activeIndex: number
+  /** Published ShareServer personas; listed when `sources.persona` is set. */
+  personas?: PersonaReferenceStore
   onActiveIndexChange: (index: number) => void
   onItemsChange: (items: readonly ExternalDocumentReference[]) => void
   onPick: (reference: ExternalDocumentReference) => void
-  onResolve: (provider: ExternalReferenceProvider) => void
+  onResolve: (provider: DocumentProvider) => void
 }): React.JSX.Element {
   const { t } = useTranslation('app')
   const ready = useMemo(() => providers.filter((provider) => sources[provider]?.state === 'ready'), [sources])
   const term = query.trim()
+  const personaStore = sources.persona ? personas : undefined
+  const personaState = useSyncExternalStore(personaStore?.subscribe ?? noSubscription, personaStore?.getState ?? getNoPersonaState)
   const [results, setResults] = useState<{ term: string; libraryIds: readonly string[]; byProvider: Partial<Record<ExternalReferenceProvider, ProviderResult>> }>({ term: '', libraryIds: noLibraryIds, byProvider: {} })
 
   useEffect(() => {
@@ -95,7 +105,10 @@ export function ExternalReferenceMenu({
   }, [ready, term, libraryIds])
 
   const byProvider = results.term === term && results.libraryIds === libraryIds ? results.byProvider : noResults
-  const selectedKeys = useMemo(() => new Set((draft === undefined ? selected : referencesInDraft(draft, selected)).map(referenceKey)), [draft, selected])
+  const inDraft = useMemo(() => draft === undefined ? selected : referencesInDraft(draft, selected), [draft, selected])
+  const selectedKeys = useMemo(() => new Set(inDraft.map(referenceKey)), [inDraft])
+  // A message asks at most one persona, so the group hides once one is in the draft.
+  const showPersonas = personaStore !== undefined && !inDraft.some((reference) => reference.provider === 'persona')
   // Visible items per platform, numbered in display order for keyboard focus.
   const { groups, items } = useMemo(() => {
     const visible: Partial<Record<ExternalReferenceProvider, { item: ExternalDocumentReference; index: number }[]>> = {}
@@ -109,8 +122,11 @@ export function ExternalReferenceMenu({
           .map((item) => ({ item, index: flat.push(item) - 1 }))
       }
     }
+    if (showPersonas && personaState.state === 'done') {
+      visible.persona = filterPersonaReferences(personaState.items, term).map((item) => ({ item, index: flat.push(item) - 1 }))
+    }
     return { groups: visible, items: flat.length > 0 ? flat : noItems }
-  }, [byProvider, ready, selectedKeys, term])
+  }, [byProvider, personaState, ready, selectedKeys, showPersonas, term])
   useEffect(() => { onItemsChange(items) }, [items, onItemsChange])
 
   // Open just above the line holding the "@", starting at the "@" and kept inside the input box.
@@ -120,6 +136,26 @@ export function ExternalReferenceMenu({
         left: `${Math.round(Math.max(0, Math.min(anchor.left, anchor.containerWidth - Math.min(MENU_WIDTH, anchor.containerWidth))))}px`
       }
     : undefined
+  const option = ({ item, index: itemIndex }: { item: ExternalDocumentReference; index: number }): React.JSX.Element => (
+    <li
+      aria-selected={itemIndex === activeIndex}
+      className="external-reference-menu__item"
+      id={`external-reference-option-${itemIndex}`}
+      key={referenceKey(item)}
+      onClick={() => onPick(item)}
+      onMouseEnter={() => onActiveIndexChange(itemIndex)}
+      role="option"
+    >
+      {item.provider === 'persona' ? <CircleUserRound aria-hidden="true" size={14} /> : <FileText aria-hidden="true" size={14} />}
+      <span title={item.path ?? item.description}>
+        {item.title}
+        {item.provider === 'local' && <small className="external-reference-menu__detail">{item.libraryName} · {item.path} · {t(`composer.references.status.${item.status}`)}</small>}
+        {item.description && <small className="external-reference-menu__detail">{item.description}</small>}
+      </span>
+      {item.type && <small>{item.type}</small>}
+    </li>
+  )
+  const personaLabel = t('composer.references.providers.persona')
   return (
     <div className="external-reference-menu" role="presentation" style={position} onMouseDown={(event) => event.preventDefault()}>
       <p className="external-reference-menu__hint">
@@ -154,28 +190,31 @@ export function ExternalReferenceMenu({
                 </small>
               ) : (
                 <ul className="external-reference-menu__items" role="group" aria-label={label}>
-                  {groups[provider].map(({ item, index: itemIndex }) => {
-                    return (
-                      <li
-                        aria-selected={itemIndex === activeIndex}
-                        className="external-reference-menu__item"
-                        id={`external-reference-option-${itemIndex}`}
-                        key={referenceKey(item)}
-                        onClick={() => onPick(item)}
-                        onMouseEnter={() => onActiveIndexChange(itemIndex)}
-                        role="option"
-                      >
-                        <FileText aria-hidden="true" size={14} />
-                        <span title={item.path}>{item.title}{item.provider === 'local' && <small className="external-reference-menu__detail">{item.libraryName} · {item.path} · {t(`composer.references.status.${item.status}`)}</small>}</span>
-                        {item.type && <small>{item.type}</small>}
-                      </li>
-                    )
-                  })}
+                  {groups[provider].map(option)}
                 </ul>
               )}
             </li>
           )
         })}
+        {showPersonas && (
+          <li className="external-reference-menu__group" role="presentation">
+            <span className="external-reference-menu__group-label">
+              <CircleUserRound aria-hidden="true" size={14} />
+              {personaLabel}
+            </span>
+            {personaState.state === 'loading' ? (
+              <small className="external-reference-menu__status" role="status">{t('composer.references.personaLoading')}</small>
+            ) : personaState.state === 'failed' ? (
+              <small className="external-reference-menu__status" role="alert">{personaState.message}</small>
+            ) : !groups.persona?.length ? (
+              <small className="external-reference-menu__status">{t('composer.references.personaEmpty')}</small>
+            ) : (
+              <ul className="external-reference-menu__items" role="group" aria-label={personaLabel}>
+                {groups.persona.map(option)}
+              </ul>
+            )}
+          </li>
+        )}
       </ul>
     </div>
   )

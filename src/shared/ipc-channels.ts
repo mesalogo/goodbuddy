@@ -73,6 +73,7 @@ export const ipcChannels = {
   settingsOpen: 'settings:open',
   agentStatus: 'agent:get-status',
   agentRun: 'agent:run',
+  agentRunPersona: 'agent:run-persona',
   agentCancel: 'agent:cancel',
   agentQuestionRespond: 'agent:question:respond',
   agentCompactConversation: 'agent:context:compact',

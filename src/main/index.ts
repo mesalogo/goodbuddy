@@ -234,6 +234,7 @@ let isQuitting = false
 let removeIpcHandlers: (() => Promise<void>) | undefined
 let removeFeedbackIpcHandler: (() => void) | undefined
 let removeDeviceSharingIpc: (() => void) | undefined
+let deviceSharingService: DeviceSharingService | undefined
 let stopDeviceSharingSync: (() => Promise<void>) | undefined
 let removeWecomIpc: (() => void) | undefined
 let wecomService: WecomCliService | undefined
@@ -1666,7 +1667,8 @@ if (hasSingleInstanceLock) {
       startupWecomService,
       startupFeishuService,
       () => officeService,
-      desktopUpdateService
+      desktopUpdateService,
+      () => deviceSharingService
     )
     if (storageUpgradeController.signal.aborted) return
     removeFeedbackIpcHandler = registerFeedbackIpcHandler(
@@ -1686,6 +1688,7 @@ if (hasSingleInstanceLock) {
         await startupAssistantDatabase.repairConversationRuntimeSelections(await settingsStore.getPublicSettings())
       )
     }, knowledgeService)
+    deviceSharingService = sharingService
     removeDeviceSharingIpc = registerDeviceSharingIpc(mainWindow, sharingService)
     sharingService.startDistributionSync()
     stopDeviceSharingSync = () => sharingService.stopDistributionSync()

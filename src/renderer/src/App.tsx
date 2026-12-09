@@ -169,10 +169,12 @@ import { createComposerDraftStore } from "./composer-draft-store";
 import { createComposerMenuStore } from "./composer-menu-store";
 import {
   createExternalReferenceStore,
+  personaMessage, personaPrompt, personaRetryDraft,
   promptWithReferences,
   referenceDraftText,
   type ExternalReferenceSources,
 } from "./external-references";
+import { dispatchPersonaReply } from "./persona-reply";
 import type { ComposerMenuOption, RuntimeActionChoice } from "./ComposerMenuSelect";
 import { formatAttachmentSize, resizeComposerTextarea } from "./composer-textarea";
 import type { ComposerInputElement } from './composer-input-dom';
@@ -1849,10 +1851,12 @@ function App(): React.JSX.Element {
   >({});
   const retryMessage = useCallback(
     (content: string): void => {
-      setConversationInput(activeConversationIdRef.current, content);
+      const persona = personaRetryDraft(content);
+      if (persona) externalReferences.add(activeConversationIdRef.current, persona.reference);
+      setConversationInput(activeConversationIdRef.current, persona?.draft ?? content);
       inputRef.current?.focus();
     },
-    [setConversationInput],
+    [externalReferences, setConversationInput],
   );
   // Leaving a workspace can be deferred (draft flush or discard confirmation),
   // so focus the composer only after the chat view is actually committed.
@@ -5128,15 +5132,21 @@ function App(): React.JSX.Element {
       ? []
       : externalReferences.get(activeId);
     const commandArguments = command ? referenceDraftText(typedText, externalReferences.get(activeId)) : typedText;
+    const personaSend = personaPrompt(typedText, referenceSnapshot, attachments.length + imageReferences.length > 0);
+    if (personaSend && "error" in personaSend) {
+      notify({ tone: "info", message: t(`composer.persona.${personaSend.error}`) });
+      return;
+    }
     const prompt =
       queuedInput?.prompt ??
-      (command
+      (personaSend ? personaSend.prompt : command
         ? `/${command.name}${commandArguments ? ` ${commandArguments}` : ""}`
         : promptWithReferences(typedText, referenceSnapshot, t("composer.references.defaultPrompt")));
     if (!prompt || !conversationSnapshot) {
       await releaseQueuedItem();
       return;
     }
+    const persona = personaMessage(prompt);
     if (!queuedInput && (selectingContextFilesRef.current || attachmentOperationsRef.current > 0)) {
       notify({
         tone: "info",
@@ -5152,7 +5162,7 @@ function App(): React.JSX.Element {
       await releaseQueuedItem();
       return;
     }
-    if (!queuedInput && !runtime) {
+    if (!queuedInput && !persona && !runtime) {
       notify({
         tone: "info",
         message: t("runtime.loadingRetry"),
@@ -5160,7 +5170,7 @@ function App(): React.JSX.Element {
       return;
     }
     if (
-      !queuedInput &&
+      !queuedInput && !persona &&
       (runtimeSwitching || runtimeStatusKey !== activeRuntimeSelectionKey)
     ) {
       notify({
@@ -5169,7 +5179,7 @@ function App(): React.JSX.Element {
       });
       return;
     }
-    if (!queuedInput && !runtime?.available) {
+    if (!queuedInput && !persona && !runtime?.available) {
       return;
     }
 
@@ -5306,6 +5316,18 @@ function App(): React.JSX.Element {
     preparingConversations.current.add(conversationId);
     clearConversationCompleted(conversationId);
     setConversationActivity(conversationId, true);
+    if (persona) {
+      preparingConversations.current.delete(conversationId);
+      try {
+        await dispatchPersonaReply({ ...agentEventDependenciesRef.current!, conversationPersistence }, {
+          requestId, queueItemId: queuedDispatch.item.id, conversation: conversationSnapshot, projectId: projectIdSnapshot,
+          prompt, persona: persona.persona, question: persona.question, releaseQueuedItem,
+        });
+      } finally {
+        dispatchedConversationQueueItems.current.delete(queuedDispatch.item.id);
+      }
+      return;
+    }
     const userMessage: Message = {
       id: crypto.randomUUID(),
       queueItemId: queuedDispatch.item.id,
@@ -6808,8 +6830,9 @@ function App(): React.JSX.Element {
           ? { state: "ready" }
           : { state: "unavailable", reason: t("composer.references.wecomCategoryOff") };
     }
+    if (isApplicationEnabled(applicationSettings, "device-sharing")) sources.persona = { state: "ready" };
     return sources;
-  }, [feishuAvailable, feishuSnapshot, t, wecomAvailable, wecomSnapshot]);
+  }, [applicationSettings, feishuAvailable, feishuSnapshot, t, wecomAvailable, wecomSnapshot]);
   const statsConversationId = statsConversation?.id;
   const statsDurationMs = executionStats.conversation?.durationMs;
   const statsIncomplete = executionStats.conversation?.incomplete ?? false;

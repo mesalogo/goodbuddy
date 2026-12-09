@@ -209,8 +209,10 @@ records are listed separately and do not introduce another feature status.
   Edit, pause or withdraw published personas; server-hosted execution remains
   available while the publishing device is offline. Publishing does not
   automatically upload local projects, memories, files or credentials.
-  Answers are standalone text interactions on the current page, not saved
-  multi-turn conversations. See [scope and evidence](./docs/features/device-sharing/README.md).
+  Ask a published persona on its page, or type `@` in a conversation to send it
+  one question; the persona answers directly without the selected Runtime and
+  the answer stays in that conversation's history. A persona question cannot
+  include documents or attachments. See [scope and evidence](./docs/features/device-sharing/README.md).
 - [ ] **Privately deployable application marketplace** (planned): Extends
   application management with an organization-owned catalog and application
   distribution. Current management covers built-in apps only, not marketplace

@@ -1,13 +1,16 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
-export type ExternalReferenceProvider = 'feishu' | 'wecom' | 'local'
+export type ExternalReferenceProvider = 'feishu' | 'wecom' | 'local' | 'persona'
 
-/** One document picked with `@`, referenced by its owning store's ID. */
+/** One document or ShareServer persona picked with `@`, referenced by its owning store's ID. */
 export type ExternalDocumentReference = {
   provider: ExternalReferenceProvider
-  /** Local: document ID. Feishu: node/file token. WeCom: docid. */
+  /** Local: document ID. Feishu: node/file token. WeCom: docid. Persona: ShareServer persona ID. */
   id: string
+  /** Document title, or the persona name. */
   title: string
+  /** Persona only: its published description, used for menu filtering. */
+  description?: string
   /** Feishu only: wiki page or drive file. */
   kind?: 'node' | 'file'
   /** Platform document type, e.g. docx, sheet, smartsheet. */
@@ -115,9 +118,75 @@ const clean = (value: string, limit: number): string =>
   value.replace(/[\r\n「」]+/gu, ' ').trim().slice(0, limit)
 
 const referenceHeading = '引用的文档（用户用 @ 选择；请用对应工具读取后再回答，读取失败时说明原因，不要猜测内容）：'
+const personaHeading = '由数字分身直接回答（用户用 @ 选择；不经过 Runtime）：'
+
+export type PersonaTarget = { id: string; name: string }
+
+const personaName = (name: string, id: string): string => clean(name, 120) || id
+
+/** The generated footer marking a user message that a ShareServer persona answers instead of the Runtime. */
+export function formatPersonaFooter(persona: PersonaTarget): string {
+  return `${personaHeading}\n1. 分身「${personaName(persona.name, persona.id)}」 personaId: ${persona.id}`
+}
+
+/**
+ * Reads a persona message: the body keeps `@name` inline, and the question is
+ * the body without its first `@name`. Only an exact generated footer counts.
+ */
+export function personaMessage(content: string): { body: string; persona: PersonaTarget; question: string } | undefined {
+  const start = content.lastIndexOf(`\n\n${personaHeading}\n`)
+  if (start < 0) return undefined
+  const footer = content.slice(start + 2)
+  const match = /^1\. 分身「([^「」\n]*)」 personaId: ([^\n]+)$/u.exec(footer.slice(personaHeading.length + 1))
+  if (!match) return undefined
+  const persona = { id: match[2]!, name: match[1]! }
+  if (formatPersonaFooter(persona) !== footer) return undefined
+  const body = content.slice(0, start)
+  const label = `@${persona.name}`
+  const at = body.indexOf(label)
+  const question = (at < 0 ? body : body.slice(0, at) + body.slice(at + label.length)).trim()
+  return { body, persona, question }
+}
+
+/**
+ * The stored prompt for a draft that references a persona, or why it cannot be
+ * sent. Undefined when the draft references no persona.
+ */
+export function personaPrompt(
+  text: string,
+  references: readonly ExternalDocumentReference[],
+  hasAttachments: boolean
+): { prompt: string; question: string } | { error: 'mixed' | 'empty' | 'tooLong' } | undefined {
+  const selected = referencesInDraft(text, references)
+  const persona = selected.find(reference => reference.provider === 'persona')
+  if (!persona) return undefined
+  if (hasAttachments || selected.length > 1) return { error: 'mixed' }
+  const body = referenceDraftParts(text, [persona])
+    .map(part => typeof part === 'string' ? part : `@${personaName(part.title, part.id)}`).join('').trim()
+  const prompt = `${body}\n\n${formatPersonaFooter({ id: persona.id, name: persona.title })}`
+  const question = personaMessage(prompt)?.question ?? ''
+  if (!question) return { error: 'empty' }
+  if (question.length > 8000) return { error: 'tooLong' }
+  return { prompt, question }
+}
+
+/** Restores a persona message into a draft with the persona reference token, for retry. */
+export function personaRetryDraft(content: string): { draft: string; reference: ExternalDocumentReference } | undefined {
+  const parsed = personaMessage(content)
+  if (!parsed) return undefined
+  const reference: ExternalDocumentReference = { provider: 'persona', id: parsed.persona.id, title: parsed.persona.name }
+  const label = `@${parsed.persona.name}`
+  const at = parsed.body.indexOf(label)
+  const draft = at < 0
+    ? `${referenceToken(reference)} ${parsed.body}`
+    : parsed.body.slice(0, at) + referenceToken(reference) + parsed.body.slice(at + label.length)
+  return { draft, reference }
+}
 
 /** Interpret only a complete generated footer; ordinary user text stays intact. */
-export function referencedMessagePresentation(content: string): { body: string; references: ExternalDocumentReference[] } {
+export function referencedMessagePresentation(content: string): { body: string; references: ExternalDocumentReference[]; persona?: PersonaTarget } {
+  const persona = personaMessage(content)
+  if (persona) return { body: persona.body, references: [], persona: persona.persona }
   const unchanged = { body: content, references: [] as ExternalDocumentReference[] }
   const start = content.lastIndexOf(`\n\n${referenceHeading}\n`)
   if (start < 0) return unchanged

@@ -40,6 +40,21 @@ export async function publishSharingModels(directory: string, serverUrl: string,
   return keys
 }
 
+/** Publishes an administrator persona on the gateway model from `publishSharingModels`, granted to one member. */
+export async function publishAdminPersona(serverUrl: string, memberId: string, name: string, instructions: string) {
+  const login = await fetch(`${serverUrl}/api/v1/auth/login`, { method: 'POST', headers: { Origin: serverUrl, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'model-test', password: 'isolated-model-test-password' }) })
+  assert.equal(login.ok, true)
+  const headers = { Origin: serverUrl, 'Content-Type': 'application/json', Cookie: login.headers.get('set-cookie')!.split(';')[0]! }
+  const catalog = await fetch(`${serverUrl}/api/v1/personas`, { headers })
+  assert.equal(catalog.ok, true)
+  const model = (await catalog.json() as { models: { id: string; alias: string }[] }).models.find(item => item.alias === 'import-test')
+  assert.ok(model, 'gateway model for the persona')
+  const response = await fetch(`${serverUrl}/api/v1/personas`, { method: 'POST', headers, body: JSON.stringify({ name, description: 'Isolated persona mention test', instructions,
+    modelId: model.id, sourceIds: [], memberIds: [memberId], groupIds: [], status: 'published' }) })
+  assert.equal(response.ok, true, `personas: HTTP ${response.status}`)
+  return await response.json() as { id: string; name: string }
+}
+
 export async function prepareAccountRegistration(serverUrl: string) {
   const login = await fetch(`${serverUrl}/api/v1/auth/login`, { method: 'POST', headers: { Origin: serverUrl, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'model-test', password: 'isolated-model-test-password' }) })
   assert.equal(login.ok, true)
@@ -51,7 +66,7 @@ export async function prepareAccountRegistration(serverUrl: string) {
   const member = await memberResponse.json() as { id: string }
   const policy = await fetch(`${serverUrl}/api/v1/sharing/registration`, { method: 'PUT', headers, body: JSON.stringify({ authenticationModes: ['account'] }) })
   assert.equal(policy.ok, true)
-  return { username, password, async ownedDeviceIds(): Promise<string[]> {
+  return { username, password, memberId: member.id, async ownedDeviceIds(): Promise<string[]> {
     const response = await fetch(`${serverUrl}/api/v1/organization`, { headers })
     assert.equal(response.ok, true)
     const data = await response.json() as { members: { id: string; deviceIds: string[] }[] }

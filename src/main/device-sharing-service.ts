@@ -180,12 +180,15 @@ export class DeviceSharingService {
     const value = personaTransitionSchema.parse(input)
     return this.request(await this.getSettings(), `personas/${encodeURIComponent(value.id)}/${value.action}`, sharedPersonaSchema, { revision: value.revision })
   }
-  async chatPersona(input: unknown) {
+  async chatPersona(input: unknown, signal?: AbortSignal) {
     const value = personaChatSchema.parse(input)
     if (this.personaRequests.has(value.requestId)) throw new Error('分身请求已存在。')
     const controller = new AbortController()
     this.personaRequests.set(value.requestId, controller)
-    try { return await this.request(await this.getSettings(), `personas/${encodeURIComponent(value.id)}/chat`, personaAnswerSchema, { message: value.message }, { signal: controller.signal, timeout: 125_000 }) }
+    try {
+      return await this.request(await this.getSettings(), `personas/${encodeURIComponent(value.id)}/chat`, personaAnswerSchema, { message: value.message },
+        { signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal, timeout: 125_000 })
+    }
     finally { this.personaRequests.delete(value.requestId) }
   }
   /** Uploads a local file the user picked as the member's ShareServer knowledge resource. */

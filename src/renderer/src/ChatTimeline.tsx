@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleHelp,
+  CircleUserRound,
   Clock3,
   Copy,
   Download,
@@ -818,6 +819,8 @@ function ChatMessageRowView({
         : message.expert.name
       : message.expert?.kind === 'team'
         ? t('composer.experts.team')
+        : message.expert?.kind === 'persona'
+        ? t('chat.persona.caption')
         : message.expert?.kind === 'general'
           ? message.expert.selection.outcome === 'selecting'
             ? message.state === 'streaming'
@@ -839,7 +842,7 @@ function ChatMessageRowView({
     >
       <div aria-hidden="true" className="message__avatar">
         {message.role === 'assistant' ? (
-          <Bot size={18} />
+          message.expert?.kind === 'persona' ? <CircleUserRound size={18} /> : <Bot size={18} />
         ) : (
           <UserRound size={18} />
         )}
@@ -847,7 +850,9 @@ function ChatMessageRowView({
       <div className={`message__header${roleCaption ? ' message__header--with-role' : ''}`}>
         <div className="message__meta">
           <strong>
-            {message.role === 'assistant' ? 'GoodBuddy' : t('chat.user')}
+            {message.role === 'assistant'
+              ? message.expert?.kind === 'persona' ? message.expert.name : 'GoodBuddy'
+              : t('chat.user')}
           </strong>
           {message.task && (
             <span
@@ -1047,6 +1052,12 @@ function ChatMessageRowView({
               </li>
             ))}
           </ul>
+        )}
+        {presentation.persona && (
+          <div className="message-sources">
+            <CircleUserRound aria-hidden="true" size={14} />
+            <span>{t('chat.persona.userChip', { name: presentation.persona.name })}</span>
+          </div>
         )}
         {unorderedSubagents && unorderedSubagents.length > 0 && (
           <SubagentStatusList

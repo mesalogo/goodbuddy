@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation } from "./chat-conversation";
 import { Composer, type ComposerProps } from "./Composer";
 import { ExternalReferenceMenu } from "./ExternalReferenceMenu";
+import { createPersonaReferenceStore } from "./persona-reference-store";
+import type { PersonaCatalog } from "../../shared/sharing-personas";
 import { createComposerDraftStore } from "./composer-draft-store";
 import { createComposerMenuStore } from "./composer-menu-store";
 import { createConversationStores } from "./conversation-store";
@@ -66,6 +68,18 @@ const searchFeishu = vi.fn(async ({ query }: { query: string }) => query === "�
     ]
   : []);
 const searchWecom = vi.fn(async () => [{ id: "d1", name: "发布周报", type: "doc", url: "https://doc.weixin.qq.com/doc/1" }]);
+const personaCatalog = (personas: { id: string; name: string; description: string; status: "published" | "paused" }[]): PersonaCatalog => ({
+  personas: personas.map((persona) => ({
+    ...persona, revision: 1, ownerId: "o", origin: "device" as const, execution: "server" as const,
+    modelId: "m", sourceIds: [], createdAt: "", updatedAt: "",
+  })),
+  canCreate: false, models: [], sources: [], subjects: { members: [], groups: [] },
+});
+const getPersonas = vi.fn(async () => personaCatalog([
+  { id: "p1", name: "法务助手", description: "合同审阅", status: "published" },
+  { id: "p2", name: "财务助手", description: "报销问答", status: "published" },
+  { id: "p3", name: "暂停的分身", description: "", status: "paused" },
+]));
 const searchLocal = vi.fn(async () => [
   { id: 'local-a', libraryId: 'library', libraryName: '项目资料', title: '报告.txt', path: '/旧版/报告.txt', status: 'ready' },
   { id: 'local-b', libraryId: 'library', libraryName: '项目资料', title: '报告.txt', path: '/新版/报告.txt', status: 'parsing' }
@@ -76,7 +90,9 @@ beforeEach(async () => {
   searchFeishu.mockClear();
   searchWecom.mockClear();
   searchLocal.mockClear();
+  getPersonas.mockClear();
   vi.stubGlobal("goodbuddy", {
+    sharing: { getPersonas },
     context: { pendingParsing: vi.fn(async () => []) },
     knowledge: { searchDocuments: searchLocal },
     feishu: { searchDocuments: searchFeishu },
@@ -223,6 +239,51 @@ describe("@ references in the composer", () => {
     expect(references.add("b", { provider: "wecom", id: "d0", title: "Renamed" }, [])).toBe(true);
     expect(references.get('b')[0]?.title).toBe('Renamed');
     expect(references.add("b", { provider: "wecom", id: "d0", title: "Renamed" }, ['wecom:d0'])).toBe(false);
+  });
+});
+
+describe("@ personas", () => {
+  it("lists published personas on @, filters by description and inserts the picked persona as a chip", async () => {
+    const { drafts, input, references, type } = setup({ persona: { state: "ready" } });
+    type("问 @");
+    const menu = await screen.findByRole("listbox", { name: "可引用的文档" });
+    await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(2));
+    expect(within(menu).getByRole("group", { name: "数字分身" })).toBeInTheDocument();
+    expect(within(menu).queryByText("暂停的分身")).not.toBeInTheDocument();
+    type("问 @合同");
+    await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(1));
+    expect(getPersonas).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(input).toHaveAttribute("aria-activedescendant", "external-reference-option-0"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(references.get("a")).toEqual([{ provider: "persona", id: "p1", title: "法务助手", description: "合同审阅" }]);
+    expect(drafts.get("a")).toBe(`问 ${referenceToken(references.get("a")[0]!)}`);
+    const chip = screen.getByText("法务助手").closest(".composer-inline-reference")!;
+    expect(chip).toHaveAttribute("title", expect.stringContaining("数字分身"));
+    expect(chip.querySelector("svg")).toBeTruthy();
+  });
+
+  it("hides the persona group once the draft has a persona and shows load failures", async () => {
+    const persona = { provider: "persona" as const, id: "p1", title: "法务助手" };
+    const store = createPersonaReferenceStore(getPersonas);
+    const props = { activeIndex: 0, onActiveIndexChange: noop, onItemsChange: noop, onPick: noop, onResolve: noop,
+      query: "", sources: { persona: { state: "ready" as const } }, personas: store };
+    const { rerender } = render(<ExternalReferenceMenu {...props} selected={[persona]} draft={referenceToken(persona)} />);
+    expect(screen.queryByRole("group", { name: "数字分身" })).not.toBeInTheDocument();
+    expect(screen.queryByText("正在读取分身…")).not.toBeInTheDocument();
+    rerender(<ExternalReferenceMenu {...props} selected={[persona]} draft="已删除" />);
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    cleanup();
+    getPersonas.mockRejectedValueOnce(new Error("请先注册此设备。"));
+    render(<ExternalReferenceMenu {...props} personas={createPersonaReferenceStore(getPersonas)} selected={[]} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("请先注册此设备。");
+  });
+
+  it("does not load personas when device sharing is off", async () => {
+    const { type } = setup({ wecom: { state: "ready" } });
+    type("@");
+    await screen.findByRole("listbox", { name: "可引用的文档" });
+    expect(screen.queryByText("数字分身")).not.toBeInTheDocument();
+    expect(getPersonas).not.toHaveBeenCalled();
   });
 });
 

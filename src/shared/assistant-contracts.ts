@@ -550,6 +550,14 @@ export const conversationMessageExpertSchema = z.union([
         })
         .strict()
     })
+    .strict(),
+  /** A ShareServer digital persona answered directly, without the Runtime. */
+  z
+    .object({
+      kind: z.literal('persona'),
+      id: z.string().trim().min(1).max(128),
+      name: z.string().trim().min(1).max(120)
+    })
     .strict()
 ])
 

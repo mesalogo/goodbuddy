@@ -1,5 +1,27 @@
 # 设备共享实施记录
 
+## 2026-12-09：对话中 @ 数字分身（FR-M8）
+
+- 启用设备共享后，对话 `@` 菜单增加“数字分身”分组，列出已发布分身；选中后发送的问题经会话队列派发到 Main
+  `agent:run-persona`，由 `DeviceSharingService.chatPersona` 请求 ShareServer，不调用 `agent.run`。回答以
+  `expert.kind === 'persona'` 的助手消息保存，显示分身名称、“AI 分身”和来源；“停止生成”经 `agent:cancel` 中止请求，
+  失败可“重新编辑”恢复分身引用。实现见[技术设计](./technical-design.md#对话中--数字分身客户端)。
+- 验证：`npm run typecheck`、`npm run lint` 通过。新增与相关单元测试通过：`persona-reference.test.ts` 11 项、
+  `ExternalReferences.test.tsx` 15 项、`ChatTimeline.test.tsx` 分身用例、`App.test.tsx` persona replies 4 项、
+  `ipc.test.ts` 240 项（含 persona replies 3 项）、`assistant-contracts`／`assistant-database`／`runtime-history` 分身用例。
+- `xvfb-run -a npm test`（root）：7337 项中 7204 通过、82 跳过、51 失败。其中 4 项为 `ipc.test.ts` 按“最后一个参数”定位
+  `desktopUpdateService`，新增参数后改为固定下标，重跑该文件 240 项通过；其余 47 项为环境问题：42 项真实 Electron
+  以 root 启动未加 `--no-sandbox`（FATAL），5 项 `desktop-update-lifecycle` 在未改动的 HEAD 工作树上同样失败。
+- 真实 App E2E：`tests/persona-mention.electron.test.ts`（真实 App、preload、`registerIpcHandlers`、SQLite 队列与
+  `DeviceSharingService`；root 下仅为测试进程加 `--no-sandbox`）。键盘选中 `@` 分身、发送、等待回答并核对显示与
+  SQLite（`expert`、页脚、队列项已完成且无待发送项、Runtime 模型请求 0 次）。
+  - 桩模式（测试内 HTTP 桩，校验设备凭据与请求体）：另验证“停止生成”使回复为“任务已取消”、桩收到连接中止。
+    `xvfb-run -a npx vitest run --project electron tests/persona-mention.electron.test.ts` 连续 4 次通过。
+  - 真实模式：设置 `GOODBUDDY_SHARING_SERVER_ROOT`、`GOODBUDDY_SHARING_TEST_HOST=192.168.0.23`、
+    `GOODBUDDY_SHARING_MODEL_ENV` 后，以隔离 ShareServer（`tests/support/sharing-server-entry.ts`，按 ShareServer 自身测试
+    方式启用全部许可功能）、成员账号注册设备和管理员发布的分身运行 1 次通过，真实 DeepSeek 模型调用 1 次。
+- 未覆盖：E2E 未包含重启后读取历史（由 `assistant-database` 单元测试覆盖分身消息持久化）。
+
 ## 2026-12-07：删除元数据发布目录，新增知识库分享
 
 - 删除发布／撤销元数据目录（契约、IPC `sharing:publish`／`sharing:revoke`、页面表单与列表、文案、测试），不保留兼容读取。

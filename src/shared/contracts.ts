@@ -390,6 +390,23 @@ export const agentRequestSchema = z
 
 export type AgentRequest = z.input<typeof agentRequestSchema>
 
+/** A queued message answered by a ShareServer digital persona instead of the Runtime. */
+export const agentPersonaRequestSchema = z
+  .object({
+    requestId: z.string().uuid(),
+    conversationId: conversationIdSchema,
+    queueItemId: z.string().uuid(),
+    personaId: z.string().trim().min(1).max(128),
+    message: z.string().trim().min(1).max(8000)
+  })
+  .strict()
+export type AgentPersonaRequest = z.infer<typeof agentPersonaRequestSchema>
+/** Admission failures reject; once the queue item is consumed the outcome is returned. */
+export type AgentPersonaResult =
+  | { status: 'completed'; answer: import('./sharing-personas').PersonaAnswer }
+  | { status: 'failed'; message: string }
+  | { status: 'cancelled' }
+
 export const conversationQueueUserInputSchema = z
   .object({
     conversationId: conversationIdSchema,
@@ -1909,6 +1926,7 @@ export type DesktopApi = {
       selection?: AgentRuntimeSelection
     ) => Promise<AgentRuntimeStatus>
     run: (request: AgentRequest) => Promise<void>
+    runPersona: (request: AgentPersonaRequest) => Promise<AgentPersonaResult>
     cancel: (requestId: string) => Promise<void>
     respondQuestion: (
       questionId: string,
