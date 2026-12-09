@@ -6,12 +6,17 @@ import {
   Download,
   Edit3,
   FileText,
+  Folder,
+  FolderOpen,
   GitFork,
   MessageSquarePlus,
   MoreHorizontal,
   Pin,
   PinOff,
+  Plus,
+  RadioTower,
   RefreshCw,
+  Server,
   Trash2,
 } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -23,24 +28,45 @@ import {
   type AssistantSchedule,
   type AssistantTask,
 } from "../../shared/assistant-contracts";
+import { ChannelIcon } from "./ChannelIcon";
 import { getConversationDisplayTitle, type Conversation } from "./chat-conversation";
 import type { ConversationActivity } from "./conversation-activity";
 import { useConversationList, type ConversationStore } from "./conversation-store";
 import { formatMediumDateTime } from "./locale-formatters";
 import type { AppNotificationInput } from "./notifications";
 import { OverflowMarquee } from "./OverflowMarquee";
+import { ProjectActivityCompactCounts, type ProjectActivityCountsProps } from "./ProjectActivity";
+import { getProjectDisplayText } from "./project-display";
 import { findTaskSchedule } from "./TaskScheduleActions";
 import { formatConversationListTime, type TimeFormatLocale } from "./time-format";
 import { useConversationListOrder } from "./use-conversation-list-order";
 import { useConversationListWindow } from "./use-conversation-list-window";
+import { useSshHostStatuses } from "./use-ssh-host-statuses";
 import { DestructiveConfirmActions } from "./WorkspacePrimitives";
 
 /** Delay before searching message text, so typing does not scan every keystroke. */
 const conversationSearchSnapshotDelayMs = 250;
+/** All-projects view: each project shows all of today's conversations plus this many earlier ones. */
+export const projectTreeEarlierCount = 5;
 const emptyConversationTasks: AssistantTask[] = [];
 const emptyAssistantSchedules: AssistantSchedule[] = [];
+const emptyProjects: readonly AssistantProject[] = [];
+const emptyProjectActivity: Readonly<Record<string, ProjectActivityCountsProps>> = {};
 type SearchMatches = { query: string; ids: ReadonlySet<string> };
 const noSearchMatches: SearchMatches = { query: "", ids: new Set() };
+
+type ProjectTreeGroup = {
+  /** Project id, or "" for conversations without a project. */
+  id: string;
+  project: AssistantProject | undefined;
+  conversations: Conversation[];
+};
+
+function projectTreeRank(project: AssistantProject | undefined): number {
+  if (!project) return 3;
+  if (project.kind === "channel") return 2;
+  return project.executionSpace.kind === "ssh" ? 1 : 0;
+}
 
 export function ConversationBranchBadge({
   sourceTitle,
@@ -534,6 +560,8 @@ const ConversationListRow = memo(function ConversationListRow({
 
 export type ConversationSidebarActions = {
   newConversation: () => void;
+  /** All-projects view: starts a conversation in the given project. */
+  newProjectConversation: (projectId: string) => void;
   clearSearch: () => void;
   retryLoad: () => void;
   notify: (notification: AppNotificationInput) => void;
@@ -544,6 +572,12 @@ type ConversationSidebarProps = {
   activeId: string;
   activeProjectId: string;
   activeProjectKind: AssistantProject["kind"] | undefined;
+  /** Lists every project's conversations grouped by project, instead of the active project's. */
+  allProjectsView?: boolean;
+  /** All-projects view: projects in display order. */
+  projects?: readonly AssistantProject[];
+  remoteProjectsEnabled?: boolean;
+  activityByProjectId?: Readonly<Record<string, ProjectActivityCountsProps>>;
   searchQuery: string;
   conversationStoreReady: boolean;
   loadError: string | undefined;
@@ -580,6 +614,10 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   activeId,
   activeProjectId,
   activeProjectKind,
+  allProjectsView: allProjectsRequested = false,
+  projects = emptyProjects,
+  remoteProjectsEnabled = false,
+  activityByProjectId = emptyProjectActivity,
   searchQuery,
   conversationStoreReady,
   loadError,
@@ -606,6 +644,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   actions,
 }: ConversationSidebarProps): React.JSX.Element {
   const { t } = useTranslation("app");
+  const { t: tWorkspace } = useTranslation("workspace");
   const conversations = useConversationList(store);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [localSearchMatches, setLocalSearchMatches] = useState<SearchMatches>(noSearchMatches);
@@ -646,16 +685,37 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   }, [deferredSearchQuery, conversationStoreReady, localSearchMatches, store, actions, t]);
 
   const query = deferredSearchQuery.trim().toLocaleLowerCase();
+  const visibleProjects = useMemo(() => allProjectsRequested ? projects.filter((project) =>
+    project.status === "active" &&
+    (project.kind === "channel" || project.executionSpace.kind !== "ssh" || remoteProjectsEnabled),
+  ) : emptyProjects, [allProjectsRequested, projects, remoteProjectsEnabled]);
+  // With a single project the grouping adds only a heading, so the list looks like that project's own.
+  const allProjectsView = allProjectsRequested && visibleProjects.length > 1;
+  const projectById = useMemo(
+    () => new Map(visibleProjects.map((project) => [project.id, project])),
+    [visibleProjects],
+  );
   const matchingConversations = useMemo(() => conversations.filter(
-    (conversation) =>
-      (!activeProjectId || conversation.projectId === activeProjectId) &&
-      (activeProjectKind !== "channel" || conversation.remote !== undefined) &&
-      (!query ||
+    (conversation) => {
+      if (allProjectsView) {
+        const project = conversation.projectId ? projectById.get(conversation.projectId) : undefined;
+        if (conversation.projectId && !project) return false;
+        if (project?.kind === "channel" && conversation.remote === undefined) return false;
+      } else if (
+        (activeProjectId && conversation.projectId !== activeProjectId) ||
+        (activeProjectKind === "channel" && conversation.remote === undefined)
+      ) {
+        return false;
+      }
+      return !query ||
         (persistedSearchMatches.query === query && persistedSearchMatches.ids.has(conversation.id)) ||
         conversation.title.toLocaleLowerCase().includes(query) ||
-        (localSearchMatches.query === query && localSearchMatches.ids.has(conversation.id))),
-  ), [activeProjectId, activeProjectKind, conversations, query, localSearchMatches, persistedSearchMatches]);
-  const listScope = JSON.stringify([activeProjectId, activeProjectKind, query]);
+        (localSearchMatches.query === query && localSearchMatches.ids.has(conversation.id));
+    },
+  ), [allProjectsView, projectById, activeProjectId, activeProjectKind, conversations, query, localSearchMatches, persistedSearchMatches]);
+  // Opening another project's conversation in the all-projects view changes the
+  // active project; that must not reorder or scroll the list.
+  const listScope = JSON.stringify(allProjectsView ? ["all", query] : [activeProjectId, activeProjectKind, query]);
   const { conversations: filteredConversations, listProps } = useConversationListOrder(
     matchingConversations,
     listScope,
@@ -681,7 +741,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
       deletingConversationId,
       renamingConversationId,
     ],
-    enabled: !loadError,
+    enabled: !loadError && !allProjectsView,
   });
 
   const defaultTitle = t("conversation.defaultTitle");
@@ -694,6 +754,266 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     return source ? getConversationDisplayTitle(source, defaultTitle) : undefined;
   };
   const listTimeDay = new Date().toDateString();
+  const hostStatuses = useSshHostStatuses(allProjectsView && remoteProjectsEnabled);
+  const [collapsedProjectIds, setCollapsedProjectIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [expandedProjectIds, setExpandedProjectIds] = useState<ReadonlySet<string>>(() => new Set());
+  const projectGroups = useMemo((): ProjectTreeGroup[] => {
+    if (!allProjectsView) return [];
+    const byProject = new Map<string, Conversation[]>();
+    for (const conversation of filteredConversations) {
+      const key = conversation.projectId ?? "";
+      const group = byProject.get(key);
+      if (group) group.push(conversation);
+      else byProject.set(key, [conversation]);
+    }
+    // Local projects, then remote projects by SSH Host, then channels, as in the project menu.
+    const hostOrder = new Map<string, number>();
+    for (const project of visibleProjects) {
+      if (project.kind !== "channel" && project.executionSpace.kind === "ssh" && !hostOrder.has(project.executionSpace.hostId)) {
+        hostOrder.set(project.executionSpace.hostId, hostOrder.size);
+      }
+    }
+    const hostRank = (project: AssistantProject): number =>
+      project.kind !== "channel" && project.executionSpace.kind === "ssh" ? hostOrder.get(project.executionSpace.hostId)! : 0;
+    const groups: ProjectTreeGroup[] = visibleProjects
+      .map((project, index) => ({ project, index }))
+      .sort((a, b) =>
+        projectTreeRank(a.project) - projectTreeRank(b.project) ||
+        hostRank(a.project) - hostRank(b.project) ||
+        a.index - b.index)
+      .map(({ project }) => ({ id: project.id, project, conversations: byProject.get(project.id) ?? [] }))
+      .filter((group) => !query || group.conversations.length > 0);
+    const unassigned = byProject.get("");
+    if (unassigned?.length) groups.push({ id: "", project: undefined, conversations: unassigned });
+    return groups;
+  }, [allProjectsView, filteredConversations, query, visibleProjects]);
+
+  const renderRow = (conversation: Conversation, inChannelProject: boolean, windowIndex?: number): React.JSX.Element => {
+    const conversationTasks =
+      tasksByConversation.get(conversation.id) ?? emptyConversationTasks;
+    const tasksExpanded = expandedTaskConversationIds.has(conversation.id);
+    const branchUnavailable =
+      activeConversationIds.has(conversation.id) ||
+      queuedConversationIds.has(conversation.id);
+    const branchDisabledReason = !conversationStoreReady
+      ? t("conversation.branch.storageUnavailable")
+      : branchingConversationId
+        ? branchingConversationId === conversation.id
+          ? t("conversation.branch.creating")
+          : t("conversation.branch.anotherCreating")
+        : branchUnavailable
+          ? t("conversation.branch.unavailable")
+          : undefined;
+    return (
+      <ConversationListRow
+        key={conversation.id}
+        actionsOpen={conversationActionsId === conversation.id}
+        actionsRef={actionsRef}
+        active={conversation.id === activeId}
+        activity={activityByConversationId.get(conversation.id)}
+        branchDisabledReason={branchDisabledReason}
+        branchSourceTitle={conversation.branch
+          ? titleById(conversation.branch.sourceConversationId) ?? conversation.branch.sourceTitle
+          : undefined}
+        branching={branchingConversationId === conversation.id}
+        confirmingDelete={confirmingConversationId === conversation.id}
+        conversation={conversation}
+        conversationTasks={conversationTasks}
+        conversationTitle={channelScopedTitle(
+          getConversationDisplayTitle(conversation, defaultTitle),
+          conversation,
+          inChannelProject,
+        )}
+        deleting={deletingConversationId === conversation.id}
+        handlers={handlers}
+        listTimeDay={listTimeDay}
+        locale={locale}
+        menuVisible={sidebarOpen && conversationActionsId === conversation.id}
+        pinDisabled={!conversationStoreReady || Boolean(pinningConversationId)}
+        noteCaptureEnabled={noteCaptureEnabled}
+        noteCaptureDisabled={noteCaptureDisabled}
+        noteCaptureWaiting={branchUnavailable ||
+          (activityByConversationId.has(conversation.id) && activityByConversationId.get(conversation.id)?.status !== 'completed') ||
+          conversation.messages.some(message => message.state === 'streaming')}
+        position={windowIndex !== undefined ? windowIndex + 1 : undefined}
+        renaming={renamingConversationId === conversation.id}
+        rowRef={windowIndex !== undefined ? listWindow.rowRef(conversation.id) : undefined}
+        setSize={windowIndex !== undefined ? filteredConversations.length : undefined}
+        showSourceBadge={!inChannelProject}
+        schedules={tasksExpanded ? assistantSchedules : emptyAssistantSchedules}
+        selectedTaskId={tasksExpanded && conversationTasks.some((task) => task.id === selectedAssistantTaskId) ? selectedAssistantTaskId : undefined}
+        tasksExpanded={tasksExpanded}
+        unread={unreadConversationIds.has(conversation.id)}
+      />
+    );
+  };
+
+  const toggleProjectId = (
+    setIds: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>,
+    projectId: string,
+  ): void => setIds((current) => {
+    const next = new Set(current);
+    if (next.has(projectId)) next.delete(projectId);
+    else next.add(projectId);
+    return next;
+  });
+
+  const renderProjectGroup = (group: ProjectTreeGroup): React.JSX.Element => {
+    const { project } = group;
+    const name = project
+      ? getProjectDisplayText(project, tWorkspace).name
+      : tWorkspace("projectActivity.unassigned");
+    const inChannelProject = project?.kind === "channel";
+    const collapsed = !query && collapsedProjectIds.has(group.id);
+    const expanded = Boolean(query) || expandedProjectIds.has(group.id);
+    // Rows that are open, busy or being edited stay visible in the preview.
+    const pinnedInPreview = (conversation: Conversation): boolean => {
+      const status = activityByConversationId.get(conversation.id)?.status;
+      return conversation.id === activeId ||
+        conversation.id === conversationActionsId ||
+        conversation.id === confirmingConversationId ||
+        conversation.id === deletingConversationId ||
+        conversation.id === renamingConversationId ||
+        (status !== undefined && status !== "completed");
+    };
+    // Today's conversations all show, plus the most recent earlier ones.
+    let earlierShown = 0;
+    const preview = group.conversations.filter((conversation) => {
+      if (new Date(conversation.updatedAt).toDateString() === listTimeDay) return true;
+      if (earlierShown < projectTreeEarlierCount) {
+        earlierShown += 1;
+        return true;
+      }
+      return pinnedInPreview(conversation);
+    });
+    const previewCount = preview.length;
+    const shown = expanded ? group.conversations : preview;
+    const hiddenCount = group.conversations.length - shown.length;
+    const hostId = project && project.kind !== "channel" && project.executionSpace.kind === "ssh"
+      ? project.executionSpace.hostId : undefined;
+    const host = hostId && hostStatuses.loaded ? {
+      name: hostStatuses.hosts.find((candidate) => candidate.id === hostId)?.name ??
+        tWorkspace("projectSwitcher.selector.unavailableHost"),
+      state: hostStatuses.connectionStates[hostId] ?? "disconnected",
+    } : undefined;
+    const hostLabel = host && tWorkspace("projectTree.host", {
+      host: host.name,
+      state: tWorkspace(`projectSwitcher.selector.connectionStates.${host.state}`),
+    });
+    const activity = project ? activityByProjectId[project.id] : undefined;
+    const childrenId = `project-tree-${group.id || "unassigned"}`;
+    const ProjectIcon = collapsed ? Folder : FolderOpen;
+    return (
+      <div className="project-tree__group" key={group.id || "unassigned"}>
+        <div className="project-tree__header">
+          <button
+            aria-controls={collapsed ? undefined : childrenId}
+            aria-expanded={!collapsed}
+            className="project-tree__toggle"
+            onClick={() => toggleProjectId(setCollapsedProjectIds, group.id)}
+            title={hostLabel ? `${name}\n${hostLabel}` : name}
+            type="button"
+          >
+            {collapsed
+              ? <ChevronRight aria-hidden="true" className="project-tree__chevron" size={14} />
+              : <ChevronDown aria-hidden="true" className="project-tree__chevron" size={14} />}
+            {inChannelProject
+              ? project?.channel ? <ChannelIcon channel={project.channel} size={15} /> : <RadioTower aria-hidden="true" size={15} />
+              : <ProjectIcon aria-hidden="true" className="project-tree__icon" size={15} />}
+            <span className="project-tree__title">
+              <span className="project-tree__name">{name}</span>
+              {host && (
+                // A caption line under the name: host and state always visible, including "ready".
+                <span className={`project-tree__host project-tree__host--${host.state}`}>
+                  <Server aria-hidden="true" size={11} />
+                  <span className="project-tree__host-name">{host.name}</span>
+                  <span aria-hidden="true" className="project-tree__host-state">
+                    <i className="project-tree__host-dot" />
+                    {tWorkspace(`projectSwitcher.selector.connectionStates.${host.state}`)}
+                  </span>
+                </span>
+              )}
+            </span>{" "}
+            <span className="project-tree__meta">
+              {activity && <ProjectActivityCompactCounts {...activity} />}{" "}
+              {group.conversations.length > 0 && (
+                <span
+                  aria-label={tWorkspace("projectTree.conversationCount", { count: group.conversations.length })}
+                  className="project-tree__count"
+                  role="img"
+                >
+                  {group.conversations.length}
+                </span>
+              )}
+            </span>
+          </button>
+          {project && project.kind !== "channel" && (
+            <button
+              aria-label={tWorkspace("workspaceMenu.newIn", { name })}
+              className="project-tree__new"
+              onClick={() => actions.newProjectConversation(project.id)}
+              title={tWorkspace("workspaceMenu.newIn", { name })}
+              type="button"
+            >
+              <Plus aria-hidden="true" size={14} />
+            </button>
+          )}
+        </div>
+        {!collapsed && (
+          <div className="project-tree__children" id={childrenId}>
+            {shown.length > 0 ? (
+              <div aria-label={name} role="list">
+                {shown.map((conversation) => renderRow(conversation, inChannelProject))}
+              </div>
+            ) : (
+              <p className="project-tree__empty">{tWorkspace("projectTree.empty")}</p>
+            )}
+            {hiddenCount > 0 ? (
+              <button
+                className="project-tree__more"
+                onClick={() => toggleProjectId(setExpandedProjectIds, group.id)}
+                type="button"
+              >
+                {tWorkspace("projectTree.showMore", { count: hiddenCount })}
+              </button>
+            ) : !query && expandedProjectIds.has(group.id) && previewCount < group.conversations.length ? (
+              <button
+                className="project-tree__more"
+                onClick={() => toggleProjectId(setExpandedProjectIds, group.id)}
+                type="button"
+              >
+                {tWorkspace("projectTree.showLess")}
+              </button>
+            ) : null}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderProjectTree = (): React.JSX.Element => {
+    const hasChannels = projectGroups.some((group) => group.project?.kind === "channel");
+    const hasProjects = projectGroups.some((group) => group.project?.kind !== "channel");
+    const showSections = hasChannels && hasProjects;
+    let previousSection: "projects" | "channels" | undefined;
+    return (
+      <div aria-label={tWorkspace("projectTree.label")} className="project-tree" role="group">
+        {projectGroups.map((group) => {
+          const section = group.project?.kind === "channel" ? "channels" : "projects";
+          const heading = showSections && section !== previousSection;
+          previousSection = section;
+          return heading ? (
+            <div className="project-tree__section-group" key={`section:${group.id || "unassigned"}`}>
+              <h3 className="project-tree__section">{tWorkspace(`projectTree.${section}`)}</h3>
+              {renderProjectGroup(group)}
+            </div>
+          ) : renderProjectGroup(group);
+        })}
+      </div>
+    );
+  };
+
+  const showEmptyState = filteredConversations.length === 0 && (!allProjectsView || projectGroups.length === 0);
 
   return (
     <section className="sidebar-conversations" aria-label={t("sidebar.recent")}>
@@ -706,9 +1026,10 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           listProps.onScroll();
           listWindow.onScroll();
         }}
-        role={!loadError && filteredConversations.length > 0 ? "list" : undefined}
+        role={!loadError && !allProjectsView && filteredConversations.length > 0 ? "list" : undefined}
       >
-        {!loadError &&
+        {!loadError && allProjectsView && projectGroups.length > 0 && renderProjectTree()}
+        {!loadError && !allProjectsView &&
           listWindow.segments.map((segment) => {
             if (segment.kind === "spacer") {
               return (
@@ -720,63 +1041,10 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                 />
               );
             }
-            const conversation = filteredConversations[segment.index]!;
-            const conversationTasks =
-              tasksByConversation.get(conversation.id) ?? emptyConversationTasks;
-            const tasksExpanded = expandedTaskConversationIds.has(conversation.id);
-            const branchUnavailable =
-              activeConversationIds.has(conversation.id) ||
-              queuedConversationIds.has(conversation.id);
-            const branchDisabledReason = !conversationStoreReady
-              ? t("conversation.branch.storageUnavailable")
-              : branchingConversationId
-                ? branchingConversationId === conversation.id
-                  ? t("conversation.branch.creating")
-                  : t("conversation.branch.anotherCreating")
-                : branchUnavailable
-                  ? t("conversation.branch.unavailable")
-                  : undefined;
-            return (
-              <ConversationListRow
-                key={conversation.id}
-                actionsOpen={conversationActionsId === conversation.id}
-                actionsRef={actionsRef}
-                active={conversation.id === activeId}
-                activity={activityByConversationId.get(conversation.id)}
-                branchDisabledReason={branchDisabledReason}
-                branchSourceTitle={conversation.branch
-                  ? titleById(conversation.branch.sourceConversationId) ?? conversation.branch.sourceTitle
-                  : undefined}
-                branching={branchingConversationId === conversation.id}
-                confirmingDelete={confirmingConversationId === conversation.id}
-                conversation={conversation}
-                conversationTasks={conversationTasks}
-                conversationTitle={channelScopedTitle(
-                  getConversationDisplayTitle(conversation, defaultTitle),
-                  conversation,
-                  activeProjectKind === "channel",
-                )}
-                deleting={deletingConversationId === conversation.id}
-                handlers={handlers}
-                listTimeDay={listTimeDay}
-                locale={locale}
-                menuVisible={sidebarOpen && conversationActionsId === conversation.id}
-                pinDisabled={!conversationStoreReady || Boolean(pinningConversationId)}
-                noteCaptureEnabled={noteCaptureEnabled}
-                noteCaptureDisabled={noteCaptureDisabled}
-                noteCaptureWaiting={branchUnavailable ||
-                  (activityByConversationId.has(conversation.id) && activityByConversationId.get(conversation.id)?.status !== 'completed') ||
-                  conversation.messages.some(message => message.state === 'streaming')}
-                position={listWindow.windowed ? segment.index + 1 : undefined}
-                renaming={renamingConversationId === conversation.id}
-                rowRef={listWindow.windowed ? listWindow.rowRef(conversation.id) : undefined}
-                setSize={listWindow.windowed ? filteredConversations.length : undefined}
-                showSourceBadge={activeProjectKind !== "channel"}
-                schedules={tasksExpanded ? assistantSchedules : emptyAssistantSchedules}
-                selectedTaskId={tasksExpanded && conversationTasks.some((task) => task.id === selectedAssistantTaskId) ? selectedAssistantTaskId : undefined}
-                tasksExpanded={tasksExpanded}
-                unread={unreadConversationIds.has(conversation.id)}
-              />
+            return renderRow(
+              filteredConversations[segment.index]!,
+              activeProjectKind === "channel",
+              listWindow.windowed ? segment.index : undefined,
             );
           })}
         {loadError ? (
@@ -792,7 +1060,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
               {t("conversation.retryLoad")}
             </button>
           </div>
-        ) : filteredConversations.length === 0 ? (
+        ) : showEmptyState ? (
           deferredSearchQuery.trim() ? (
             <div className="conversation-empty">
               <strong>{t("conversation.noMatches")}</strong>
@@ -805,7 +1073,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                 {t("conversation.clearSearch")}
               </button>
             </div>
-          ) : activeProjectKind === "channel" ? (
+          ) : !allProjectsView && activeProjectKind === "channel" ? (
             <div className="conversation-empty">
               <strong>{t("conversation.noRemote")}</strong>
               <span>{t("chat.remote.waiting")}</span>

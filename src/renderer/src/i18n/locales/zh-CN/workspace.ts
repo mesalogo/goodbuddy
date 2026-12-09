@@ -6,12 +6,23 @@ export const workspace = {
     loadingArchives: '正在加载已归档项目…', loadArchivesFailed: '加载已归档项目失败。',
     retryArchives: '重新加载已归档项目', noArchives: '暂无已归档项目。归档后可在此恢复。',
     title: '项目与活动', close: '关闭项目与活动', search: '搜索项目',
-    allProjects: '全部项目', local: '本地', remote: '远程', channels: '消息通道', categories: '项目类型',
+    allProjects: '全部项目', allCategories: '全部', local: '本地', remote: '远程', channels: '消息通道', categories: '项目类型',
+    showAllProjects: '全部项目', showAllProjectsHint: '在侧边栏按项目列出所有会话',
     filter: '筛选会话状态', conversations: '会话', newConversation: '新建会话',
     newIn: '在 {{name}} 中新建会话', noProjects: '没有匹配的项目，请尝试其他关键词。',
     noConversations: '当前范围内没有符合筛选条件的会话。',
     filters: { all: '全部', attention: '待处理', running: '运行中', completed: '已完成' },
     groups: { attention: '待处理', running: '运行中', recent: '最近会话', completed: '已完成' }
+  },
+  projectTree: {
+    label: '全部项目的会话',
+    projects: '项目',
+    channels: '消息通道',
+    empty: '暂无会话',
+    showMore: '显示更多（{{count}}）',
+    showLess: '收起',
+    conversationCount: '{{count}} 个会话',
+    host: 'SSH 主机 {{host}}：{{state}}'
   },
   projectActivity: {
     title: '全项目活动',

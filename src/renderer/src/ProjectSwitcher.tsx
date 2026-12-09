@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Folder,
   FolderOpen,
+  Layers,
   LoaderCircle,
   RadioTower,
   RefreshCw,
@@ -86,6 +87,9 @@ type ProjectSwitcherProps = {
   recoveryByProjectId?: Readonly<
     Record<string, RemoteProjectRecoveryState>
   >
+  /** The sidebar lists every project's conversations; no single project is selected. */
+  allProjectsView?: boolean
+  onShowAllProjects?: () => void
 }
 
 const remoteProjectPhases: readonly RemoteProjectSavePhase[] = [
@@ -240,7 +244,9 @@ function ProjectSwitcherView({
   onSelect,
   onSelectRoot,
   onUpdate,
-  recoveryByProjectId = {}
+  recoveryByProjectId = {},
+  allProjectsView = false,
+  onShowAllProjects
 }: ProjectSwitcherProps): React.JSX.Element {
   const { t } = useTranslation('workspace')
   useLayoutEffect(() => {
@@ -1023,7 +1029,7 @@ function ProjectSwitcherView({
     project: AssistantProject
   ): React.JSX.Element => {
     const ProjectIcon: LucideIcon = project.kind === 'channel' ? RadioTower : Folder
-    const selected = project.id === activeProjectId
+    const selected = !allProjectsView && project.id === activeProjectId
     const projectDisplay = getProjectDisplayText(project, t)
     const recovery =
       project.executionSpace.kind === 'ssh'
@@ -1145,14 +1151,18 @@ function ProjectSwitcherView({
               }
             }}
             ref={projectPickerButtonRef}
-            title={activeProjectDisplay?.name}
+            title={allProjectsView ? t('workspaceMenu.showAllProjects') : activeProjectDisplay?.name}
             type="button"
           >
-            <Folder aria-hidden="true" size={16} />
+            {allProjectsView
+              ? <Layers aria-hidden="true" size={16} />
+              : <Folder aria-hidden="true" size={16} />}
             <span className="project-switcher__trigger-copy">
               <span>
-                {activeProjectDisplay?.name ??
-                  t('projectSwitcher.selector.empty')}
+                {allProjectsView
+                  ? t('workspaceMenu.showAllProjects')
+                  : activeProjectDisplay?.name ??
+                    t('projectSwitcher.selector.empty')}
               </span>
               <span className="project-switcher__activity" id={`${menuId}-activity`}>
                 {visibleActivities.length > 0
@@ -1172,6 +1182,7 @@ function ProjectSwitcherView({
             renderProject={renderProjectMenuItem} onClose={closeProjectMenu}
             onEnterProject={onSelect} onRestore={onRestore} notify={notify}
             onNewConversation={onNewConversation} onOpenConversation={onOpenConversation}
+            allProjectsView={allProjectsView} onShowAllProjects={onShowAllProjects}
             onCreateProject={() => {
             setProjectMenuOpen(false)
             setError(undefined)

@@ -632,6 +632,16 @@ type RightSidebarHandlers = Required<Pick<RightAssistantSidebarProps,
 const emptyImageReferences: AssistantArtifact[] = [];
 
 const activeProjectStorageKey = "goodbuddy.active-project.v1";
+/** "all" or "project"; absent (new installs and upgrades) means "all". */
+const sidebarScopeStorageKey = "goodbuddy.sidebar-scope.v1";
+
+function readAllProjectsView(): boolean {
+  try {
+    return localStorage.getItem(sidebarScopeStorageKey) !== "project";
+  } catch {
+    return true;
+  }
+}
 
 const primarySidebarWidthStorageKey = "goodbuddy.primary-sidebar-width.v1";
 const defaultPrimarySidebarWidth = 278;
@@ -1197,6 +1207,17 @@ function App(): React.JSX.Element {
     [],
   );
   const [activeProjectId, setActiveProjectId] = useState("");
+  // "all": the sidebar lists every project's conversations, grouped by project.
+  // Remembered across restarts; deleting projects never changes it, and with one
+  // project left the sidebar simply shows that project's list.
+  const [allProjectsView, setAllProjectsView] = useState(readAllProjectsView);
+  useEffect(() => {
+    try {
+      localStorage.setItem(sidebarScopeStorageKey, allProjectsView ? "all" : "project");
+    } catch {
+      // The choice still applies for this session.
+    }
+  }, [allProjectsView]);
   const activeProjectIdRef = useRef(activeProjectId);
   const workspaceChangesRequestRef = useRef(0);
   const runtimeStatusRequestRef = useRef(0);
@@ -2410,7 +2431,7 @@ function App(): React.JSX.Element {
   // is pointless; hide the controls row until there is something to search.
   const activeRemoteConversationCount = useRemoteConversationCount(conversationStore, activeProjectId);
   const hideConversationControls =
-    activeProject?.kind === "channel" && activeRemoteConversationCount <= 1 && !searchOpen && !searchQuery;
+    !allProjectsView && activeProject?.kind === "channel" && activeRemoteConversationCount <= 1 && !searchOpen && !searchQuery;
   const openWorkspaceLink = useCallback((href: string): boolean => {
     if (!activeProjectId || !activeProject) return false;
     const path = resolveWorkspaceLink(href, activeProject.rootPath);
@@ -3685,10 +3706,24 @@ function App(): React.JSX.Element {
         return;
       }
       setProjects(value);
-      const project = value.find(isOrdinaryLocalProject);
-      if (!project) {
+      const localProject = value.find(isOrdinaryLocalProject);
+      if (!localProject) {
         throw new Error(tRef.current("notices.noLocalProject"));
       }
+      // Reopen the last project when it still exists and opens without a network
+      // connection. SSH projects, and deleted or archived ones, start in the first
+      // local project instead.
+      let storedProjectId: string | null = null;
+      try {
+        storedProjectId = localStorage.getItem(activeProjectStorageKey);
+      } catch {
+        // Start in the first local project.
+      }
+      const project = value.find((candidate) =>
+        candidate.id === storedProjectId &&
+        candidate.status === "active" &&
+        (candidate.kind === "channel" || isOrdinaryLocalProject(candidate)),
+      ) ?? localProject;
       setActiveProjectId(project.id);
       const initialConversation = persistedConversations.find(item => item.projectId === project.id);
       if (initialConversation?.messageSummary) {
@@ -3712,9 +3747,9 @@ function App(): React.JSX.Element {
                 !persistedConversationIds.has(conversation.id),
             )
             .map((conversation) =>
-              conversation.projectId || project.kind === "channel"
+              conversation.projectId
                 ? conversation
-                : { ...conversation, projectId: project.id },
+                : { ...conversation, projectId: localProject.id },
             )
         : [];
       let nextConversations: Conversation[] = [
@@ -6283,6 +6318,12 @@ function App(): React.JSX.Element {
       select: (conversationId) => {
         setConversationActionsId("");
         setSelectedAssistantTaskId(undefined);
+        // The all-projects view lists other projects' conversations; opening one
+        // makes its project current, so new conversations land beside it.
+        const selectedProjectId = conversationStore.getConversation(conversationId)?.projectId;
+        if (selectedProjectId !== undefined && selectedProjectId !== activeProjectIdRef.current) {
+          setActiveProjectId(selectedProjectId);
+        }
         setActiveId(conversationId);
         setUnreadConversationIds((current) => {
           if (!current.has(conversationId)) {
@@ -6374,8 +6415,18 @@ function App(): React.JSX.Element {
         }
       },
   });
+  const startProjectConversation = (projectId: string): void => requestWorkspaceLeave('chat', () => {
+    startNewConversation(projectId, { ready: (conversation) => {
+      setActiveProjectId(projectId);
+      setActiveId(conversation.id);
+      commitView('chat');
+      requestAnimationFrame(() => inputRef.current?.focus());
+      if (narrowWindow) closeNarrowSidebar();
+    } });
+  });
   const conversationSidebarActions = useStableHandlers<ConversationSidebarActions>({
     newConversation: () => void newConversation(),
+    newProjectConversation: startProjectConversation,
     clearSearch: () => setSearchQuery(""),
     retryLoad: () => {
       setConversationLoadError(undefined);
@@ -6602,16 +6653,13 @@ function App(): React.JSX.Element {
     onCreate: createProject,
     onDelete: deleteProject,
     onRemoteCommitted: loadCommittedRemoteProject,
-    onSelect: (projectId: string) => requestWorkspaceLeave('chat', () => { selectProject(projectId); if (narrowWindow) closeNarrowSidebar(); }),
-    onNewConversation: (projectId: string) => requestWorkspaceLeave('chat', () => {
-      startNewConversation(projectId, { ready: (conversation) => {
-        setActiveProjectId(projectId);
-        setActiveId(conversation.id);
-        commitView('chat');
-        requestAnimationFrame(() => inputRef.current?.focus());
-        if (narrowWindow) closeNarrowSidebar();
-      } });
+    onSelect: (projectId: string) => requestWorkspaceLeave('chat', () => {
+      setAllProjectsView(false);
+      selectProject(projectId);
+      if (narrowWindow) closeNarrowSidebar();
     }),
+    onShowAllProjects: () => setAllProjectsView(true),
+    onNewConversation: startProjectConversation,
     onSelectRoot: () => window.goodbuddy.settings.selectWorkspace(),
     onUpdate: updateProject,
   });
@@ -7107,6 +7155,7 @@ function App(): React.JSX.Element {
           onRetryRecovery={retryProjectRecovery}
           projects={projects}
           remoteProjectsEnabled={remoteProjectsEnabled}
+          allProjectsView={allProjectsView}
         />
 
         {!hideConversationControls && (
@@ -7126,7 +7175,9 @@ function App(): React.JSX.Element {
               onClick={newConversation}
               type="button"
               aria-label={t("sidebar.newConversation")}
-              title={t("sidebar.newConversation")}
+              title={allProjectsView && activeProject
+                ? tWorkspace("workspaceMenu.newIn", { name: getProjectDisplayText(activeProject, tWorkspace).name })
+                : t("sidebar.newConversation")}
             >
               <MessageSquarePlus aria-hidden="true" size={17} />
               {!searchOpen && <span>{t("sidebar.newConversation")}</span>}
@@ -7178,6 +7229,10 @@ function App(): React.JSX.Element {
           activeId={activeId}
           activeProjectId={activeProjectId}
           activeProjectKind={activeProject?.kind}
+          allProjectsView={allProjectsView}
+          projects={projects}
+          remoteProjectsEnabled={remoteProjectsEnabled}
+          activityByProjectId={projectActivity.byProjectId}
           activityByConversationId={activityByConversationId}
           assistantSchedules={assistantSchedules}
           branchingConversationId={branchingConversationId}

@@ -47,6 +47,32 @@ export function ProjectActivityCounts({
   )
 }
 
+/** Icon-and-number counts for tight rows; the full wording stays in the accessible name. */
+export function ProjectActivityCompactCounts({ running, attention }: ProjectActivityCountsProps): React.JSX.Element | null {
+  const { t } = useTranslation('workspace')
+  if (!running && !attention) return null
+  const label = [
+    ...(attention > 0 ? [t('projectActivity.attentionCount', { count: attention })] : []),
+    ...(running > 0 ? [t('projectActivity.runningCount', { count: running })] : [])
+  ].join(', ')
+  return (
+    <span className="project-activity__counts project-activity__counts--compact" role="img" aria-label={label} title={label}>
+      {attention > 0 && (
+        <span className="project-activity__attention">
+          <CircleAlert aria-hidden="true" size={13} />
+          {attention}
+        </span>
+      )}
+      {running > 0 && (
+        <span className="project-activity__running">
+          <LoaderCircle aria-hidden="true" size={13} />
+          {running}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function ActivityMenu({
   activities,
   projects,

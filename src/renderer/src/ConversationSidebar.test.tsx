@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantProject } from '../../shared/assistant-contracts'
 import type { Conversation } from './chat-conversation'
 import { ConversationSidebar, type ConversationListRowHandlers } from './ConversationSidebar'
 import { createConversationStores, type ConversationStore } from './conversation-store'
@@ -154,7 +155,7 @@ function props(store: ConversationStore, overrides: Partial<SidebarProps> = {}):
     selectedAssistantTaskId: undefined,
     actionsRef: { current: null },
     handlers,
-    actions: { newConversation: vi.fn(), clearSearch: vi.fn(), retryLoad: vi.fn(), notify: vi.fn() },
+    actions: { newConversation: vi.fn(), newProjectConversation: vi.fn(), clearSearch: vi.fn(), retryLoad: vi.fn(), notify: vi.fn() },
     ...overrides,
   }
 }
@@ -458,5 +459,117 @@ describe('ConversationSidebar windowing', () => {
     ]))
     expect(list.scrollTop).toBe(0)
     expect(visibleIds(list)[0]).toBe('new')
+  })
+})
+
+describe('ConversationSidebar all-projects view', () => {
+  const project = (id: string, name: string, extra: Partial<AssistantProject> = {}): AssistantProject => ({
+    id, name, description: '', rootPath: `/${id}`, kind: 'user', executionSpace: { kind: 'local' },
+    status: 'active', createdAt: '', updatedAt: '', ...extra,
+  }) as AssistantProject
+  const projects = [
+    project('remote', 'api-service', { executionSpace: { kind: 'ssh', hostId: 'host-1', remoteRootPath: '/srv/api' } } as Partial<AssistantProject>),
+    project('wecom', '企业微信', { kind: 'channel', channel: 'wecom' }),
+    project('local', 'goodbuddy'),
+    project('empty', 'empty-project'),
+    project('archived', 'old-project', { status: 'archived' }),
+  ]
+  const conversation = (id: string, projectId: string, updatedAt: number, extra: Partial<Conversation> = {}): Conversation =>
+    ({ id, title: `Title ${id}`, projectId, updatedAt, messages: [], ...extra }) as unknown as Conversation
+  const conversations = [
+    conversation('l1', 'local', 900), conversation('l2', 'local', 800), conversation('l3', 'local', 700),
+    conversation('l4', 'local', 600), conversation('l5', 'local', 500), conversation('l6', 'local', 400),
+    conversation('r1', 'remote', 950),
+    conversation('w1', 'wecom', 850, { remote: { channel: 'wecom' } } as Partial<Conversation>),
+    conversation('w-local', 'wecom', 840),
+    conversation('a1', 'archived', 990),
+  ]
+
+  function setupAll(overrides: Partial<SidebarProps> = {}, items: Conversation[] = conversations) {
+    const store = createConversationStores(items, { flushIntervalMs: 1_000 }).conversations
+    const allProps = (next: Partial<SidebarProps>): SidebarProps => props(store, {
+      allProjectsView: true, projects, remoteProjectsEnabled: true, activeProjectId: 'local', ...overrides, ...next,
+    })
+    const view = render(<ConversationSidebar {...allProps({})} />)
+    return { ...view, update: (next: Partial<SidebarProps>) => view.rerender(<ConversationSidebar {...allProps(next)} />) }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('goodbuddy', {
+      sshHosts: {
+        getSnapshot: vi.fn().mockResolvedValue({ hosts: [{ id: 'host-1', name: 'dev-server' }], secureStorageAvailable: true }),
+        onAgentConnectionStatus: vi.fn(() => () => undefined),
+      },
+    })
+  })
+
+  const projectHeadings = (): string[] => [...document.querySelectorAll('.project-tree__toggle .project-tree__name')]
+    .map((name) => name.textContent ?? '')
+
+  it('groups conversations under local, remote and channel projects with the host as a badge', async () => {
+    const { container } = setupAll()
+    expect(projectHeadings()).toEqual(['goodbuddy', 'empty-project', 'api-service', '企业微信'])
+    expect([...container.querySelectorAll('.project-tree__section')].map((item) => item.textContent)).toEqual(['项目', '消息通道'])
+    expect(screen.queryByText('Title a1')).toBeNull()
+    expect(screen.queryByText('Title w-local')).toBeNull()
+    expect(screen.getByText('暂无会话')).toBeInTheDocument()
+    const remote = screen.getByRole('button', { name: /^api-service/, expanded: true })
+    expect(await within(remote).findByText('dev-server')).toBeInTheDocument()
+    expect(remote).toHaveAttribute('title', 'api-service\nSSH 主机 dev-server：未连接')
+    expect(within(remote).getByText('未连接')).toHaveClass('project-tree__host-state')
+    expect(remote.querySelector('.project-tree__host')).toHaveClass('project-tree__host--disconnected')
+  })
+
+  it("shows all of today's conversations plus five earlier ones and keeps the active and busy ones visible", () => {
+    const noon = new Date()
+    noon.setHours(12, 0, 0, 0)
+    const today = ['t1', 't2', 't3'].map((id, index) => conversation(id, 'local', noon.getTime() - index * 60_000))
+    const earlier = ['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8'].map((id, index) => conversation(id, 'local', 900 - index))
+    const { update } = setupAll({
+      activeId: 'o8',
+      activityByConversationId: new Map([['o7', { conversationId: 'o7', title: 'Title o7', projectName: 'goodbuddy', status: 'running' }]]),
+    }, [...today, ...earlier])
+    const local = screen.getByRole('list', { name: 'goodbuddy' })
+    const titles = (): string[] => within(local).getAllByRole('listitem')
+      .map((row) => row.querySelector('.conversation-item__title')?.textContent ?? '')
+    expect(titles()).toEqual(['Title t1', 'Title t2', 'Title t3',
+      'Title o1', 'Title o2', 'Title o3', 'Title o4', 'Title o5', 'Title o7', 'Title o8'])
+    fireEvent.click(screen.getByRole('button', { name: '显示更多（1）' }))
+    expect(titles()).toHaveLength(11)
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(titles()).toHaveLength(10)
+    update({ searchQuery: 'title o' })
+    expect(screen.queryByRole('button', { name: /显示更多/ })).toBeNull()
+  })
+
+  it('collapses a project and starts conversations in non-channel projects', () => {
+    const actions = { newConversation: vi.fn(), newProjectConversation: vi.fn(), clearSearch: vi.fn(), retryLoad: vi.fn(), notify: vi.fn() }
+    const { update } = setupAll({ actions })
+    const toggle = screen.getByRole('button', { name: /^goodbuddy/, expanded: true })
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'goodbuddy' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '在 empty-project 中新建会话' }))
+    expect(actions.newProjectConversation).toHaveBeenCalledExactlyOnceWith('empty')
+    expect(screen.queryByRole('button', { name: '在 企业微信 中新建会话' })).toBeNull()
+    // Search shows every match, even inside collapsed projects, and hides projects without matches.
+    update({ searchQuery: 'title r1' })
+    expect(projectHeadings()).toEqual(['api-service'])
+  })
+
+  it('shows a plain list without project headings when only one project is visible', () => {
+    setupAll({ projects: [projects.find((item) => item.id === 'local')!, projects.find((item) => item.id === 'archived')!] })
+    expect(screen.queryByRole('group', { name: '全部项目的会话' })).toBeNull()
+    expect(document.querySelector('.project-tree__toggle')).toBeNull()
+    expect(screen.getAllByRole('listitem').map((row) => row.querySelector('.conversation-item__title')?.textContent))
+      .toEqual(['Title l1', 'Title l2', 'Title l3', 'Title l4', 'Title l5', 'Title l6'])
+  })
+
+  it('leaves the single-project list unchanged when the view is off', () => {
+    setupAll({ allProjectsView: false })
+    expect(screen.queryByRole('group', { name: '全部项目的会话' })).toBeNull()
+    expect(screen.getAllByRole('listitem').map((row) => row.querySelector('.conversation-item__title')?.textContent))
+      .toEqual(['Title l1', 'Title l2', 'Title l3', 'Title l4', 'Title l5', 'Title l6'])
   })
 })

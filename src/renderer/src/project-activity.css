@@ -70,6 +70,15 @@
 .project-activity__running { color: var(--accent); }
 .project-activity__completed { color: var(--success); }
 
+.project-activity__counts--compact {
+  flex-wrap: nowrap;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.project-activity__counts--compact > span { gap: 2px; }
+
 .project-activity__completed > svg {
   flex: 0 0 auto;
   animation: none;

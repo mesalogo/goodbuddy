@@ -9,12 +9,23 @@ export const workspace = {
     loadingArchives: 'Loading archived projects…', loadArchivesFailed: 'Could not load archived projects.',
     retryArchives: 'Retry loading archives', noArchives: 'No archived projects. Archived projects can be restored here.',
     title: 'Projects and activity', close: 'Close projects and activity', search: 'Search projects',
-    allProjects: 'All projects', local: 'Local', remote: 'Remote', channels: 'Channels', categories: 'Project categories',
+    allProjects: 'All projects', allCategories: 'All', local: 'Local', remote: 'Remote', channels: 'Channels', categories: 'Project categories',
+    showAllProjects: 'All projects', showAllProjectsHint: 'List every conversation in the sidebar, grouped by project',
     filter: 'Filter conversation status', conversations: 'Conversations', newConversation: 'New conversation',
     newIn: 'New conversation in {{name}}', noProjects: 'No matching projects. Try another search.',
     noConversations: 'No conversations in this scope match the filter.',
     filters: { all: 'All', attention: 'Attention', running: 'Running', completed: 'Completed' },
     groups: { attention: 'Needs attention', running: 'Running', recent: 'Recent conversations', completed: 'Completed' }
+  },
+  projectTree: {
+    label: 'Conversations in all projects',
+    projects: 'Projects',
+    channels: 'Channels',
+    empty: 'No conversations',
+    showMore: 'Show more ({{count}})',
+    showLess: 'Show less',
+    conversationCount: '{{count}} conversations',
+    host: 'SSH host {{host}}: {{state}}'
   },
   projectActivity: {
     title: 'All project activity',

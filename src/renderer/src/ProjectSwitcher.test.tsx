@@ -404,7 +404,7 @@ describe('ProjectSwitcher runtime fields', () => {
     expect(surface.style.width).toBe('680px')
     expect(surface.style.left).toBe('16px')
     const selected = within(menu).getByRole('menuitemradio', { checked: true })
-    await waitFor(() => expect(screen.getByRole('tab', { name: '全部项目' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('tab', { name: '全部' })).toHaveFocus())
     fireEvent.pointerDown(selected)
     expect(menu).toBeInTheDocument()
 

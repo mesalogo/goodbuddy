@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, ChevronDown, Plus, Server, X } from 'lucide-react'
+import { Archive, ArrowRight, Check, ChevronDown, Layers, Plus, Server, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { FloatingPortal } from './FloatingPortal'
 import { displayErrorMessage } from './error-message'
 import type { AppNotificationInput } from './notifications'
 import { getProjectDisplayText } from './project-display'
+import { ProjectActivityCompactCounts } from './ProjectActivity'
 import { useListWindow } from './use-list-window'
 import { useMenuAim } from './use-menu-aim'
 import { PageTabs, SegmentedControl } from './WorkspacePrimitives'
@@ -46,12 +47,16 @@ export type WorkspaceMenuProps = {
   notify: (input: AppNotificationInput) => void
   onNewConversation: (projectId: string) => void
   onOpenConversation: (conversationId: string) => void
+  /** The sidebar lists every project's conversations instead of one project's. */
+  allProjectsView?: boolean
+  onShowAllProjects?: () => void
 }
 
 export function WorkspaceMenu({
   projects, activeProjectId, activities, conversationStore, remoteProjectsEnabled,
   hosts, connectionStates, anchorRef, controlsRef, id, renderProject,
-  onClose, onCreateProject, onEnterProject, onRestore, notify, onNewConversation, onOpenConversation
+  onClose, onCreateProject, onEnterProject, onRestore, notify, onNewConversation, onOpenConversation,
+  allProjectsView = false, onShowAllProjects
 }: WorkspaceMenuProps): React.JSX.Element {
   const { t } = useTranslation('workspace')
   const { t: tApp } = useTranslation('app')
@@ -83,13 +88,19 @@ export function WorkspaceMenu({
   ), [projects, remoteProjectsEnabled])
   const projectById = useMemo(() => new Map(visibleProjects.map((project) => [project.id, project])), [visibleProjects])
   const availableActivities = useMemo(() => activities.filter((activity) => !activity.projectId || projectById.has(activity.projectId)), [activities, projectById])
+  const activityTotals = useMemo(() => {
+    const running = availableActivities.filter((activity) => activity.status === 'running').length
+    const completed = availableActivities.filter((activity) => activity.status === 'completed').length
+    return { running, attention: availableActivities.length - running - completed }
+  }, [availableActivities])
   const availableConversations = useMemo(() => conversations.filter((conversation) => {
     const project = projectById.get(conversation.projectId ?? '')
     return (!conversation.projectId || project) && (project?.kind !== 'channel' || conversation.channel)
   }), [conversations, projectById])
   const categoryTabs = useMemo(() => {
     const categories: ProjectCategory[] = ['allProjects', 'local', ...(remoteProjectsEnabled ? ['remote' as const] : []), 'channels']
-    return categories.map((id) => ({ id, label: t(`workspaceMenu.${id}`) }))
+    // The header's "All projects" button switches the sidebar; this tab only filters the list.
+    return categories.map((id) => ({ id, label: t(id === 'allProjects' ? 'workspaceMenu.allCategories' : `workspaceMenu.${id}`) }))
   }, [remoteProjectsEnabled, t])
   const projectRows = useMemo(() => {
     const hostById = new Map(hosts.map((host) => [host.id, host]))
@@ -258,7 +269,19 @@ export function WorkspaceMenu({
         }
       }}>
       <header className="workspace-menu__header">
-        <strong id={titleId}>{t('workspaceMenu.title')}</strong>
+        <span className="workspace-menu__heading">
+          <strong id={titleId}>{t('workspaceMenu.title')}</strong>
+          {onShowAllProjects && <button type="button" className="workspace-menu__all-projects" aria-pressed={allProjectsView}
+            title={t('workspaceMenu.showAllProjectsHint')}
+            onPointerEnter={(event) => { if (event.pointerType !== 'touch') { projectAim.cancel(); setScope(null) } }}
+            onFocus={() => setScope(null)}
+            onClick={() => { onClose(); onShowAllProjects() }}>
+            <Layers size={15} aria-hidden="true" />
+            <span>{t('workspaceMenu.showAllProjects')}</span>{' '}
+            <ProjectActivityCompactCounts {...activityTotals} />
+            {allProjectsView && <Check size={14} aria-hidden="true" />}
+          </button>}
+        </span>
         <button type="button" className="icon-button" aria-label={t('workspaceMenu.close')} onClick={onClose}><X size={16} /></button>
       </header>
       <div className="workspace-menu__layout">

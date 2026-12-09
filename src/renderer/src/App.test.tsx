@@ -1317,6 +1317,8 @@ describe("App", () => {
   beforeEach(() => {
     magicNoteDraftStore.dispose();
     localStorage.clear();
+    // Most tests describe the single-project sidebar; the all-projects default has its own tests.
+    localStorage.setItem("goodbuddy.sidebar-scope.v1", "project");
     delete document.documentElement.dataset.theme;
     document.documentElement.style.colorScheme = "";
     vi.clearAllMocks();
@@ -1779,7 +1781,7 @@ describe("App", () => {
       await screen.findByLabelText('更多会话操作 Current discussion');
       fireEvent.change(screen.getByLabelText('向 GoodBuddy 提问'), { target: { value: 'Keep this local draft' } });
       fireEvent.click(screen.getByRole('button', { name: '当前项目' }));
-      fireEvent.click(screen.getByRole('tab', { name: '全部项目' }));
+      fireEvent.click(screen.getByRole('tab', { name: '全部' }));
       fireEvent.click(within(screen.getByRole('list', { name: '会话' })).getByRole('button', { name: /Exact background discussion/u }));
       await screen.findByText('Exact conversation content');
       fireEvent.change(screen.getByLabelText('向 GoodBuddy 提问'), { target: { value: 'Keep this background draft' } });
@@ -1790,6 +1792,55 @@ describe("App", () => {
         expect(screen.getByText('Exact conversation content')).toBeVisible();
         expect(screen.getByLabelText('向 GoodBuddy 提问')).toHaveValue('Keep this background draft');
       });
+    });
+
+    it('starts upgraded users in all projects, keeps it when projects are deleted and remembers a single-project choice', async () => {
+      localStorage.removeItem('goodbuddy.sidebar-scope.v1');
+      const { container } = render(<App />);
+      const trigger = await screen.findByRole('button', { name: '当前项目' });
+      await waitFor(() => expect(trigger).toHaveTextContent('全部项目'));
+      const sidebar = container.querySelector<HTMLElement>('.conversation-list')!;
+      expect(await within(sidebar).findByRole('group', { name: '全部项目的会话' })).toBeInTheDocument();
+      expect(localStorage.getItem('goodbuddy.sidebar-scope.v1')).toBe('all');
+
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole('menuitem', { name: `管理项目 ${otherProject.name}` }));
+      const dialog = screen.getByRole('dialog', { name: '项目设置' });
+      fireEvent.click(within(dialog).getByRole('button', { name: '删除项目' }));
+      fireEvent.change(within(dialog).getByLabelText(`输入“${otherProject.name}”确认删除`), { target: { value: otherProject.name } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '永久删除项目' }));
+      await waitFor(() => expect(api.projects.delete).toHaveBeenCalledWith(otherProject.id, otherProject.name));
+      // One project left: the same mode, shown as that project's plain list.
+      await waitFor(() => expect(within(sidebar).queryByRole('group', { name: '全部项目的会话' })).toBeNull());
+      expect(within(sidebar).queryByTitle('Exact background discussion')).toBeNull();
+      expect(trigger).toHaveTextContent('全部项目');
+      expect(localStorage.getItem('goodbuddy.sidebar-scope.v1')).toBe('all');
+
+      selectProjectOption(project.name);
+      await waitFor(() => expect(trigger).not.toHaveTextContent('全部项目'));
+      expect(localStorage.getItem('goodbuddy.sidebar-scope.v1')).toBe('project');
+    });
+
+    it('lists every project in the sidebar until a single project is chosen again', async () => {
+      const { container } = render(<App />);
+      await screen.findByLabelText('更多会话操作 Current discussion');
+      const trigger = screen.getByRole('button', { name: '当前项目' });
+      fireEvent.click(trigger);
+      fireEvent.click(within(document.querySelector<HTMLElement>('.workspace-menu__header')!).getByRole('button', { name: /^全部项目/u }));
+      expect(screen.queryByRole('dialog', { name: '项目与活动' })).toBeNull();
+      expect(trigger).toHaveTextContent('全部项目');
+      const sidebar = container.querySelector<HTMLElement>('.conversation-list')!;
+      const tree = within(sidebar).getByRole('group', { name: '全部项目的会话' });
+      expect(within(tree).getByRole('button', { name: new RegExp(`^${otherProject.name}`, 'u'), expanded: true })).toBeVisible();
+      // Opening another project's conversation stays in the all-projects view and moves new conversations there.
+      fireEvent.click(await within(tree).findByTitle('Exact background discussion'));
+      await screen.findByText('Exact conversation content');
+      expect(trigger).toHaveTextContent('全部项目');
+      expect(within(sidebar).getByRole('group', { name: '全部项目的会话' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '新建对话' })).toHaveAttribute('title', `在 ${otherProject.name} 中新建会话`);
+      selectProjectOption(project.name);
+      await waitFor(() => expect(trigger).not.toHaveTextContent('全部项目'));
+      expect(within(sidebar).queryByRole('group', { name: '全部项目的会话' })).toBeNull();
     });
 
     it.each(['project', 'new conversation', 'new project'] as const)('guards the workspace %s action before changing project', async (action) => {
@@ -1851,7 +1902,7 @@ describe("App", () => {
         fireEvent.click(sidebar.querySelector<HTMLButtonElement>(".conversation-more")!);
         expect(screen.getByRole("menu")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "当前项目" }));
-        fireEvent.click(screen.getByRole('tab', { name: '全部项目' }));
+        fireEvent.click(screen.getByRole('tab', { name: '全部' }));
         fireEvent.click(within(screen.getByRole('list', { name: '会话' })).getByRole("button", { name: /Exact background discussion/u }));
         expect(await screen.findByText("Exact conversation content")).toBeInTheDocument();
         expect(sidebar).toHaveClass("sidebar--closed");
@@ -1881,8 +1932,8 @@ describe("App", () => {
         fireEvent.click(screen.getByRole("button", { name: "切换侧栏" }));
         const trigger = screen.getByRole("button", { name: "当前项目" });
         fireEvent.click(trigger);
-        expect(screen.getByRole('tab', { name: '全部项目' })).toHaveFocus();
-        fireEvent.click(screen.getByRole('tab', { name: '全部项目' }));
+        expect(screen.getByRole('tab', { name: '全部' })).toHaveFocus();
+        fireEvent.click(screen.getByRole('tab', { name: '全部' }));
         const conversation = within(screen.getByRole('list', { name: '会话' })).getByRole('button', { name: /Exact background discussion/u });
         act(() => conversation.focus());
         expect(conversation).toHaveFocus();
@@ -1903,7 +1954,7 @@ describe("App", () => {
       fireEvent.click(screen.getByRole("tab", { name: "平台功能" }));
       fireEvent.change(await screen.findByLabelText("默认工作区目录"), { target: { value: "C:\\Unsaved activity draft" } });
       fireEvent.click(screen.getByRole("button", { name: "当前项目" }));
-      fireEvent.click(screen.getByRole('tab', { name: '全部项目' }));
+      fireEvent.click(screen.getByRole('tab', { name: '全部' }));
       fireEvent.click(within(screen.getByRole('list', { name: '会话' })).getByRole("button", { name: /Exact background discussion/u }));
       expect(screen.getByRole("heading", { name: "设置中心" })).toBeVisible();
       expect(screen.getAllByRole("alert").some((alert) =>
@@ -8959,7 +9010,7 @@ describe("App", () => {
     ).toHaveAttribute("title", expect.stringContaining("Runtime 和模型"));
   });
 
-  it("starts in the first local project and persists manual selection", async () => {
+  it("reopens the last local project and persists manual selection", async () => {
     const secondProject = {
       ...project,
       id: "00000000-0000-4000-8000-000000000102",
@@ -8978,21 +9029,37 @@ describe("App", () => {
 
     render(<App />);
 
-    expect(
-      await screen.findByRole("button", { name: "当前项目" }),
-    ).toHaveTextContent(project.name);
+    const trigger = await screen.findByRole("button", { name: "当前项目" });
+    await waitFor(() => expect(trigger).toHaveTextContent(secondProject.name));
     expect(
       screen.queryByRole("button", {
         name: /工作模式/u,
       }),
     ).not.toBeInTheDocument();
 
-    selectProjectOption(secondProject.name);
+    selectProjectOption(project.name);
     await waitFor(() =>
       expect(localStorage.getItem("goodbuddy.active-project.v1")).toBe(
-        secondProject.id,
+        project.id,
       ),
     );
+  });
+
+  it("reopens the last channel project", async () => {
+    const channelProject = {
+      ...project,
+      id: "00000000-0000-4000-8000-000000000211",
+      name: "微信 ClawBot",
+      kind: "channel" as const,
+      channel: "weixin" as const,
+    };
+    vi.mocked(api.projects.list).mockResolvedValueOnce([project, channelProject]);
+    localStorage.setItem("goodbuddy.active-project.v1", channelProject.id);
+
+    render(<App />);
+
+    const trigger = await screen.findByRole("button", { name: "当前项目" });
+    await waitFor(() => expect(trigger).toHaveTextContent(channelProject.name));
   });
 
   it("persists a new local conversation before queueing its first message", async () => {
@@ -10082,7 +10149,7 @@ describe("App", () => {
 
     const menu = screen.getByRole("menu", { name: "当前项目" });
     const tabs = screen.getByRole('tablist', { name: '项目类型' });
-    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部项目', '本地', '消息通道']);
+    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部', '本地', '消息通道']);
     expect(within(menu).getByRole('menuitemradio', { name: /本地目录/u })).toHaveTextContent("本地目录 · C:\\Users\\test");
     expect(within(menu).getByRole('menuitemradio', { name: /微信 ClawBot/u })).toHaveTextContent("微信 ClawBot · 远程通道 · C:\\Users\\test");
     const selectedProject = within(menu)
@@ -10092,7 +10159,7 @@ describe("App", () => {
       name: `管理项目 ${channelProject.name}`,
     });
     expect(selectedProject).toHaveAttribute("aria-checked", "true");
-    await waitFor(() => expect(within(tabs).getByRole('tab', { name: '全部项目' })).toHaveFocus());
+    await waitFor(() => expect(within(tabs).getByRole('tab', { name: '全部' })).toHaveFocus());
 
     fireEvent.keyDown(menu, { key: "End" });
     expect(within(menu).getByRole('menuitemradio', { name: /微信 ClawBot/u })).toHaveFocus();
@@ -10530,6 +10597,7 @@ describe("App", () => {
         context: {
           strategy: "native",
           manualCompact: true,
+          compressionReport: "tokens" as const,
           detail: "OpenCode native context",
         },
       },
@@ -10581,7 +10649,6 @@ describe("App", () => {
     expect(document.querySelector(".composer__option-summary")).toHaveTextContent("Planner");
     expect(document.querySelector(".composer__option-summary")).toHaveTextContent("/review");
     fireEvent.click(screen.getByLabelText("发送"));
-          compressionReport: "tokens" as const,
 
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
@@ -10662,6 +10729,7 @@ describe("App", () => {
         context: {
           strategy: "native",
           manualCompact: true,
+          compressionReport: "tokens" as const,
           detail: "OpenCode native context",
         },
       });
@@ -10713,7 +10781,6 @@ describe("App", () => {
     vi.mocked(api.runtimeCustomization.getNativeSnapshot).mockClear();
 
     // The resolved runtime scope is unchanged, so the runtime controls must
-          compressionReport: "tokens" as const,
     // not unmount and refetch, which visibly shifted the conversation
     // layout on every window switch.
     const refreshesBefore = vi.mocked(api.conversations.list).mock.calls.length;
@@ -10969,6 +11036,7 @@ describe("App", () => {
         context: {
           strategy: "goodbuddy-summary",
           manualCompact: true,
+          compressionReport: "tokens" as const,
           detail: "GoodBuddy summary context",
         },
       },
@@ -11020,7 +11088,6 @@ describe("App", () => {
         expect.objectContaining({
           prompt: "请审查当前草稿，并优先检查权限。",
           runtimeControl: {
-          compressionReport: "tokens" as const,
             provider: "continue",
             presetId,
           },
@@ -11176,6 +11243,7 @@ describe("App", () => {
         context: {
           strategy: "goodbuddy-summary",
           manualCompact: true,
+          compressionReport: "tokens" as const,
           detail: "GoodBuddy summary context",
         },
       },
@@ -11230,7 +11298,6 @@ describe("App", () => {
       expect(api.conversations.saveLocal).toHaveBeenCalledWith([
         expect.objectContaining({
           header: expect.objectContaining({
-          compressionReport: "tokens" as const,
             contextCompressionState: summaryState,
             contextMetrics: expect.objectContaining({
               basis: "conversation",

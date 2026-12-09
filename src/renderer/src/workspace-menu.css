@@ -18,6 +18,53 @@
   border-bottom: 1px solid var(--border-default);
 }
 
+.workspace-menu__heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.workspace-menu__heading > strong { flex: 0 0 auto; }
+
+/* Switches the sidebar to every project's conversations; reads as a control, not as part of the title. */
+.workspace-menu__all-projects {
+  display: inline-flex;
+  min-width: 0;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: var(--font-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.workspace-menu__all-projects > svg { flex: 0 0 auto; }
+.workspace-menu__all-projects > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+
+.workspace-menu__all-projects:hover {
+  border-color: var(--border-default);
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+
+.workspace-menu__all-projects[aria-pressed="true"] {
+  border-color: var(--accent-selected);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.workspace-menu__all-projects:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .workspace-menu__layout {
   display: grid;
   grid-template-columns: minmax(260px, 260px) minmax(0, 1fr);
@@ -302,6 +349,7 @@
 @media (max-width: 420px) {
   .workspace-menu__layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .workspace-menu__new { white-space: normal; }
+  .workspace-menu__all-projects .project-activity__counts { display: none; }
   .workspace-menu .project-switcher__menu-item > [role="menuitemradio"] { grid-template-columns: minmax(0, 1fr) auto; }
   .workspace-menu .project-switcher__menu-item > [role="menuitemradio"] > svg:first-child { display: none; }
 }
