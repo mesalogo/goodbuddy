@@ -383,7 +383,8 @@ export async function askMagicNoteQuestion(
   runtime: AgentRuntime,
   input: MagicNoteQuestionInput & { requestId: string },
   source: string,
-  onModelUsage?: (event: RuntimeModelUsageEvent) => void | Promise<void>
+  onModelUsage?: (event: RuntimeModelUsageEvent) => void | Promise<void>,
+  stream?: { onText?: (delta: string) => void; signal?: AbortSignal }
 ): Promise<string> {
   const captures = input.contexts.flatMap(context => context.pages.filter(page => page.dataUrl))
   const images: AgentImage[] = captures.map((image, index) => {
@@ -403,6 +404,9 @@ export async function askMagicNoteQuestion(
   }
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(new Error('AI 问答超时')), 120_000)
+  const stop = (): void => controller.abort(new Error('已停止回答'))
+  if (stream?.signal?.aborted) stop()
+  stream?.signal?.addEventListener('abort', stop, { once: true })
   try {
     let answer = ''
     let completed = false
@@ -418,6 +422,7 @@ export async function askMagicNoteQuestion(
       if (event.type === 'text') {
         answer += event.delta
         if (Buffer.byteLength(answer) > 30_000) throw new Error('AI 问答输出过长')
+        stream?.onText?.(event.delta)
       } else if (event.type === 'model-usage') {
         await onModelUsage?.(event)
       } else if (event.type === 'tool' || event.type === 'generated-image') {
@@ -428,9 +433,11 @@ export async function askMagicNoteQuestion(
         completed = true
       }
     }
+    if (controller.signal.aborted) throw controller.signal.reason
     if (!completed || !answer.trim()) throw new Error('AI 未完成笔记问答，请重试')
     return answer.trim()
   } finally {
     clearTimeout(timeout)
+    stream?.signal?.removeEventListener('abort', stop)
   }
 }

@@ -37,7 +37,7 @@ vi.mock('./MagicCanvasEditor', async () => {
   const model = await import('./magic-canvas/model')
   return { ...model, MagicCanvasEditor: forwardRef<MagicCanvasEditorHandle, MagicCanvasEditorProps>(function Editor({ onChange, onReady, disabled }, ref) {
     useLayoutEffect(() => { canvas.ready = onReady }, [onReady])
-    useImperativeHandle(ref, () => ({ flush: canvas.flush, capturePages: canvas.capture, focus: canvas.focus, activePage: async () => 1, pageElement: async () => document.body }))
+    useImperativeHandle(ref, () => ({ flush: canvas.flush, capturePages: canvas.capture, focus: canvas.focus, activePage: async () => 1, visiblePage: () => 1, visibleArea: () => 0, showPage: async () => {}, pageElement: async () => document.body }))
     return <button data-testid="canvas-editor" disabled={disabled} onClick={() => onChange(canvasContent)}>Draw</button>
   }) }
 })
@@ -45,7 +45,7 @@ vi.mock('./MagicCanvasEditor', async () => {
 vi.mock('./MagicNoteContent', async () => {
   const { useImperativeHandle } = await import('react')
   return { MagicNoteContent: function Content({ content, canvasRef }: { content: NoteContent; canvasRef?: React.Ref<{ capturePages: typeof canvas.viewCapture }> }) {
-    useImperativeHandle(canvasRef, () => ({ capturePages: canvas.viewCapture, activePage: async () => 1 }))
+    useImperativeHandle(canvasRef, () => ({ capturePages: canvas.viewCapture, activePage: async () => 1, visiblePage: () => 1, visibleArea: () => 0, showPage: async () => {}, onVisiblePage: () => () => {} }))
     if (content.version === 2) return <div data-testid="canvas-content">画布正文</div>
     return <div>
     <span>记录正文</span>
@@ -1918,7 +1918,7 @@ describe('MagicNotesWorkspace canvas integration', () => {
       expect(within(pane()).getByRole('button', { name: '提问' })).toBeDisabled()
       await ask$('发布前要检查什么？')
       await within(pane()).findByText('这是回答。')
-      expect(ask).toHaveBeenCalledWith({ noteId, question: '发布前要检查什么？', scope: 'page', entryId: detail.entries[0]!.id, pageStart: 1, pageEnd: 1, contexts: [{ entryId, revision: 1, pages: [] }], history: [] })
+      expect(ask).toHaveBeenCalledWith({ requestId: expect.any(String), noteId, question: '发布前要检查什么？', scope: 'page', entryId: detail.entries[0]!.id, pageStart: 1, pageEnd: 1, contexts: [{ entryId, revision: 1, pages: [] }], history: [] })
       expect(within(pane()).getByText('发布前要检查什么？')).toBeVisible()
       expect(within(pane()).getByRole('textbox', { name: '自由问答' })).toHaveValue('')
     })
@@ -1930,7 +1930,7 @@ describe('MagicNotesWorkspace canvas integration', () => {
       fireEvent.change(within(pane()).getByRole('combobox', { name: '上下文' }), { target: { value: 'document' } })
       await ask$('总结全文')
       await waitFor(() => expect(ask).toHaveBeenCalledOnce())
-      expect(ask).toHaveBeenCalledWith({ noteId, question: '总结全文', scope: 'document', contexts: [{ entryId, revision: 1, pages: [] }], history: [] })
+      expect(ask).toHaveBeenCalledWith({ requestId: expect.any(String), noteId, question: '总结全文', scope: 'document', contexts: [{ entryId, revision: 1, pages: [] }], history: [] })
     })
 
     it('uses the record receiving pointer or keyboard focus for current-page questions', async () => {

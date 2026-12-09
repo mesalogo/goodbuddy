@@ -4,6 +4,12 @@ export interface CanvasController {
   content(): CoreContent
   flush(): Promise<CoreContent>
   activePage(): Promise<number>
+  /** One-based page most visible on screen: the scrolled-to page in continuous layout, else the current page. */
+  visiblePage(): number
+  /** Area in CSS pixels of this canvas that is visible on screen, after clipping by scroll containers. */
+  visibleArea(): number
+  /** Makes `page` (one-based) the current page without changing the layout. */
+  showPage(page: number): Promise<void>
   /** The element sized to the visible current page, used to overlay page-relative UI. */
   pageElement(): HTMLElement
   capturePages(options?: { firstPageOnly?: boolean; thumbnailWidth?: number; pageLimit?: number; pageStart?: number; includeImages?: boolean }): Promise<{ pageId: string; dataUrl: string; text?: string }[]>
@@ -22,4 +28,5 @@ export function mountCanvasNote(host: HTMLElement, initialContent: CoreContent, 
   readPdf?(reference: { assetId: string }): Promise<Uint8Array>
   onPdfText?(assetId: string, pageNumber: number, text: string): void
   savePdf?(bytes: Uint8Array, name: string): Promise<void>
+  onVisiblePage?(page: number): void
 }): CanvasController

@@ -14,6 +14,11 @@ export type MagicCanvasEditorHandle = {
   flush(): Promise<MagicNoteCanvasContent>
   focus(): void
   activePage(): Promise<number>
+  /** One-based page currently most visible on screen (1 before the canvas loads). */
+  visiblePage(): number
+  /** Visible on-screen area of the canvas in CSS pixels. */
+  visibleArea(): number
+  showPage(page: number): Promise<void>
   pageElement(): Promise<HTMLElement>
   capturePages(pageLimit?: number, includeImages?: boolean, pageStart?: number): Promise<{ pageId: string; dataUrl: string; text?: string }[]>
 }
@@ -23,10 +28,11 @@ export type MagicCanvasEditorProps = {
   onChange(content: MagicNoteCanvasContent): void
   onReady?(content: MagicNoteCanvasContent): void
   onError(message: string): void
+  onVisiblePage?(page: number): void
   disabled?: boolean
 }
 
-export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvasEditorProps>(function MagicCanvasEditor({ initialContent, onChange, onReady, onError, disabled = false }, ref) {
+export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvasEditorProps>(function MagicCanvasEditor({ initialContent, onChange, onReady, onError, onVisiblePage, disabled = false }, ref) {
   const { t } = useTranslation('magicNotes')
   const host = useRef<HTMLDivElement>(null)
   const controller = useRef<CanvasController | null>(null)
@@ -36,8 +42,8 @@ export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvas
   const initialized = useRef(false)
   const saved = useRef<MagicNoteCanvasContent | null>(null)
   const serialize = useRef<((core: ReturnType<CanvasController['content']>) => MagicNoteCanvasContent) | null>(null)
-  const callbacks = useRef({ onChange, onReady, onError })
-  useLayoutEffect(() => { callbacks.current = { onChange, onReady, onError }; disabledRef.current = disabled }, [onChange, onReady, onError, disabled])
+  const callbacks = useRef({ onChange, onReady, onError, onVisiblePage })
+  useLayoutEffect(() => { callbacks.current = { onChange, onReady, onError, onVisiblePage }; disabledRef.current = disabled }, [onChange, onReady, onError, onVisiblePage, disabled])
 
   useImperativeHandle(ref, () => ({
     async flush() {
@@ -50,6 +56,12 @@ export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvas
       await ready.current
       if (!controller.current) throw new Error(i18n.t('magicNotes:canvas.notLoaded'))
       return controller.current.activePage()
+    },
+    visiblePage() { return controller.current?.visiblePage() ?? 1 },
+    visibleArea() { return controller.current?.visibleArea() ?? 0 },
+    async showPage(page) {
+      await ready.current
+      await controller.current?.showPage(page)
     },
     async pageElement() {
       await ready.current
@@ -109,6 +121,7 @@ export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvas
           callbacks.current.onChange(next)
         },
         onError: (message) => { if (!abort.signal.aborted) callbacks.current.onError(message) },
+        onVisiblePage: (page) => { if (!abort.signal.aborted) callbacks.current.onVisiblePage?.(page) },
         pickPdf,
         async readPdf({ assetId }) {
           const asset = assets.find((candidate) => candidate.id === assetId)

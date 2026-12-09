@@ -15,6 +15,7 @@ type MagicCanvasEditorProps = {
   onChange(content: MagicNoteCanvasContent): void
   onReady?(content: MagicNoteCanvasContent): void
   onError(message: string): void
+  onVisiblePage?(page: number): void
   disabled?: boolean
 }
 
@@ -22,9 +23,17 @@ type MagicCanvasEditorHandle = {
   flush(): Promise<MagicNoteCanvasContent>
   focus(): void
   activePage(): Promise<number>
+  visiblePage(): number
+  visibleArea(): number
+  showPage(page: number): Promise<void>
   capturePages(pageLimit?: number, includeImages?: boolean, pageStart?: number): Promise<{ pageId: string; dataUrl: string; text?: string }[]>
 }
 ```
+
+`visiblePage()` is the one-based page with the largest on-screen area, clipped by
+the window and every overflow ancestor, in continuous layout, and the current page
+otherwise. `onVisiblePage` fires when it changes, including on ancestor scrolling.
+`showPage()` makes a page current without changing the layout.
 
 `initialContent` is read once. Use a note ID or edit-session key to remount when
 opening another note or replacing the entire document. Ordinary parent renders,

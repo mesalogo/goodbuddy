@@ -8,18 +8,21 @@ const runtimeMocks = vi.hoisted(() => ({
   requests: [] as AgentExecutionRequest[],
   release: vi.fn(async () => undefined),
   dispose: vi.fn(async () => undefined),
-  events: undefined as undefined | ((requestId: string) => unknown[])
+  events: undefined as undefined | ((requestId: string) => unknown[]),
+  // Runs after the scripted events; lets a test hold the answer open until it is cancelled.
+  hold: undefined as undefined | ((signal: AbortSignal) => Promise<void>)
 }))
 
 vi.mock('../agent/create-runtime', () => ({
   createDefaultModelRuntime: () => ({
-    async *run(input: AgentExecutionRequest) {
+    async *run(input: AgentExecutionRequest, signal: AbortSignal) {
       runtimeMocks.requests.push(input)
       const events = runtimeMocks.events?.(input.requestId) ?? [
         { requestId: input.requestId, type: 'text', delta: '这是回答。' },
         { requestId: input.requestId, type: 'done' }
       ]
       for (const event of events) yield event
+      await runtimeMocks.hold?.(signal)
     },
     releaseConversation: runtimeMocks.release,
     dispose: runtimeMocks.dispose
@@ -41,37 +44,59 @@ const question = (scope: MagicNoteQuestionInput['scope'] = 'page'): MagicNoteQue
     ? entry.content.pages.map(page => ({ pageId: page.id, text: `文字 ${page.id}`, dataUrl: `data:image/png;base64,${png}` })) : [] }))
 })
 
-const webContents = { mainFrame: { url: 'app://main' }, getURL: () => 'app://main' }
-const window = { webContents } as unknown as BrowserWindow
+const webContents = { mainFrame: { url: 'app://main' }, getURL: () => 'app://main', send: vi.fn() }
+const window = { webContents, isDestroyed: () => false } as unknown as BrowserWindow
 const trustedEvent = { sender: webContents, senderFrame: webContents.mainFrame } as unknown as IpcMainInvokeEvent
 
 function register(supportsImageInput = true) {
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => Promise<unknown>>()
   const getMagicNote = vi.fn(async () => note)
   const persistModelUsage = vi.fn()
+  const updateTaskStatus = vi.fn()
   registerMagicNotesAnalysisIpcHandlers(
     ((channel: string, handler: never) => { handlers.set(channel, handler) }) as never,
     {
       window,
-      assistantDatabase: { getMagicNote, createTask: vi.fn(), updateTaskStatus: vi.fn() } as never,
+      assistantDatabase: { getMagicNote, createTask: vi.fn(), updateTaskStatus } as never,
       settingsStore: { getResolvedSettings: async () => ({ workspacePath: 'D:/workspace', supportsImageInput }) } as never,
       persistModelUsage,
       safeRuntimeError: (error, fallback) => error instanceof Error ? error.message : fallback
     }
   )
   const ask = (input: unknown, event = trustedEvent) => handlers.get(ipcChannels.magicNotesAsk)!(event, input)
-  return { ask, getMagicNote, persistModelUsage }
+  const cancel = (input: unknown, event = trustedEvent) => handlers.get(ipcChannels.magicNotesCancelQuestion)!(event, input)
+  return { ask, cancel, getMagicNote, persistModelUsage, updateTaskStatus }
 }
 
 beforeEach(() => {
   note.entries = [entry(firstEntryId, '第一条记录正文'), entry(lastEntryId, '最后一条记录正文')]
   runtimeMocks.requests.length = 0
   runtimeMocks.events = undefined
+  runtimeMocks.hold = undefined
   runtimeMocks.release.mockClear()
   runtimeMocks.dispose.mockClear()
+  webContents.send.mockClear()
 })
 
 describe('magic note question IPC', () => {
+  it('streams deltas under the renderer request ID and cancels only that answer', async () => {
+    const requestId = '00000000-0000-4000-8000-000000000790'
+    const { ask, cancel, updateTaskStatus } = register()
+    runtimeMocks.events = id => [{ requestId: id, type: 'text', delta: '部分' }]
+    runtimeMocks.hold = signal => new Promise(resolve => { if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }) })
+    const pending = ask({ ...question(), requestId })
+    const rejected = expect(pending).rejects.toThrow('已停止回答')
+    await vi.waitFor(() => expect(webContents.send).toHaveBeenCalledWith(ipcChannels.magicNotesQuestionEvent, { requestId, delta: '部分' }))
+    expect(runtimeMocks.requests[0]!.requestId).toBe(requestId)
+    await cancel({ requestId: '00000000-0000-4000-8000-000000000791' })
+    await cancel({ requestId })
+    await rejected
+    expect(updateTaskStatus).toHaveBeenCalledWith(requestId, 'cancelled', '已停止回答')
+    expect(runtimeMocks.dispose).toHaveBeenCalledOnce()
+    await expect(cancel({ requestId: 'not-a-uuid' })).rejects.toThrow()
+    await expect(cancel({ requestId }, { sender: {}, senderFrame: { url: 'app://other' } } as unknown as IpcMainInvokeEvent)).rejects.toThrow()
+  })
+
   it('rejects requests from an untrusted window before touching storage', async () => {
     const { ask, getMagicNote } = register()
     const stranger = { sender: {}, senderFrame: { url: 'app://other' } } as unknown as IpcMainInvokeEvent

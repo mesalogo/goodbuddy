@@ -133,6 +133,25 @@ for missing pages. Full-document requests include every canvas page and inline
 rich-text image. Text-only requests omit images and return an explicit input mode;
 regions require image support and omit all full-page text.
 
+The Renderer chooses the request UUID. Main streams each text delta on
+`magic-notes:question-event` (`{requestId, delta}`) while the invoke is pending, and
+`magic-notes:cancel-question` aborts that request's model call; the task is then
+recorded as `cancelled`. `magic-note-question-stream.ts` owns the single Renderer
+subscription and routes deltas by request ID. The panel coalesces deltas every
+50 ms and renders them with the shared Markdown renderer. Stopped or failed
+partial answers stay visible but are not added to the history sent with
+follow-up questions. A horizontal separator above the panel sets its height
+(pointer or arrow keys, minimum 140 px, at least 120 px left for comments) and
+stores it in `localStorage` under `goodbuddy.magic-notes-question-height.v1`.
+
+The question target follows reading position. The workspace picks the record
+with the most visible height in the stream on scroll; a later click selects the
+record again. Scrolling never changes the editing selection. For canvas records,
+the core reports `visiblePage()`: the page with the largest on-screen area
+(clipped by every overflow ancestor) in continuous layout, otherwise the current
+page. The viewer handle forwards changes through `onVisiblePage`. The panel shows
+"Record N · Page P" live and captures that page.
+
 `activePage()` waits for initialization and queued navigation, returning a one-based
 page number for editors and read-only viewers. `capturePages` accepts a typed
 `pageStart` separately from `pageLimit`. Background, text and annotations use the
@@ -143,8 +162,9 @@ The read-only viewer handle adds `selectRegion(hint)` and `cancelRegion()`. The 
 controller exposes `pageElement()`, the element sized to the visible page, and the
 viewer portals a page-relative overlay into it. `selectRegion` resolves with
 percentages of the page, or `null` on cancel, viewer remount or unmount. The
-question panel records the active page before selection, rejects the region if
-the page changed, then captures that page and crops it.
+question panel first makes the visible page current (`showPage`), records it,
+rejects the region if the page changed during selection, then captures that page
+and crops it.
 
 Question request budgets are 50 images, 24 MiB decoded image data and 200,000 text
 characters including history and the question. They are defined in

@@ -1011,6 +1011,8 @@ const api: DesktopApi & RuntimeNativeClientApi = {
       throw new Error("not used");
     }),
     ask: vi.fn(async () => ({ requestId: 'unused-request', answer: '' })),
+    cancelQuestion: vi.fn(async () => undefined),
+    onQuestionEvent: vi.fn(() => vi.fn()),
     listTodos: vi.fn(async () => ({ todos: [] })),
     getTodoStatus: vi.fn(async () => ({ incompleteCount: 0 })),
     updateTodo: vi.fn(async () => {

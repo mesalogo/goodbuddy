@@ -130,6 +130,21 @@ export function mountContinuousPages(viewport, activeElement, { render, activate
       const bottom = top + pages[current].height * zoom;
       if (bottom <= viewport.scrollTop || top >= viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = top;
     },
+    // Index of the page with the largest area inside `clip` (a DOMRect-like box), or -1 when disabled.
+    visibleIndex(clip) {
+      if (!enabled || destroyed || !pages.length) return -1;
+      if (positions.length !== pages.length) layout();
+      const box = stack.getBoundingClientRect();
+      let best = -1, bestArea = 0;
+      pages.forEach((page, index) => {
+        const top = box.top + positions[index];
+        const left = box.left + (box.width - page.width * zoom) / 2;
+        const height = Math.max(0, Math.min(top + page.height * zoom, clip.bottom) - Math.max(top, clip.top));
+        const width = Math.max(0, Math.min(left + page.width * zoom, clip.right) - Math.max(left, clip.left));
+        if (height * width > bestArea) { bestArea = height * width; best = index; }
+      });
+      return best;
+    },
     destroy() {
       destroyed = true;
       abort.abort();

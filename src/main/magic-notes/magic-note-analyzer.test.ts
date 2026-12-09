@@ -143,6 +143,29 @@ describe('magic note analyzer', () => {
       expect(requests).toHaveLength(1)
     })
 
+    it('streams each text delta and stops when the caller aborts', async () => {
+      const { runtime } = answeringRuntime((requestId) => [
+        { requestId, type: 'text', delta: '第一' }, { requestId, type: 'text', delta: '段' }, { requestId, type: 'done' }
+      ])
+      const deltas: string[] = []
+      await expect(askMagicNoteQuestion(runtime, question, '正文', undefined, { onText: delta => deltas.push(delta) })).resolves.toBe('第一段')
+      expect(deltas).toEqual(['第一', '段'])
+
+      const stop = new AbortController()
+      let seenSignal: AbortSignal | undefined
+      const slow = {
+        async *run(input: AgentExecutionRequest, signal: AbortSignal) {
+          seenSignal = signal
+          yield { requestId: input.requestId, type: 'text', delta: '半' }
+          if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+          yield { requestId: input.requestId, type: 'done' }
+        }
+      } as unknown as AgentRuntime
+      const pending = askMagicNoteQuestion(slow, question, '正文', undefined, { signal: stop.signal, onText: () => stop.abort() })
+      await expect(pending).rejects.toThrow('已停止回答')
+      expect(seenSignal?.aborted).toBe(true)
+    })
+
     it.each([
       ['a tool call', (requestId: string) => [{ requestId, type: 'tool', status: 'started', name: 'bash' }]],
       ['a model error', (requestId: string) => [{ requestId, type: 'error', status: 'failed', message: '模型不可用' }]],

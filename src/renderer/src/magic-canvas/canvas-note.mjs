@@ -276,6 +276,27 @@ function objectTextRuns(object) {
   return runs;
 }
 
+// Part of `element` visible on screen: its box clipped by the window and every
+// ancestor that clips overflow. Returns null when nothing is visible.
+function visibleRect(element) {
+  if (!element?.isConnected) return null;
+  const box = element.getBoundingClientRect();
+  let top = Math.max(box.top, 0);
+  let left = Math.max(box.left, 0);
+  let bottom = Math.min(box.bottom, globalThis.innerHeight || box.bottom);
+  let right = Math.min(box.right, globalThis.innerWidth || box.right);
+  for (let node = element.parentElement; node && bottom > top && right > left; node = node.parentElement) {
+    const style = globalThis.getComputedStyle(node);
+    if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+    const clip = node.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    left = Math.max(left, clip.left);
+    bottom = Math.min(bottom, clip.bottom);
+    right = Math.min(right, clip.right);
+  }
+  return bottom > top && right > left ? { top, left, bottom, right } : null;
+}
+
 function canvasPngBytes(canvas) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -688,6 +709,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     continuousPages.update(pages, currentIndex, zoom);
     continuousPages.setEnabled(layoutSelect.value === 'continuous');
     fabricCanvas.calcOffset?.();
+    reportVisiblePage();
   }, { signal: uiAbort.signal });
 
   function currentPage() {
@@ -1173,6 +1195,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     await paintVisibleBackground();
     updateControls();
     continuousPages.reveal();
+    reportVisiblePage();
   }
 
   async function switchPage(nextIndex) {
@@ -1833,6 +1856,28 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     });
   }) : null;
   resizeObserver?.observe(viewport);
+  // Report the page the reader is looking at; ancestor scrolling moves it too.
+  let visibleFrame = 0;
+  let reportedVisiblePage = 0;
+  function visiblePage() {
+    if (destroyed || !pages.length) return 1;
+    const clip = visibleRect(viewport);
+    const index = clip ? continuousPages.visibleIndex(clip) : -1;
+    return (index >= 0 ? index : currentIndex) + 1;
+  }
+  function reportVisiblePage() {
+    if (visibleFrame || destroyed || typeof options.onVisiblePage !== 'function') return;
+    visibleFrame = globalThis.requestAnimationFrame(() => {
+      visibleFrame = 0;
+      if (destroyed) return;
+      const page = visiblePage();
+      if (page === reportedVisiblePage) return;
+      reportedVisiblePage = page;
+      try { options.onVisiblePage(page); } catch { /* Consumer callbacks must not break the editor. */ }
+    });
+  }
+  document.addEventListener('scroll', reportVisiblePage, { capture: true, passive: true, signal: uiAbort.signal });
+  globalThis.addEventListener?.('resize', reportVisiblePage, { passive: true, signal: uiAbort.signal });
   imageInput.addEventListener('change', () => {
     const file = imageInput.files?.[0] || null;
     imageInput.value = '';
@@ -1940,6 +1985,16 @@ export function mountCanvasNote(host, initialContent, options = {}) {
       await operationQueue;
       return currentIndex + 1;
     },
+    visiblePage,
+    visibleArea() {
+      const clip = destroyed ? null : visibleRect(viewport);
+      return clip ? (clip.bottom - clip.top) * (clip.right - clip.left) : 0;
+    },
+    async showPage(page) {
+      await operationQueue;
+      if (destroyed || !Number.isInteger(page) || page < 1 || page > pages.length || page === currentIndex + 1) return;
+      await enqueueBusy(() => switchPage(page - 1));
+    },
     pageElement() {
       return pageShell;
     },
@@ -2043,6 +2098,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
       uiAbort.abort();
       resizeObserver?.disconnect();
       if (resizeFrame) globalThis.cancelAnimationFrame(resizeFrame);
+      if (visibleFrame) globalThis.cancelAnimationFrame(visibleFrame);
       clearDeleteConfirmation();
       flowEditor.destroy();
       for (const task of renderTasks) {

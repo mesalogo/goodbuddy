@@ -413,6 +413,8 @@ export const ipcChannels = {
   magicNotesAnalyze: 'magic-notes:analyze',
   magicNotesAnalyzeDraft: 'magic-notes:analyze-draft',
   magicNotesAsk: 'magic-notes:ask',
+  magicNotesQuestionEvent: 'magic-notes:question-event',
+  magicNotesCancelQuestion: 'magic-notes:cancel-question',
   magicNotesAnalysisEvent: 'magic-notes:analysis-event',
   magicTodosList: 'magic-todos:list',
   magicTodosStatus: 'magic-todos:status',

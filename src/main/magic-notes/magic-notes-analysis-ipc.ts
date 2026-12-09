@@ -4,6 +4,7 @@ import { ipcChannels } from '../../shared/ipc-channels'
 import {
   magicNoteAnalyzeSchema,
   magicNoteDraftAnalyzeSchema,
+  magicNoteQuestionCancelSchema,
   magicNoteQuestionSchema,
   magicTodoIdSchema
 } from '../../shared/magic-notes-contracts'
@@ -35,6 +36,7 @@ export function registerMagicNotesAnalysisIpcHandlers(
   registerHandler: typeof ipcMain.handle,
   { window, assistantDatabase, settingsStore, applicationSettingsStore, persistModelUsage, safeRuntimeError }: AnalysisDependencies
 ): void {
+  const activeQuestions = new Map<string, AbortController>()
   registerHandler(
     ipcChannels.magicNotesAsk,
     async (event, input: unknown) => {
@@ -79,10 +81,14 @@ export function registerMagicNotesAnalysisIpcHandlers(
         }
       }
       const source = sources.join('\n\n')
-      const analysisRuntime = createDefaultModelRuntime(settings.workspacePath, settings)
-      const requestId = randomUUID()
+      const requestId = parsed.requestId ?? randomUUID()
+      if (activeQuestions.has(requestId)) throw new Error('该问答请求已在进行中')
+      const stop = new AbortController()
+      activeQuestions.set(requestId, stop)
+      let analysisRuntime: ReturnType<typeof createDefaultModelRuntime> | undefined
       let taskCreated = false
       try {
+        analysisRuntime = createDefaultModelRuntime(settings.workspacePath, settings)
         await assistantDatabase.createTask({
           id: requestId,
           title: `笔记问答：${note.title}`,
@@ -91,17 +97,37 @@ export function registerMagicNotesAnalysisIpcHandlers(
           visible: false
         })
         taskCreated = true
-        const answer = await askMagicNoteQuestion(analysisRuntime, { ...parsed, requestId }, source, persistModelUsage)
+        const answer = await askMagicNoteQuestion(analysisRuntime, { ...parsed, requestId }, source, persistModelUsage, {
+          signal: stop.signal,
+          onText: (delta) => {
+            // Streaming is best effort; the complete answer is still returned by this call.
+            try {
+              if (!window.isDestroyed()) window.webContents.send(ipcChannels.magicNotesQuestionEvent, { requestId, delta })
+            } catch { /* The window closed while answering. */ }
+          }
+        })
         await assistantDatabase.updateTaskStatus(requestId, 'completed')
         return { requestId, answer, inputMode: supportsImages ? 'vision' : 'text' }
       } catch (error) {
-        const message = safeRuntimeError(error, '魔法笔记问答失败')
-        if (taskCreated) await assistantDatabase.updateTaskStatus(requestId, 'failed', message)
+        const message = stop.signal.aborted ? '已停止回答' : safeRuntimeError(error, '魔法笔记问答失败')
+        if (taskCreated) await assistantDatabase.updateTaskStatus(requestId, stop.signal.aborted ? 'cancelled' : 'failed', message)
         throw new Error(message, { cause: error })
       } finally {
-        try { await analysisRuntime.releaseConversation?.(`magic-note-questions:${parsed.noteId}`) }
-        finally { await analysisRuntime.dispose() }
+        activeQuestions.delete(requestId)
+        if (analysisRuntime) {
+          try { await analysisRuntime.releaseConversation?.(`magic-note-questions:${parsed.noteId}`) }
+          finally { await analysisRuntime.dispose() }
+        }
       }
+    }
+  )
+
+  registerHandler(
+    ipcChannels.magicNotesCancelQuestion,
+    async (event, input: unknown) => {
+      assertTrustedSender(event, window)
+      const { requestId } = magicNoteQuestionCancelSchema.parse(input)
+      activeQuestions.get(requestId)?.abort()
     }
   )
 

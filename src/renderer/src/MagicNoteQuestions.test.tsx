@@ -12,9 +12,20 @@ const activePage = vi.fn(async () => 2)
 let finishRegion: (region: { x: number; y: number; width: number; height: number } | null) => void = () => {}
 const selectRegion = vi.fn(() => new Promise<{ x: number; y: number; width: number; height: number } | null>(resolve => { finishRegion = resolve }))
 const cancelRegion = vi.fn(() => finishRegion(null))
-const getCanvas = () => ({ capturePages, activePage, selectRegion, cancelRegion })
+let visiblePage = 2
+let pageListener: ((page: number) => void) | undefined
+const showPage = vi.fn(async () => {})
+const canvas = {
+  capturePages, activePage, selectRegion, cancelRegion, showPage,
+  visiblePage: () => visiblePage, visibleArea: () => 100,
+  onVisiblePage: (listener: (page: number) => void) => { pageListener = listener; return () => { pageListener = undefined } }
+}
+const getCanvas = () => canvas
 const onError = vi.fn()
 const ask = vi.fn<(input: MagicNoteQuestionInput) => Promise<{ requestId: string; answer: string; inputMode: 'vision' | 'text' }>>()
+let questionListener: ((event: { requestId: string; delta: string }) => void) | undefined
+const cancelQuestion = vi.fn(async () => {})
+const onQuestionEvent = vi.fn((listener: NonNullable<typeof questionListener>) => { questionListener = listener; return () => { questionListener = undefined } })
 const getRuntime = vi.fn(async () => ({ supportsImageInput: true, modelProfiles: [], defaultModelProfileId: '' }))
 const note = (count = 10): MagicNoteDetail => ({ id: noteId, title: 'Note', preview: '', pinned: false, tags: [], entryCount: 1, revision: 1, createdAt: '', updatedAt: '', entries: [{
   id: entryId, noteId, plainText: 'whole record', revision: 2, comments: [], createdAt: '', updatedAt: '',
@@ -24,13 +35,87 @@ const send = (text = '问题'): void => { fireEvent.change(screen.getByLabelText
 afterEach(cleanup)
 beforeEach(async () => {
   vi.clearAllMocks()
+  visiblePage = 2
+  localStorage.removeItem('goodbuddy.magic-notes-question-height.v1')
   await i18n.changeLanguage('zh-CN')
   ask.mockResolvedValue({ requestId: 'request', answer: '答案', inputMode: 'vision' })
   getRuntime.mockResolvedValue({ supportsImageInput: true, modelProfiles: [], defaultModelProfileId: '' })
-  Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { magicNotes: { ask }, settings: { getRuntime } } })
+  Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { magicNotes: { ask, cancelQuestion, onQuestionEvent }, settings: { getRuntime } } })
 })
 
-it('uses the actual active page and passes all follow-up turns', async () => {
+it('streams the answer as rendered Markdown before the request completes', async () => {
+  let finish!: (result: Awaited<ReturnType<typeof ask>>) => void
+  ask.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  render(<MagicNoteQuestions note={note()} selectedEntryId={entryId} getCanvas={getCanvas} onError={onError} />)
+  send()
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  const requestId = ask.mock.calls[0]![0].requestId!
+  expect(requestId).toMatch(/^[0-9a-f-]{36}$/)
+  expect(screen.getByRole('button', { name: '停止回答' })).toBeEnabled()
+  act(() => { questionListener?.({ requestId: 'other', delta: '无关' }); questionListener?.({ requestId, delta: '**重点**' }) })
+  const strong = await screen.findByText('重点')
+  expect(strong.tagName).toBe('STRONG')
+  expect(screen.queryByText('无关')).not.toBeInTheDocument()
+  await act(async () => finish({ requestId, answer: '**重点**和细节', inputMode: 'vision' }))
+  expect(await screen.findByText('和细节', { exact: false })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '提问' })).toBeInTheDocument()
+  expect(questionListener).toBeUndefined()
+})
+
+it('stops a streaming answer, keeps the partial text and leaves it out of follow-up history', async () => {
+  let fail!: (error: Error) => void
+  ask.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+  cancelQuestion.mockImplementationOnce(async () => fail(new Error('已停止回答')))
+  render(<MagicNoteQuestions note={note()} selectedEntryId={entryId} getCanvas={getCanvas} onError={onError} />)
+  send()
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  const requestId = ask.mock.calls[0]![0].requestId!
+  act(() => questionListener?.({ requestId, delta: '部分回答' }))
+  await screen.findByText('部分回答')
+  fireEvent.click(screen.getByRole('button', { name: '停止回答' }))
+  expect(cancelQuestion).toHaveBeenCalledWith(requestId)
+  expect(await screen.findByText('已停止回答')).toBeInTheDocument()
+  expect(screen.getByText('部分回答')).toBeInTheDocument()
+  expect(onError).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('自由问答')).toHaveValue('问题')
+  send('再问')
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  expect(ask.mock.calls[1]![0].history).toEqual([])
+})
+
+it('follows the page scrolled into view without a click', async () => {
+  render(<MagicNoteQuestions note={note()} selectedEntryId={entryId} getCanvas={getCanvas} onError={onError} />)
+  expect(await screen.findByText('记录 1 · 第 2 页')).toBeInTheDocument()
+  act(() => pageListener?.(5))
+  expect(screen.getByText('记录 1 · 第 5 页')).toBeInTheDocument()
+  visiblePage = 5
+  send()
+  await screen.findByText('答案')
+  expect(capturePages).toHaveBeenCalledWith(1, true, 5)
+  expect(ask.mock.calls[0]![0]).toMatchObject({ pageStart: 5, pageEnd: 5 })
+  expect(activePage).not.toHaveBeenCalled()
+})
+
+it('resizes the question panel from the keyboard and remembers the height', () => {
+  const view = render(<div style={{ height: 600 }}><MagicNoteQuestions note={note()} selectedEntryId={entryId} getCanvas={getCanvas} onError={onError} /></div>)
+  const separator = screen.getByRole('separator', { name: '调整 AI 评论与问答区域高度' })
+  const panel = view.container.querySelector<HTMLElement>('.magic-notes-question')!
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({ height: 200 } as DOMRect)
+  vi.spyOn(panel.parentElement!, 'getBoundingClientRect').mockReturnValue({ height: 600 } as DOMRect)
+  fireEvent.keyDown(separator, { key: 'ArrowUp' })
+  expect(panel.style.height).toBe('216px')
+  expect(localStorage.getItem('goodbuddy.magic-notes-question-height.v1')).toBe('216')
+  fireEvent.keyDown(separator, { key: 'End' })
+  expect(panel.style.height).toBe('480px')
+  fireEvent.keyDown(separator, { key: 'Home' })
+  expect(panel.style.height).toBe('140px')
+  view.unmount()
+  vi.restoreAllMocks()
+  render(<MagicNoteQuestions note={note()} selectedEntryId={entryId} getCanvas={getCanvas} onError={onError} />)
+  expect(document.querySelector<HTMLElement>('.magic-notes-question')!.style.height).toBe('140px')
+})
+
+it('uses the page currently in view and passes all follow-up turns', async () => {
   render(<MagicNoteQuestions note={note()} selectedEntryId={entryId} getCanvas={getCanvas} onError={onError} />)
   send()
   await screen.findByText('答案')
@@ -137,6 +222,7 @@ it('selects on the canvas, shows a thumbnail immediately and sends only that reg
   expect(trigger).not.toHaveClass('secondary-button')
   fireEvent.click(trigger)
   await waitFor(() => expect(selectRegion).toHaveBeenCalledOnce())
+  expect(showPage).toHaveBeenCalledWith(2)
   expect(screen.getByRole('button', { name: '取消框选' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('button', { name: '提问' })).toBeDisabled()
   expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()

@@ -546,8 +546,10 @@ it('resizes record columns with native Electron input and preserves desktop widt
               await settle();
               const content = await rect('.magic-notes-ai-content');
               const question = await rect('.magic-notes-question');
+              const separator = await rect('.magic-notes-question-resize-handle');
               const pane = await rect('.magic-notes-ai-pane');
-              assert(Math.abs(content.y + content.height - question.y) <= 1, 'Comments stop above the question area');
+              assert(Math.abs(content.y + content.height - separator.y) <= 1, 'Comments stop at the question splitter');
+              assert(Math.abs(separator.y + separator.height - question.y) <= 1, 'The splitter sits directly above the question area');
               assert(Math.abs(question.y + question.height - pane.y - pane.height) <= 1, 'Question background closes the panel bottom');
               assert.equal(await js('document.querySelector(".magic-notes-ai-pane").scrollTop'), 0, 'Outer pane never scrolls behind the question');
               assert(await js('(() => { const p = document.querySelector(".magic-notes-question"), r = p.getBoundingClientRect(); return p.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2)); })()'), 'Bottom edge belongs to the question surface');
@@ -555,6 +557,25 @@ it('resizes record columns with native Electron input and preserves desktop widt
           }
         }
         win.setContentSize(1600, 900); await settle(); await settle();
+        // Native drag on the comments/question splitter grows the question area and is remembered.
+        {
+          const handle = await rect('.magic-notes-question-resize-handle');
+          const before = (await rect('.magic-notes-question')).height;
+          const x = Math.round(handle.x + handle.width / 2), y = Math.round(handle.y + handle.height / 2);
+          win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+          win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+          for (let step = 1; step <= 6; step++) {
+            win.webContents.sendInputEvent({ type: 'mouseMove', x, y: y - step * 20, button: 'left', modifiers: ['leftButtonDown'] });
+            await settle();
+          }
+          win.webContents.sendInputEvent({ type: 'mouseUp', x, y: y - 120, button: 'left', clickCount: 1 });
+          await settle(); await settle();
+          const after = (await rect('.magic-notes-question')).height;
+          assert(Math.abs(after - before - 120) <= 2, 'Dragging the splitter up grows the question area: ' + before + ' -> ' + after);
+          assert.equal(await js('localStorage.getItem("goodbuddy.magic-notes-question-height.v1")'), String(Math.round(after)), 'Question height is remembered');
+          const content = await rect('.magic-notes-ai-content');
+          assert(content.height >= 120, 'Comments keep room above the question area');
+        }
         for (const selector of [editor, '.magic-notes-ai-content']) {
           assert(await js('(() => { const el = document.querySelector(' + JSON.stringify(selector) + '); el.scrollTop = el.scrollHeight; return el.scrollTop > 0; })()'), selector + ' scrolls internally');
         }

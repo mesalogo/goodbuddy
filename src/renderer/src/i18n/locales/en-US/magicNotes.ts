@@ -238,7 +238,8 @@ export const magicNotes = {
   questions: {
     contextLabel: 'Context', currentPage: 'Current page', pageRange: 'Specific pages', document: 'Entire document',
     pageStart: 'Start page', pageEnd: 'End page', inputLabel: 'Free question', placeholder: 'Ask about this note or follow up…', ask: 'Ask', asking: 'Answering…',
-    record: 'Record {{number}}', region: 'Selected region', captureRegion: 'Select page region', cancelRegion: 'Cancel selection',
+    record: 'Record {{number}}', recordPage: 'Record {{number}} · Page {{page}}', region: 'Selected region', captureRegion: 'Select page region', cancelRegion: 'Cancel selection',
+    stop: 'Stop answering', stopped: 'Answer stopped', failed: 'Answer interrupted: {{message}}', resizeLabel: 'Resize AI comments and questions',
     cropHelp: 'Drag on the page to select; Enter selects the whole page, Escape cancels',
     removeRegion: 'Remove image', clearHistory: 'Clear question history',
     saveFirst: 'Save or cancel the record being edited before capturing context.', canvasRequired: 'Region capture requires a loaded paged canvas.',

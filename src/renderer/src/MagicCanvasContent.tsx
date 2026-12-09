@@ -13,10 +13,12 @@ export type MagicCanvasContentProps = {
 /** Percentages of the current page, origin at the top-left corner. */
 export type MagicCanvasRegion = { x: number; y: number; width: number; height: number }
 
-export type MagicCanvasContentHandle = Pick<MagicCanvasEditorHandle, 'capturePages' | 'activePage'> & {
+export type MagicCanvasContentHandle = Pick<MagicCanvasEditorHandle, 'capturePages' | 'activePage' | 'visiblePage' | 'visibleArea' | 'showPage'> & {
   /** Overlays the visible page and resolves with the dragged region, or null when cancelled. */
   selectRegion(hint: string): Promise<MagicCanvasRegion | null>
   cancelRegion(): void
+  /** Notifies when the page most visible on screen changes; returns an unsubscribe function. */
+  onVisiblePage(listener: (page: number) => void): () => void
 }
 
 type Selection = { host: HTMLElement; hint: string; resolve(region: MagicCanvasRegion | null): void }
@@ -90,12 +92,23 @@ export const MagicCanvasContent = forwardRef<MagicCanvasContentHandle, MagicCanv
     setSelection(undefined)
     current?.resolve(region)
   }
+  const visibleListeners = useRef(new Set<(page: number) => void>())
   useImperativeHandle(ref, () => ({ async capturePages(pageLimit, includeImages, pageStart) {
     if (!editorRef.current) throw new Error(t('canvas.notReady'))
     return editorRef.current.capturePages(pageLimit, includeImages, pageStart)
   }, async activePage() {
     if (!editorRef.current) throw new Error(t('canvas.notReady'))
     return editorRef.current.activePage()
+  }, visiblePage() {
+    return editorRef.current?.visiblePage() ?? 1
+  }, visibleArea() {
+    return editorRef.current?.visibleArea() ?? 0
+  }, async showPage(page) {
+    if (!editorRef.current) throw new Error(t('canvas.notReady'))
+    await editorRef.current.showPage(page)
+  }, onVisiblePage(listener) {
+    visibleListeners.current.add(listener)
+    return () => { visibleListeners.current.delete(listener) }
   }, async selectRegion(hint) {
     if (!editorRef.current) throw new Error(t('canvas.notReady'))
     const host = await editorRef.current.pageElement()
@@ -113,7 +126,8 @@ export const MagicCanvasContent = forwardRef<MagicCanvasContentHandle, MagicCanv
   useEffect(() => () => finish(null), [snapshot.revision])
   return <div className="magic-canvas-content">
     {onEdit && <button type="button" className="magic-canvas-open" onClick={onEdit}>{t('canvas.edit')}</button>}
-    <MagicCanvasEditor ref={editorRef} key={snapshot.revision} initialContent={content} disabled onChange={() => {}} onError={onError ?? (() => {})} />
+    <MagicCanvasEditor ref={editorRef} key={snapshot.revision} initialContent={content} disabled onChange={() => {}} onError={onError ?? (() => {})}
+      onVisiblePage={page => { for (const listener of visibleListeners.current) listener(page) }} />
     {selection && createPortal(<RegionOverlay hint={selection.hint} label={t('questions.captureRegion')} onDone={finish} />, selection.host)}
   </div>
 })

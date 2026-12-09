@@ -755,6 +755,32 @@ function MagicNotesWorkspaceView({
     return () => cancelAnimationFrame(frame)
   }, [detail?.id, detailView])
 
+  // Questions follow the record being read: the one clicked last, or the one scrolled into view.
+  // Editing selection (selectedEntryId) is not changed by scrolling; a new click wins over earlier scrolling.
+  const [scrolledEntry, setScrolledEntry] = useState<{ entryId: string; selected: string }>()
+  const questionEntryId = scrolledEntry?.selected === selectedEntryId ? scrolledEntry.entryId : selectedEntryId
+  const selectedEntryIdRef = useRef(selectedEntryId)
+  useLayoutEffect(() => { selectedEntryIdRef.current = selectedEntryId }, [selectedEntryId])
+  const visibleEntryFrame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(visibleEntryFrame.current), [])
+  const followVisibleEntry = useCallback((): void => {
+    if (visibleEntryFrame.current) return
+    visibleEntryFrame.current = requestAnimationFrame(() => {
+      visibleEntryFrame.current = 0
+      const stream = streamRef.current
+      if (!stream) return
+      const box = stream.getBoundingClientRect()
+      let best = ''
+      let bestHeight = 0
+      for (const article of stream.querySelectorAll<HTMLElement>('.magic-note-entry-stream > .magic-note-entry')) {
+        const rect = article.getBoundingClientRect()
+        const height = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top)
+        if (height > bestHeight) { bestHeight = height; best = article.id.replace(/^magic-note-entry-/, '') }
+      }
+      if (best) setScrolledEntry({ entryId: best, selected: selectedEntryIdRef.current })
+    })
+  }, [])
+
   useLayoutEffect(() => {
     if (editingEntry || composerExpanded || !editingReturnPosition.current) return
     const { entryId, scrollTop } = editingReturnPosition.current
@@ -2925,6 +2951,7 @@ function MagicNotesWorkspaceView({
           ref={streamRef}
           onScroll={(event) => {
             if (detail) noteScrollPositions.current.set(detail.id, event.currentTarget.scrollTop)
+            followVisibleEntry()
           }}
         >
           <div className="magic-note-detail-toolbar" role="toolbar" aria-label={t('notes.toolbarLabel')}>
@@ -3489,7 +3516,7 @@ function MagicNotesWorkspaceView({
             </div>
           )}
           </div>
-          {detail && <MagicNoteQuestions key={detail.id} note={detail} selectedEntryId={selectedEntryId}
+          {detail && <MagicNoteQuestions key={detail.id} note={detail} selectedEntryId={questionEntryId || selectedEntryId}
             editingEntryId={editingEntry?.id} getCanvas={entryId => canvasViewRefs.current.get(entryId)} onError={notifyError} />}
         </aside>
         </>

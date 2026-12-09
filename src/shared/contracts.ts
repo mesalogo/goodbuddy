@@ -2519,6 +2519,8 @@ export type DesktopApi = {
       options: MagicNoteAnalysisOptions
     ) => Promise<MagicNoteDraftAnalysis>
     ask: (input: import('./magic-notes-contracts').MagicNoteQuestionInput) => Promise<import('./magic-notes-contracts').MagicNoteQuestionResult>
+    cancelQuestion: (requestId: string) => Promise<void>
+    onQuestionEvent: (listener: (event: import('./magic-notes-contracts').MagicNoteQuestionStreamEvent) => void) => () => void
     listTodos: () => Promise<MagicTodosSnapshot>
     getTodoStatus: () => Promise<MagicTodoStatus>
     updateTodo: (

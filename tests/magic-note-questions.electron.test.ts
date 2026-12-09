@@ -24,7 +24,8 @@ it('asks through real IPC, analyzer and utility-process SQLite with page, crop, 
           async *run(request) {
             globalThis.questionRequests.push(request);
             if ((await globalThis.questionStorage.getTask(request.requestId)).status !== 'running') throw new Error('Question task must exist before model execution');
-            yield { type: 'text', requestId: request.requestId, delta: 'Answer ' + globalThis.questionRequests.length };
+            yield { type: 'text', requestId: request.requestId, delta: globalThis.streamPrefix ?? ('Answer ' + globalThis.questionRequests.length) };
+            if (globalThis.holdQuestion) { await globalThis.holdQuestion; yield { type: 'text', requestId: request.requestId, delta: ' tail ' + globalThis.questionRequests.length }; }
             yield { type: 'model-usage', requestId: request.requestId, callId: 'call-1', runtime: 'model', provider: 'fixture', model: 'fixture', inputTokens: 17, outputTokens: 5, cacheReadTokens: 2, cacheWriteTokens: 0 };
             if (globalThis.failQuestion) yield { type: 'error', requestId: request.requestId, message: 'Fixture failure after usage' };
             else yield { type: 'done', requestId: request.requestId };
@@ -42,7 +43,9 @@ it('asks through real IPC, analyzer and utility-process SQLite with page, crop, 
       platform: 'node', format, external: ['electron', '@napi-rs/canvas'], logLevel: 'silent' })
     await server.listen()
     await writeFile(join(directory, 'preload.cjs'), `const { contextBridge, ipcRenderer } = require('electron'); contextBridge.exposeInMainWorld('goodbuddy', {
-      magicNotes: { get: () => ipcRenderer.invoke('fixture-note'), ask: input => ipcRenderer.invoke('magic-notes:ask', input) },
+      magicNotes: { get: () => ipcRenderer.invoke('fixture-note'), ask: input => ipcRenderer.invoke('magic-notes:ask', input),
+        cancelQuestion: requestId => ipcRenderer.invoke('magic-notes:cancel-question', { requestId }),
+        onQuestionEvent: listener => { const handler = (_event, payload) => listener(payload); ipcRenderer.on('magic-notes:question-event', handler); return () => ipcRenderer.removeListener('magic-notes:question-event', handler); } },
       settings: { getRuntime: () => ipcRenderer.invoke('fixture-runtime') }
     });`)
     await writeFile(join(directory, 'driver.cjs'), `
@@ -158,22 +161,55 @@ it('asks through real IPC, analyzer and utility-process SQLite with page, crop, 
         await wait('document.querySelector("#errors").textContent.includes("Fixture failure after usage")');
         assert.equal((await database.getTask(questionRequests[3].requestId)).status, 'failed');
         assert.equal(await js('document.querySelector("textarea").value'), 'Fail after usage');
+        globalThis.failQuestion = false;
+        // Continuous layout: "current page" follows the page scrolled into view, without a click.
+        const pageLabel = 'document.querySelector(".magic-notes-question > small[aria-live]")?.textContent';
+        const scrollCanvas = edge => js('(() => { for (const el of [document.querySelector("main"), document.querySelector(".canvas-note-viewport")]) el.scrollTop = ' + (edge === 'top' ? '0' : 'el.scrollHeight') + '; })()');
+        await js('(() => { const s = document.querySelector(".canvas-note-layout"); s.value = "continuous"; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+        await scrollCanvas('top');
+        await wait(pageLabel + ' === "Record 1 · Page 1"');
+        await scrollCanvas('bottom');
+        await wait(pageLabel + ' === "Record 1 · Page 2"');
+        await scrollCanvas('top');
+        await wait(pageLabel + ' === "Record 1 · Page 1"');
+        const replaceAndAsk = async text => { await js('document.querySelector("textarea").focus(); document.querySelector("textarea").select()'); await win.webContents.insertText(text); await click('Ask'); };
+        // The answer streams through IPC and renders as Markdown before the request completes.
+        let release; globalThis.holdQuestion = new Promise(resolve => { release = resolve; }); globalThis.streamPrefix = '**Streamed** part';
+        await replaceAndAsk('Which page is this?');
+        await wait('document.querySelector(".magic-notes-question__live .markdown-content strong")?.textContent === "Streamed"');
+        assert(!(await js('document.querySelector(".magic-notes-question__history").textContent.includes("tail")')), 'Only the streamed prefix is shown before completion');
+        release();
+        await wait('!document.querySelector(".magic-notes-question__live") && document.querySelector(".magic-notes-question__history").textContent.includes("Streamed part tail 5")');
+        assert(questionRequests[4].prompt.includes('FIRST PAGE'), 'The scrolled-to page is sent');
+        assert(!questionRequests[4].prompt.includes('SECOND PAGE'));
+        assert.equal((await database.getTask(questionRequests[4].requestId)).status, 'completed');
+        // Stopping keeps the partial answer and records a cancelled task.
+        globalThis.holdQuestion = new Promise(resolve => { release = resolve; }); globalThis.streamPrefix = 'Partial answer';
+        await replaceAndAsk('Stop me');
+        await wait('document.querySelector(".magic-notes-question__live .markdown-content")?.textContent.includes("Partial answer")');
+        await click('Stop answering');
+        release();
+        await wait('document.querySelector(".magic-notes-question__live")?.textContent.includes("Answer stopped")');
+        assert(await js('document.querySelector(".magic-notes-question__live").textContent.includes("Partial answer")'));
+        assert.equal((await database.getTask(questionRequests[5].requestId)).status, 'cancelled');
+        assert.equal(await js('document.querySelector("textarea").value'), 'Stop me');
+        globalThis.holdQuestion = undefined; globalThis.streamPrefix = undefined;
         const usage = await database.getTokenUsageSummary();
-        assert.equal(usage.records.length, 4);
+        assert.equal(usage.records.length, 6);
         assert(usage.records.every(record => record.systemSource === 'magic-notes'));
-        assert.equal(usage.systemTotals.callCount, 4);
-        assert.equal(usage.systemTotals.totalTokens, 88);
+        assert.equal(usage.systemTotals.callCount, 6);
+        assert.equal(usage.systemTotals.totalTokens, 132);
         assert.equal(usage.conversationTotals.callCount, 0);
         await storage.close();
         const sql = new (require('node:sqlite').DatabaseSync)(join(root, 'assistant.sqlite'), { readOnly: true });
         try {
-          assert.equal(sql.prepare('SELECT count(*) AS n FROM model_usage_calls').get().n, 4);
-          assert.equal(sql.prepare('SELECT sum(input_tokens) AS n FROM model_usage_calls').get().n, 68);
-          assert.equal(sql.prepare('SELECT count(*) AS n FROM tasks WHERE visible = 0').get().n, 4);
-          assert.equal(sql.prepare("SELECT count(*) AS n FROM tasks WHERE origin = 'magic-notes'").get().n, 4);
+          assert.equal(sql.prepare('SELECT count(*) AS n FROM model_usage_calls').get().n, 6);
+          assert.equal(sql.prepare('SELECT sum(input_tokens) AS n FROM model_usage_calls').get().n, 102);
+          assert.equal(sql.prepare('SELECT count(*) AS n FROM tasks WHERE visible = 0').get().n, 6);
+          assert.equal(sql.prepare("SELECT count(*) AS n FROM tasks WHERE origin = 'magic-notes'").get().n, 6);
           assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
         } finally { sql.close(); }
-        console.log('Question IPC/Electron: 4 deterministic model requests; real storage usage, completion/failure, current page, crop, history and cancel passed.');
+        console.log('Question IPC/Electron: 6 deterministic model requests; real storage usage, completion/failure/cancel, current page, scroll-follow, streaming, crop, history and cancel passed.');
         app.exit(0);
       }).catch(async error => { console.error(error); await storage?.close(); app.exit(1); });
     `)

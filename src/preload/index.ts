@@ -1874,6 +1874,17 @@ const desktopApi: DesktopApi = {
       ) as Promise<MagicNoteDraftAnalysis>,
     ask: (input) =>
       ipcRenderer.invoke(ipcChannels.magicNotesAsk, input) as Promise<import('../shared/magic-notes-contracts').MagicNoteQuestionResult>,
+    cancelQuestion: async (requestId: string) => {
+      await ipcRenderer.invoke(ipcChannels.magicNotesCancelQuestion, { requestId })
+    },
+    onQuestionEvent: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        payload: import('../shared/magic-notes-contracts').MagicNoteQuestionStreamEvent
+      ): void => listener(payload)
+      ipcRenderer.on(ipcChannels.magicNotesQuestionEvent, handler)
+      return () => ipcRenderer.removeListener(ipcChannels.magicNotesQuestionEvent, handler)
+    },
     listTodos: () =>
       ipcRenderer.invoke(
         ipcChannels.magicTodosList

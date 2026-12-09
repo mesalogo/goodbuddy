@@ -545,6 +545,8 @@ export const magicNoteQuestionScopeSchema = z.enum(['page', 'pages', 'document',
 export type MagicNoteQuestionScope = z.infer<typeof magicNoteQuestionScopeSchema>
 
 export const magicNoteQuestionSchema = z.object({
+  // Renderer-chosen ID so streamed deltas and cancellation match this question.
+  requestId: z.string().uuid().optional(),
   noteId: magicNoteIdSchema,
   question: z.string().trim().min(1).max(4_000),
   scope: magicNoteQuestionScopeSchema,
@@ -571,6 +573,9 @@ export type MagicNoteQuestionResult = {
   answer: string
   inputMode?: 'text' | 'vision'
 }
+
+export type MagicNoteQuestionStreamEvent = { requestId: string; delta: string }
+export const magicNoteQuestionCancelSchema = z.object({ requestId: z.string().uuid() }).strict()
 
 export type MagicNoteSearchResult = {
   noteId: string

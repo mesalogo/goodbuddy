@@ -227,7 +227,8 @@ export const magicNotes = {
   questions: {
     contextLabel: '上下文', currentPage: '当前页', pageRange: '指定页码', document: '全部文档',
     pageStart: '起始页', pageEnd: '结束页', inputLabel: '自由问答', placeholder: '询问这篇笔记，可继续追问…', ask: '提问', asking: '回答中…',
-    record: '记录 {{number}}', region: '所选区域', captureRegion: '框选当前页', cancelRegion: '取消框选',
+    record: '记录 {{number}}', recordPage: '记录 {{number}} · 第 {{page}} 页', region: '所选区域', captureRegion: '框选当前页', cancelRegion: '取消框选',
+    stop: '停止回答', stopped: '已停止回答', failed: '回答中断：{{message}}', resizeLabel: '调整 AI 评论与问答区域高度',
     cropHelp: '在页面上拖动框选；Enter 选整页，Esc 取消',
     removeRegion: '移除截图', clearHistory: '清空问答历史',
     saveFirst: '请先保存或取消正在编辑的记录，再捕获上下文。', canvasRequired: '区域截图需要已加载的分页画布。',
