@@ -932,6 +932,7 @@ const api: DesktopApi & RuntimeNativeClientApi = {
       context: {
         strategy: "unsupported" as const,
         manualCompact: false,
+        compressionReport: "none" as const,
         detail: "Unsupported",
       },
     })),
@@ -6242,10 +6243,10 @@ describe("App", () => {
     });
 
     expect(
-      screen.getByText("已压缩较早对话（估算） · ≈22.0K → ≈9.0K"),
+      screen.getByText("已压缩较早对话 · ≈22.0K → ≈9.0K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("压缩后对话估算 ≈9.0K / 32.0K · 28%"),
+      screen.getByText("压缩后对话 ≈9.0K / 32.0K · 28%"),
     ).toBeInTheDocument();
 
     act(() => {
@@ -6279,14 +6280,14 @@ describe("App", () => {
     });
     expect(
       screen.getByText(
-        "Agent 执行期间已压缩上下文 2 次（估算） · ≈24.0K → ≈11.0K",
+        "Agent 执行期间已压缩上下文 2 次 · ≈24.0K → ≈11.0K",
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("已压缩较早对话（估算） · ≈22.0K → ≈9.0K"),
+      screen.getByText("已压缩较早对话 · ≈22.0K → ≈9.0K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("压缩后对话估算 ≈9.0K / 32.0K · 28%"),
+      screen.getByText("压缩后对话 ≈9.0K / 32.0K · 28%"),
     ).toBeInTheDocument();
 
     act(() => {
@@ -6305,22 +6306,22 @@ describe("App", () => {
     });
     expect(
       screen.getByText(
-        "Agent 执行期间已压缩上下文 2 次（估算） · ≈24.0K → ≈11.0K",
+        "Agent 执行期间已压缩上下文 2 次 · ≈24.0K → ≈11.0K",
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("已压缩较早对话（估算） · ≈24.0K → ≈8.5K"),
+      screen.getByText("已压缩较早对话 · ≈24.0K → ≈8.5K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("压缩后对话估算 ≈8.5K / 32.0K · 27%"),
+      screen.getByText("压缩后对话 ≈8.5K / 32.0K · 27%"),
     ).toBeInTheDocument();
     expect(
       Array.from(
         document.querySelectorAll(".context-compression-event__label"),
       ).map((element) => element.textContent),
     ).toEqual([
-      "Agent 执行期间已压缩上下文 2 次（估算） · ≈24.0K → ≈11.0K",
-      "已压缩较早对话（估算） · ≈24.0K → ≈8.5K",
+      "Agent 执行期间已压缩上下文 2 次 · ≈24.0K → ≈11.0K",
+      "已压缩较早对话 · ≈24.0K → ≈8.5K",
     ]);
     act(() => {
       agentListener?.({
@@ -6330,7 +6331,7 @@ describe("App", () => {
     });
     expect(
       screen.getByText(
-        "Agent 执行期间已压缩上下文 2 次（估算） · ≈24.0K → ≈11.0K",
+        "Agent 执行期间已压缩上下文 2 次 · ≈24.0K → ≈11.0K",
       ),
     ).toBeInTheDocument();
   });
@@ -6399,7 +6400,7 @@ describe("App", () => {
     });
 
     expect(
-      screen.getByText("压缩后对话估算 ≈9.4K · 压缩线 12.0K"),
+      screen.getByText("压缩后对话 ≈9.4K · 压缩线 12.0K"),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("本次调用 22.0K · 压缩线 12.0K"),
@@ -6794,10 +6795,10 @@ describe("App", () => {
     render(<App />);
 
     expect(
-      await screen.findByText("压缩后对话估算 ≈9.0K · 压缩线 12.0K"),
+      await screen.findByText("压缩后对话 ≈9.0K · 压缩线 12.0K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("已压缩较早对话（估算） · ≈22.0K → ≈9.0K"),
+      screen.getByText("已压缩较早对话 · ≈22.0K → ≈9.0K"),
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
@@ -10580,6 +10581,7 @@ describe("App", () => {
     expect(document.querySelector(".composer__option-summary")).toHaveTextContent("Planner");
     expect(document.querySelector(".composer__option-summary")).toHaveTextContent("/review");
     fireEvent.click(screen.getByLabelText("发送"));
+          compressionReport: "tokens" as const,
 
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
@@ -10711,6 +10713,7 @@ describe("App", () => {
     vi.mocked(api.runtimeCustomization.getNativeSnapshot).mockClear();
 
     // The resolved runtime scope is unchanged, so the runtime controls must
+          compressionReport: "tokens" as const,
     // not unmount and refetch, which visibly shifted the conversation
     // layout on every window switch.
     const refreshesBefore = vi.mocked(api.conversations.list).mock.calls.length;
@@ -11017,6 +11020,7 @@ describe("App", () => {
         expect.objectContaining({
           prompt: "请审查当前草稿，并优先检查权限。",
           runtimeControl: {
+          compressionReport: "tokens" as const,
             provider: "continue",
             presetId,
           },
@@ -11218,11 +11222,15 @@ describe("App", () => {
     expect(
       await screen.findByText("已压缩对话历史"),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/压缩后对话估算/u)).toBeInTheDocument();
+    expect(await screen.findByText(/压缩后对话/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^已压缩较早对话 · ≈.+ → ≈.+$/u),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(api.conversations.saveLocal).toHaveBeenCalledWith([
         expect.objectContaining({
           header: expect.objectContaining({
+          compressionReport: "tokens" as const,
             contextCompressionState: summaryState,
             contextMetrics: expect.objectContaining({
               basis: "conversation",

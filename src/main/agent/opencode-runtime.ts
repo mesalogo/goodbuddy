@@ -465,6 +465,73 @@ function createUsageEvent(
   };
 }
 
+/** OpenCode writes its native compaction summary as an assistant message in compaction mode. */
+export function isOpenCodeCompactionMessage(message: AssistantMessage): boolean {
+  return message.mode === "compaction" || message.agent === "compaction" || message.summary === true;
+}
+
+/** Provider-reported prompt size of one model call, or 0 when unavailable. */
+export function openCodePromptContextTokens(message: AssistantMessage): number {
+  const { tokens } = message;
+  const total = tokens.input + tokens.cache.read + tokens.cache.write;
+  return isSafeTokenCount(total) ? total : 0;
+}
+
+type ContextCompressionEvent = Extract<RuntimeEvent, { type: "context-compression" }>;
+
+/**
+ * Maps OpenCode native auto compaction to GoodBuddy's unified
+ * context-compression events. The compaction call's prompt is the context
+ * before; the first model call after it reports the real context after.
+ */
+export class OpenCodeCompactionTracker {
+  private lastContextTokens = 0;
+  private readonly states = new Map<string, "started" | "completed" | "failed">();
+  private awaitingAfter: { beforeTokens: number } | undefined;
+
+  constructor(private readonly requestId: string) {}
+
+  update(message: AssistantMessage): ContextCompressionEvent[] {
+    const event = (
+      state: ContextCompressionEvent["state"],
+      estimatedBeforeTokens: number,
+      estimatedAfterTokens?: number,
+    ): ContextCompressionEvent => ({
+      requestId: this.requestId,
+      type: "context-compression",
+      scope: "conversation",
+      state,
+      estimatedBeforeTokens,
+      ...(estimatedAfterTokens === undefined ? {} : { estimatedAfterTokens }),
+    });
+    if (isOpenCodeCompactionMessage(message)) {
+      const state = this.states.get(message.id);
+      if (state === "completed" || state === "failed") return [];
+      if (message.error) {
+        this.states.set(message.id, "failed");
+        return [event("failed", this.lastContextTokens)];
+      }
+      if (message.time.completed !== undefined) {
+        const beforeTokens = openCodePromptContextTokens(message) || this.lastContextTokens;
+        this.states.set(message.id, "completed");
+        this.awaitingAfter = { beforeTokens };
+        return [event("completed", beforeTokens)];
+      }
+      if (state) return [];
+      this.states.set(message.id, "started");
+      return [event("started", this.lastContextTokens)];
+    }
+    if (message.time.completed === undefined || message.error) return [];
+    const contextTokens = openCodePromptContextTokens(message);
+    if (contextTokens === 0) return [];
+    this.lastContextTokens = contextTokens;
+    const pending = this.awaitingAfter;
+    if (!pending) return [];
+    this.awaitingAfter = undefined;
+    return [event("completed", pending.beforeTokens, contextTokens)];
+  }
+}
+
 export type OpenCodeRuntimeDependencies = {
   spawn: typeof spawn;
   detectBinary: (
@@ -1679,6 +1746,7 @@ export class OpenCodeRuntime implements AgentRuntime {
       context: {
         strategy: controlled ? "native" : "unsupported",
         manualCompact: controlled,
+        compressionReport: "tokens",
         detail: controlled
           ? "由 OpenCode 原生上下文与手动 Compact 管理"
           : "外部 OpenCode Server 不支持由 GoodBuddy 管理上下文",
@@ -2011,6 +2079,7 @@ export class OpenCodeRuntime implements AgentRuntime {
       context: {
         strategy: "native",
         manualCompact: true,
+        compressionReport: "tokens",
         detail: "由 OpenCode 原生上下文与手动 Compact 管理",
       },
     };
@@ -2661,6 +2730,7 @@ export class OpenCodeRuntime implements AgentRuntime {
           return false;
         };
         const reportedMessageIds = new Set<string>();
+        const compactionTracker = new OpenCodeCompactionTracker(request.requestId);
         const childTaskIdsBySession = new Map<string, string>();
         let waitingForRetry = false;
         for await (const event of consumeEventSubscription(
@@ -2741,6 +2811,14 @@ export class OpenCodeRuntime implements AgentRuntime {
                 message: "OpenCode 已开始重试，等待后续进展",
               };
             }
+          }
+          if (
+            event.type === "message.updated" &&
+            event.properties.sessionID === sessionId &&
+            event.properties.info.sessionID === sessionId &&
+            event.properties.info.role === "assistant"
+          ) {
+            yield* compactionTracker.update(event.properties.info);
           }
           if (
             event.type === "message.updated" &&
@@ -3361,6 +3439,9 @@ export class OpenCodeRuntime implements AgentRuntime {
         subscriptionSignal,
       );
       const usageEvents: RuntimeModelUsageEvent[] = [];
+      // The compaction call's prompt is the context before compression. The
+      // size after is only known from the next model call, so it is omitted.
+      let compactionPromptTokens = 0;
       const reportedMessageIds = new Set<string>();
       const usageCapture = (async () => {
         for await (const event of consumeEventSubscription(
@@ -3381,6 +3462,9 @@ export class OpenCodeRuntime implements AgentRuntime {
             if (usage) {
               reportedMessageIds.add(event.properties.info.id);
               usageEvents.push(usage);
+              if (isOpenCodeCompactionMessage(event.properties.info)) {
+                compactionPromptTokens = openCodePromptContextTokens(event.properties.info);
+              }
             }
           }
           if (
@@ -3430,6 +3514,9 @@ export class OpenCodeRuntime implements AgentRuntime {
             strategy: "native",
             compacted: true,
             detail: "OpenCode 已完成原生上下文压缩",
+            ...(compactionPromptTokens > 0
+              ? { contextTokensBefore: compactionPromptTokens }
+              : {}),
           },
           ...(usageEvents.length > 0 ? { usageEvents } : {}),
         };

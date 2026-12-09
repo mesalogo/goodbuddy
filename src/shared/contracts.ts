@@ -1423,9 +1423,10 @@ export type AgentEvent =
       state: 'started' | 'completed' | 'failed'
       estimatedBeforeTokens: number
       estimatedAfterTokens?: number
-      effectiveTriggerTokens: number
+      /** Only for compression GoodBuddy plans itself; native Runtime compaction omits it. */
+      effectiveTriggerTokens?: number
       contextWindowTokens?: number
-      recentRawTokens: number
+      recentRawTokens?: number
       coveredMessageCount?: number
       compressionCount?: number
       summaryTokens?: number

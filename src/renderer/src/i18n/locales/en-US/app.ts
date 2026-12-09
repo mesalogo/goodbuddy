@@ -498,11 +498,15 @@ export const app = {
     contextCompression: {
       compressing: 'Compressing earlier conversation…',
       completed:
-        'Earlier conversation compressed (estimated) · ≈{{before}} → ≈{{after}}',
+        'Earlier conversation compressed · ≈{{before}} → ≈{{after}}',
+      completedBeforeOnly:
+        'Earlier conversation compressed · before ≈{{before}}',
+      completedWithoutTokens: 'Earlier conversation compressed',
       failed: 'Earlier conversation compression failed',
       agentCompressing: 'Compacting Agent execution context…',
       agentCompleted:
-        'Agent context compacted {{count}} time(s) (estimated) · ≈{{before}} → ≈{{after}}',
+        'Agent context compacted {{count}} time(s) · ≈{{before}} → ≈{{after}}',
+      agentCompletedWithoutTokens: 'Agent context compacted {{count}} time(s)',
       agentFailed: 'Agent execution context compression failed'
     },
     sources: 'Sources: {{sources}}',
@@ -756,11 +760,11 @@ export const app = {
       thresholdUsage:
         'Estimated latest call ≈{{used}} · Compression at {{total}}',
       conversationTokenCount:
-        'Estimated compressed conversation ≈{{used}}',
+        'Compressed conversation ≈{{used}}',
       conversationWindowUsage:
-        'Estimated compressed conversation ≈{{used}} / {{total}} · {{percentage}}%',
+        'Compressed conversation ≈{{used}} / {{total}} · {{percentage}}%',
       conversationThresholdUsage:
-        'Estimated compressed conversation ≈{{used}} · Compression at {{total}}',
+        'Compressed conversation ≈{{used}} · Compression at {{total}}',
       progressLabel: 'Current context usage',
       compressionTrigger: 'Automatic compression at ≈{{tokens}}',
       compact: 'Compact context',

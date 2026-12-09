@@ -827,6 +827,7 @@ const getRuntimeNativeSnapshot = vi.fn<
           ? ('goodbuddy-summary' as const)
           : ('unsupported' as const),
     manualCompact: input.provider !== 'deepseek-harness',
+    compressionReport: input.provider === 'deepseek-harness' ? ('none' as const) : ('tokens' as const),
     detail: 'Context status'
   }
 }))
@@ -3679,6 +3680,7 @@ describe('SettingsPanel runtime files', () => {
       context: {
         strategy: 'native',
         manualCompact: true,
+        compressionReport: 'tokens' as const,
         detail: '由 OpenCode 原生管理'
       }
     })
@@ -3903,6 +3905,7 @@ describe('SettingsPanel runtime files', () => {
       context: {
         strategy: 'goodbuddy-summary',
         manualCompact: true,
+        compressionReport: 'tokens' as const,
         detail: '由 GoodBuddy 摘要压缩'
       }
     })

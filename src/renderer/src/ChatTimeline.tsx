@@ -696,34 +696,34 @@ function ChatMessageRowView({
   ), [message.subagents, orderedSubagentIds])
   const compressionLabel = (
     compression: ConversationContextCompressionMarker
-  ): string =>
-    compression.state === 'compressing'
-      ? compression.scope === 'agent-run'
+  ): string => {
+    const agentRun = compression.scope === 'agent-run'
+    if (compression.state === 'compressing') {
+      return agentRun
         ? t('chat.contextCompression.agentCompressing')
         : t('chat.contextCompression.compressing')
-      : compression.state === 'completed' &&
-          compression.estimatedAfterTokens !== undefined
-        ? compression.scope === 'agent-run'
-          ? t('chat.contextCompression.agentCompleted', {
-              before: formatCompactTokens(
-                compression.estimatedBeforeTokens
-              ),
-              after: formatCompactTokens(
-                compression.estimatedAfterTokens
-              ),
-              count: compression.compressionCount ?? 1
-            })
-          : t('chat.contextCompression.completed', {
-              before: formatCompactTokens(
-                compression.estimatedBeforeTokens
-              ),
-              after: formatCompactTokens(
-                compression.estimatedAfterTokens
-              )
-            })
-        : compression.scope === 'agent-run'
-          ? t('chat.contextCompression.agentFailed')
-          : t('chat.contextCompression.failed')
+    }
+    if (compression.state === 'failed') {
+      return agentRun
+        ? t('chat.contextCompression.agentFailed')
+        : t('chat.contextCompression.failed')
+    }
+    // Completed. Runtimes that cannot report sizes still get the divider.
+    const before = formatCompactTokens(compression.estimatedBeforeTokens)
+    const count = compression.compressionCount ?? 1
+    if (compression.estimatedAfterTokens !== undefined) {
+      const after = formatCompactTokens(compression.estimatedAfterTokens)
+      return agentRun
+        ? t('chat.contextCompression.agentCompleted', { before, after, count })
+        : t('chat.contextCompression.completed', { before, after })
+    }
+    if (agentRun) {
+      return t('chat.contextCompression.agentCompletedWithoutTokens', { count })
+    }
+    return compression.estimatedBeforeTokens > 0
+      ? t('chat.contextCompression.completedBeforeOnly', { before })
+      : t('chat.contextCompression.completedWithoutTokens')
+  }
 
   const question = message.pendingQuestions?.[0]
   const questionTask = question?.childTaskId ? subagentsById.get(question.childTaskId) : undefined

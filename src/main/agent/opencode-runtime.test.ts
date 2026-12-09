@@ -21,9 +21,66 @@ import type { RuntimeEvent } from "./runtime";
 import { DesktopDiagnostics, type DesktopDiagnosticFailureObserver } from "../desktop-diagnostics";
 import {
   createTemporaryMcpName,
+  OpenCodeCompactionTracker,
   OpenCodeRuntime,
   type OpenCodeRuntimeDependencies,
 } from "./opencode-runtime";
+
+describe("OpenCodeCompactionTracker", () => {
+  const message = (
+    id: string,
+    mode: string,
+    tokens: { input: number; read: number; write: number },
+    completed?: number,
+    error?: unknown,
+  ) => ({
+    id,
+    sessionID: "session-1",
+    role: "assistant" as const,
+    time: { created: 1, ...(completed === undefined ? {} : { completed }) },
+    parentID: "parent",
+    modelID: "claude-sonnet",
+    providerID: "anthropic",
+    mode,
+    agent: mode,
+    path: { cwd: "/", root: "/" },
+    cost: 0,
+    tokens: {
+      input: tokens.input,
+      output: 10,
+      reasoning: 0,
+      cache: { read: tokens.read, write: tokens.write },
+    },
+    ...(error ? { error } : {}),
+  }) as never;
+
+  it("reports native auto compaction with the real context before and after", () => {
+    const tracker = new OpenCodeCompactionTracker("request-1");
+    expect(tracker.update(message("call-1", "build", { input: 900, read: 100, write: 0 }, 2))).toEqual([]);
+    expect(tracker.update(message("compact", "compaction", { input: 0, read: 0, write: 0 }))).toEqual([
+      expect.objectContaining({ type: "context-compression", scope: "conversation", state: "started", estimatedBeforeTokens: 1_000 }),
+    ]);
+    const completed = tracker.update(message("compact", "compaction", { input: 1_100, read: 0, write: 50 }, 3));
+    expect(completed).toEqual([
+      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_150 }),
+    ]);
+    expect(completed[0]).not.toHaveProperty("estimatedAfterTokens");
+    // Repeated updates of a finished compaction are ignored.
+    expect(tracker.update(message("compact", "compaction", { input: 1_100, read: 0, write: 50 }, 3))).toEqual([]);
+    expect(tracker.update(message("call-2", "build", { input: 200, read: 100, write: 0 }))).toEqual([]);
+    expect(tracker.update(message("call-2", "build", { input: 200, read: 100, write: 0 }, 4))).toEqual([
+      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_150, estimatedAfterTokens: 300 }),
+    ]);
+    expect(tracker.update(message("call-3", "build", { input: 400, read: 0, write: 0 }, 5))).toEqual([]);
+  });
+
+  it("reports a failed native compaction", () => {
+    const tracker = new OpenCodeCompactionTracker("request-1");
+    expect(tracker.update(message("compact", "compaction", { input: 0, read: 0, write: 0 }, undefined, { name: "UnknownError" }))).toEqual([
+      expect.objectContaining({ state: "failed", estimatedBeforeTokens: 0 }),
+    ]);
+  });
+});
 
 type SpawnedProcess = ReturnType<typeof spawn>;
 
@@ -5328,6 +5385,7 @@ describe("OpenCodeRuntime native customization", () => {
       context: {
         strategy: "native",
         manualCompact: true,
+        compressionReport: "tokens" as const,
       },
     });
     const serialized = JSON.stringify(snapshot);
@@ -5696,6 +5754,8 @@ describe("OpenCodeRuntime native customization", () => {
         strategy: "native",
         compacted: true,
         detail: "OpenCode 已完成原生上下文压缩",
+        // Compaction prompt = input + cache read + cache write.
+        contextTokensBefore: 134,
       },
       usageEvents: [
         {

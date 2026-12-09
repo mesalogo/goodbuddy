@@ -18,7 +18,7 @@ Object.defineProperty(window, 'goodbuddy', { value: {
     }] } }),
     getNativeSnapshot: async () => ({ provider: 'continue', available: true, inventoryStatus: 'available',
       agents: [], tools: [], commands: [], lsp: [], formatters: [], mcpServers: [], skills: [], rules: [], prompts: [], resources: [],
-      context: { strategy: 'goodbuddy-summary', manualCompact: true, detail: 'Fixture' } })
+      context: { strategy: 'goodbuddy-summary', manualCompact: true, compressionReport: 'tokens', detail: 'Fixture' } })
   }
 } as unknown as DesktopApi })
 

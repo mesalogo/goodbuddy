@@ -1086,7 +1086,8 @@ describe('DeepSeek Harness real ACP control-plane E2E', () => {
           resourcesSupported: false,
           context: {
             strategy: 'unsupported',
-            manualCompact: false
+            manualCompact: false,
+            compressionReport: 'none'
           }
         })
         const initialEvents = await collect(

@@ -5255,6 +5255,7 @@ describe('registerIpcHandlers Runtime customization', () => {
       context: {
         strategy: 'native' as const,
         manualCompact: true,
+        compressionReport: 'tokens' as const,
         detail: 'OpenCode manages native context'
       }
     }

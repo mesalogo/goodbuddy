@@ -351,6 +351,8 @@ export class ContinueAgentRuntime implements AgentRuntime {
       context: {
         strategy: 'goodbuddy-summary',
         manualCompact: true,
+        // Continue runs never compress on their own; GoodBuddy's manual summary reports sizes.
+        compressionReport: 'tokens',
         detail:
           'Continue Host 每次请求均为临时进程，不复用原生会话压缩；GoodBuddy 验证已持久化摘要覆盖范围后注入摘要。'
       }

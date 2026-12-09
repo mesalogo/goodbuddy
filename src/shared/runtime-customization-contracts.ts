@@ -380,6 +380,14 @@ export const runtimeContextCapabilitySchema = z
       'unsupported'
     ]),
     manualCompact: z.boolean(),
+    /**
+     * What the Runtime reports to the timeline when its context is compressed,
+     * automatically or manually. Every Runtime integration must declare it:
+     * - none: compression is not reported; no divider is shown.
+     * - marker: reports that compression happened, without context sizes.
+     * - tokens: reports the context size before and after (≈).
+     */
+    compressionReport: z.enum(['none', 'marker', 'tokens']),
     detail: z.string().trim().min(1).max(500)
   })
   .strict()
@@ -459,7 +467,10 @@ export const runtimeConversationCompactResultSchema = z
     compacted: z.boolean(),
     detail: z.string().trim().min(1).max(500),
     contextCompressionState:
-      conversationContextCompressionStateSchema.optional()
+      conversationContextCompressionStateSchema.optional(),
+    /** Context size before/after a GoodBuddy summary compaction (≈). */
+    contextTokensBefore: z.number().int().nonnegative().optional(),
+    contextTokensAfter: z.number().int().nonnegative().optional()
   })
   .strict()
 

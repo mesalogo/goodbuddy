@@ -93,11 +93,6 @@ import type {
   RuntimeSettings,
 } from "../../shared/contracts";
 import {
-  buildConversationSummaryHistory,
-  estimatedContextRequestOverheadTokens,
-  estimateMessagesTokens,
-} from "../../shared/context-window";
-import {
   agentRuntimeSelectionKey,
   compactRuntimeSelectionLayer,
   resolveRuntimeChoice,
@@ -209,6 +204,7 @@ import { stripLegacyConversationModes } from "./legacy-conversation-import";
 import { startConversationRefresh } from "./conversation-refresh";
 import {
   handleAgentEvent as applyAgentEvent,
+  applyManualCompaction,
   type ActiveRun,
   type AgentEventDependencies,
 } from "./agent-event-handler";
@@ -5573,37 +5569,15 @@ function App(): React.JSX.Element {
         historyMessageIds: history.map((message) => message.id),
         contextCompressionState: activeConversation.contextCompressionState,
       });
-      if (result.contextCompressionState) {
-        const state = result.contextCompressionState;
-        const remainingHistory = history.slice(
-          Math.min(state.coveredMessageCount, history.length),
-        );
-        const estimatedAfterTokens =
-          estimatedContextRequestOverheadTokens +
-          estimateMessagesTokens([
-            ...buildConversationSummaryHistory(state.summary),
-            ...remainingHistory.map((message) => ({
-              role: message.role,
-              content: message.content,
-            })),
-          ]);
-        setConversations((current) =>
-          current.map((conversation) =>
-            conversation.id === activeConversation.id
-              ? {
-                  ...conversation,
-                  contextCompressionState: state,
-                  contextMetrics: {
-                    runtimeSelectionKey: agentRuntimeSelectionKey(activeRuntimeSelection),
-                    contextTokens: estimatedAfterTokens,
-                    source: "estimated",
-                    basis: "conversation",
-                  },
-                  updatedAt: Date.now(),
-                }
-              : conversation,
-          ),
-        );
+      if (result.contextCompressionState || result.compacted) {
+        setConversations((current) => current.map((conversation) =>
+          conversation.id === activeConversation.id
+            ? applyManualCompaction(conversation, {
+                history, result,
+                previousState: activeConversation.contextCompressionState,
+                runtimeSelectionKey: agentRuntimeSelectionKey(activeRuntimeSelection),
+              })
+            : conversation));
       }
       notify({
         tone: result.compacted ? "success" : "info",

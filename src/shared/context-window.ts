@@ -53,6 +53,33 @@ export function estimateMessagesTokens(
   )
 }
 
+/** Output tokens the summary model reported, or undefined when it reported none. */
+export function reportedSummaryOutputTokens(
+  usageEvents: readonly { outputTokens: number }[]
+): number | undefined {
+  const total = usageEvents.reduce(
+    (sum, event) => sum + Math.max(0, event.outputTokens),
+    0
+  )
+  return total > 0 ? total : undefined
+}
+
+/**
+ * Tokens the summary occupies in later requests. The summary text uses the
+ * model-reported output tokens when available; only the fixed wrapper is estimated.
+ */
+export function summaryHistoryTokens(
+  summary: string,
+  reportedOutputTokens?: number
+): number {
+  const wrapped = estimateMessagesTokens(
+    buildConversationSummaryHistory(summary)
+  )
+  return reportedOutputTokens === undefined
+    ? wrapped
+    : wrapped - estimateTextTokens(summary) + reportedOutputTokens
+}
+
 export function estimateContextInputTokens(input: {
   history: readonly ContextWindowMessage[]
   prompt: string

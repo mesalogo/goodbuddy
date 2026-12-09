@@ -64,6 +64,7 @@ function runtime() {
     context: {
       strategy: 'native' as const,
       manualCompact: true,
+      compressionReport: 'tokens' as const,
       detail: 'ready'
     }
   }))

@@ -17,6 +17,12 @@ import { SubagentScheduler } from '../assistant/subagent-scheduler'
 import { LocalWorkspaceAccess } from '../workspace'
 import { LocalDirectModelProcessService } from './direct-model-process-service'
 import { browserTabIdSchema, type ModelConnectionTestEvent } from '../../shared/contracts'
+import {
+  buildConversationSummaryHistory,
+  estimateContextInputTokens,
+  estimateMessagesTokens,
+  estimateTextTokens
+} from '../../shared/context-window'
 import type { BrowserToolService } from '../browser/browser-model-tools'
 import { FileOutputBacking } from '../../../tests/support/paged-output-backing'
 
@@ -994,6 +1000,21 @@ describe('ModelAgentRuntime', () => {
         summary: '手动压缩摘要'
       }
     })
+    // The summary counts as the 11 output tokens the summary model reported,
+    // not a character estimate; the kept recent messages are still estimated.
+    const wrapperTokens =
+      estimateMessagesTokens(buildConversationSummaryHistory('手动压缩摘要')) -
+      estimateTextTokens('手动压缩摘要')
+    expect(outcome.result.contextTokensAfter).toBe(
+      estimateContextInputTokens({
+        history: history.slice(2),
+        prompt: '',
+        summaryTokens: wrapperTokens + 11
+      })
+    )
+    expect(outcome.result.contextTokensBefore).toBe(
+      estimateContextInputTokens({ history, prompt: '' })
+    )
     fetcher.mockResolvedValueOnce(new Response(createEventStream('next answer'), {
       status: 200,
       headers: { 'content-type': 'text/event-stream' }
@@ -3314,6 +3335,7 @@ describe('ModelAgentRuntime', () => {
         .every(
           (event) =>
             event.estimatedAfterTokens !== undefined &&
+            event.effectiveTriggerTokens !== undefined &&
             event.estimatedAfterTokens < event.effectiveTriggerTokens
         )
     ).toBe(true)

@@ -1130,6 +1130,7 @@ describe('DeepSeekHarnessRuntime', () => {
       context: {
         strategy: 'unsupported',
         manualCompact: false,
+        compressionReport: 'none' as const,
         detail: expect.any(String)
       }
     })

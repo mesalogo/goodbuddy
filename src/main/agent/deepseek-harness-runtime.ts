@@ -1247,6 +1247,7 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
       context: {
         strategy: 'unsupported',
         manualCompact: false,
+        compressionReport: 'none',
         detail: 'DeepSeek Harness 暂不支持原生上下文压缩。'
       }
     }

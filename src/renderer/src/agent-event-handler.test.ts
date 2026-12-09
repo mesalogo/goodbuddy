@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { handleAgentEvent, type AgentEventDependencies } from './agent-event-handler'
+import { applyManualCompaction, handleAgentEvent, type AgentEventDependencies } from './agent-event-handler'
+import type { Conversation } from './chat-conversation'
 import { createConversationStore } from './conversation-store'
 import { createLiveMessageStore } from './live-message-store'
 import { createTaskStore } from './task-store'
@@ -118,4 +119,25 @@ it('records a skipped System One selection on the message and keeps it through p
   expect(finished.expert).toEqual(expected)
   expect(conversationMessageSchema.parse(toConversationMessage(finished)).expert).toEqual(expected)
   vi.unstubAllGlobals()
+})
+
+it('adds a divider for native manual compaction without touching GoodBuddy summary state', () => {
+  const conversation: Conversation = { id: 'conversation', title: 'Native', updatedAt: 0, messages: [
+    { id: 'user', role: 'user', content: 'Question', state: 'complete', createdAt: 0 },
+    { id: 'reply', role: 'assistant', content: 'Answer', state: 'complete', createdAt: 1 }
+  ] }
+  const next = applyManualCompaction(conversation, {
+    history: [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'Answer' }],
+    result: { provider: 'opencode', strategy: 'native', compacted: true, detail: 'Done', contextTokensBefore: 134 },
+    runtimeSelectionKey: 'opencode'
+  })
+  expect(next.messages[1]!.contextCompressions).toEqual([
+    { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 134 }
+  ])
+  expect(next.contextCompressionState).toBeUndefined()
+  expect(next.contextMetrics).toBeUndefined()
+  expect(applyManualCompaction(conversation, {
+    history: [], runtimeSelectionKey: 'opencode',
+    result: { provider: 'opencode', strategy: 'native', compacted: false, detail: 'Nothing' }
+  })).toBe(conversation)
 })

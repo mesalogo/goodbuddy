@@ -71,7 +71,9 @@ import {
   estimatedContextRequestOverheadTokens,
   estimateContextInputTokens,
   getEffectiveContextTriggerTokens,
-  minimumModelContextWindowTokens
+  minimumModelContextWindowTokens,
+  reportedSummaryOutputTokens,
+  summaryHistoryTokens
 } from '../../shared/context-window'
 import { LocalDirectModelProcessService } from './direct-model-process-service'
 import {
@@ -2754,8 +2756,9 @@ export class ModelAgentRuntime implements AgentRuntime {
     for (const usageEvent of summarized.usageEvents) {
       yield usageEvent
     }
-    const summaryTokens = estimateMessagesTokens(
-      buildConversationSummaryHistory(state.summary)
+    const summaryTokens = summaryHistoryTokens(
+      state.summary,
+      reportedSummaryOutputTokens(summarized.usageEvents)
     )
     const estimatedAfterTokens = estimateContextInputTokens({
       history: plan.recentMessages,
@@ -3651,11 +3654,14 @@ export class ModelAgentRuntime implements AgentRuntime {
       ...this.agentRunSummaryMessages(summarized.summary),
       ...plan.recentUnits.flatMap((round) => round.wireMessages)
     ]
-    const estimatedAfterTokens = this.estimateModelPayloadTokens(
-      messages,
-      tools,
-      system
+    const reportedSummaryTokens = reportedSummaryOutputTokens(
+      summarized.usageEvents
     )
+    const estimatedSummaryTokens = estimateTextTokens(summarized.summary)
+    const estimatedAfterTokens =
+      this.estimateModelPayloadTokens(messages, tools, system) -
+      estimatedSummaryTokens +
+      (reportedSummaryTokens ?? estimatedSummaryTokens)
     yield {
       requestId: request.requestId,
       type: 'context-compression',
@@ -3667,7 +3673,7 @@ export class ModelAgentRuntime implements AgentRuntime {
       contextWindowTokens: compression.contextWindowTokens,
       recentRawTokens: compression.settings.recentRawTokens,
       compressionCount,
-      summaryTokens: estimateTextTokens(summarized.summary)
+      summaryTokens: reportedSummaryTokens ?? estimatedSummaryTokens
     }
     return {
       messages,
@@ -4442,6 +4448,9 @@ export class ModelAgentRuntime implements AgentRuntime {
     const usageEvents: RuntimeModelUsageEvent[] = []
     let conversationState = request.contextCompressionState
     let compacted = false
+    let contextTokens:
+      | { contextTokensBefore: number; contextTokensAfter: number }
+      | undefined
     while (true) {
       const step = await preparation.next()
       if (step.done) {
@@ -4457,6 +4466,13 @@ export class ModelAgentRuntime implements AgentRuntime {
       ) {
         compacted = true
         conversationState = event.conversationState
+        contextTokens =
+          event.estimatedAfterTokens === undefined
+            ? undefined
+            : {
+                contextTokensBefore: event.estimatedBeforeTokens,
+                contextTokensAfter: event.estimatedAfterTokens
+              }
       }
     }
     return {
@@ -4471,7 +4487,8 @@ export class ModelAgentRuntime implements AgentRuntime {
           : '当前对话没有可继续压缩的较早历史',
         ...(conversationState
           ? { contextCompressionState: conversationState }
-          : {})
+          : {}),
+        ...(compacted ? contextTokens : {})
       },
       ...(usageEvents.length > 0 ? { usageEvents } : {})
     }

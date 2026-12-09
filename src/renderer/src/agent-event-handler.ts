@@ -4,8 +4,17 @@ import type { AgentEvent } from "../../shared/contracts";
 import type {
   AssistantTask,
   ConversationContextCompressionMarker,
+  ConversationContextCompressionState,
   ConversationMessageBlock,
 } from "../../shared/assistant-contracts";
+import type { RuntimeConversationCompactResult } from "../../shared/runtime-customization-contracts";
+import {
+  buildConversationSummaryHistory,
+  estimatedContextRequestOverheadTokens,
+  estimateMessagesTokens,
+  type ContextWindowMessage,
+} from "../../shared/context-window";
+import type { Conversation } from "./chat-conversation";
 import { appendConversationQuestionBlock } from "../../shared/conversation-question-blocks";
 import { knowledgeReferenceKey } from "../../shared/knowledge-reference";
 import type { ActivityRecord, ActivityStore } from "./activity-store";
@@ -34,6 +43,95 @@ export type ActiveRun = {
 };
 
 type Ref<T> = { current: T };
+
+/** Replaces the marker of the same scope so each reply shows one line per scope. */
+export const withContextCompressionMarker = (
+  message: Message,
+  marker: ConversationContextCompressionMarker,
+): Message => {
+  const scope = marker.scope ?? "conversation";
+  const current =
+    message.contextCompressions ??
+    (message.contextCompression ? [message.contextCompression] : []);
+  return {
+    ...message,
+    contextCompression: undefined,
+    contextCompressions: [
+      ...current.filter(
+        (compression) => (compression.scope ?? "conversation") !== scope,
+      ),
+      marker,
+    ],
+  };
+};
+
+/**
+ * Applies a manual compaction like an automatic one: adds the divider under
+ * the latest reply and, for GoodBuddy summaries, stores the summary state and
+ * context size. Sizes come from Main (summary output tokens reported by the
+ * model plus the kept messages); the local estimate is only a fallback.
+ * Native Runtime compaction (no summary state) only reports what it knows.
+ */
+export const applyManualCompaction = (
+  conversation: Conversation,
+  input: {
+    history: readonly ContextWindowMessage[];
+    previousState?: ConversationContextCompressionState;
+    result: RuntimeConversationCompactResult;
+    runtimeSelectionKey: string;
+  },
+): Conversation => {
+  const { history, previousState, result } = input;
+  const state = result.contextCompressionState;
+  const estimate = (
+    summary: ConversationContextCompressionState | undefined,
+  ): number =>
+    estimatedContextRequestOverheadTokens +
+    estimateMessagesTokens([
+      ...(summary ? buildConversationSummaryHistory(summary.summary) : []),
+      ...history
+        .slice(Math.min(summary?.coveredMessageCount ?? 0, history.length))
+        .map(({ role, content }) => ({ role, content })),
+    ]);
+  const afterTokens =
+    result.contextTokensAfter ?? (state ? estimate(state) : undefined);
+  const beforeTokens =
+    result.contextTokensBefore ?? (state ? estimate(previousState) : 0);
+  const markerMessageId = conversation.messages.findLast(
+    (message) => message.role === "assistant",
+  )?.id;
+  const messages = result.compacted
+    ? conversation.messages.map((message) =>
+        message.id === markerMessageId
+          ? withContextCompressionMarker(message, {
+              state: "completed",
+              scope: "conversation",
+              estimatedBeforeTokens: beforeTokens,
+              ...(afterTokens === undefined
+                ? {}
+                : { estimatedAfterTokens: afterTokens }),
+            })
+          : message,
+      )
+    : conversation.messages;
+  if (!state) {
+    return result.compacted
+      ? { ...conversation, messages, updatedAt: Date.now() }
+      : conversation;
+  }
+  return {
+    ...conversation,
+    messages,
+    contextCompressionState: state,
+    contextMetrics: {
+      runtimeSelectionKey: input.runtimeSelectionKey,
+      contextTokens: afterTokens ?? estimate(state),
+      source: "estimated",
+      basis: "conversation",
+    },
+    updatedAt: Date.now(),
+  };
+};
 
 export type AgentEventDependencies = {
   activeRuns: Ref<Map<string, ActiveRun>>;
@@ -395,28 +493,9 @@ export function handleAgentEvent(event: AgentEvent, deps: AgentEventDependencies
       estimatedAfterTokens: event.estimatedAfterTokens,
       compressionCount: event.compressionCount,
     };
-    updateMessage(run.conversationId, run.messageId, (message) => {
-      const current =
-        message.contextCompressions ??
-        (message.contextCompression ? [message.contextCompression] : []);
-      const existingIndex = current.findIndex(
-        (compression) => (compression.scope ?? "conversation") === scope,
-      );
-      const contextCompressions =
-        existingIndex >= 0
-          ? [
-              ...current.filter(
-                (_compression, index) => index !== existingIndex,
-              ),
-              marker,
-            ]
-          : [...current, marker];
-      return {
-        ...message,
-        contextCompression: undefined,
-        contextCompressions,
-      };
-    });
+    updateMessage(run.conversationId, run.messageId, (message) =>
+      withContextCompressionMarker(message, marker),
+    );
     if (
       conversationScoped &&
       event.state === "completed" &&
