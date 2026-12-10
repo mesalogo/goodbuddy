@@ -1600,6 +1600,24 @@ describe("OpenCodeRuntime embedded launcher", () => {
     },
   );
 
+  it("keeps a running server whose health check answers slower than a startup probe", async () => {
+    const child = fakeChild();
+    const { deps, checkServerHealth, spawnMock } = dependencies(child);
+    const runtime = new OpenCodeRuntime(options(), deps);
+    try {
+      await runtime.testConnection();
+      // Busy after a compaction: answers after the 500 ms startup probe window.
+      checkServerHealth.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(true), 700)),
+      );
+      await expect(runtime.testConnection()).resolves.toMatchObject({ available: true });
+      expect(child.kill).not.toHaveBeenCalled();
+      expect(spawnMock).toHaveBeenCalledOnce();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it.each(["unhealthy", "rejected", "hung"])(
     "replaces a %s cached server once for concurrent callers",
     async (failure) => {
@@ -1607,7 +1625,7 @@ describe("OpenCodeRuntime embedded launcher", () => {
       const replacement = fakeChild(43);
       const { deps, checkServerHealth, createClient, spawnMock } = dependencies(child);
       spawnMock.mockReturnValueOnce(child).mockReturnValue(replacement);
-      const runtime = new OpenCodeRuntime(options(), deps);
+      const runtime = new OpenCodeRuntime(options(), { ...deps, cachedServerProbeTimeoutMs: 50 });
       try {
         await runtime.testConnection();
         if (failure === "hung") {

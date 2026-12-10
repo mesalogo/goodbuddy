@@ -80,6 +80,10 @@ const opencodeInterruptionNotice =
 const STARTUP_TIMEOUT_MS = 30_000;
 const STARTUP_POLL_INTERVAL_MS = 100;
 const STARTUP_PROBE_TIMEOUT_MS = 500;
+// Replacing a running server drops every conversation's native session, so a
+// busy server (finishing a compaction, for example) gets longer to answer than
+// a startup probe. A server whose process exited keeps the short probe.
+const CACHED_SERVER_PROBE_TIMEOUT_MS = 5_000;
 const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_PERMISSION_NAME_LENGTH = 128;
 const MAX_PERMISSION_PATTERNS = 32;
@@ -552,6 +556,8 @@ export type OpenCodeRuntimeDependencies = {
   ) => Promise<boolean>;
   platform: NodeJS.Platform;
   startupTimeoutMs: number;
+  /** How long a running embedded server may take to answer the reuse health check. */
+  cachedServerProbeTimeoutMs: number;
   controlRequestTimeoutMs: number;
   executionTimeoutMs?: number;
 };
@@ -866,6 +872,7 @@ export class OpenCodeRuntime implements AgentRuntime {
       checkServerHealth: defaultCheckServerHealth,
       platform: process.platform,
       startupTimeoutMs: STARTUP_TIMEOUT_MS,
+      cachedServerProbeTimeoutMs: CACHED_SERVER_PROBE_TIMEOUT_MS,
       controlRequestTimeoutMs: CONTROL_REQUEST_TIMEOUT_MS,
       ...dependencies,
     };
@@ -1521,7 +1528,11 @@ export class OpenCodeRuntime implements AgentRuntime {
       }
       const probeSignal = AbortSignal.any([
         ...(signal ? [signal] : []),
-        AbortSignal.timeout(STARTUP_PROBE_TIMEOUT_MS),
+        AbortSignal.timeout(
+          this.server.signal.aborted
+            ? STARTUP_PROBE_TIMEOUT_MS
+            : this.dependencies.cachedServerProbeTimeoutMs,
+        ),
       ]);
       let healthy = false;
       try {
