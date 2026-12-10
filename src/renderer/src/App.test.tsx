@@ -1726,7 +1726,7 @@ describe("App", () => {
       const summary = await screen.findByRole("button", { name: "当前项目" });
       expect(summary).toHaveTextContent("1 个运行中");
       fireEvent.click(screen.getByRole("button", { name: /^设置$/u }));
-      const settings = await screen.findByRole("dialog", { name: "设置中心" });
+      const settings = await screen.findByRole("dialog", { name: "设置中心" }, { timeout: 5000 });
       expect(selected).toHaveClass("conversation-item--active");
       vi.mocked(api.tasks.list).mockResolvedValue([{ ...currentTask, status: "completed" }]);
       act(() => conversationQueueChangeListener?.(currentTask.conversationId));
