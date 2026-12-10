@@ -1587,7 +1587,7 @@ export function registerIpcHandlers(
     >,
     runtimeSelection?: AgentRuntimeSelection
   ): AgentEvent | undefined => {
-    if (event.runtime === 'model') {
+    if (event.runtime === 'model' || event.excludeFromContext) {
       return undefined
     }
     const selectedSettings = runtimeSelection
@@ -1600,19 +1600,24 @@ export function registerIpcHandlers(
           ? selectedSettings.continueModelProfile
           : selectedSettings.deepseekHarnessModelProfile
     const contextWindowTokens = profile?.contextWindowTokens
-    const providerUsesSeparateCacheTokens = /anthropic/iu.test(
-      event.provider
-    )
+    // The current context is what the next call resends: this call's input
+    // plus its output. OpenCode reports input without cached tokens for every
+    // provider and itself counts context as input + cache read + cache write.
+    const providerUsesSeparateCacheTokens =
+      event.runtime === 'opencode' || /anthropic/iu.test(event.provider)
+    const contextTokens =
+      event.inputTokens +
+      event.outputTokens +
+      (providerUsesSeparateCacheTokens
+        ? event.cacheReadTokens + event.cacheWriteTokens
+        : 0)
+    if (contextTokens <= 0) {
+      return undefined
+    }
     return {
       requestId: event.requestId,
       type: 'context-metrics',
-      contextTokens: Math.min(
-        50_000_000,
-        event.inputTokens +
-          (providerUsesSeparateCacheTokens
-            ? event.cacheReadTokens + event.cacheWriteTokens
-            : 0)
-      ),
+      contextTokens: Math.min(50_000_000, contextTokens),
       effectiveTriggerTokens:
         contextWindowTokens ??
         selectedSettings.contextCompression?.triggerTokens ??
@@ -4481,15 +4486,16 @@ export function registerIpcHandlers(
                     agentEvent as RemoteSemanticRuntimeEvent
                   )
             await persistModelUsage(usageEvent as RuntimeModelUsageEvent)
-            if (agentEvent.runtime !== 'model') {
-              runtimeMetricSettings ??=
-                settingsStore.getResolvedSettings()
-              const runtimeSettings = await runtimeMetricSettings
-              const contextMetricsEvent = runtimeUsageContextMetrics(
-                usageEvent as RuntimeModelUsageEvent,
-                runtimeSettings,
-                request.runtimeSelection ?? remoteEventSelection
-              )!
+            const contextMetricsEvent =
+              agentEvent.runtime === 'model'
+                ? undefined
+                : runtimeUsageContextMetrics(
+                    usageEvent as RuntimeModelUsageEvent,
+                    await (runtimeMetricSettings ??=
+                      settingsStore.getResolvedSettings()),
+                    request.runtimeSelection ?? remoteEventSelection
+                  )
+            if (contextMetricsEvent) {
               if (provenance === undefined) {
                 await eventBuffer.push(contextMetricsEvent)
               } else {

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { applyManualCompaction, handleAgentEvent, type AgentEventDependencies } from './agent-event-handler'
+import { applyManualCompaction, fillPendingCompressionAfter, handleAgentEvent, type AgentEventDependencies } from './agent-event-handler'
 import type { Conversation } from './chat-conversation'
 import { createConversationStore } from './conversation-store'
 import { createLiveMessageStore } from './live-message-store'
@@ -140,4 +140,29 @@ it('adds a divider for native manual compaction without touching GoodBuddy summa
     history: [], runtimeSelectionKey: 'opencode',
     result: { provider: 'opencode', strategy: 'native', compacted: false, detail: 'Nothing' }
   })).toBe(conversation)
+})
+
+it('measures native manual compaction from the current context and fills the size after from the next call', () => {
+  const conversation: Conversation = {
+    id: 'conversation', title: 'Native', updatedAt: 0,
+    contextMetrics: { runtimeSelectionKey: 'opencode', contextTokens: 31_000, source: 'provider', basis: 'model-call' },
+    messages: [{ id: 'reply', role: 'assistant', content: 'Answer', state: 'complete', createdAt: 1 }]
+  }
+  const compacted = applyManualCompaction(conversation, {
+    history: [], runtimeSelectionKey: 'opencode',
+    result: { provider: 'opencode', strategy: 'native', compacted: true, detail: 'Done', contextTokensBefore: 17_500 }
+  })
+  expect(compacted.messages[0]!.contextCompressions).toEqual([
+    { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 31_000 }
+  ])
+  // The pre-compaction size is stale until the next call reports the real one.
+  expect(compacted.contextMetrics).toBeUndefined()
+  const next = { ...compacted, messages: [...compacted.messages,
+    { id: 'next', role: 'assistant' as const, content: '', state: 'streaming' as const, createdAt: 2 }] }
+  expect(fillPendingCompressionAfter(next, { contextTokens: 12_000, source: 'estimated' })).toBe(next)
+  const filled = fillPendingCompressionAfter(next, { contextTokens: 12_000, source: 'provider' })
+  expect(filled.messages[0]!.contextCompressions).toEqual([
+    { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 31_000, estimatedAfterTokens: 12_000 }
+  ])
+  expect(fillPendingCompressionAfter(filled, { contextTokens: 15_000, source: 'provider' })).toBe(filled)
 })

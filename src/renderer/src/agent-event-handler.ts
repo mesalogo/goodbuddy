@@ -66,6 +66,38 @@ export const withContextCompressionMarker = (
 };
 
 /**
+ * A Runtime that compacts natively learns the size after only from the next
+ * model call. The first provider-reported context after the latest
+ * conversation compaction completes that divider.
+ */
+export const fillPendingCompressionAfter = (
+  conversation: Conversation,
+  metrics: { contextTokens: number; source: "provider" | "estimated" },
+): Conversation => {
+  if (metrics.source !== "provider") return conversation;
+  for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
+    const message = conversation.messages[index]!;
+    const markers =
+      message.contextCompressions ??
+      (message.contextCompression ? [message.contextCompression] : []);
+    const marker = markers.find(
+      (candidate) => (candidate.scope ?? "conversation") === "conversation",
+    );
+    if (!marker) continue;
+    if (marker.state !== "completed" || marker.estimatedAfterTokens !== undefined) {
+      return conversation;
+    }
+    const messages = [...conversation.messages];
+    messages[index] = withContextCompressionMarker(message, {
+      ...marker,
+      estimatedAfterTokens: metrics.contextTokens,
+    });
+    return { ...conversation, messages };
+  }
+  return conversation;
+};
+
+/**
  * Applies a manual compaction like an automatic one: adds the divider under
  * the latest reply and, for GoodBuddy summaries, stores the summary state and
  * context size. Sizes come from Main (summary output tokens reported by the
@@ -95,8 +127,18 @@ export const applyManualCompaction = (
     ]);
   const afterTokens =
     result.contextTokensAfter ?? (state ? estimate(state) : undefined);
+  // Before = the context the user currently sees: the provider-reported size
+  // of the latest call when known, else Main's figure, else a local estimate.
+  const current = conversation.contextMetrics;
+  const reportedCurrent =
+    current?.runtimeSelectionKey === input.runtimeSelectionKey &&
+    current.source === "provider"
+      ? current.contextTokens
+      : undefined;
   const beforeTokens =
-    result.contextTokensBefore ?? (state ? estimate(previousState) : 0);
+    reportedCurrent ??
+    result.contextTokensBefore ??
+    (state ? estimate(previousState) : 0);
   const markerMessageId = conversation.messages.findLast(
     (message) => message.role === "assistant",
   )?.id;
@@ -115,8 +157,20 @@ export const applyManualCompaction = (
       )
     : conversation.messages;
   if (!state) {
+    // Native compaction: the old size is stale and the new one is only known
+    // after the next call, which fills in the divider (see context-metrics).
     return result.compacted
-      ? { ...conversation, messages, updatedAt: Date.now() }
+      ? {
+          ...conversation,
+          messages,
+          contextMetrics: afterTokens === undefined ? undefined : {
+            runtimeSelectionKey: input.runtimeSelectionKey,
+            contextTokens: afterTokens,
+            source: "estimated",
+            basis: "conversation",
+          },
+          updatedAt: Date.now(),
+        }
       : conversation;
   }
   return {
@@ -471,11 +525,12 @@ export function handleAgentEvent(event: AgentEvent, deps: AgentEventDependencies
       current.map((conversation) =>
         conversation.id === run.conversationId
           ? {
-              ...conversation,
+              ...fillPendingCompressionAfter(conversation, event),
               contextMetrics: {
                 contextTokens: event.contextTokens,
                 source: event.source,
                 basis: "model-call",
+                anchorMessageId: run.messageId,
                 runtimeSelectionKey: run.runtimeSelectionKey,
               },
             }

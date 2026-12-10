@@ -687,6 +687,9 @@ export const conversationContextMetricsSchema = z
     contextTokens: z.number().int().nonnegative().max(50_000_000),
     source: z.enum(['provider', 'estimated']),
     basis: z.enum(['model-call', 'conversation']).optional(),
+    // The reply whose model call reported `contextTokens`; messages after it
+    // are not counted yet and are estimated on display.
+    anchorMessageId: z.string().trim().min(1).max(200).optional(),
     // Accepted only to migrate snapshots saved before display settings
     // were derived from the current Runtime configuration.
     effectiveTriggerTokens: z
@@ -706,7 +709,10 @@ export const conversationContextMetricsSchema = z
     runtimeSelectionKey: metrics.runtimeSelectionKey,
     contextTokens: metrics.contextTokens,
     source: metrics.source,
-    basis: metrics.basis
+    basis: metrics.basis,
+    ...(metrics.anchorMessageId === undefined
+      ? {}
+      : { anchorMessageId: metrics.anchorMessageId })
   }))
 
 export type ConversationContextMetrics = z.infer<

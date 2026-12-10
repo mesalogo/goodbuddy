@@ -6363,7 +6363,8 @@ export class AssistantDatabase {
               runtimeSelectionKey: state.runtimeSelectionKey,
               contextTokens: publicEvent.contextTokens,
               source: publicEvent.source,
-              basis: 'model-call'
+              basis: 'model-call',
+              anchorMessageId: reduced.id
             }
           }
         } else if (

@@ -251,6 +251,17 @@ function createOpenCodeProviderConfig(
             provider: {
               npm: provider.npm,
             },
+            // Without a context limit OpenCode never compacts automatically.
+            ...(profile.contextWindowTokens
+              ? {
+                  limit: {
+                    context: profile.contextWindowTokens,
+                    output:
+                      profile.maximumOutputTokens ??
+                      Math.min(32_000, Math.floor(profile.contextWindowTokens / 4)),
+                  },
+                }
+              : {}),
           },
         },
       },
@@ -436,7 +447,7 @@ function isSafeTokenCount(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-function createUsageEvent(
+export function createUsageEvent(
   requestId: string,
   message: AssistantMessage,
 ): RuntimeModelUsageEvent | undefined {
@@ -466,6 +477,11 @@ function createUsageEvent(
     ...(tokens.total === undefined
       ? {}
       : { reportedTotalTokens: tokens.total }),
+    // The compaction call's prompt is the old history, not the current context;
+    // a failed or aborted call may not have sent or received the whole context.
+    ...(isOpenCodeCompactionMessage(message) || message.error !== undefined
+      ? { excludeFromContext: true }
+      : {}),
   };
 }
 
@@ -481,12 +497,23 @@ export function openCodePromptContextTokens(message: AssistantMessage): number {
   return isSafeTokenCount(total) ? total : 0;
 }
 
+/**
+ * Context after one model call: its prompt plus its output, which the next
+ * call resends (reasoning is reported separately and not counted). Matches
+ * the "current context" shown under the composer.
+ */
+function openCodeCallContextTokens(message: AssistantMessage): number {
+  const prompt = openCodePromptContextTokens(message);
+  const total = prompt + message.tokens.output;
+  return prompt > 0 && isSafeTokenCount(total) ? total : prompt;
+}
+
 type ContextCompressionEvent = Extract<RuntimeEvent, { type: "context-compression" }>;
 
 /**
  * Maps OpenCode native auto compaction to GoodBuddy's unified
- * context-compression events. The compaction call's prompt is the context
- * before; the first model call after it reports the real context after.
+ * context-compression events. Before is the last real call's context; the
+ * first model call after compaction reports the real context after.
  */
 export class OpenCodeCompactionTracker {
   private lastContextTokens = 0;
@@ -516,7 +543,9 @@ export class OpenCodeCompactionTracker {
         return [event("failed", this.lastContextTokens)];
       }
       if (message.time.completed !== undefined) {
-        const beforeTokens = openCodePromptContextTokens(message) || this.lastContextTokens;
+        // Before = the context the last real call sent; OpenCode may prune
+        // tool output for the compaction prompt, so that is only a fallback.
+        const beforeTokens = this.lastContextTokens || openCodePromptContextTokens(message);
         this.states.set(message.id, "completed");
         this.awaitingAfter = { beforeTokens };
         return [event("completed", beforeTokens)];
@@ -526,7 +555,7 @@ export class OpenCodeCompactionTracker {
       return [event("started", this.lastContextTokens)];
     }
     if (message.time.completed === undefined || message.error) return [];
-    const contextTokens = openCodePromptContextTokens(message);
+    const contextTokens = openCodeCallContextTokens(message);
     if (contextTokens === 0) return [];
     this.lastContextTokens = contextTokens;
     const pending = this.awaitingAfter;

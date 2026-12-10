@@ -93,6 +93,43 @@ export function estimateContextInputTokens(input: {
   )
 }
 
+/**
+ * The current context: the latest model call's reported context (input and
+ * output, which the next call resends) plus an estimate of the messages added
+ * after the reply that made that call. Without later messages the reported
+ * size stands as is; with them the result is an estimate.
+ */
+export function withTrailingMessageTokens<
+  Metrics extends {
+    contextTokens: number
+    source: 'provider' | 'estimated'
+    anchorMessageId?: string
+  }
+>(
+  metrics: Metrics,
+  messages: readonly { id: string; content: string }[]
+): Metrics {
+  if (metrics.anchorMessageId === undefined) return metrics
+  let anchorIndex = messages.length - 1
+  while (anchorIndex >= 0 && messages[anchorIndex]!.id !== metrics.anchorMessageId) {
+    anchorIndex -= 1
+  }
+  if (anchorIndex < 0) return metrics
+  let trailingTokens = 0
+  for (const message of messages.slice(anchorIndex + 1)) {
+    if (message.content.length > 0) {
+      trailingTokens += estimateTextTokens(message.content) + 4
+    }
+  }
+  return trailingTokens === 0
+    ? metrics
+    : {
+        ...metrics,
+        contextTokens: Math.min(50_000_000, metrics.contextTokens + trailingTokens),
+        source: 'estimated'
+      }
+}
+
 export function getEffectiveContextTriggerTokens(input: {
   triggerTokens: number
   contextWindowTokens?: number

@@ -919,7 +919,7 @@ describe('ChatTimeline', () => {
   })
 
   it.each([
-    [12_000, '已压缩较早对话 · 压缩前 ≈12.0K'],
+    [12_000, '已压缩较早对话 · ≈12.0K → 下次调用后更新'],
     [0, '已压缩较早对话']
   ])('shows a completed compression without the size after (before %i) as completed, not failed', (before, label) => {
     const messages: Message[] = [

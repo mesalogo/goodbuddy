@@ -21,6 +21,7 @@ import type { RuntimeEvent } from "./runtime";
 import { DesktopDiagnostics, type DesktopDiagnosticFailureObserver } from "../desktop-diagnostics";
 import {
   createTemporaryMcpName,
+  createUsageEvent,
   OpenCodeCompactionTracker,
   OpenCodeRuntime,
   type OpenCodeRuntimeDependencies,
@@ -55,21 +56,22 @@ describe("OpenCodeCompactionTracker", () => {
   }) as never;
 
   it("reports native auto compaction with the real context before and after", () => {
+    // Context of a call = input + cache + its 10 output tokens.
     const tracker = new OpenCodeCompactionTracker("request-1");
     expect(tracker.update(message("call-1", "build", { input: 900, read: 100, write: 0 }, 2))).toEqual([]);
     expect(tracker.update(message("compact", "compaction", { input: 0, read: 0, write: 0 }))).toEqual([
-      expect.objectContaining({ type: "context-compression", scope: "conversation", state: "started", estimatedBeforeTokens: 1_000 }),
+      expect.objectContaining({ type: "context-compression", scope: "conversation", state: "started", estimatedBeforeTokens: 1_010 }),
     ]);
     const completed = tracker.update(message("compact", "compaction", { input: 1_100, read: 0, write: 50 }, 3));
     expect(completed).toEqual([
-      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_150 }),
+      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_010 }),
     ]);
     expect(completed[0]).not.toHaveProperty("estimatedAfterTokens");
     // Repeated updates of a finished compaction are ignored.
     expect(tracker.update(message("compact", "compaction", { input: 1_100, read: 0, write: 50 }, 3))).toEqual([]);
     expect(tracker.update(message("call-2", "build", { input: 200, read: 100, write: 0 }))).toEqual([]);
     expect(tracker.update(message("call-2", "build", { input: 200, read: 100, write: 0 }, 4))).toEqual([
-      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_150, estimatedAfterTokens: 300 }),
+      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_010, estimatedAfterTokens: 310 }),
     ]);
     expect(tracker.update(message("call-3", "build", { input: 400, read: 0, write: 0 }, 5))).toEqual([]);
   });
@@ -79,6 +81,15 @@ describe("OpenCodeCompactionTracker", () => {
     expect(tracker.update(message("compact", "compaction", { input: 0, read: 0, write: 0 }, undefined, { name: "UnknownError" }))).toEqual([
       expect.objectContaining({ state: "failed", estimatedBeforeTokens: 0 }),
     ]);
+  });
+
+  it("keeps failed and compaction calls out of the current context", () => {
+    expect(createUsageEvent("request-1", message("call-1", "build", { input: 900, read: 100, write: 0 }, 2)))
+      .not.toHaveProperty("excludeFromContext");
+    expect(createUsageEvent("request-1", message("call-2", "build", { input: 900, read: 100, write: 0 }, 2, { name: "APIError" })))
+      .toMatchObject({ outputTokens: 10, excludeFromContext: true });
+    expect(createUsageEvent("request-1", message("compact", "compaction", { input: 900, read: 0, write: 0 }, 2)))
+      .toMatchObject({ excludeFromContext: true });
   });
 });
 
@@ -1022,6 +1033,37 @@ describe("OpenCodeRuntime embedded launcher", () => {
         },
       },
     });
+    // Without a known window OpenCode keeps its own default (no automatic compaction).
+    expect(JSON.stringify(config)).not.toContain('"limit"');
+    await runtime.dispose();
+  });
+
+  it.each([
+    [{ contextWindowTokens: 200_000, maximumOutputTokens: 16_000 }, { context: 200_000, output: 16_000 }],
+    [{ contextWindowTokens: 64_000 }, { context: 64_000, output: 16_000 }],
+    [{ contextWindowTokens: 400_000 }, { context: 400_000, output: 32_000 }],
+  ])("passes the context window %j to OpenCode so it can compact automatically", async (window, limit) => {
+    const { deps, spawnMock } = dependencies(fakeChild());
+    const runtime = new OpenCodeRuntime(
+      options({
+        modelProfile: {
+          id: "00000000-0000-4000-8000-000000000012",
+          name: "Window",
+          baseUrl: "https://model.example",
+          modelName: "window-model",
+          protocol: "openai-chat-completions",
+          authentication: "none",
+          ...window,
+        },
+      }),
+      deps,
+    );
+    await runtime.testConnection();
+    const config = JSON.parse(
+      (spawnMock.mock.calls[0]?.[2] as { env?: NodeJS.ProcessEnv }).env?.OPENCODE_CONFIG_CONTENT ?? "{}",
+    ) as { provider: Record<string, { models: Record<string, { limit?: unknown }> }> };
+    const model = Object.values(config.provider)[0]!.models["window-model"]!;
+    expect(model.limit).toEqual(limit);
     await runtime.dispose();
   });
 
@@ -5788,6 +5830,7 @@ describe("OpenCodeRuntime native customization", () => {
           cacheReadTokens: 30,
           cacheWriteTokens: 4,
           reportedTotalTokens: 124,
+          excludeFromContext: true,
         },
       ],
     });

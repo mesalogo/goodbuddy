@@ -50,6 +50,8 @@ export type RuntimeModelUsageEvent = {
   cacheReadTokens: number
   cacheWriteTokens: number
   reportedTotalTokens?: number
+  /** A context-maintenance call (e.g. native compaction) whose prompt is not the conversation context. */
+  excludeFromContext?: boolean
 }
 
 export type RuntimePublicEvent =

@@ -500,7 +500,7 @@ export const app = {
       completed:
         'Earlier conversation compressed · ≈{{before}} → ≈{{after}}',
       completedBeforeOnly:
-        'Earlier conversation compressed · before ≈{{before}}',
+        'Earlier conversation compressed · ≈{{before}} → updated after the next call',
       completedWithoutTokens: 'Earlier conversation compressed',
       failed: 'Earlier conversation compression failed',
       agentCompressing: 'Compacting Agent execution context…',
@@ -749,22 +749,22 @@ export const app = {
     },
     shortcut: '{{shortcut}} for quick access',
     context: {
-      confirmedTokenCount: 'Latest call {{used}}',
-      tokenCount: 'Estimated latest call ≈{{used}}',
+      confirmedTokenCount: 'Current context {{used}}',
+      tokenCount: 'Current context ≈{{used}}',
       confirmedWindowUsage:
-        'Latest call {{used}} / {{total}} · {{percentage}}%',
+        'Current context {{used}} / {{total}} · {{percentage}}%',
       windowUsage:
-        'Estimated latest call ≈{{used}} / {{total}} · {{percentage}}%',
+        'Current context ≈{{used}} / {{total}} · {{percentage}}%',
       confirmedThresholdUsage:
-        'Latest call {{used}} · Compression at {{total}}',
+        'Current context {{used}} · Compression at {{total}}',
       thresholdUsage:
-        'Estimated latest call ≈{{used}} · Compression at {{total}}',
+        'Current context ≈{{used}} · Compression at {{total}}',
       conversationTokenCount:
-        'Compressed conversation ≈{{used}}',
+        'Current context ≈{{used}}',
       conversationWindowUsage:
-        'Compressed conversation ≈{{used}} / {{total}} · {{percentage}}%',
+        'Current context ≈{{used}} / {{total}} · {{percentage}}%',
       conversationThresholdUsage:
-        'Compressed conversation ≈{{used}} · Compression at {{total}}',
+        'Current context ≈{{used}} · Compression at {{total}}',
       progressLabel: 'Current context usage',
       compressionTrigger: 'Automatic compression at ≈{{tokens}}',
       compact: 'Compact context',

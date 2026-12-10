@@ -10091,17 +10091,8 @@ describe('registerIpcHandlers agent terminal state', () => {
         (event): event is AgentEvent =>
           (event as AgentEvent).type === 'context-metrics'
       )
+    // Input (+ cache for Anthropic) plus the 20 output tokens the next call resends.
     expect(metrics).toEqual([
-      {
-        requestId,
-        type: 'context-metrics',
-        contextTokens: 115,
-        effectiveTriggerTokens: 32_000,
-        contextWindowTokens: 32_000,
-        compressionEnabled: false,
-        source: 'provider',
-        basis: 'model-call'
-      },
       {
         requestId,
         type: 'context-metrics',
@@ -10111,9 +10102,62 @@ describe('registerIpcHandlers agent terminal state', () => {
         compressionEnabled: false,
         source: 'provider',
         basis: 'model-call'
+      },
+      {
+        requestId,
+        type: 'context-metrics',
+        contextTokens: 155,
+        effectiveTriggerTokens: 32_000,
+        contextWindowTokens: 32_000,
+        compressionEnabled: false,
+        source: 'provider',
+        basis: 'model-call'
       }
     ])
     expect(harness.getResolvedSettings).toHaveBeenCalledOnce()
+    await harness.dispose()
+  })
+
+  it('counts OpenCode cached tokens as context and skips native compaction calls', async () => {
+    const usage = (callId: string, inputTokens: number, excludeFromContext?: true) => ({
+      type: 'model-usage', callId, runtime: 'opencode', provider: 'openai', model: 'gpt',
+      inputTokens, outputTokens: 20, cacheReadTokens: 1_000, cacheWriteTokens: 0,
+      ...(excludeFromContext ? { excludeFromContext } : {})
+    } as const)
+    const runtime = {
+      runtimeId: 'opencode',
+      capability: 'chat',
+      supportsToolExecution: true,
+      async *run(request: { requestId: string }) {
+        yield { requestId: request.requestId, ...usage('compaction', 17_000, true) }
+        yield { requestId: request.requestId, ...usage('next-call', 200) }
+        yield { requestId: request.requestId, type: 'done' } as const
+      }
+    }
+    const harness = createHarness(runtime)
+    harness.getResolvedSettings.mockResolvedValue({
+      subagentSmartRoutingEnabled: false,
+      contextCompression: { triggerTokens: 20_000 }
+    })
+    const requestId = '00000000-0000-4000-8000-000000000021'
+
+    await harness.handler?.(trustedEvent(harness.webContents), {
+      requestId,
+      conversationId: 'opencode-context',
+      prompt: 'report context usage',
+      knowledgeLibraryIds: []
+    })
+    await vi.waitFor(() =>
+      expect(harness.assistantDatabase.updateTaskStatus).toHaveBeenCalledWith(requestId, 'completed')
+    )
+
+    const metrics = harness.webContents.send.mock.calls
+      .filter(([channel]) => channel === ipcChannels.agentEvent)
+      .map(([, event]) => event as AgentEvent)
+      .filter((event) => event.type === 'context-metrics')
+    expect(metrics).toEqual([
+      expect.objectContaining({ contextTokens: 1_220, source: 'provider', basis: 'model-call' })
+    ])
     await harness.dispose()
   })
 

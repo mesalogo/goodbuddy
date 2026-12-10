@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { AssistantTask } from "../../shared/assistant-contracts";
+import { withTrailingMessageTokens } from "../../shared/context-window";
 import type { Message } from "./ChatTimeline";
 import { getConversationDisplayTitle, isUnusedConversation, type Conversation } from "./chat-conversation";
 import {
@@ -278,7 +279,10 @@ export function selectComposerConversationView(
     knowledgeRetrievalMode: conversation.knowledgeRetrievalMode,
     storyGraphEnabled: conversation.storyGraphEnabled,
     remote: conversation.remote,
-    contextMetrics: conversation.contextMetrics,
+    // Plain data, so later messages only re-render when the total changes.
+    contextMetrics: conversation.contextMetrics
+      ? withTrailingMessageTokens(conversation.contextMetrics, conversation.messages)
+      : undefined,
     contextCompressionState: conversation.contextCompressionState,
     running: conversation.messages.some((message) => message.state === "streaming"),
   };

@@ -6249,7 +6249,7 @@ describe("App", () => {
       });
     });
     expect(
-      screen.getByText("本次调用 22.0K / 32.0K · 69%"),
+      screen.getByText("当前上下文 22.0K / 32.0K · 69%"),
     ).toBeInTheDocument();
 
     act(() => {
@@ -6297,7 +6297,7 @@ describe("App", () => {
       screen.getByText("已压缩较早对话 · ≈22.0K → ≈9.0K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("压缩后对话 ≈9.0K / 32.0K · 28%"),
+      screen.getByText("当前上下文 ≈9.0K / 32.0K · 28%"),
     ).toBeInTheDocument();
 
     act(() => {
@@ -6338,7 +6338,7 @@ describe("App", () => {
       screen.getByText("已压缩较早对话 · ≈22.0K → ≈9.0K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("压缩后对话 ≈9.0K / 32.0K · 28%"),
+      screen.getByText("当前上下文 ≈9.0K / 32.0K · 28%"),
     ).toBeInTheDocument();
 
     act(() => {
@@ -6364,7 +6364,7 @@ describe("App", () => {
       screen.getByText("已压缩较早对话 · ≈24.0K → ≈8.5K"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("压缩后对话 ≈8.5K / 32.0K · 27%"),
+      screen.getByText("当前上下文 ≈8.5K / 32.0K · 27%"),
     ).toBeInTheDocument();
     expect(
       Array.from(
@@ -6427,7 +6427,7 @@ describe("App", () => {
     });
 
     expect(
-      screen.getByText("本次调用 22.0K · 压缩线 12.0K"),
+      screen.getByText("当前上下文 22.0K · 压缩线 12.0K"),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("progressbar", {
@@ -6451,10 +6451,10 @@ describe("App", () => {
     });
 
     expect(
-      screen.getByText("压缩后对话 ≈9.4K · 压缩线 12.0K"),
+      screen.getByText("当前上下文 ≈9.4K · 压缩线 12.0K"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText("本次调用 22.0K · 压缩线 12.0K"),
+      screen.queryByText("当前上下文 22.0K · 压缩线 12.0K"),
     ).not.toBeInTheDocument();
   });
 
@@ -6507,7 +6507,7 @@ describe("App", () => {
       });
     });
     expect(
-      screen.getByText("本次调用 9.0K · 压缩线 20.0K"),
+      screen.getByText("当前上下文 9.0K · 压缩线 20.0K"),
     ).toBeInTheDocument();
     act(() => {
       agentListener?.({
@@ -6534,7 +6534,7 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "对话" }));
     expect(
-      await screen.findByText("本次调用 9.0K · 压缩线 12.0K"),
+      await screen.findByText("当前上下文 9.0K · 压缩线 12.0K"),
     ).toBeInTheDocument();
   });
 
@@ -6846,7 +6846,7 @@ describe("App", () => {
     render(<App />);
 
     expect(
-      await screen.findByText("压缩后对话 ≈9.0K · 压缩线 12.0K"),
+      await screen.findByText("当前上下文 ≈9.0K · 压缩线 12.0K"),
     ).toBeInTheDocument();
     expect(
       screen.getByText("已压缩较早对话 · ≈22.0K → ≈9.0K"),
@@ -11290,7 +11290,7 @@ describe("App", () => {
     expect(
       await screen.findByText("已压缩对话历史"),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/压缩后对话/u)).toBeInTheDocument();
+    expect(await screen.findByText(/当前上下文/u)).toBeInTheDocument();
     expect(
       screen.getByText(/^已压缩较早对话 · ≈.+ → ≈.+$/u),
     ).toBeInTheDocument();
@@ -12029,7 +12029,7 @@ describe("App", () => {
 
     expect(await screen.findByText("旧版浏览器存储消息")).toBeInTheDocument();
     expect(
-      screen.getByText("本次调用 9.0K · 压缩线 12.0K"),
+      screen.getByText("当前上下文 9.0K · 压缩线 12.0K"),
     ).toBeInTheDocument();
     const { messages: legacyMessages, ...legacyHeader } = legacyConversation;
     await waitFor(() =>
@@ -12203,7 +12203,7 @@ describe("App", () => {
       // Legacy Auto now reads as "follow the project" and resolves to the direct model.
       await screen.findByRole("button", { name: /^默认模型/u }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/本次调用 9\.0K/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/当前上下文 9\.0K/u)).not.toBeInTheDocument();
     expect(screen.queryByText(/压缩线/u)).not.toBeInTheDocument();
     expect(api.conversations.saveLocal).not.toHaveBeenCalled();
 
@@ -12226,7 +12226,7 @@ describe("App", () => {
         source: "provider",
       });
     });
-    expect(screen.getByText(/本次调用 9\.0K/u)).toBeInTheDocument();
+    expect(screen.getByText(/当前上下文 9\.0K/u)).toBeInTheDocument();
     expect(screen.queryByText(/压缩线/u)).not.toBeInTheDocument();
     const currentRuntimeSelectionKey = `model:${modelProfileId}`;
     await waitFor(() =>

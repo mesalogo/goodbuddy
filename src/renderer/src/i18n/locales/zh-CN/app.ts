@@ -483,7 +483,7 @@ export const app = {
       compressing: '正在压缩较早对话…',
       completed:
         '已压缩较早对话 · ≈{{before}} → ≈{{after}}',
-      completedBeforeOnly: '已压缩较早对话 · 压缩前 ≈{{before}}',
+      completedBeforeOnly: '已压缩较早对话 · ≈{{before}} → 下次调用后更新',
       completedWithoutTokens: '已压缩较早对话',
       failed: '较早对话压缩失败',
       agentCompressing: '正在整理 Agent 执行上下文…',
@@ -724,21 +724,21 @@ export const app = {
     },
     shortcut: '{{shortcut}} 快捷唤起',
     context: {
-      confirmedTokenCount: '本次调用 {{used}}',
-      tokenCount: '本次调用估算 ≈{{used}}',
+      confirmedTokenCount: '当前上下文 {{used}}',
+      tokenCount: '当前上下文 ≈{{used}}',
       confirmedWindowUsage:
-        '本次调用 {{used}} / {{total}} · {{percentage}}%',
+        '当前上下文 {{used}} / {{total}} · {{percentage}}%',
       windowUsage:
-        '本次调用估算 ≈{{used}} / {{total}} · {{percentage}}%',
+        '当前上下文 ≈{{used}} / {{total}} · {{percentage}}%',
       confirmedThresholdUsage:
-        '本次调用 {{used}} · 压缩线 {{total}}',
+        '当前上下文 {{used}} · 压缩线 {{total}}',
       thresholdUsage:
-        '本次调用估算 ≈{{used}} · 压缩线 {{total}}',
-      conversationTokenCount: '压缩后对话 ≈{{used}}',
+        '当前上下文 ≈{{used}} · 压缩线 {{total}}',
+      conversationTokenCount: '当前上下文 ≈{{used}}',
       conversationWindowUsage:
-        '压缩后对话 ≈{{used}} / {{total}} · {{percentage}}%',
+        '当前上下文 ≈{{used}} / {{total}} · {{percentage}}%',
       conversationThresholdUsage:
-        '压缩后对话 ≈{{used}} · 压缩线 {{total}}',
+        '当前上下文 ≈{{used}} · 压缩线 {{total}}',
       progressLabel: '当前上下文使用量',
       compressionTrigger: '自动压缩线：≈{{tokens}}',
       compact: '压缩上下文',
