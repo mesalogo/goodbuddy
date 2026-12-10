@@ -252,6 +252,25 @@ describe('desktop packages workflow', () => {
     )
   })
 
+  it('publishes release candidates without moving Latest or the OSS latest index', () => {
+    const steps = parsed.jobs.release?.steps ?? []
+    const tag = steps.find((step) => step.name === 'Verify release tag')
+    expect(tag?.run).toContain('*-rc.*) echo "prerelease=true" >> "$GITHUB_OUTPUT"')
+    const github = steps.find(
+      (step) => step.name === 'Create or update draft GitHub release'
+    )
+    expect(github?.run).toContain('--draft=false --prerelease --latest=false')
+    expect(github?.run).toContain('--draft=false --latest')
+    const latest = steps.find(
+      (step) => step.name === 'Point website to verified OSS release'
+    ) as { if?: string } | undefined
+    expect(latest?.if).toBe("steps.tag.outputs.prerelease != 'true'")
+    const upload = steps.find(
+      (step) => step.name === 'Upload immutable release assets to OSS'
+    ) as { if?: string } | undefined
+    expect(upload?.if).toBeUndefined()
+  })
+
   it('retains macOS signed and explicit unsigned release modes', () => {
     const scripts = jobScripts('package')
     expect(scripts).toContain('--skip-build --unsigned')

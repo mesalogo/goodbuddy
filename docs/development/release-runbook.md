@@ -223,6 +223,35 @@ not require release notes.
     verification checklist below. A successful push is not a completed
     release.
 
+### Desktop Release Candidates
+
+A release candidate lets testers install the next desktop version before it
+becomes the stable release. It uses the same tagged process above, with these
+differences:
+
+- Use the version `x.y.z-rc.N` (`N` starts at 1, for example `0.19.0-rc.1`)
+  and the tag `vx.y.z-rc.N`. `build/release-notes.cjs` rejects other
+  prerelease forms because SemVer orders `rc10` before `rc2`.
+- Write the approved notes to the entry for the stable version `x.y.z` in
+  `resources/release-notes.json`; never add an `-rc` entry. The GitHub Release
+  body uses the candidate version in its titles and adds a bilingual
+  test-version notice. Candidate builds show no first-open release-notes modal
+  because the packaged history has no entry for the candidate version.
+- The release job publishes the GitHub Release as a prerelease that is not
+  Latest and uploads the immutable OSS prefix `releases/vx.y.z-rc.N/`. It does
+  not overwrite `releases/latest.json`, so the website, the in-app GitHub and
+  mirror update checks, and existing users are unchanged. The job summary
+  lists the OSS download links to give to testers.
+- Testers install the candidate manually. Update checks do not offer newer
+  candidates; once `x.y.z` is published, candidate installs are offered the
+  stable release.
+- To revise a candidate, increment `N` with a new commit and tag. To release,
+  change the version to `x.y.z`, update the stable entry's notes and
+  `releasedAt` if needed, and follow the normal process from step 1.
+- A new Agent whose `minimumDesktopVersion` is `x.y.z` is not compatible with
+  `x.y.z-rc.N` desktop builds, because a candidate sorts before its release.
+  Agent release candidates are out of scope for this process.
+
 ### OSS Publication Contract
 
 The tagged release job publishes through the GitHub Environment selected by
@@ -309,8 +338,9 @@ choosing a recovery:
   failed release job for the same tag; do not classify it as an unpublished
   candidate.
 - If code or release metadata must change, keep the failed tag immutable,
-  increment the patch version, obtain approval for the revised exact release
-  commit and notes, and create a new tag. Do not reuse the failed version.
+  increment the patch version (or the `-rc.N` number for a release candidate),
+  obtain approval for the revised exact release commit and notes, and create a
+  new tag. Do not reuse the failed version.
 
 When recovering from a version tag whose workflow never published a public
 GitHub Release:
@@ -355,6 +385,13 @@ Do not report a release complete until all of the following are verified:
    platform/architecture/format links from that metadata.
 6. Both remote `main` refs and both peeled tag refs still equal the approved
    release commit, and the local working tree is clean.
+
+For a release candidate, replace items 2, 4, and 5: the GitHub Release is a
+non-draft prerelease that is not Latest, the repository Latest release is
+still the previous stable tag, `releases/latest.json` and the website still
+serve the previous stable version, and
+`releases/<tag>/site-release.json` lists the candidate's 12 installers under
+the candidate prefix.
 
 Never create or push a release tag, and never push a previously created
 release tag, before the release-note draft has received explicit approval.

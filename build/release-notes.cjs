@@ -13,6 +13,20 @@ function fail(message) {
   throw new Error(`Release notes validation failed: ${message}`)
 }
 
+// A release candidate (x.y.z-rc.N) ships the notes of the stable version it
+// precedes, so the packaged history never contains candidate entries.
+const packageVersionMatch =
+  /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(-rc\.[1-9]\d*)?$/u.exec(
+    packageJson.version
+  )
+if (!packageVersionMatch) {
+  fail(
+    `package version ${packageJson.version} must be x.y.z or a release candidate x.y.z-rc.N`
+  )
+}
+const releaseVersion = packageVersionMatch[1]
+const releaseCandidate = Boolean(packageVersionMatch[2])
+
 function hasExactKeys(value, keys) {
   return (
     value !== null &&
@@ -142,11 +156,11 @@ if (uniqueVersionCount !== allReleases.length) {
 }
 
 const releases = allReleases.filter(
-  (release) => release?.version === packageJson.version
+  (release) => release?.version === releaseVersion
 )
 if (releases.length !== 1) {
   fail(
-    `expected exactly one entry for package version ${packageJson.version}`
+    `expected exactly one entry for release version ${releaseVersion}`
   )
 }
 
@@ -155,7 +169,10 @@ const release = releases[0]
 const localizedDefinitions = [
   {
     locale: 'zh-CN',
-    title: `GoodBuddy ${release.version} 更新内容`,
+    title: `GoodBuddy ${packageJson.version} 更新内容`,
+    candidate:
+      `这是 GoodBuddy ${releaseVersion} 的测试版，用于正式发布前的验证，可能仍有问题。` +
+      `应用内检查更新不会推送测试版；正式版 ${releaseVersion} 发布后会提示升级。`,
     highlights: '本次亮点',
     features: '功能更新',
     fixes: '问题修复',
@@ -163,7 +180,10 @@ const localizedDefinitions = [
   },
   {
     locale: 'en-US',
-    title: `What's New in GoodBuddy ${release.version}`,
+    title: `What's New in GoodBuddy ${packageJson.version}`,
+    candidate:
+      `This is a release candidate of GoodBuddy ${releaseVersion} for testing before the final release and may still contain issues. ` +
+      `In-app update checks do not offer release candidates; GoodBuddy ${releaseVersion} will be offered once it is released.`,
     highlights: 'Highlights',
     features: 'Features',
     fixes: 'Bug Fixes',
@@ -185,6 +205,7 @@ const markdown = localizedDefinitions
       ...(index === 0 ? [] : ['---', '']),
       `# ${definition.title}`,
       '',
+      ...(releaseCandidate ? [`> ${definition.candidate}`, ''] : []),
       ...markdownSection(
         definition.highlights,
         notes.highlights

@@ -17,8 +17,10 @@ describe('packaged release notes', () => {
     const parsed = releaseNotesFileSchema.parse(source)
 
     expect(typeof packageSource.version).toBe('string')
+    // Release candidates ship the notes of the stable version they precede.
+    const releaseVersion = String(packageSource.version).replace(/-rc\.\d+$/u, '')
     expect(parsed.releases).toContainEqual(
-      expect.objectContaining({ version: packageSource.version })
+      expect.objectContaining({ version: releaseVersion })
     )
     expect(parsed.releases).toContainEqual(
       expect.objectContaining({ version: '0.8.19' })

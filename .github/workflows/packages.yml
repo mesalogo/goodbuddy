@@ -430,12 +430,17 @@ jobs:
           node-version: 24.19.0
 
       - name: Verify release tag
+        id: tag
         shell: bash
         run: |
           set -euo pipefail
           expected="v$(node -p "require('./package.json').version")"
           test "$GITHUB_REF_NAME" = "$expected"
           test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
+          case "$GITHUB_REF_NAME" in
+            *-rc.*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - name: Prepare bilingual release notes
         run: node build/release-notes.cjs --output release-notes.md
@@ -571,6 +576,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
@@ -581,9 +587,16 @@ jobs:
             gh release create "$tag" --draft --verify-tag --title "GoodBuddy $version" --notes-file release-notes.md
           fi
           gh release upload "$tag" dist/release-upload/* --clobber
-          gh release edit "$tag" --draft=false --latest
+          if [ "$PRERELEASE" = "true" ]; then
+            # Release candidates stay out of GitHub's Latest release, which the
+            # in-app update check reads.
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$tag" --draft=false --latest
+          fi
 
       - name: Point website to verified OSS release
+        if: steps.tag.outputs.prerelease != 'true'
         shell: bash
         env:
           OSS_BUCKET: ${{ vars.ALIYUN_OSS_BUCKET }}
@@ -600,3 +613,21 @@ jobs:
             --endpoint "$OSS_ENDPOINT" \
             --region "$OSS_REGION" \
             --force
+
+      - name: List release candidate downloads
+        if: steps.tag.outputs.prerelease == 'true'
+        shell: bash
+        env:
+          BASE_URL: ${{ steps.oss-release.outputs.base-url }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Release candidate $GITHUB_REF_NAME"
+            echo
+            echo "Not marked Latest; releases/latest.json and the website are unchanged."
+            echo
+            for file in dist/release-upload/*; do
+              name="$(basename "$file")"
+              echo "- [$name](${BASE_URL}${name})"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

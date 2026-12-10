@@ -368,6 +368,25 @@ describe('checkForUpdates', () => {
     ).resolves.toMatchObject({ updateAvailable: false })
   })
 
+  it('moves release candidate installs to the final release only', async () => {
+    for (const [currentVersion, updateAvailable] of [
+      ['1.2.3-rc.2', true],
+      ['1.2.4-rc.1', false]
+    ] as const) {
+      await expect(
+        checkForUpdates({ fetch: successfulFetch(), currentVersion, platform: 'win32', arch: 'x64' })
+      ).resolves.toMatchObject({ updateAvailable })
+      await expect(
+        checkMirrorForUpdates({
+          fetch: vi.fn<typeof fetch>(async () => jsonResponse(mirrorIndexPayload())),
+          currentVersion,
+          platform: 'win32',
+          arch: 'x64'
+        })
+      ).resolves.toMatchObject({ updateAvailable })
+    }
+  })
+
   it('rejects invalid tags, prereleases, and mismatched manifest versions', async () => {
     const cases: Array<{
       release: Record<string, unknown>
