@@ -21,6 +21,8 @@ const stubPersonaId = 'persona-stub-1'
 const stubAnswer = 'The support code is ORCHID-58.'
 const realCodeWord = 'ORCHID-58'
 app.setPath('userData', join(directory, 'profile'))
+// A window covered by other windows is treated as hidden and drops synthetic input.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 
 const listen = async (server: Server): Promise<number> => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))

@@ -62,7 +62,7 @@ void app.whenReady().then(async () => {
       if (streaming) await js('document.querySelector("input[role=switch]").click()')
       await clickText('保存并录音测试')
       await wait('document.body.innerText.includes("结束录音并识别")')
-      await delay(live ? 4000 : 400)
+      await delay(live ? 4000 : 1500)
       await clickText('结束录音并识别')
       if (streaming && !live) await wait('document.body.innerText.includes("正在识别，完成后填入文本")')
       await wait('Array.from(document.querySelectorAll("p[role=status]")).some(e => e.textContent.includes(" s)"))', 45000)

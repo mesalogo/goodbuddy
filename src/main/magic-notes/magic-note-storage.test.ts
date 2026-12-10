@@ -163,7 +163,8 @@ describe('Magic note SQLite and filesystem storage', () => {
     console.info('Synthetic note startup', { entries: paths.length, bodyBytes: paths.reduce((sum, path) => sum + statSync(path).size, 0), counts, durationsMs: durations })
     expect(counts).toEqual(Array(5).fill(paths.length))
     expect(sql.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
-  })
+    // 120 notes of 32 KiB written and reopened five times; exceeds the 5 s default on slower disks.
+  }, 30_000)
 
   it('upgrades schema 47 with nullable sources without rewriting bodies and reopens idempotently', () => {
     const { database, sql, path, directory } = setup()

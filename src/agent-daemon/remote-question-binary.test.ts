@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
-import { AgentOwnedAcpPrompt } from './agent-owned-acp-prompt'
+import { AgentOwnedAcpPrompt, ownedPromptStartDigest } from './agent-owned-acp-prompt'
+import { canonicalJson } from '../shared/agent-protocol/canonical'
 import { SemanticPromptStore } from './semantic-prompt-store'
 import { openCodeSubagentPluginSource } from './opencode-subagent-plugin'
 import { createOpenCodeModelBridgeProviderConfig } from './model-bridge-helper'
@@ -109,8 +110,9 @@ export default async input => {
     completePrompt: () => { complete = true }
   })
   try {
-    await owner.start({ bindingId: 'binding', operationId: 'operation', requestId: 'operation',
-      prompt: [{ type: 'text', text: 'Ask the native question tool for the decision.' }] })
+    const request = { bindingId: 'binding', operationId: 'operation', requestId: 'operation',
+      prompt: [{ type: 'text' as const, text: 'Ask the native question tool for the decision.' }] }
+    await owner.start(request, ownedPromptStartDigest(canonicalJson(request)))
     let questionId: string | undefined
     await expect.poll(async () => {
       const page = transcript.page({ bindingId: 'binding', operationId: 'operation',

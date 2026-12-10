@@ -277,7 +277,8 @@ it.skipIf(!existsSync(binaryPath))(
         protocol: 'openai-chat-completions', authentication: 'none'
       }
     }, {
-      controlRequestTimeoutMs: 3_000,
+      // The first add is held, so it always times out; the second add needs headroom under a loaded full suite.
+      controlRequestTimeoutMs: 10_000,
       createClient: options => {
         client = createOpencodeClient({
           ...options,
@@ -315,7 +316,10 @@ it.skipIf(!existsSync(binaryPath))(
       await expect(run()).rejects.toThrow('超时')
       expect(added).toHaveLength(1)
       const second = run()
-      await modelPending
+      // Surface an early failure of the second run instead of waiting for a model call that never comes.
+      await Promise.race([modelPending, second.then(
+        text => { throw new Error(`Second run ended before the model call: ${text}`) }
+      )])
       expect(added).toHaveLength(2)
       expect((await client!.mcp.status({ directory: workspace })).data?.[added[1]!]?.status).toBe('connected')
       // The late add now finishes with a revoked token while the second request is live.

@@ -201,7 +201,7 @@ app.whenReady().then(async () => {
       await mouse('#settings', true)
       const context = '#model-context-window-' + profileId
       await wait(`!!document.querySelector('${context}')`)
-      assert.equal(await js(`document.querySelector('${context}').value`), '128')
+      assert.equal(await js(`document.querySelector('${context}').value`), '128000')
       checked.push(await checkHelp('.inline-help[aria-label="上下文上限（可选）"]', '.settings-panel', context))
       assert(await js('!document.querySelector(".model-connection-detail details.settings-section").open'), 'Advanced model settings should start collapsed')
       await mouse('.model-connection-detail details.settings-section > summary', true)

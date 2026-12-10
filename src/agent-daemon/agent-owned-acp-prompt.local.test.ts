@@ -5,7 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { AgentOwnedAcpPrompt } from './agent-owned-acp-prompt'
+import { AgentOwnedAcpPrompt, ownedPromptStartDigest } from './agent-owned-acp-prompt'
+import { canonicalJson } from '../shared/agent-protocol/canonical'
 import { SemanticPromptStore } from './semantic-prompt-store'
 import { ModelBridgeLoopbackProxy, createOpenCodeModelBridgeProviderConfig } from './model-bridge-helper'
 import type { RuntimeAcpProcessOwner } from './runtime-acp-backend'
@@ -77,8 +78,9 @@ it.skipIf(!existsSync(binary))('keeps a real OpenCode answer completed after a d
       preparationDigest: `sha256:${'a'.repeat(64)}`, promptSequence: 0 })
     await Promise.race([
       (async () => {
-        await owner.start({ bindingId: 'binding', operationId: 'operation', requestId: 'operation',
-          prompt: [{ type: 'text', text: 'Reply ACK_OK without using tools.' }] })
+        const request = { bindingId: 'binding', operationId: 'operation', requestId: 'operation',
+          prompt: [{ type: 'text' as const, text: 'Reply ACK_OK without using tools.' }] }
+        await owner.start(request, ownedPromptStartDigest(canonicalJson(request)))
         await completion
       })(),
       new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Local ACP completion timed out')), 20_000) })
