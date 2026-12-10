@@ -1,4 +1,5 @@
 import { DEFAULT_CONVERSATION_TITLE } from "./conversation-defaults";
+import { useAllProjectsView } from "./use-all-projects-view";
 import { CONVERSATION_NOT_FOUND_CODE, isNotFoundError } from "../../shared/error-codes";
 import { directoryStorageKey, readDirectories } from './conversation-directories';
 import { resolveWorkspaceLink } from './workspace-link';
@@ -632,16 +633,6 @@ type RightSidebarHandlers = Required<Pick<RightAssistantSidebarProps,
 const emptyImageReferences: AssistantArtifact[] = [];
 
 const activeProjectStorageKey = "goodbuddy.active-project.v1";
-/** "all" or "project"; absent (new installs and upgrades) means "all". */
-const sidebarScopeStorageKey = "goodbuddy.sidebar-scope.v1";
-
-function readAllProjectsView(): boolean {
-  try {
-    return localStorage.getItem(sidebarScopeStorageKey) !== "project";
-  } catch {
-    return true;
-  }
-}
 
 const primarySidebarWidthStorageKey = "goodbuddy.primary-sidebar-width.v1";
 const defaultPrimarySidebarWidth = 278;
@@ -1207,17 +1198,8 @@ function App(): React.JSX.Element {
     [],
   );
   const [activeProjectId, setActiveProjectId] = useState("");
-  // "all": the sidebar lists every project's conversations, grouped by project.
-  // Remembered across restarts; deleting projects never changes it, and with one
-  // project left the sidebar simply shows that project's list.
-  const [allProjectsView, setAllProjectsView] = useState(readAllProjectsView);
-  useEffect(() => {
-    try {
-      localStorage.setItem(sidebarScopeStorageKey, allProjectsView ? "all" : "project");
-    } catch {
-      // The choice still applies for this session.
-    }
-  }, [allProjectsView]);
+  // "all": the sidebar lists every project's conversations (remembered).
+  const [allProjectsView, setAllProjectsView] = useAllProjectsView();
   const activeProjectIdRef = useRef(activeProjectId);
   const workspaceChangesRequestRef = useRef(0);
   const runtimeStatusRequestRef = useRef(0);
