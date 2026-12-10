@@ -374,6 +374,21 @@ describe('ChatHistoryPane windowing', () => {
     expect(rowTop(container, anchorAfterScroll)).toBe(topAfterScroll)
   })
 
+  it('keeps the reader in place when leaving the bottom before rows were first measured', async () => {
+    const messages = makeMessages(2)
+    // Taller than the 160 px estimate, as a message with attachments is.
+    rowHeights.set('m0', 778)
+    rowHeights.set('m1', 651)
+    const { chat, container } = setup(messages)
+    // The reader scrolls up before the resize observer's first report.
+    act(() => { chat.scrollTop = 490; fireEvent.scroll(chat) })
+    const before = rowTop(container, 'm1')
+    await frame()
+    measure()
+    expect(chat.scrollTop).toBe(490)
+    expect(rowTop(container, 'm1')).toBe(before)
+  })
+
   it('keeps the reader in place when earlier messages are revealed', () => {
     const messages = makeMessages(161)
     const onVisibleMessageCountChange = vi.fn()

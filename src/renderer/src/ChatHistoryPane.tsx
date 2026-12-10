@@ -449,10 +449,24 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       // here: a style change (frosted glass) may not have reached the resize
       // observer yet.
       paddingTopRef.current = undefined;
+      // The walk to the row at the reader top uses cached heights. A capture
+      // can run before the resize observer's first report (leaving the bottom
+      // right after load); an estimate for a mounted row would then anchor on
+      // the wrong row and the next sync would jump by the estimate error.
+      let measuredNewRow = false;
+      for (const [rowId, row] of rows) {
+        if (heights.has(rowId)) continue;
+        const height = row.getBoundingClientRect().height;
+        if (height > 0 && heights.set(rowId, height) === 'new') measuredNewRow = true;
+      }
+      if (measuredNewRow) {
+        measuredLayoutRef.current = true;
+        setMeasureVersion((version) => version + 1);
+      }
       const top = element.getBoundingClientRect().top - containerRect.top - readerPadding(container);
       anchorFrom(id, top, container.scrollTop);
     },
-    [anchorFrom, readerPadding],
+    [anchorFrom, heights, readerPadding],
   );
 
   /**
