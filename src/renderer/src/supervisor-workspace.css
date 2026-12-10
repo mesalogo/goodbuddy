@@ -1359,6 +1359,7 @@
   gap: var(--space-6);
   border: 0;
   border-radius: 0;
+  background: transparent;
 }
 .supervisor-workspace__recap > * { min-width: 0; }
 .supervisor-workspace__recap h3:first-child { margin-top: 0; }
