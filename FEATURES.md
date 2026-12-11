@@ -359,7 +359,7 @@ records are listed separately and do not introduce another feature status.
   Enabled tools do not require a product work mode or general approval policy.
   The Agent owns accepted Prompts,
   provider/tool rounds, Runtime processes, a stable model ledger, and a bounded
-  semantic transcript over a private Unix socket and runtime/acp capability 6. Work continues on
+  semantic transcript over a private Unix socket and runtime/acp capability 7 (Agent `0.15.16` and earlier provide 6). Work continues on
   the Host after Desktop exit, network loss, or local-process termination.
   The current Agent may remain resident; a superseded Agent drains active work
   before exiting. Idle Runtime processes are reclaimed after tasks finish,
@@ -419,7 +419,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.16`, paired with the current Desktop release candidate `0.18.3`; formal
+  `0.15.17`, paired with the current Desktop release candidate `0.18.5-rc.0`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -493,8 +493,8 @@ records are listed separately and do not introduce another feature status.
   `toolApproval` are removed. Requests use the selected Runtime, enabled
   capabilities, and local or SSH account permissions. Clear local data is under
   General / Platform Features and retains confirmation. Database schema 60 and
-  Runtime settings 22 remove legacy fields; remote execution requires
-  runtime/acp 6 and local Harness uses control protocol 2. Native inventories
+  Runtime settings 22 remove legacy fields; remote execution now requires
+  runtime/acp 7 and local Harness uses control protocol 2. Native inventories
   do not provide uniform per-tool switches. Targeted Electron and real Linux
   Host checks are recorded in [progress](./docs/features/unified-execution/progress.md);
   full-suite and coordinated release-package validation remain pending.
@@ -1141,17 +1141,30 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.18.3` and Agent `0.15.16` are release candidates, not published
-  versions. Schema 66, OpenCode `1.19.3`, Continue `1.5.47`, Desktop DeepSeek
-  Harness `0.2.2-rc.1`, Agent Node `24.19.0` and protocol `2.0` are unchanged.
-  Six standard Desktop targets, no LoongArch; the three Agent packages have
-  their own tag and require Desktop `0.18.3`. Exact-source CI, tagged builds and
-  public verification remain pending. See [release preparation](./docs/development/release-preparation-0.18.3.md).
+- Desktop `0.18.3` and Agent `0.15.16` are published. See [release preparation](./docs/development/release-preparation-0.18.3.md).
   The Windows installer trims duplicated runtime libraries and development
   files and ships the Simplified Chinese and US English Electron locales.
   Segmented controls follow the system motion preference, and the custom task
   dialog puts help beside a single compact title. The [Pi evaluation](./docs/agent-runtime/providers/pi/README.md)
   records SDK probe results and proposed integration work.
+- Desktop `0.18.5-rc.0` (a release candidate published as a GitHub prerelease
+  that does not move Latest or the mirror `releases/latest.json`) and Agent
+  `0.15.17` are the current candidates, not yet published. Schema 67; remote
+  execution requires runtime/acp 7, so the Agent needs `0.15.17` and Desktop
+  `0.18.5-rc.0` or later. OpenCode `1.19.3`, Continue `1.5.47`, Desktop
+  DeepSeek Harness `0.2.2-rc.1`, Agent Node `24.19.0` and protocol `2.0` are
+  unchanged. Six standard Desktop targets, no LoongArch. Mirror downloads,
+  managed Python and Agent packages come from the `goodbuddy-releases` OSS
+  Bucket. Candidate CI, tagged builds and public verification remain pending.
+  New in this candidate: @ ShareServer personas in the composer; an All
+  projects sidebar that groups every project's conversations and reopens the
+  last project; Ctrl/Cmd+K, Ctrl/Cmd+B, Ctrl/Cmd+, and recordable in-app
+  shortcuts; Magic Notes drafts kept automatically, workbar note editing, one
+  pinned entry per note, checklist toggles in read mode, streamed question
+  answers, canvas pen pressure and searchable PDF export; the current context
+  meter with dividers for manual and OpenCode native compaction; streamed
+  model tests with a timing log and direct token limits; and device sharing
+  of read-only model configurations and persona knowledge files.
 - Desktop `0.18.2` carries forward the unpublished `0.18.0` scope. It defaults to
   the workbench, reorganizes Application Center and
   exposes older task history. It removes several fixed configuration/list

@@ -229,9 +229,9 @@ A release candidate lets testers install the next desktop version before it
 becomes the stable release. It uses the same tagged process above, with these
 differences:
 
-- Use the version `x.y.z-rc.N` (`N` starts at 1, for example `0.19.0-rc.1`)
-  and the tag `vx.y.z-rc.N`. `build/release-notes.cjs` rejects other
-  prerelease forms because SemVer orders `rc10` before `rc2`.
+- Use the version `x.y.z-rc.N` (`N` is a number without leading zeros, for
+  example `0.18.5-rc.0`) and the tag `vx.y.z-rc.N`. `build/release-notes.cjs` rejects other
+  prerelease forms such as `rc1`, because SemVer orders `rc10` before `rc2`.
 - Write the approved notes to the entry for the stable version `x.y.z` in
   `resources/release-notes.json`; never add an `-rc` entry. The GitHub Release
   body uses the candidate version in its titles and adds a bilingual

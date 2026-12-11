@@ -71,20 +71,28 @@ afterEach(async () => {
 
 describe('ReleaseNotesService', () => {
   it('reads and acknowledges the actual packaged release history', async () => {
-    const { version } = JSON.parse(
+    const { version: packageVersion } = JSON.parse(
       await readFile(join(process.cwd(), 'package.json'), 'utf8')
     ) as { version: string }
-    const { filePath, service } = await createService(version)
-    await writeFile(
-      filePath,
-      await readFile(join(process.cwd(), 'resources', 'release-notes.json'))
+    // Release candidates ship the notes of the stable version they precede.
+    const version = packageVersion.replace(/-rc\.\d+$/u, '')
+    const packagedHistory = await readFile(
+      join(process.cwd(), 'resources', 'release-notes.json')
     )
+    const { filePath, service } = await createService(version)
+    await writeFile(filePath, packagedHistory)
     await expect(service.getPending()).resolves.toMatchObject({
       currentVersion: version,
       releases: [{ version }]
     })
     await service.acknowledge({ version })
     await expect(service.getPending()).resolves.toMatchObject({ releases: [] })
+
+    const candidate = await createService(`${version}-rc.0`)
+    await writeFile(candidate.filePath, packagedHistory)
+    await expect(candidate.service.getPending()).resolves.toMatchObject({
+      releases: []
+    })
   })
   it('shows only the current release on a fresh installation', async () => {
     const { service } = await createService('0.8.18')

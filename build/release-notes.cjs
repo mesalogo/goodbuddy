@@ -16,7 +16,7 @@ function fail(message) {
 // A release candidate (x.y.z-rc.N) ships the notes of the stable version it
 // precedes, so the packaged history never contains candidate entries.
 const packageVersionMatch =
-  /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(-rc\.[1-9]\d*)?$/u.exec(
+  /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(-rc\.(?:0|[1-9]\d*))?$/u.exec(
     packageJson.version
   )
 if (!packageVersionMatch) {

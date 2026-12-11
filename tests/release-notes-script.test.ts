@@ -51,6 +51,7 @@ describe('release notes script', () => {
   })
 
   it('renders a release candidate from the stable entry it precedes', async () => {
+    expect((await runReleaseNotes('0.19.0-rc.0')).status).toBe('ok')
     const result = await runReleaseNotes('0.19.0-rc.2')
     expect(result.status).toBe('ok')
     expect(result.output).toContain('# GoodBuddy 0.19.0-rc.2 更新内容')
@@ -62,7 +63,7 @@ describe('release notes script', () => {
   })
 
   it('rejects other prerelease forms and candidates without stable notes', async () => {
-    for (const version of ['0.19.0-rc1', '0.19.0-beta.1', '0.19.0-rc.0']) {
+    for (const version of ['0.19.0-rc1', '0.19.0-beta.1', '0.19.0-rc.01']) {
       const result = await runReleaseNotes(version)
       expect(result.status, version).toBe('error')
       expect(result.output).toContain('must be x.y.z or a release candidate x.y.z-rc.N')
