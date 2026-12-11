@@ -40,6 +40,11 @@ it('resizes record columns with native Electron input and preserves desktop widt
         win.webContents.on('console-message', event => { if (event.level === 'warning' || event.level === 'error') pageEvents.push(event.level + ': ' + event.message); });
         win.webContents.on('did-fail-load', (_event, code, description, url) => pageEvents.push('did-fail-load: ' + code + ' ' + description + ' ' + url));
         win.webContents.on('render-process-gone', (_event, details) => pageEvents.push('render-process-gone: ' + details.reason));
+        const pendingRequests = new Map();
+        const requestPath = url => { try { const parsed = new URL(url); return parsed.pathname + parsed.search; } catch { return url; } };
+        win.webContents.session.webRequest.onBeforeRequest((details, callback) => { pendingRequests.set(details.id, requestPath(details.url)); callback({}); });
+        win.webContents.session.webRequest.onCompleted(details => pendingRequests.delete(details.id));
+        win.webContents.session.webRequest.onErrorOccurred(details => { pendingRequests.delete(details.id); pageEvents.push('request-error: ' + details.error + ' ' + requestPath(details.url)); });
         const watchdog = setTimeout(() => { console.error('Electron stalled at: ' + lastCommand); app.exit(1); }, 75000);
         const js = code => { lastCommand = code; return win.webContents.executeJavaScript(code).catch(error => { throw new Error(code + ': ' + error.message); }); };
         const settle = () => js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
@@ -52,8 +57,8 @@ it('resizes record columns with native Electron input and preserves desktop widt
           if (await js(code)) return;
           await new Promise(resolve => setTimeout(resolve, 25));
         }
-          const state = await js('JSON.stringify({ url: location.href, size: [innerWidth, innerHeight], text: (document.querySelector(".magic-notes-page") ?? document.body).innerText.slice(0, 400) })').catch(error => error.message);
-          throw new Error('Timeout: ' + code + '\\nPage: ' + state + '\\nEvents: ' + JSON.stringify(pageEvents.slice(-10)));
+          const state = await js('JSON.stringify({ url: location.href, readyState: document.readyState, size: [innerWidth, innerHeight], bodyHtml: document.body.innerHTML.length, text: (document.querySelector(".magic-notes-page") ?? document.body).innerText.slice(0, 400) })').catch(error => error.message);
+          throw new Error('Timeout: ' + code + '\\nPage: ' + state + '\\nPending requests: ' + JSON.stringify([...pendingRequests.values()].slice(-20)) + '\\nEvents: ' + JSON.stringify(pageEvents.filter(event => !event.includes('Electron Security Warning')).slice(-10)));
         };
         const click = async selector => { await js('document.querySelector(' + JSON.stringify(selector) + ').click()'); await settle(); };
         const rect = selector => js('(() => { const r = document.querySelector(' + JSON.stringify(selector) + ').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()');
