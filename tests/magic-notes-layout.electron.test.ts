@@ -12,7 +12,18 @@ it('resizes record columns with native Electron input and preserves desktop widt
   const directory = await mkdtemp(join(resolve('temp'), 'goodbuddy-notes-layout-'))
   const server = await createServer({
     configFile: false, root: resolve('.'), cacheDir: join(directory, 'vite'),
-    plugins: [react(), { name: 'notes-layout', configureServer(server) {
+    plugins: [react(), {
+      // The eager icon glob becomes ~1250 module requests in the dev server. Chromium on CI rejects
+      // them with ERR_INSUFFICIENT_RESOURCES and the page never renders; plain URLs load only on use.
+      name: 'lazy-workspace-icons', enforce: 'pre',
+      transform(code, id) {
+        if (!id.replaceAll('\\', '/').endsWith('/src/renderer/src/workspace-file-icons.ts')) return
+        const lazy = code.replace(/const assets = import\.meta\.glob<string>\([\s\S]*?\n\)/u,
+          'const assets = new Proxy({} as Record<string, string>, { get: (_target, key) => typeof key === \'string\' ? new URL(key, import.meta.url).href : undefined })')
+        if (lazy === code) throw new Error('workspace-file-icons.ts no longer has the eager icon glob this test replaces')
+        return lazy
+      }
+    }, { name: 'notes-layout', configureServer(server) {
       server.middlewares.use('/layout.html', async (_request, response) => {
         response.setHeader('Content-Type', 'text/html')
         response.end(await server.transformIndexHtml('/layout.html',
