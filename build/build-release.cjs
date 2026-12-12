@@ -1613,6 +1613,18 @@ function safeReleasePath(filePath) {
   return resolved
 }
 
+// WiX's bundled linker still uses MAX_PATH, and the bundled DSH inspector ships
+// 198-character resource paths. On the Actions checkout the arm64 MSI reached
+// 263 characters under dist/release/.w-<pid> and failed, so MSI/MSIX stage
+// directly under dist with a fixed name; a pid would add a variable length.
+function packageStagingDirectory(targetName, distribution) {
+  return safeReleasePath(
+    distribution
+      ? join(dirname(releaseRoot), `.${distribution}`)
+      : join(releaseRoot, `.stage-${targetName}-${process.pid}`)
+  )
+}
+
 function summarizeCommandOutput(value) {
   const lines = String(value)
     .replaceAll(ansiEscapeCharacter, '')
@@ -1667,11 +1679,7 @@ async function main(argv = process.argv.slice(2)) {
   const distribution = options.formats.find((format) => format === 'msi' || format === 'msix')
   const targetName = `${options.platform}-${options.arch}${distribution ? `-${distribution}` : ''}`
   const destination = safeReleasePath(join(releaseRoot, targetName))
-  const stagingDirectory = safeReleasePath(
-    // WiX's bundled linker still uses MAX_PATH. Keep additional Windows package
-    // staging short enough for the bundled inspector's long resource filenames.
-    join(releaseRoot, distribution ? `.w-${process.pid}` : `.stage-${targetName}-${process.pid}`)
-  )
+  const stagingDirectory = packageStagingDirectory(targetName, distribution)
   const builderArguments = buildElectronBuilderArguments(
     options,
     stagingDirectory
@@ -1771,6 +1779,7 @@ module.exports = {
   detectBinaryArchitecture,
   electronBuilderEnvironment,
   normalizePlatform,
+  packageStagingDirectory,
   parseArguments,
   parsePackedPackageMetadata,
   platformDefinitions,

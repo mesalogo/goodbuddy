@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative as relativePath, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { VersionChecker } from '../src/main/version-checker'
@@ -11,6 +11,7 @@ const builder = require('../build/build-release.cjs') as {
   parseArguments: (args: string[]) => { platform: string; arch: string; formats: string[] }
   buildElectronBuilderArguments: (options: unknown, output: string, environment?: NodeJS.ProcessEnv) => string[]
   verifyArtifacts: (directory: string, options: unknown) => void
+  packageStagingDirectory: (targetName: string, distribution?: string) => string
 }
 const store = require('../build/windows-store.cjs') as {
   storeBuilderArguments: (directory: string, environment: NodeJS.ProcessEnv) => string[]
@@ -42,6 +43,20 @@ describe('additional Windows distributions', () => {
       .toThrow('分别指定')
     expect(() => builder.parseArguments(['--platform', 'windows', '--format', 'msix,msi']))
       .toThrow('分别指定')
+  })
+
+  it('stages MSI and MSIX short enough for WiX paths on the Actions checkout', () => {
+    // The arm64 MSI failed at 263 characters (MAX_PATH is 260) on this file.
+    const longestRuntimePath = 'resources\\runtimes\\dsh\\node_modules\\@deepseek-ai\\dsh-experimental-inspector\\lib\\devtools\\models\\issues_manager\\descriptions\\selectElementAccessibilityInteractiveContentAttributesSelectDescendant.md'
+    const actionsCheckout = 'D:\\a\\goodbuddy\\goodbuddy'
+    for (const distribution of ['msi', 'msix']) {
+      for (const [arch, unpacked] of [['x64', 'win-unpacked'], ['arm64', 'win-arm64-unpacked']]) {
+        const staging = builder.packageStagingDirectory(`windows-${arch}-${distribution}`, distribution)
+        const relative = relativePath(resolve('.'), staging).replaceAll('/', '\\')
+        const longest = `${actionsCheckout}\\${relative}\\${unpacked}\\${longestRuntimePath}`
+        expect(longest.length, `${distribution} ${arch}: ${longest}`).toBeLessThanOrEqual(255)
+      }
+    }
   })
 
   it('requires actual Store identity instead of falling back to the npm name or author', () => {
