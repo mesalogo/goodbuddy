@@ -13,7 +13,8 @@ export const agentRuntimeProviders = [
   'model',
   'opencode',
   'continue',
-  'deepseek-harness'
+  'deepseek-harness',
+  'pi'
 ] as const
 
 export const agentRuntimeProviderSchema = z.enum(agentRuntimeProviders)
@@ -53,8 +54,9 @@ export const runtimeSelectionLayerSchema = z.preprocess(
     .strict()
     .refine(
       (layer) =>
-        layer.provider !== 'model' || layer.model?.kind !== 'runtime-config',
-      { message: '直连模型不能使用 Runtime 自有配置', path: ['model'] }
+        (layer.provider !== 'model' && layer.provider !== 'pi') ||
+        layer.model?.kind !== 'runtime-config',
+      { message: '直连模型和 Pi 不能使用 Runtime 自有配置', path: ['model'] }
     )
 )
 export type RuntimeSelectionLayer = z.infer<typeof runtimeSelectionLayerSchema>
@@ -101,12 +103,16 @@ export const agentRuntimeSelectionSchema = z
         provider: z.literal('deepseek-harness'),
         ...concreteRuntimeSelectionShape
       })
+      .strict(),
+    // Pi has no configuration of its own; it always uses a GoodBuddy model connection.
+    z
+      .object({ provider: z.literal('pi'), profileId: profileIdSchema.optional() })
       .strict()
   ])
   .refine(
     (selection) =>
       !('runtimeConfig' in selection && selection.runtimeConfig && selection.profileId),
-    { message: '模型连接与 Runtime 自有配置不能同时选择' }
+    { message: '模型连接�?Runtime 自有配置不能同时选择' }
   )
 
 export type AgentRuntimeSelection = z.infer<typeof agentRuntimeSelectionSchema>
@@ -146,8 +152,8 @@ export function runtimeSelectionFromChoice(
   model: RuntimeModelChoice | undefined
 ): AgentRuntimeSelection {
   if (model?.kind === 'profile') return { provider, profileId: model.profileId }
-  if (model?.kind === 'runtime-config' && provider !== 'model') {
-    return { provider, runtimeConfig: true }
+  if (model?.kind === 'runtime-config' && supportsRuntimeConfig(provider)) {
+    return { provider: provider as Exclude<AgentRuntimeProvider, 'model' | 'pi'>, runtimeConfig: true }
   }
   return { provider }
 }
@@ -175,6 +181,8 @@ export type RuntimeResolutionSettings = {
   opencodeModelSource?: RuntimeModelSource
   continueModelSource?: RuntimeModelSource
   deepseekHarnessModelSource?: RuntimeModelSource
+  /** Pi always uses a GoodBuddy connection; unset follows the default connection. */
+  piModelSource?: RuntimeModelSource
   /** An external OpenCode server can only use its own configuration. */
   opencodeBaseUrl?: string
 }
@@ -243,6 +251,13 @@ export function isProfileCompatibleWithProvider(
   if (!profile.protocol) return false
   // The direct model can also run image-generation connections.
   if (profile.protocol === 'openai-images-generations') return provider === 'model'
+  if (provider === 'pi') {
+    return (
+      profile.protocol === 'openai-chat-completions' ||
+      profile.protocol === 'openai-responses' ||
+      profile.protocol === 'anthropic-messages'
+    )
+  }
   if (provider !== 'deepseek-harness') return true
   return (
     Boolean(profile.baseUrl) &&
@@ -258,7 +273,7 @@ export function supportsRuntimeConfig(
   provider: AgentRuntimeProvider,
   options: RuntimeResolutionOptions = {}
 ): boolean {
-  return provider !== 'model' && !options.remote
+  return provider !== 'model' && provider !== 'pi' && !options.remote
 }
 
 function supportsProfiles(
@@ -331,6 +346,12 @@ export function configuredGlobalModel(
     return settings.defaultModelProfileId
       ? { kind: 'profile', profileId: settings.defaultModelProfileId }
       : undefined
+  }
+  if (provider === 'pi') {
+    const source = settings.piModelSource
+    if (source?.kind === 'profile') return { kind: 'profile', profileId: source.profileId }
+    const preferred = preferredUsableProfile(provider, settings)
+    return preferred ? { kind: 'profile', profileId: preferred.id } : undefined
   }
   const source =
     provider === 'opencode'

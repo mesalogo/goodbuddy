@@ -179,3 +179,28 @@ export function buildControlledHarnessEnvironment(
   delete environment.NODE_TLS_REJECT_UNAUTHORIZED
   return environment
 }
+
+/** Pi Host: isolated agent directory, no update check or telemetry. */
+export function buildPiHostEnvironment(
+  agentDir: string,
+  source: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const environment = buildExplicitProfileRuntimeEnvironment(
+    {
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_OFFLINE: '1',
+      PI_SKIP_VERSION_CHECK: '1',
+      PI_TELEMETRY: '0',
+      ...runtimePrivacyEnvironment
+    },
+    undefined,
+    source
+  )
+  delete environment.NODE_TLS_REJECT_UNAUTHORIZED
+  for (const name of Object.keys(environment)) {
+    if (name.startsWith('PI_') && !['PI_CODING_AGENT_DIR', 'PI_OFFLINE', 'PI_SKIP_VERSION_CHECK', 'PI_TELEMETRY'].includes(name)) {
+      delete environment[name]
+    }
+  }
+  return environment
+}

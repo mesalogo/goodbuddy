@@ -16,6 +16,21 @@ export function runtimeProviderLabel(
   return t(`runtimeSelection.providers.${provider}`)
 }
 
+const runtimeShortLabels: Partial<Record<AgentRuntimeProvider, string>> = {
+  opencode: 'O',
+  continue: 'C',
+  'deepseek-harness': 'D',
+  pi: 'P'
+}
+
+/**
+ * One-letter badge for Agent Runtimes in the compact composer button, where the
+ * full name no longer fits. The direct model has none: no badge means direct model.
+ */
+export function runtimeProviderShortLabel(provider: AgentRuntimeProvider): string | undefined {
+  return runtimeShortLabels[provider]
+}
+
 function harnessPlatformModelName(settings: RuntimeSettings): string | undefined {
   const platform = settings.deepseekHarnessPlatformModel
   return platform && platform.source !== 'unavailable'

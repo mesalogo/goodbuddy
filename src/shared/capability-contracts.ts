@@ -20,13 +20,14 @@ export const runtimeTargetSchema = z.enum([
   'model',
   'opencode',
   'continue',
-  'deepseek-harness'
+  'deepseek-harness',
+  'pi'
 ])
 export type RuntimeTarget = z.infer<typeof runtimeTargetSchema>
 
 export const capabilityAssignmentsSchema = z
   .array(runtimeTargetSchema)
-  .max(4)
+  .max(5)
   .refine(
     (assignments) => new Set(assignments).size === assignments.length,
     'Runtime 分配不能重复'

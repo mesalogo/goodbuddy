@@ -73,11 +73,55 @@ export const app = {
     menuLabel: 'Apps',
     alwaysShown: 'Always shown', optional: 'Optional',
     manage: 'Manage Apps',
-    title: 'Application Center', description: 'Manage built-in apps, connectors, Skills, and MCP.',
-    tabs: { ariaLabel: 'Application Center categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP' },
+    title: 'Application Center', description: 'Manage built-in apps, connectors, Skills, MCP, and optional Runtimes.',
+    tabs: { ariaLabel: 'Application Center categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtimes' },
     tabDescriptions: {
       skills: 'Import and enable Skills, and assign them to each Runtime.',
       mcp: 'Manage built-in MCP, direct-model tools, custom MCP servers, and computer control.',
+      runtimes: 'Install Runtimes that are not included in the installer. Once installed, choose them in a conversation’s Runtime menu.',
+    },
+    marketplaceRuntimes: {
+      listLabel: 'Optional Runtimes',
+      pi: {
+        description: 'A lightweight coding agent that runs on this computer with GoodBuddy model connections, Skills, and MCP. It has no todo list, subagents, or structured questions.'
+      },
+      version: 'Version {{version}}',
+      installedVersion: 'Installed {{version}}',
+      downloadSize: 'About {{size}} to download',
+      installedSize: '{{size}} on disk',
+      localOnly: 'Local projects only',
+      bundled: 'Included with GoodBuddy',
+      states: {
+        'not-installed': 'Not installed',
+        installing: 'Installing',
+        installed: 'Installed',
+        'update-available': 'Update required',
+        broken: 'Installation damaged'
+      },
+      progress: {
+        downloading: 'Downloading {{completed}} / {{total}}',
+        verifying: 'Verifying',
+        installing: 'Extracting',
+        checking: 'Running startup check'
+      },
+      install: 'Install',
+      update: 'Update to {{version}}',
+      reinstall: 'Reinstall',
+      uninstall: 'Uninstall',
+      confirmUninstall: 'Uninstall {{name}}? Conversation history is kept; conversations that use this Runtime continue after you install it again.',
+      confirmUninstallToBundled: 'Remove the manually installed {{name}}? GoodBuddy then uses its included {{version}}; conversation history is not affected.',
+      confirm: 'Uninstall',
+      cancel: 'Cancel',
+      importPackage: 'Import offline package',
+      exportPackage: 'Export offline package',
+      inUse: 'In use',
+      errorPrefix: 'Last operation failed: ',
+      notifications: {
+        installed: '{{name}} installed',
+        uninstalled: '{{name}} uninstalled',
+        exported: 'Offline package exported',
+        failed: '{{name}} operation failed: {{detail}}'
+      }
     },
     searchConnectors: 'Search connectors', localConnectorGroup: 'Local apps',
     localInference: 'Local Inference Monitor', settings: 'Application settings', enable: 'Enable application', pin: 'Pin to sidebar',
@@ -378,7 +422,8 @@ export const app = {
       model: 'Direct model',
       opencode: 'OpenCode',
       continue: 'Continue',
-      'deepseek-harness': 'DeepSeek Harness'
+      'deepseek-harness': 'DeepSeek Harness',
+      pi: 'Pi'
     },
     providerLabel: 'Execution mode',
     followRuntimeDefault: 'Follow {{runtime}} default ({{value}})',

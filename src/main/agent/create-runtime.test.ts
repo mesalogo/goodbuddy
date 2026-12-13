@@ -532,6 +532,44 @@ describe('createAgentRuntime model compatibility', () => {
     await runtime.dispose()
   })
 
+  it('creates Pi from the marketplace installation without starting its Host for status', async () => {
+    const profile = {
+      id: '00000000-0000-4000-8000-000000000061',
+      name: 'Responses',
+      baseUrl: 'https://gateway.example/v1',
+      modelName: 'responses-model',
+      protocol: 'openai-responses' as const,
+      authentication: 'api-key' as const,
+      imageGenerationQuality: 'auto' as const,
+      apiKey: 'pi-key'
+    }
+    const acquireInstallation = vi.fn(async () => {
+      throw new Error('Pi 未安装，请在应用中心的 Runtime 页面安装')
+    })
+    const fork = vi.fn()
+    const runtime = createAgentRuntime(
+      process.cwd(),
+      settings({ provider: 'pi', modelProfiles: [profile], defaultModelProfileId: profile.id }),
+      {
+        pi: {
+          hostPath: 'C:\\host.js',
+          agentDir: 'C:\\agent',
+          environment: () => ({}),
+          fork,
+          fetch,
+          acquireInstallation,
+          inspectInstallation: async () => ({ available: false, detail: 'Pi 未安装，请在应用中心的 Runtime 页面安装' })
+        }
+      }
+    )
+    expect(runtime.runtimeId).toBe('pi')
+    await expect(runtime.getStatus()).resolves.toMatchObject({ id: 'pi', available: false, detail: expect.stringContaining('未安装') })
+    expect(acquireInstallation).not.toHaveBeenCalled()
+    await expect(runtime.testConnection!()).resolves.toMatchObject({ available: false, detail: expect.stringContaining('未安装') })
+    expect(fork).not.toHaveBeenCalled()
+    await runtime.dispose()
+  })
+
   it('rejects remote process runtimes before invoking any local launcher', () => {
     const launch = vi.fn()
     const launchEnvironmentProvider = vi.fn(() =>

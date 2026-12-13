@@ -62,7 +62,8 @@ export const activity = {
       model: 'Direct model',
       opencode: 'OpenCode',
       continue: 'Continue',
-      deepseekHarness: 'DeepSeek Harness'
+      deepseekHarness: 'DeepSeek Harness',
+      pi: 'Pi'
     },
     columns: {
       project: 'Project',

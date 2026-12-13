@@ -740,7 +740,8 @@ export const settingsSections = {
       model: '模型',
       opencode: 'OpenCode',
       continue: 'Continue',
-      'deepseek-harness': 'DeepSeek Harness'
+      'deepseek-harness': 'DeepSeek Harness',
+      pi: 'Pi'
     },
     errors: {
       readFailed: '读取 Skills 失败',

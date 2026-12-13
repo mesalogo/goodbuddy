@@ -31,7 +31,7 @@ describe('ProjectRuntimeSelector', () => {
     expect(provider).toHaveValue('opencode')
     // No "follow global" execution mode: projects own it.
     expect(Array.from(provider.options).map((option) => option.value))
-      .toEqual(['model', 'opencode', 'continue', 'deepseek-harness'])
+      .toEqual(['model', 'opencode', 'continue', 'deepseek-harness', 'pi'])
     expect(screen.getByLabelText('模型')).toHaveValue('')
     expect(screen.getByRole('option', { name: '跟随 OpenCode 默认（Model A）' })).toBeInTheDocument()
     expect(screen.getByText('模型来自全局设置')).toBeInTheDocument()

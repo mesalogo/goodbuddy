@@ -2,7 +2,7 @@
 
 Runtime 决定请求由哪条执行路径处理。它与模型连接不同：连接回答“调用哪个模型服务”，Runtime 回答“由谁组织请求、工具和执行空间”。每次请求都会保留可查看的状态、工具活动、取消或失败结果。
 
-## 五种选择
+## 可选择的 Runtime
 
 | Runtime | 适合场景 | 模型配置 |
 | --- | --- | --- |
@@ -10,9 +10,18 @@ Runtime 决定请求由哪条执行路径处理。它与模型连接不同：连
 | OpenCode | 编程 Agent、文件和命令工具、Skills | GoodBuddy 连接或 OpenCode 自有配置 |
 | Continue | 使用 Rules、Prompt 预设和编程工作 | GoodBuddy 连接或 Continue 自有配置 |
 | DeepSeek Harness | 固定 Host 和兼容插件能力 | GoodBuddy 管理的兼容连接 |
+| Pi | 轻量编码 Agent：文件、命令、Skills 和 MCP | GoodBuddy 连接（Chat Completions、Responses 或 Anthropic Messages） |
 | Factory Droid（规划中） | 原生会话、后台任务、本地或内网模型、Airgap 编程工作 | 计划将 GoodBuddy 模型配置映射为 Droid BYOK custom model |
 
 先用直连模型完成普通问答或知识检索；需要持续操作项目文件、命令和 Skills 时选择 OpenCode 或 Continue；需要其固定 Host 能力时再选择 DeepSeek Harness。Factory Droid 目前处于设计与验证阶段，计划通过原生 SDK 和本地 daemon 接入 BYOK、问答和会话后台任务；已验证 Todo、Skills/MCP 和后台子代理控制，产品 UI、后台 Shell 独立停止及完整组合仍待接入验证。不同 Runtime 的工具、问答和原生客户端能力可能不同，选择器会显示当前可用项。详见 [Factory Droid Airgap Runtime 设计](https://github.com/mesalogo/goodbuddy/blob/main/docs/agent-runtime/providers/factory-droid/README.md)。
+
+## Pi 的安装与管理
+
+Pi 随 GoodBuddy 安装包提供，装好 GoodBuddy 即可在 Runtime 选择器中使用，不需要联网下载（占用约 17 MB）。“应用中心 → Runtime”中的 Pi 卡片会标明“随 GoodBuddy 安装”。内置的 Pi 随 GoodBuddy 版本一起更新，不能单独卸载。
+
+如果内置的 Pi 不可用（例如被安全软件删除），可以在同一页面点击“安装”重新下载 GoodBuddy 已验证的版本：按版本校验完整性并做一次启动检查，通过后才可使用。下载源跟随“更新来源”设置：GitHub 使用 npm 官方源，镜像使用 npmmirror，均经系统代理访问。无法访问 npm 时，可以在另一台 GoodBuddy 上“导出离线包”，再在本机“导入离线包”。手动安装的 Pi 可以移除，移除后改用内置版本，对话历史不受影响。
+
+Pi 只在本机项目中运行，使用当前选择的 GoodBuddy 模型连接，模型密钥保留在 GoodBuddy 主进程中。Pi 可以使用分配给它的 Skills、内置 MCP 和自定义 MCP，但没有待办清单、子代理和结构化提问，需要这些能力时请选择 OpenCode 或 Continue。Pi 暂不提供“在终端中打开”。
 
 ## 选择范围和能力
 

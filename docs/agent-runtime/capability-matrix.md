@@ -4,11 +4,21 @@
 “已实现”只表示存在生产调用路径，未在本次文档整理中重跑端到端验证。具体测试版本与
 范围以所属 progress/validation 文档为准。Droid 的独立脚本结果不记为产品实现。
 
-Pi 于 2026-11-16 完成 UtilityProcess 宿主探针（确定性 16 项、真实模型 7 项），尚未接入产品；
-各项不在下表逐列展开，计划声明与探针结果见 [Pi PRD](./providers/pi/prd.md#能力声明) 和
-[Pi 验证进度](./providers/pi/progress.md)。其中问答、Todo、子代理只是探针自建扩展的实验，
-不计为原生支持；产品不补这些工具，跨主回复后台任务与后台命令也声明为不支持。
-2026-12-02 用 Pi 1.7.0 复测原生范围（确定性 15 项、真实模型 7 项），不加载探针扩展。
+Pi 于 2026-12-11 作为应用市场 Runtime 接入产品（本地项目，Pi 1.7.0）：本地聊天、GoodBuddy
+模型连接（Chat Completions / Responses / Anthropic Messages）、Skills、内置与自定义 MCP（经
+GoodBuddy 网关）、取消回收命令进程、上游错误后继续、会话释放后按历史重建已实现并验证，见
+[Pi 验证进度](./providers/pi/progress.md#2026-12-11-产品接入验收)。不支持：托管 SSH、自有模型配置、
+结构化问答、Todo、子代理、后台任务/命令、原生客户端入口、手动压缩。2026-12-12 起三种协议都有
+真实模型验证（Anthropic Messages 用 `claude-sonnet-5-5`）；推理输出只在 Responses 上用真实模型确认。
+各项不在下表逐列展开。
+
+2026-12-12 补充（Pi）：工具运行中输出（节流）、自动重试开始/结束状态、推理输出（推理参数由
+模型连接的自定义 body 决定）、项目上下文文件加载；同一对话切换 Runtime 后按消息 ID 检测并重建
+会话，取消后下一轮带中断说明。见 [Pi 技术设计 8.1](./providers/pi/technical-design.md#81-会话与-goodbuddy-历史的一致性2026-12-12)。
+
+已知平台缺口：OpenCode 与 DeepSeek Harness 按对话 ID 保留会话、只在新建会话时带历史；同一对话
+切到其他 Runtime 再切回时，原会话缺少期间的轮次。切换 Runtime 时不调用 `releaseConversation`。
+Pi 已按消息 ID 处理，另两者未修复。
 
 ## 聊天与执行
 
@@ -98,7 +108,7 @@ Continue 的标准 Node 回退可能在点击时下载安装，尚未达到完�
 - DeepSeek：[实现进度](./providers/deepseek-harness/progress.md)。
 - 直连模型：[实现进度](./providers/direct-model/progress.md)。
 - Droid：[协议验证](./providers/factory-droid/progress.md)，尚不是产品接入验收。
-- Pi：[SDK 宿主探针](./providers/pi/progress.md)，尚不是产品接入验收。
+- Pi：[产品接入验收与历史探针](./providers/pi/progress.md)。
 - 远程生命周期：[Host 技术设计](../features/remote-host/technical-design.md)。
 - 子任务/后台命令/服务：[跨 Runtime 实测](./validation/subagents-and-processes-2026-10-22.md)。
 - 取消与回收修复：[本地及 Host 验证](./validation/cancellation-fixes-2026-10-23.md)。

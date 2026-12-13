@@ -148,7 +148,8 @@ export function SkillsSettingsSection(): React.JSX.Element {
                   'model',
                   'opencode',
                   'continue',
-                  'deepseek-harness'
+                  'deepseek-harness',
+                  'pi'
                 ] as RuntimeTarget[]
               ).map(
                 (target) => (

@@ -1073,6 +1073,25 @@ function verifyHarnessPackage(
   }
 }
 
+/** Pi ships as one prepared version (build/pi-resources.cjs) under resources/runtimes/pi/<version>/. */
+function verifyBundledPi(resources) {
+  const root = join(resources, 'runtimes', 'pi')
+  const versions = existsSync(root)
+    ? readdirSync(root).filter((name) => existsSync(join(root, name, 'goodbuddy-runtime.json')))
+    : []
+  if (versions.length !== 1) {
+    throw new Error(`内置 Pi Runtime 缺失或版本不唯一：${versions.join(', ') || '无'}`)
+  }
+  const manifest = JSON.parse(readFileSync(join(root, versions[0], 'goodbuddy-runtime.json'), 'utf8'))
+  if (manifest.runtimeId !== 'pi' || manifest.version !== versions[0]) {
+    throw new Error('内置 Pi Runtime 清单与目录不一致')
+  }
+  assertFile(
+    join(root, versions[0], 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'index.js'),
+    'Pi Runtime'
+  )
+}
+
 function verifyUnpackedOutput(directory, options) {
   const definition = platformDefinitions[options.platform]
   const unpackedDirectory = findUnpackedDirectory(
@@ -1132,6 +1151,7 @@ function verifyUnpackedOutput(directory, options) {
     join(resources, 'runtimes', 'continue', 'dist', 'index.js'),
     'Continue Runtime'
   )
+  verifyBundledPi(resources)
   assertFile(
     join(
       resources,

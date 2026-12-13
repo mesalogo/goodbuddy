@@ -55,7 +55,7 @@ Renderer ──IPC──▶ Main
 | 配置目录 | `PI_CODING_AGENT_DIR=<userData>/runtimes/pi/agent`，`HOME`/`USERPROFILE` 不改 |
 | 网络 | `PI_OFFLINE=1`、`PI_SKIP_VERSION_CHECK=1`、`PI_TELEMETRY=0`；禁用模型目录刷新与版本检查 |
 | 设置 | `SettingsManager.inMemory({ defaultTools, compaction, retry })`，不写盘 |
-| 资源 | `DefaultResourceLoader`：`noExtensions`（不加载发现到的扩展）、`noPromptTemplates`、`noThemes`；`noContextFiles` 待 PRD D-2 决定 |
+| 资源 | `DefaultResourceLoader`：`noExtensions`（不加载发现到的扩展）、`noPromptTemplates`、`noThemes`；`noContextFiles: false`（PRD D-2：加载项目 `AGENTS.md`/`CLAUDE.md`，与 OpenCode 一致；全局上下文目录是隔离的 `agentDir`，不读 `~/.pi`） |
 | Skills | `additionalSkillPaths` = 分配给 `pi` 的 `RuntimeSkillPackage.directory`；`skillsOverride` 只保留这些路径，排除项目 `.pi/skills` 与用户目录 |
 | 工具 | Windows `read, powershell, edit, write, grep, find, ls`；其他平台以 `bash` 替代 `powershell` |
 | 会话存储 | `SessionManager.create(workspace, <userData>/runtimes/pi/sessions)`；GoodBuddy 会话保存 `sessionFile`，恢复时 `SessionManager.open()` |
@@ -77,8 +77,12 @@ Renderer ──IPC──▶ Main
 | `openai-responses` | `openai-responses` |
 | `anthropic-messages` | `anthropic-messages` |
 
-- 推理档位映射为 Pi `thinkingLevel`（`off/minimal/low/medium/high/xhigh/max`），模型不支持时
-  按[选择合同](../../contracts/selection.md)处理，不自行回退。
+- 推理（2026-12-12 确认）：GoodBuddy 没有统一推理档位控件（见能力矩阵），推理由模型连接的自定义
+  请求体配置。宿主注册模型时 `reasoning: false`、`thinkingLevel: 'off'`，Pi 因此不写任何推理参数，
+  自定义请求体中的推理字段原样到达上游（转发器合并时 Pi 字段优先，Pi 不写就不会覆盖）；这与直连
+  模型一致，也避免对不支持推理的模型发送 `reasoning_effort` 等字段。Pi 解析推理输出不受该标志限制：
+  Chat Completions 的 `reasoning_content`/`reasoning`、Responses 的推理摘要和 Anthropic thinking
+  都转为 `thinking_delta`。以后增加统一推理档位时，再改为按选择合同映射 `thinkingLevel`。
 - 用量来自 assistant `message_end.message.usage`，按请求归属发出 `RuntimeModelUsageEvent`
   （`runtime: 'pi'`）。
 
@@ -89,11 +93,15 @@ Renderer ──IPC──▶ Main
 | `message_update` / `text_delta` | `text` |
 | `message_update` / `thinking_delta` | `reasoning` |
 | `tool_execution_start` | `tool{state:'running', callId, name, input}` |
-| `tool_execution_update` | `tool{state:'running', output 预览}` |
-| `tool_execution_end` | `tool{state: isError ? 'failed' : 'completed', output}` |
+| `tool_execution_update` | `tool{state:'running', input, output}`：Pi 每 100 ms 发送一次输出快照，宿主按调用节流为每 500 ms 至多一次，保留输出末尾 20 000 字符 |
+| `tool_execution_end` | `tool{state: isError ? 'failed' : 'completed', input, output}`；丢弃尚未发出的节流更新 |
 | `message_end`（assistant） | 用量；`stopReason=error` 记录错误文本 |
 | `compaction_start/end` | `context-compression` |
+| `auto_retry_start/end` | `status`：“正在进行第 n/m 次重试”，结束时“重试成功”“已停止重试”或“重试 n 次后仍然失败” |
 | `agent_settled` | 结束请求：`stop`→`done`，`aborted`→`error{cancelled}`，`error`→`error{failed}` |
+
+渲染层用同一 `callId` 的新事件整体替换工具卡片，所以每个工具事件都带上 `input`，避免完成后
+参数从卡片上消失。
 
 工具输出预览沿用现有截断规则；Pi 对超长 MCP 文本已有中间截断并保存临时文件，全文读取能力
 首版不声明。
@@ -138,7 +146,55 @@ Pi 默认无子代理工具，不注册 `goodbuddy_subagent`，不加载官方 s
   注册表规则退出。应用退出时 Main 回收宿主进程树。
 - 宿主崩溃：进行中的请求以 `failed` 结束，下一次请求重新拉起宿主并按 `sessionFile` 恢复。
 
-## 8. 打包
+## 8. 打包与安装
+
+2026-12-12 改为随安装包内置（PRD D-1）：构建时由 `build/pi-resources.cjs` 用生产安装代码把锁定版本
+装到 `.runtime-resources/marketplace/pi/<version>/`，`extraResources` 复制为 `resources/runtimes/pi/`；
+`out/main/pi-host-bootstrap.js` 加入 `asarUnpack`，`bundled-runtimes.ts` 的 `piHost` 在打包后指向
+`app.asar.unpacked`。`RuntimeInstallManager({ bundledRuntimesPath })` 优先使用用户安装的锁定版本，
+否则使用内置版本；内置版本跳过安装自检，由打包后的启动验证覆盖。细节见
+[市场交付文档](../../design/marketplace-delivery.md#首个市场-runtimepi)。下文为 12-11 的按需安装实现。
+
+2026-12-11 实现（PRD D-1：应用市场）：
+
+- 主包只带 `out/main/pi-host-bootstrap.js`（electron-vite 稳定文件名，不依赖 zod）和 Main 侧适配。
+- Pi 本身由 `src/main/marketplace/runtime-package-lock.ts` 锁定：`pi-coding-agent`（只保留
+  `package.json`、`LICENSE`、`dist/bundle`、`dist/core/export-html`、`dist/modes/interactive`）、
+  `jiti`、`photon-node`、`typebox`、`quickjs-wasi`，去掉 sourcemap 与类型声明，安装后 17.13 MiB。
+  `quickjs-wasi` 的 `.so` 已确认是 WASM（`\0asm`），macOS UtilityProcess 不受原生库限制影响。
+- 安装目录 `<userData>/runtimes/pi/versions/<version>/`，`current.json` 指向当前版本；
+  `agent/` 在版本目录之外，卸载时保留。升级 Pi 只需更新锁文件并重跑
+  `scripts/validate-pi-runtime.mjs`。
+- 不使用签名目录：完整性来自随主包发布的锁定 sha512，下载源只是传输通道，因此无需新增
+  发布私钥流程或在线目录。
+
+实现与原设计的差异：会话为内存 `SessionManager`，按 GoodBuddy 对话历史重建，不保存 Pi 会话
+文件；MCP 按请求在宿主内 `registerMcpServer`，令牌不落盘；模型用 `registerProvider` 注册，
+不写 `models.json`；`trustedInstructions` 随提示发送（`consumesTrustedInstructions = false`），
+不进入 Pi 的系统提示。
+
+### 8.1 会话与 GoodBuddy 历史的一致性（2026-12-12）
+
+会话分支、编辑重发、重新生成、重命名、导出和删除都是 GoodBuddy 平台功能，不调用 Runtime：
+分支和编辑重发生成新的对话 ID，Pi 对新 ID 没有会话，首轮带完整历史；重试只追加新一轮；
+删除对话会调用 `releaseConversation`。标题取首条消息前 24 字，不调用模型。
+
+唯一会让内存会话过期的情况是同一对话中切换 Runtime：Pi 实例按模型连接复用，有会话时不会
+空闲关闭，切回 Pi 时原会话缺少期间由其他 Runtime 回答的轮次。`PiRuntime` 因此记录每个会话
+见过的 GoodBuddy 消息 ID（历史 ID 加上一轮的 `currentUserMessageId`/`currentAssistantMessageId`）：
+
+- 请求的 `historyMessageIds` 只含已见 ID，且包含上次发送的全部历史 ID：继续原会话，不重发历史。
+- 否则先向宿主发送 `release`（与随后的 `prompt` 同一端口、按序处理），再以完整历史新建会话。
+- 请求没有消息 ID（例如内部调用）时保持原会话。
+- Main 未继续会话时总是先发 `release`，覆盖“流未结算即退出、Main 已丢记录但宿主仍有会话”的情况，
+  避免历史被重发一遍。
+
+取消的一轮保留在 Pi 会话中；下一轮在提示前加与 OpenCode 相同的中断说明，只加一次。
+
+OpenCode 和 DeepSeek Harness 同样按对话 ID 保留会话、只在新建会话时带历史，切换 Runtime 后
+存在同类问题，尚未修复（见能力矩阵）。
+
+以下为 2026-11-16 的原随包方案，保留作历史参考：
 
 - 运行资源：`@earendil-works/pi-coding-agent/dist/bundle`、`dist/core/export-html`、
   `dist/modes/interactive`（主题与资源）、`package.json`，外加 `jiti`、`@silvia-odwyer/photon-node`。

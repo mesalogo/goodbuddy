@@ -46,9 +46,11 @@ import type { ExternalKnowledgeInstanceSummary } from "../../shared/external-kno
 import { getEffectiveContextTriggerTokens } from "../../shared/context-window";
 import {
   agentRuntimeSelectionKey,
+  type AgentRuntimeProvider,
   type AgentRuntimeSelection,
   type RuntimeSelectionLayer,
 } from "../../shared/runtime-selection-contracts";
+import { runtimeProviderLabel, runtimeProviderShortLabel } from "./runtime-selection";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import { AttachmentActions, AttachmentStatus } from "./AttachmentActions";
 import { directoryStorageKey, readDirectories, mergeDirectories } from './conversation-directories';
@@ -133,6 +135,8 @@ export type ComposerProps = {
   runtimeContextCompactAvailable: boolean;
   runtimeContextCompacting: boolean;
   runtimeLabel: string;
+  /** Runtime in effect; shown as a one-letter badge next to the model name. */
+  runtimeProvider?: AgentRuntimeProvider;
   roleSelectionModelLabel?: string;
   runtimeMenuButtonRef: RefObject<HTMLButtonElement | null>;
   runtimeModelDetail: string | undefined;
@@ -225,6 +229,7 @@ export const Composer = memo(function Composer({
   runtimeContextCompactAvailable,
   runtimeContextCompacting,
   runtimeLabel,
+  runtimeProvider,
   roleSelectionModelLabel,
   runtimeMenuButtonRef,
   runtimeModelDetail,
@@ -248,6 +253,9 @@ export const Composer = memo(function Composer({
   onResolveReferenceSource,
 }: ComposerProps): React.JSX.Element {
   const { t } = useTranslation("app");
+  // The compact button shows the model; Agent Runtimes add a one-letter badge (O/C/D/P).
+  const runtimeBadge = runtimeProvider ? runtimeProviderShortLabel(runtimeProvider) : undefined;
+  const runtimeProviderName = runtimeBadge && runtimeProvider ? runtimeProviderLabel(runtimeProvider, t) : undefined;
   const directoryKey = directoryStorageKey(activeProjectId, conversationId);
   const [directoryUpdate, refreshDirectories] = useState<{ key: string; paths: string[] }>();
   const directories = useMemo(() => directoryUpdate?.key === directoryKey ? directoryUpdate.paths : readDirectories(directoryKey), [directoryKey, directoryUpdate]);
@@ -1254,13 +1262,22 @@ export const Composer = memo(function Composer({
                   }}
                   ref={runtimeMenuButtonRef}
                   title={t("runtime.pickerTitle", {
-                    label: runtimeModelDetail
-                      ? `${runtimeLabel} (${runtimeModelDetail})`
-                      : runtimeLabel,
+                    label: [
+                      runtimeProviderName,
+                      runtimeModelDetail
+                        ? `${runtimeLabel} (${runtimeModelDetail})`
+                        : runtimeLabel,
+                    ].filter(Boolean).join(" · "),
                   })}
                   type="button"
                 >
-                  <Sparkles aria-hidden="true" size={15} />
+                  {runtimeBadge ? (
+                    <span aria-hidden="true" className="model-button__runtime">
+                      {runtimeBadge}
+                    </span>
+                  ) : (
+                    <Sparkles aria-hidden="true" size={15} />
+                  )}
                   <span className="model-button__label">
                     {runtimeSwitching
                       ? t("runtime.switching")
@@ -1268,6 +1285,9 @@ export const Composer = memo(function Composer({
                   </span>
                   {!runtimeSwitching && runtimeModelDetail && (
                     <span className="sr-only">{` (${runtimeModelDetail})`}</span>
+                  )}
+                  {!runtimeSwitching && runtimeProviderName && (
+                    <span className="sr-only">{` · ${runtimeProviderName}`}</span>
                   )}
                   {runtime?.capability ===
                     "image-generation" && (

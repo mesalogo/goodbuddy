@@ -6,6 +6,8 @@ export type BundledRuntimePaths = {
   ripgrep: string
   continue: string
   deepseekHarness: string
+  /** Pi Host bootstrap; packaged builds start it from app.asar.unpacked like the DSH Host. */
+  piHost?: string
 }
 
 export const bundledContinueVersion = '1.5.47'
@@ -56,7 +58,8 @@ export function resolveBundledRuntimePaths(input: {
         'out',
         'main',
         'deepseek-harness-host-bootstrap.js'
-      )
+      ),
+      piHost: join(input.resourcesPath, 'app.asar.unpacked', 'out', 'main', 'pi-host-bootstrap.js')
     }
   }
 
@@ -89,6 +92,7 @@ export function resolveBundledRuntimePaths(input: {
       'out',
       'main',
       'deepseek-harness-host-bootstrap.js'
-    )
+    ),
+    piHost: join(input.appPath, 'out', 'main', 'pi-host-bootstrap.js')
   }
 }

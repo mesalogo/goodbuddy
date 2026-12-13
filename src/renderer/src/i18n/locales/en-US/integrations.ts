@@ -403,7 +403,8 @@ export const integrations = {
       model: 'Model',
       opencode: 'OpenCode',
       continue: 'Continue',
-      'deepseek-harness': 'DeepSeek Harness'
+      'deepseek-harness': 'DeepSeek Harness',
+      pi: 'Pi'
     },
     diagnosticStatuses: {
       available: 'Available',

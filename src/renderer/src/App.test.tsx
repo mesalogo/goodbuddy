@@ -11579,7 +11579,7 @@ describe("App", () => {
     expect(screen.queryByText(/自动/u)).not.toBeInTheDocument();
     expect(
       within(providers).getAllByRole("menuitemradio").map((item) => item.textContent),
-    ).toEqual(["直连模型", "OpenCode", "Continue", "DeepSeek Harness"]);
+    ).toEqual(["直连模型", "OpenCode", "Continue", "DeepSeek Harness", "Pi"]);
     expect(
       within(providers).getByRole("menuitemradio", { name: "直连模型" }),
     ).toHaveAttribute("aria-checked", "true");
@@ -11721,7 +11721,11 @@ describe("App", () => {
       }),
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: /^第二模型/u }));
+    const openCodeButton = await screen.findByRole("button", { name: /^第二模型/u });
+    // The compact button keeps the Runtime visible as a one-letter badge; its name ends with the Runtime.
+    expect(openCodeButton.querySelector(".model-button__runtime")).toHaveTextContent("O");
+    expect(screen.getByRole("button", { name: /^第二模型\s*\(qwen3\)\s*· OpenCode$/u })).toBe(openCodeButton);
+    fireEvent.click(openCodeButton);
     const reopened = runtimeMenuColumns();
     expect(
       within(reopened.models).getByRole("menuitemradio", { name: /^第二模型 · qwen3/u }),

@@ -147,6 +147,15 @@ class LocalRuntimeEntry {
     this.scheduleIdle()
   }
 
+  /** Retires and, when no request is running, waits until the Runtime is closed. */
+  async retireAndClose(): Promise<void> {
+    this.retired = true
+    this.clearIdle()
+    if (this.active > 0) return
+    await this.close()
+    this.onClosed()
+  }
+
   async dispose(): Promise<void> {
     this.retired = true
     await this.close()
@@ -189,6 +198,17 @@ export class LocalRuntimeRegistry {
 
   async releaseConversation(conversationId: string): Promise<void> {
     await Promise.all([...this.entries].map((entry) => entry.releaseConversation(conversationId)))
+  }
+
+  /** Closes idle Runtimes whose key starts with `prefix`; running ones close when they finish. */
+  async closeMatching(prefix: string): Promise<void> {
+    const closing: Promise<void>[] = []
+    for (const [key, entry] of this.current) {
+      if (!key.startsWith(prefix)) continue
+      this.current.delete(key)
+      closing.push(entry.retireAndClose())
+    }
+    await Promise.all(closing)
   }
 
   reset(keep?: AgentRuntime): void {

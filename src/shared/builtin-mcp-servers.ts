@@ -34,7 +34,7 @@ export const builtinMcpServers = [
     name: 'Story Graph',
     description: 'Read stored work decisions, their evolution and source evidence while Supervisor is enabled.',
     tools: storyGraphTools.map(({ name, summary, access }) => ({ name, description: summary, access })),
-    supportedAssignments: ['model', 'opencode', 'continue', 'deepseek-harness'],
+    supportedAssignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'],
     access: 'read',
     authorization: 'conversation-scoped'
   },
@@ -47,7 +47,7 @@ export const builtinMcpServers = [
       description: summary,
       access
     })),
-    supportedAssignments: ['model', 'opencode', 'continue'],
+    supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'mixed',
     authorization: 'conversation-scoped'
   },
@@ -61,7 +61,7 @@ export const builtinMcpServers = [
       description: summary,
       access
     })),
-    supportedAssignments: ['model', 'opencode', 'continue'],
+    supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'read',
     authorization: 'conversation-scoped'
   },
@@ -75,7 +75,7 @@ export const builtinMcpServers = [
       description: summary,
       access
     })),
-    supportedAssignments: ['model', 'opencode', 'continue'],
+    supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'mixed',
     authorization: 'conversation-scoped',
     requiresFeature: 'magic-notes'
@@ -90,7 +90,7 @@ export const builtinMcpServers = [
       description: summary,
       access
     })),
-    supportedAssignments: ['model', 'opencode', 'continue'],
+    supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'mixed',
     authorization: 'conversation-scoped'
   },
@@ -106,7 +106,7 @@ export const builtinMcpServers = [
         description,
         access
       })),
-    supportedAssignments: ['model', 'opencode', 'continue'],
+    supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'mixed',
     authorization: 'conversation-scoped',
     computerCapabilityId: 'host-browser-control'

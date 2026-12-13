@@ -133,11 +133,11 @@ const legacyBuiltinMcpServerStatesSchema = z
 
 const builtinMcpServerStatesSchema =
   legacyBuiltinMcpServerStatesSchema.extend({
-    'story-graph': builtinMcpServerStateSchema.extend({ assignments: capabilityAssignmentsSchema }).default({ enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness'] }),
+    'story-graph': builtinMcpServerStateSchema.extend({ assignments: capabilityAssignmentsSchema }).default({ enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] }),
     'builtin-browser': builtinMcpServerStateSchema,
     obsidian: builtinMcpServerStateSchema.default({
       enabled: false,
-      assignments: ['model', 'opencode', 'continue']
+      assignments: ['model', 'opencode', 'continue', 'pi']
     })
   })
 
@@ -238,15 +238,48 @@ const storedCapabilitiesV5Schema = storedCapabilitiesV4Schema.extend({
   builtinMcpServers: legacyBuiltinMcpServerStatesSchema
 })
 
-const storedCapabilitiesSchema = storedCapabilitiesV5Schema.extend({
+const storedCapabilitiesV6Schema = storedCapabilitiesV5Schema.extend({
   version: z.literal(6),
   builtinMcpServers: builtinMcpServerStatesSchema,
   obsidian: obsidianSettingsSchema.default({ vaultPath: '' })
 })
 
+/** Version 7 has the same shape; the bump marks that Pi was added to existing assignments once. */
+const storedCapabilitiesSchema = storedCapabilitiesV6Schema.extend({
+  version: z.literal(7)
+})
+
 type StoredCapabilitiesV1 = z.infer<typeof storedCapabilitiesV1Schema>
+type StoredCapabilitiesV6 = z.infer<typeof storedCapabilitiesV6Schema>
 type StoredCapabilities = z.infer<typeof storedCapabilitiesSchema>
 type StoredMcpServer = z.infer<typeof storedMcpServerSchema>
+
+/** Agent Runtimes every Skill and custom MCP defaults to (DeepSeek Harness supports fewer). */
+const allAgentRuntimeTargets = ['opencode', 'continue'] as const
+
+/**
+ * Settings saved before Pi existed could not include it. Built-in MCP servers default to
+ * every supported Runtime, so Pi is added to each of them. Skills and custom MCP servers
+ * gain Pi only when they served all Agent Runtimes (both OpenCode and Continue); a choice
+ * narrowed to some Runtimes stays narrowed. Runs once (v6 → v7), so a later removal is kept.
+ */
+function addPiToSavedAssignments(state: StoredCapabilitiesV6): StoredCapabilities {
+  const withPi = <T extends readonly string[]>(assignments: T): T =>
+    (assignments.includes('pi') ? assignments : [...assignments, 'pi']) as unknown as T
+  const forAgents = <T extends readonly string[]>(assignments: T): T =>
+    allAgentRuntimeTargets.every((target) => assignments.includes(target)) ? withPi(assignments) : assignments
+  return {
+    ...state,
+    version: 7,
+    skills: Object.fromEntries(
+      Object.entries(state.skills).map(([id, skill]) => [id, { ...skill, assignments: forAgents(skill.assignments) }])
+    ),
+    mcpServers: state.mcpServers.map((server) => ({ ...server, assignments: forAgents(server.assignments) })),
+    builtinMcpServers: Object.fromEntries(
+      Object.entries(state.builtinMcpServers).map(([id, server]) => [id, { ...server, assignments: withPi(server.assignments) }])
+    ) as StoredCapabilities['builtinMcpServers']
+  }
+}
 
 const secretPayloadSchema = z
   .object({
@@ -313,17 +346,17 @@ function defaultBuiltinMcpServerStates(
 ): StoredCapabilities['builtinMcpServers'] {
   const defaultState = (): z.infer<typeof builtinMcpServerStateSchema> => ({
     enabled: true,
-    assignments: ['model', 'opencode', 'continue']
+    assignments: ['model', 'opencode', 'continue', 'pi']
   })
   return {
     'knowledge-base': defaultState(),
-    'story-graph': { enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness'] },
+    'story-graph': { enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] },
     'magic-notes': defaultState(),
     'goodbuddy-config': defaultState(),
     obsidian: { ...defaultState(), enabled: false },
     'builtin-browser': {
       enabled: browserEnabled,
-      assignments: ['model', 'opencode', 'continue']
+      assignments: ['model', 'opencode', 'continue', 'pi']
     }
   }
 }
@@ -332,7 +365,7 @@ function emptyStoredCapabilities(
   webSearchEnabled = true
 ): StoredCapabilities {
   return {
-    version: 6,
+    version: 7,
     obsidian: { vaultPath: '' },
     skills: {},
     builtinMcpServers: defaultBuiltinMcpServerStates(),
@@ -353,7 +386,8 @@ function defaultSkillState(
       'model',
       'opencode',
       'continue',
-      'deepseek-harness'
+      'deepseek-harness',
+      'pi'
     ]
   }
 }
@@ -796,11 +830,11 @@ export class CapabilityService {
   }
 
   private async loadUncached(): Promise<StoredCapabilities> {
-    let loaded: StoredCapabilities
+    let loaded: StoredCapabilities | StoredCapabilitiesV6
     let shouldPersist = false
     try {
       const raw = JSON.parse(await readFile(this.filePath, 'utf8')) as unknown
-      assertSupportedSettingsVersion(raw, 6, (version) =>
+      assertSupportedSettingsVersion(raw, 7, (version) =>
         `当前 GoodBuddy 不支持能力设置版本 ${version}，请升级应用后重试`
       )
       const version = z
@@ -811,7 +845,8 @@ export class CapabilityService {
             z.literal(3),
             z.literal(4),
             z.literal(5),
-            z.literal(6)
+            z.literal(6),
+            z.literal(7)
           ])
         })
         .passthrough()
@@ -881,8 +916,14 @@ export class CapabilityService {
           }
         }
         shouldPersist = true
+      } else if (version === 6) {
+        loaded = storedCapabilitiesV6Schema.parse(raw)
       } else {
         loaded = storedCapabilitiesSchema.parse(raw)
+      }
+      if (loaded.version === 6) {
+        loaded = addPiToSavedAssignments(storedCapabilitiesV6Schema.parse(loaded))
+        shouldPersist = true
       }
     } catch (error) {
       if (error instanceof UnsupportedSettingsVersionError) {
@@ -999,7 +1040,7 @@ export class CapabilityService {
       imageGeneration: {
         modelProfiles: imageProfiles,
         assignments: imageProfiles.length > 0
-          ? ['model', 'opencode', 'continue', 'deepseek-harness']
+          ? ['model', 'opencode', 'continue', 'deepseek-harness', 'pi']
           : []
       },
       obsidian: { ...state.obsidian },

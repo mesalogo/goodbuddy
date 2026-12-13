@@ -67,7 +67,8 @@ export function stableMainEntryFileName(chunk: {
   }
   return [
     'deepseek-harness-host-bootstrap',
-    'embedding-inference-bootstrap'
+    'embedding-inference-bootstrap',
+    'pi-host-bootstrap'
   ].includes(chunk.name)
     ? `${chunk.name}.js`
     : '[name].js'
@@ -146,6 +147,7 @@ export default defineConfig({
           'deepseek-harness-host-bootstrap': resolve(
             'src/main/deepseek-harness-host-bootstrap.ts'
           ),
+          'pi-host-bootstrap': resolve('src/main/pi-host-bootstrap.ts'),
           'embedding-inference-bootstrap': resolve(
             'src/main/embedding-inference-bootstrap.ts'
           ),

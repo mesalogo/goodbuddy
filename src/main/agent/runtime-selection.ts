@@ -20,6 +20,15 @@ export type SelectedRuntimeTarget =
   | 'opencode'
   | 'continue'
   | 'deepseek-harness'
+  | 'pi'
+
+function isPiModelProtocol(protocol: ResolvedModelProfile['protocol']): boolean {
+  return (
+    protocol === 'openai-chat-completions' ||
+    protocol === 'openai-responses' ||
+    protocol === 'anthropic-messages'
+  )
+}
 
 function requireProfile(
   settings: ResolvedRuntimeSettings,
@@ -42,6 +51,9 @@ export function getConfiguredRuntimeTarget(
   }
   if (settings.provider === 'deepseek-harness') {
     return 'deepseek-harness'
+  }
+  if (settings.provider === 'pi') {
+    return 'pi'
   }
   if (settings.provider === 'opencode') {
     return 'opencode'
@@ -97,6 +109,7 @@ export function resolveConfiguredAgentRuntimeSelection(
 ): AgentRuntimeSelection {
   if (
     selection.provider === 'model' ||
+    selection.provider === 'pi' ||
     selection.profileId ||
     ('runtimeConfig' in selection && selection.runtimeConfig)
   ) {
@@ -142,6 +155,27 @@ export function applyRuntimeSelection(
         apiKey: profile.apiKey,
         defaultModelProfileId: profile.id
       }
+    }
+  }
+
+  if (selection.provider === 'pi') {
+    const fallback = settings.modelProfiles.find(
+      (candidate) =>
+        candidate.id === settings.defaultModelProfileId &&
+        isPiModelProtocol(candidate.protocol)
+    ) ?? settings.modelProfiles.find((candidate) => isPiModelProtocol(candidate.protocol))
+    const profile = selection.profileId
+      ? requireProfile(settings, selection.profileId)
+      : fallback
+    if (!profile) {
+      throw new Error('Pi 需要一个 Chat Completions、Responses 或 Anthropic Messages 模型连接')
+    }
+    if (!isPiModelProtocol(profile.protocol)) {
+      throw new Error('Pi 仅支持 Chat Completions、Responses 或 Anthropic Messages 模型连接')
+    }
+    return {
+      target: 'pi',
+      settings: { ...settings, provider: 'pi', piModelProfile: profile }
     }
   }
 

@@ -383,7 +383,8 @@ const channelSettingsTestRequestSchema = z.discriminatedUnion('channel', [
 function isAgentRuntime(runtime: AgentRuntime): boolean {
   return (
     runtime.runtimeId === 'opencode' ||
-    runtime.runtimeId === 'continue'
+    runtime.runtimeId === 'continue' ||
+    runtime.runtimeId === 'pi'
   )
 }
 
@@ -1399,7 +1400,8 @@ export function registerIpcHandlers(
     const supported = target === 'model' ? effective.supportsImageInput
       : target === 'opencode' ? effective.opencodeModelProfile?.supportsImageInput
         : target === 'continue' ? effective.continueModelProfile?.supportsImageInput
-          : target === 'deepseek-harness' ? effective.deepseekHarnessModelProfile?.supportsImageInput : false
+          : target === 'deepseek-harness' ? effective.deepseekHarnessModelProfile?.supportsImageInput
+            : target === 'pi' ? effective.piModelProfile?.supportsImageInput : false
     if (supported !== true) throw new Error('当前模型与 Runtime 未确认支持图片输入。请切换模型或 Runtime、提取图片文字，或移除图片；附件保留在草稿中。')
   }
   const channels = Object.values(ipcChannels).filter(
@@ -1598,7 +1600,9 @@ export function registerIpcHandlers(
         ? selectedSettings.opencodeModelProfile
         : event.runtime === 'continue'
           ? selectedSettings.continueModelProfile
-          : selectedSettings.deepseekHarnessModelProfile
+          : event.runtime === 'pi'
+            ? selectedSettings.piModelProfile
+            : selectedSettings.deepseekHarnessModelProfile
     const contextWindowTokens = profile?.contextWindowTokens
     // The current context is what the next call resends: this call's input
     // plus its output. OpenCode reports input without cached tokens for every
@@ -3943,7 +3947,8 @@ export function registerIpcHandlers(
         const supportsImages = selectedRuntimeTarget === 'model' ? effective.supportsImageInput
           : selectedRuntimeTarget === 'opencode' ? effective.opencodeModelProfile?.supportsImageInput
             : selectedRuntimeTarget === 'continue' ? effective.continueModelProfile?.supportsImageInput
-              : effective.deepseekHarnessModelProfile?.supportsImageInput
+              : selectedRuntimeTarget === 'pi' ? effective.piModelProfile?.supportsImageInput
+                : effective.deepseekHarnessModelProfile?.supportsImageInput
         if (supportsImages !== true) {
           request.images = undefined
           request.trustedInstructions = [request.trustedInstructions,

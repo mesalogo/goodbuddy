@@ -754,6 +754,18 @@ const desktopApi: DesktopApi = {
       return () => ipcRenderer.removeListener(ipcChannels.desktopUpdateChanged, handler)
     }
   },
+  marketplaceRuntimes: {
+    getInventory: () => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeInventory),
+    install: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeInstall, input),
+    importPackage: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeImport, input),
+    exportPackage: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeExport, input),
+    uninstall: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeUninstall, input),
+    onChanged: listener => {
+      const handler = (_event: Electron.IpcRendererEvent, inventory: import('../shared/marketplace-runtime-contracts').MarketplaceRuntimeInventory): void => listener(inventory)
+      ipcRenderer.on(ipcChannels.marketplaceRuntimeChanged, handler)
+      return () => ipcRenderer.removeListener(ipcChannels.marketplaceRuntimeChanged, handler)
+    }
+  },
   updates: {
     onSettingsChanged: (listener) => {
       const handler = (

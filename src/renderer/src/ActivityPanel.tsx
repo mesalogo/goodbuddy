@@ -677,7 +677,9 @@ export const ActivityPanel = memo(function ActivityPanel({
             ? t('tokenUsage.runtimes.continue')
             : row.runtime === 'deepseek-harness'
               ? t('tokenUsage.runtimes.deepseekHarness')
-              : row.runtime || t('tokenUsage.fallbacks.unknownRuntime')
+              : row.runtime === 'pi'
+                ? t('tokenUsage.runtimes.pi')
+                : row.runtime || t('tokenUsage.fallbacks.unknownRuntime')
     const label =
       group === 'source' && row.children
         ? systemSourceLabel(row.key)

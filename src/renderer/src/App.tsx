@@ -952,7 +952,7 @@ function isOrdinaryLocalProject(project: AssistantProject): boolean {
   return project.kind === "user" && project.executionSpace.kind === "local";
 }
 
-/** The button label: "Execution mode · Model". */
+/** The button label: the model; Composer adds the Runtime as a one-letter badge. */
 function runtimeChoiceLabel(
   resolved: ResolvedRuntimeChoice | undefined,
   settings: RuntimeSettings | undefined,
@@ -7504,6 +7504,7 @@ function App(): React.JSX.Element {
                           runtimeContextCompactAvailable={runtimeContextCompactAvailable}
                           runtimeContextCompacting={runtimeContextCompacting}
                           runtimeLabel={activeRuntimeLabel}
+              runtimeProvider={activeRuntimeResolution?.provider}
                           roleSelectionModelLabel={roleSelectionModelLabel}
                           runtimeMenuButtonRef={runtimeMenuButtonRef}
                           runtimeModelDetail={activeRuntimeModelDetail}

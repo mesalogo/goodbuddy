@@ -1,5 +1,131 @@
 # Pi Runtime 验证进度
 
+## 2026-12-12：能力默认分配与 Runtime 简写
+
+- **已有用户的能力分配**：新安装默认已包含 Pi，但 Pi 出现前保存的 `capabilities.json` 不含 Pi。设置版本
+  6 → 7 时一次性补齐：所有内置 MCP 加入 Pi（启用与否不变）；Skills 和自定义 MCP 仅在原本同时分配给
+  OpenCode 和 Continue（即未收窄）时加入 Pi，只给部分 Runtime 的保持不变。只执行一次，之后手动取消 Pi
+  会保留。旧版 GoodBuddy 读取 v7 会提示升级（新分配本身含 `pi`，旧版无论如何都无法解析）。
+- **输入框 Runtime 简写**：底部按钮自 11-24 起只显示模型名。现在 Agent Runtime 在图标位置显示单字母
+  O/C/D/P（OpenCode/Continue/DeepSeek Harness/Pi），直连模型保留 ✨；完整名称在提示与无障碍名称中。
+- 测试：能力服务新增 v6 → v7 迁移测试（85 项通过）；App 选择器测试断言徽标与名称（381 项通过）；
+  Electron 布局测试通过。
+
+## 2026-12-12：随安装包内置
+
+**范围**：产品实现，Windows x64；按用户决定（PRD D-1 更新）Pi 随安装包提供。
+
+改动：`build/pi-resources.cjs`（构建时用生产安装代码准备锁定版本，加入 `beforePack`）；
+`extraResources` → `resources/runtimes/pi/`；Pi 宿主 bootstrap 加入 `asarUnpack` 并经
+`bundled-runtimes.ts` 的 `piHost` 解析；`RuntimeInstallManager` 新增 `bundledRuntimesPath`，清单项
+新增 `source`、`bundledVersion`；应用中心显示“随 GoodBuddy 安装”，内置版本不显示安装/卸载，
+移除手动安装时提示回退到内置；`build-release.cjs` 新增内置 Pi 校验；用户文档改为内置说明。
+
+| 验证 | 结果 |
+| --- | --- |
+| `node build/pi-resources.cjs` | 首次 8.4 秒（npm 缓存 + 校验 + 安装），输出 17.13 MiB、892 个文件；源文件未变时 0.06 秒复用 |
+| `electron-builder --win dir --x64`（完整 `beforePack`） | `resources/runtimes/pi/1.7.0/` 17.13 MiB、无 `ready.json`；`app.asar.unpacked/out/main/pi-host-bootstrap.js` 及其 chunk 存在；`build-release.cjs` 的 `verifyUnpackedOutput` 通过 |
+| 打包产物中的宿主 + 内置 Pi（`GB_PI_HOST_PATH`/`GB_PI_BUNDLED_PATH`），全新用户目录、无安装、无网络 | 确定性模型通过；真实 `gpt-6-astra` 文本与运行中输出通过（3 次请求） |
+| 开发目录的内置副本（`bundled-copy`） | 通过，`source: bundled` |
+| 单元测试 | 安装管理新增 2 项（内置回退、用户安装优先、移除后回退、版本不符忽略）；应用中心新增内置状态 1 项；`bundled-runtimes`、`build-release`（`beforePack` 复用已准备的 Pi）更新 |
+| `vitest --project unit --project integration` | 7329 通过、3 失败、95 跳过。失败的 `App.test.tsx`“adds a new external binding…”（找不到“新建知识库”按钮）和 `opencode-dynamic-tools-runtime.test.ts` 2 项，在 stash 全部改动后的 HEAD 上同样失败，与本次无关；当日早些时候全量运行时它们通过，疑与时间或网络有关，未处理 |
+
+未验证：未运行打包后的 GoodBuddy.exe 界面本身（验证使用打包产物中的宿主与资源文件）；NSIS
+安装包实际增量未构建测量，沿用 7z 估算约 3.5 MiB；macOS 签名对 `resources/runtimes/pi` 的影响未验证。
+
+## 2026-12-12：原生事件补齐与会话一致性
+
+**范围**：产品实现，Windows x64 本地项目，Pi 1.7.0。
+
+改动：
+
+- **推理**：核对 Pi 1.7.0 bundle 后不改请求侧。模型以 `reasoning: false` 注册时 Pi 不写推理参数，
+  模型连接自定义 body 中的推理字段原样到达上游；推理输出解析不受该标志限制。GoodBuddy 没有统一
+  推理档位控件，此前“用户选择的推理档位对 Pi 不生效”的判断不成立。
+- **工具运行中输出**：映射 `tool_execution_update`，每个调用每 500 ms 至多一次，保留末尾 20 000 字符；
+  完成时丢弃未发出的节流更新。
+- **修复**：完成/失败事件此前不带 `input`，渲染层整体替换工具卡片后参数会消失；现在每个工具事件都带。
+- **重试结束**：映射 `auto_retry_end`（成功、停止、最终失败）。
+- **项目上下文文件**：确定加载（PRD D-2），与 OpenCode 一致。
+- **会话一致性**：分支、编辑重发、重试、重命名、导出、删除均为平台功能，对 Pi 可用（分支与编辑
+  生成新对话 ID）。同一对话切换 Runtime 再切回 Pi 时，原内存会话会缺少期间的轮次；现按
+  `historyMessageIds` 检测并以完整历史重建。Main 未继续会话时先向宿主发送 `release`，修复
+  “流未结算退出后宿主保留旧会话、历史再被重发一遍”的问题。取消后的下一轮带中断说明。
+
+| 验证 | 结果 |
+| --- | --- |
+| `validate-pi-runtime.mjs --mirror`（确定性模型） | **16/16 通过**。新增：`reasoning-output`（`reasoning_content` → 推理事件）、`tool-running-output`（2.4 秒命令收到 5 次运行中输出，首条 `LINE-1`，运行中与完成事件均带参数）、`auto-retry-status`（503 后“第 1/2 次重试”“第 1 次重试成功”）、`same-history-continues-session`（历史未变时不重发，`COUNT=1`）、`turns-from-another-runtime-rebuild-session`（另一 Runtime 回答的轮次可见）；`cancel-command` 下一轮带中断说明、再下一轮不带 |
+| `--mirror --live --max-calls=6`（`gpt-6-astra` / Responses） | **3/3 通过**，5 次真实模型请求，用户设置未变 |
+| 涉及 Pi/市场的单元与集成测试（14 个文件） | 874 通过，7 跳过 |
+| 类型检查、ESLint | 通过 |
+
+未验证：真实模型下的推理输出显示（只有确定性夹具）；在真实界面中切换 Runtime 的完整链路。
+OpenCode 与 DeepSeek Harness 的同类切换问题未修复，记录在能力矩阵。
+
+### 真实模型复测（同日）
+
+`validate-pi-runtime.mjs --live` 的真实阶段扩展为：文本、运行中输出（约 3 秒的命令）、MCP、推理、
+切换 Runtime 后重建（检查实际发给模型的请求含另一 Runtime 的轮次）、取消后中断说明（检查实际
+请求含说明）。新增 `GB_PI_PROFILE`（选模型连接）、`GB_PI_ONLY`（只跑部分阶段）、
+`GB_PI_REQUEST_BODY`（仅本次运行的自定义请求体，不写设置）；失败时附上游最后一次响应的状态和开头。
+
+| 协议 / 连接 | 结果 |
+| --- | --- |
+| Responses / `gpt-6-astra` | **6/6 通过**：运行中输出 5 次、MCP、切换后两个口令都答对、取消后下一轮请求含中断说明。不配推理参数时无推理输出（上游也没有） |
+| Responses / `gpt-6-astra`，自定义 body `reasoning: {effort: low, summary: auto}` | 上游返回推理摘要，GoodBuddy 收到推理事件（`**Working toward 391**`）；带推理的工具多轮正常。**推理参数经自定义 body 生效、推理输出可显示，已用真实模型确认** |
+| Chat Completions / `deepseek-flash` | 文本、运行中输出、MCP、切换重建、取消说明 **5/5 通过**；上游响应本身没有推理字段（该连接默认不思考），不是 Pi 丢弃 |
+| Anthropic Messages / `claude-sonnet-5-5`，自定义 body `thinking` | 文本、运行中输出、MCP、切换重建、取消说明 **5/5 通过**（此前 Anthropic 只有单元测试）。请求确认带上 `thinking`（enabled 与 adaptive 各一次），但该网关响应中没有 thinking 块；`deepseek-v4.1-flash` 的 Anthropic 兼容网关同样不返回。Anthropic 推理显示仍未能用真实模型确认 |
+
+不可用的连接（与 Pi 无关）：`qwen3.5-27b` 402 无可用套餐；`aisfk` 401 无效密钥；`cc2d-opus` 503 无可用账号；
+`lumos7-claude-opus-5-5` 502 账号凭据失效；`fable5.1` 连接被关闭；`yj-qwen3.6` 局域网服务 TCP 可连但
+HTTP 无响应（curl 直连也超时）。本节合计约 60 次真实请求尝试，其中约 20 次因上述连接问题失败。
+
+## 2026-12-11：产品接入验收
+
+**范围**：产品实现，Windows x64 本地项目。Pi 作为应用市场的第一个 Runtime 接入，Continue 不变。
+
+实现：
+
+- 安装层 `src/main/marketplace/`：`runtime-package-lock.ts` 锁定 5 个 npm tarball（版本 + sha512 +
+  大小）；`RuntimeInstallManager` 用 Electron `net.fetch` 下载（npm 官方源或 npmmirror，跟随
+  “更新来源”），校验完整性、解包到暂存目录、启动自检（加载 bundle 并注册模型，不调用模型）后
+  原子发布；租约阻止卸载正在使用的版本；离线 `.gbruntime` 包为固定 tarball 的 zip。
+- Electron `net.fetch` 不支持 `redirect: 'manual'`（报 `Redirect was cancelled`），市场下载改为
+  跟随重定向后检查最终主机（npmmirror 会跳到 `cdn.npmmirror.com`）。
+- 宿主 `src/main/pi-host-bootstrap.ts` + `agent/pi-runtime.ts`：每个模型连接一个 UtilityProcess，
+  每个对话一个内存 `AgentSession`；会话释放或宿主重启后按 GoodBuddy 对话历史重建，不保存 Pi
+  会话文件。模型经 `pi-model-forwarder.ts` 回环转发，宿主只持有随机回环凭据。
+- MCP：GoodBuddy 网关端点按请求以 `direct` 暴露方式注册到 Pi 官方 MCP 扩展，令牌随请求撤销；
+  不读取任何 `mcp.json`。
+- 注册：provider `pi`（只用 GoodBuddy 连接，无自有配置、无远程），能力分配上限 4→5，新安装的
+  Skills/内置 MCP 默认分配包含 Pi；既有用户的已保存分配不自动改写。
+- UI：应用中心新增 “Runtime” 分类；Runtime 选择器在 Pi 未安装或需更新时标注状态，选择后运行
+  会提示到应用中心安装。
+
+| 验证 | 结果 |
+| --- | --- |
+| `node scripts/validate-pi-runtime.mjs --mirror`（真实 Electron、真实安装、确定性模型） | **11/11 通过**：npmmirror 安装约 7 秒、安装后 17.13 MiB；文本与用量、多轮、释放后按历史重建、PowerShell、Skill、自定义 MCP、上游 400 后继续、取消回收命令子进程且后续可继续、宿主运行时卸载被阻止、导出离线包后离线导入并运行 |
+| 同上，默认 GitHub（npm 官方源） | 安装通过（本机网络约 230 秒）；当时历史重建一项为夹具问题，修正夹具后以 mirror 复跑通过 |
+| `--mirror --live --max-calls=8`（`gpt-6-astra` / Responses） | **3/3 通过**：文本、PowerShell 工具、MCP 工具；**5 次真实模型请求** |
+| 单元测试 | 安装管理（8）、转发器（2）、选择合同与 Main 选择、`createAgentRuntime`、应用中心 Runtime 分类 |
+
+2026-12-12 以最终代码复验（重新 `electron-vite build` 后运行）：
+
+| 验证 | 结果 |
+| --- | --- |
+| `npm run typecheck`、源码与脚本 ESLint | 通过 |
+| `vitest --project unit --project integration` | **603 个文件、7328 项通过**，95 项跳过，0 失败 |
+| `vitest --project electron` | 首轮 44 通过、1 失败：默认 Runtime 选择器布局断言仍按 4 个选项，Pi 加入后为 5 个（按设计未安装也列出）；更新断言后该文件 5/5 通过 |
+| `validate-pi-runtime.mjs`（npm 官方源） | **11/11 通过**；安装 187 秒。`curl` 直测同一 tarball 约 58 KB/s，耗时来自本机到 npmjs 的网络，不是安装实现；导出离线包会重新下载，同样受此影响 |
+| `validate-pi-runtime.mjs --mirror` | **11/11 通过**；安装 1.9 秒，导出后离线导入 2.2 秒 |
+| `--mirror --live --max-calls=6`（`gpt-6-astra` / Responses） | **3/3 通过**：文本、PowerShell、MCP；**5 次真实模型请求**，用户设置未变 |
+
+`cancel-command` 场景约 12 秒，是测试有意等待子进程原定的 9 秒写文件时点，用于确认取消后没有迟到写入，不是取消延迟。
+
+未验证：Anthropic Messages 与 Chat Completions 的真实模型（只有确定性/单元测试）、macOS 和
+Linux（Bash 工具与取消回收）、多个会话并发、代理环境下载、原生 UI 交互（select/confirm/input）
+的真实触发。Pi 自身的自动压缩保持上游默认（按上下文窗口触发并映射为压缩标记），不提供手动压缩。
+
 ## 2026-12-02：Pi 1.7.0 原生范围复测
 
 **范围**：上游探针，不是产品接入验收。只加载 Pi 自带工具和官方 MCP 扩展

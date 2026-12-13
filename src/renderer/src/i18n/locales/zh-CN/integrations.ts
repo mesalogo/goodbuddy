@@ -391,7 +391,8 @@ export const integrations = {
       model: '模型',
       opencode: 'OpenCode',
       continue: 'Continue',
-      'deepseek-harness': 'DeepSeek Harness'
+      'deepseek-harness': 'DeepSeek Harness',
+      pi: 'Pi'
     },
     diagnosticStatuses: {
       available: '可用',

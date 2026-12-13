@@ -42,7 +42,7 @@ export type RuntimeModelUsageEvent = {
   requestId: string
   type: 'model-usage'
   callId: string
-  runtime: 'model' | 'continue' | 'opencode' | 'deepseek-harness'
+  runtime: 'model' | 'continue' | 'opencode' | 'deepseek-harness' | 'pi'
   provider: string
   model: string
   inputTokens: number

@@ -189,6 +189,20 @@ describe('runtime selection', () => {
     ).toThrow('自动启动')
   })
 
+  it('selects Pi with a text connection and follows the default connection otherwise', () => {
+    expect(applyRuntimeSelection(settings(), { provider: 'pi', profileId: responsesProfileId })).toMatchObject({
+      target: 'pi',
+      settings: { provider: 'pi', piModelProfile: { id: responsesProfileId } }
+    })
+    expect(applyRuntimeSelection(settings(), { provider: 'pi' }).settings.piModelProfile?.id).toBe(defaultProfileId)
+    expect(
+      applyRuntimeSelection(settings({ defaultModelProfileId: imageProfileId }), { provider: 'pi' }).settings.piModelProfile?.id
+    ).toBe(defaultProfileId)
+    expect(() => applyRuntimeSelection(settings(), { provider: 'pi', profileId: imageProfileId })).toThrow('Pi 仅支持')
+    expect(resolveConfiguredAgentRuntimeSelection(settings(), { provider: 'pi' })).toEqual({ provider: 'pi' })
+    expect(getConfiguredRuntimeTarget(settings({ provider: 'pi' }))).toBe('pi')
+  })
+
   it('selects DeepSeek Harness with a compatible gateway profile', () => {
     const selected = applyRuntimeSelection(settings(), {
       provider: 'deepseek-harness',

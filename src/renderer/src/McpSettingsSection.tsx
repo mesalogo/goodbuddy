@@ -46,7 +46,8 @@ const configurableMcpTargets: RuntimeTarget[] = [
   'model',
   'opencode',
   'continue',
-  'deepseek-harness'
+  'deepseek-harness',
+  'pi'
 ]
 const imageTools = builtinModelTools.filter((tool) => tool.group === 'image')
 const imageExpansionId = 'builtin:image-generation'
@@ -133,7 +134,8 @@ export function McpSettingsSection({
     model: t('mcp.runtimeLabels.model'),
     opencode: t('mcp.runtimeLabels.opencode'),
     continue: t('mcp.runtimeLabels.continue'),
-    'deepseek-harness': 'DeepSeek Harness'
+    'deepseek-harness': 'DeepSeek Harness',
+    pi: 'Pi'
   }
   const diagnosticStatusLabels: Record<
     CapabilityDiagnosticReport['status'],

@@ -143,7 +143,7 @@ describe('CapabilityService', () => {
     const saved = await service.updateObsidianSettings({ vaultPath: '  /notes/work  ' })
     expect(saved.obsidian).toEqual({ vaultPath: '/notes/work' })
     expect(saved.builtinMcpServers).toContainEqual({
-      id: 'obsidian', enabled: false, assignments: ['model', 'opencode', 'continue']
+      id: 'obsidian', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi']
     })
     await service.setBuiltinMcpServerEnabled('obsidian', true)
     await service.setBuiltinMcpServerAssignments('obsidian', ['continue'])
@@ -179,10 +179,10 @@ describe('CapabilityService', () => {
     expect(snapshot.obsidian).toEqual({ vaultPath: '' })
     expect(snapshot.warnings).toBeUndefined()
     expect(snapshot.builtinMcpServers).toContainEqual({
-      id: 'obsidian', enabled: false, assignments: ['model', 'opencode', 'continue']
+      id: 'obsidian', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi']
     })
     if (version !== 1) expect(snapshot.builtinMcpServers).toContainEqual({
-      id: 'knowledge-base', enabled: false, assignments: ['model', 'opencode', 'continue']
+      id: 'knowledge-base', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi']
     })
   })
 
@@ -191,7 +191,7 @@ describe('CapabilityService', () => {
     let profiles = [image]
     const getSavedModelProfiles = vi.fn(async () => profiles)
     const { service, filePath, builtinRoot, importedRoot } = await createService({ getSavedModelProfiles })
-    const all = ['model', 'opencode', 'continue', 'deepseek-harness']
+    const all = ['model', 'opencode', 'continue', 'deepseek-harness', 'pi']
     expect((await service.getSnapshot()).imageGeneration).toEqual({ modelProfiles: [{ id: image.id, name: image.name }], assignments: all })
     profiles = [image, { ...image, id: '00000000-0000-4000-8000-000000000002' }]
     expect((await service.getSnapshot()).imageGeneration?.modelProfiles).toHaveLength(2)
@@ -322,31 +322,31 @@ describe('CapabilityService', () => {
 
     await expect(service.getSnapshot()).resolves.toMatchObject({
       builtinMcpServers: [
-        { id: 'story-graph', enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness'] },
+        { id: 'story-graph', enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] },
         {
           id: 'knowledge-base',
           enabled: true,
-          assignments: ['model', 'opencode', 'continue']
+          assignments: ['model', 'opencode', 'continue', 'pi']
         },
         {
           id: 'magic-notes',
           enabled: true,
-          assignments: ['model', 'opencode', 'continue']
+          assignments: ['model', 'opencode', 'continue', 'pi']
         },
         {
           id: 'goodbuddy-config',
           enabled: true,
-          assignments: ['model', 'opencode', 'continue']
+          assignments: ['model', 'opencode', 'continue', 'pi']
         },
         {
           id: 'builtin-browser',
           enabled: true,
-          assignments: ['model', 'opencode', 'continue']
+          assignments: ['model', 'opencode', 'continue', 'pi']
         },
         {
           id: 'obsidian',
           enabled: false,
-          assignments: ['model', 'opencode', 'continue']
+          assignments: ['model', 'opencode', 'continue', 'pi']
         }
       ]
     })
@@ -426,7 +426,8 @@ describe('CapabilityService', () => {
             'model',
             'opencode',
             'continue',
-            'deepseek-harness'
+            'deepseek-harness',
+            'pi'
           ]
         }
       ]
@@ -1054,7 +1055,7 @@ describe('CapabilityService', () => {
       }
     })
     const persisted = await readFile(filePath, 'utf8')
-    expect(persisted).toContain('"version": 6')
+    expect(persisted).toContain('"version": 7')
     expect(persisted).toContain(credential)
     expect(persisted).not.toContain('preserved-secret')
   })
@@ -1090,7 +1091,7 @@ describe('CapabilityService', () => {
     await expect(service.getSnapshot()).resolves.toMatchObject({
       webSearch: { enabled: true }
     })
-    expect(await readFile(filePath, 'utf8')).toContain('"version": 6')
+    expect(await readFile(filePath, 'utf8')).toContain('"version": 7')
   })
 
   it('migrates v3 MCP servers with dynamic tools disabled', async () => {
@@ -1140,7 +1141,7 @@ describe('CapabilityService', () => {
       ]
     })
     const persisted = await readFile(filePath, 'utf8')
-    expect(persisted).toContain('"version": 6')
+    expect(persisted).toContain('"version": 7')
     expect(persisted).toContain('"allowDynamicTools": false')
   })
 
@@ -1178,11 +1179,11 @@ describe('CapabilityService', () => {
         expect.objectContaining({
           id: 'knowledge-base',
           enabled: true,
-          assignments: ['model', 'opencode', 'continue']
+          assignments: ['model', 'opencode', 'continue', 'pi']
         })
       ])
     })
-    expect(await readFile(filePath, 'utf8')).toContain('"version": 6')
+    expect(await readFile(filePath, 'utf8')).toContain('"version": 7')
   })
 
   it.each([true, false])('preserves the legacy browser switch (%s) during migration', async (enabled) => {
@@ -1195,15 +1196,15 @@ describe('CapabilityService', () => {
         builtinMcpServers: {
           'knowledge-base': {
             enabled: true,
-            assignments: ['model', 'opencode', 'continue']
+            assignments: ['model', 'opencode', 'continue', 'pi']
           },
           'magic-notes': {
             enabled: true,
-            assignments: ['model', 'opencode', 'continue']
+            assignments: ['model', 'opencode', 'continue', 'pi']
           },
           'goodbuddy-config': {
             enabled: true,
-            assignments: ['model', 'opencode', 'continue']
+            assignments: ['model', 'opencode', 'continue', 'pi']
           }
         },
         mcpServers: [],
@@ -1233,11 +1234,66 @@ describe('CapabilityService', () => {
         {
           id: 'builtin-browser',
           enabled,
-          assignments: ['model', 'opencode', 'continue']
+          // v5 → v6 restores the browser assignments; v6 → v7 then adds Pi.
+          assignments: ['model', 'opencode', 'continue', 'pi']
         }
       ])
     })
-    expect(await readFile(filePath, 'utf8')).toContain('"version": 6')
+    expect(await readFile(filePath, 'utf8')).toContain('"version": 7')
+  })
+
+  it('adds Pi once to settings saved before Pi existed and keeps a later removal', async () => {
+    const { filePath, builtinRoot, importedRoot } = await createService()
+    const withoutPi = ['model', 'opencode', 'continue']
+    const builtin = (enabled = true) => ({ enabled, assignments: withoutPi })
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        version: 6,
+        obsidian: { vaultPath: '' },
+        skills: {
+          'everywhere': { enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness'] },
+          'opencode-only': { enabled: true, assignments: ['opencode'] },
+          'direct-only': { enabled: true, assignments: ['model'] }
+        },
+        builtinMcpServers: {
+          'knowledge-base': builtin(),
+          'magic-notes': builtin(),
+          'goodbuddy-config': builtin(),
+          'story-graph': { enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness'] },
+          obsidian: builtin(false),
+          'builtin-browser': builtin()
+        },
+        mcpServers: [],
+        webSearch: { enabled: true },
+        computerCapabilities: {
+          'host-browser-control': { enabled: true, browserProfileId: null },
+          'linux-desktop-control': { enabled: false, browserProfileId: null }
+        }
+      }),
+      'utf8'
+    )
+    const service = new CapabilityService(filePath, builtinRoot, importedRoot, cipher)
+    const snapshot = await service.getSnapshot()
+    // Every built-in MCP server now includes Pi, enabled or not.
+    for (const server of snapshot.builtinMcpServers ?? []) {
+      expect(server.assignments, server.id).toContain('pi')
+    }
+    const stored = JSON.parse(await readFile(filePath, 'utf8')) as {
+      version: number
+      skills: Record<string, { assignments: string[] }>
+    }
+    expect(stored.version).toBe(7)
+    // Skills gain Pi only when they served all Agent Runtimes; narrowed choices stay narrowed.
+    expect(stored.skills.everywhere?.assignments).toContain('pi')
+    expect(stored.skills['opencode-only']?.assignments).toEqual(['opencode'])
+    expect(stored.skills['direct-only']?.assignments).toEqual(['model'])
+
+    // The step runs once: removing Pi afterwards survives a reload.
+    await service.setBuiltinMcpServerAssignments('knowledge-base', withoutPi as never)
+    const reloaded = new CapabilityService(filePath, builtinRoot, importedRoot, cipher)
+    const knowledge = (await reloaded.getSnapshot()).builtinMcpServers?.find((server) => server.id === 'knowledge-base')
+    expect(knowledge?.assignments).toEqual(withoutPi)
   })
 
   it('preserves capabilities created by a newer unsupported version', async () => {

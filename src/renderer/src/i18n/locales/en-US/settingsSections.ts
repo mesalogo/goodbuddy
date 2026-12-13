@@ -789,7 +789,8 @@ export const settingsSections = {
       model: 'Model',
       opencode: 'OpenCode',
       continue: 'Continue',
-      'deepseek-harness': 'DeepSeek Harness'
+      'deepseek-harness': 'DeepSeek Harness',
+      pi: 'Pi'
     },
     errors: {
       readFailed: 'Could not load Skills',

@@ -436,6 +436,8 @@ export type ResolvedRuntimeSettings = {
   deepseekHarnessModelProfile?: ResolvedModelProfile
   /** What DeepSeek Harness uses when its own configuration is selected. */
   deepseekHarnessPlatformModelProfile?: ResolvedModelProfile
+  /** Set by `applyRuntimeSelection` when Pi is selected. */
+  piModelProfile?: ResolvedModelProfile
   opencodeBaseUrl: string
   opencodeEmbedded: boolean
   opencodeBinaryPath: string

@@ -80,6 +80,7 @@
       "out/main/obsidian-mcpvault/**/*",
       "out/main/package.json",
       "out/main/deepseek-harness-*",
+      "out/main/pi-host-bootstrap.js",
       "out/main/embedding-inference-bootstrap.js",
       "out/main/chunks/**/*",
       "node_modules/node-pty/lib/**/*",
@@ -149,6 +150,14 @@
         "to": "runtimes/wecom",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": ".runtime-resources/marketplace/pi",
+        "to": "runtimes/pi",
+        "filter": [
+          "**/*",
+          "!ready.json"
         ]
       },
       {

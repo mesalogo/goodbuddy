@@ -59,7 +59,8 @@ export const activity = {
       model: '直连模型',
       opencode: 'OpenCode',
       continue: 'Continue',
-      deepseekHarness: 'DeepSeek Harness'
+      deepseekHarness: 'DeepSeek Harness',
+      pi: 'Pi'
     },
     columns: {
       project: '项目',

@@ -153,7 +153,8 @@ app.whenReady().then(async () => {
             assert.equal(layout.overlap, false)
             assert.equal(layout.overflow, false)
             assert.equal(layout.visible, true)
-            assert.equal(layout.options, 4)
+            // OpenCode, Continue, DeepSeek Harness, Pi (listed even before installation) and the direct model.
+            assert.equal(layout.options, 5)
             await screenshot(`${locale}-${theme}-runtime-${width}`)
           }
           continue

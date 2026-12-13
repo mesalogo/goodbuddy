@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { MarketplaceRuntimeItem } from '../../shared/marketplace-runtime-contracts'
 import { changeUiLocale } from './i18n'
 import {
   applicationSettingsSchema,
@@ -431,7 +432,7 @@ describe('Application Center', () => {
     )
     const tabs = screen.getByRole('tablist', { name: '应用中心分类' })
     expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent))
-      .toEqual(['内置应用', '连接器', 'Skills', 'MCP'])
+      .toEqual(['内置应用', '连接器', 'Skills', 'MCP', 'Runtime'])
     expect(screen.getByRole('tabpanel', { name: '内置应用' })).toContainElement(card('魔法笔记'))
     expect(screen.queryByRole('region', { name: '平台应用' })).not.toBeInTheDocument()
     expect(getSnapshot).not.toHaveBeenCalled()
@@ -458,6 +459,96 @@ describe('Application Center', () => {
     expect(screen.getByText('文档写作')).not.toBeVisible()
     fireEvent.click(within(tabs).getByRole('tab', { name: 'Skills' }))
     expect(screen.getByText('文档写作')).toBeVisible()
+  })
+
+  it('installs Pi from the Runtime tab and shows its installed state', async () => {
+    const item: MarketplaceRuntimeItem = {
+      runtimeId: 'pi', state: 'not-installed', version: '1.7.0', installedVersion: null, installedBytes: null,
+      source: null, bundledVersion: null, downloadBytes: 10_000_000, inUse: false, error: null, progress: null,
+    }
+    let inventory: { runtimes: MarketplaceRuntimeItem[] } = { runtimes: [item] }
+    const install = vi.fn(async () => {
+      inventory = { runtimes: [{ ...item, state: 'installed', installedVersion: '1.7.0', installedBytes: 17_000_000, source: 'user' }] }
+    })
+    const onNotify = vi.fn()
+    Object.defineProperty(window, 'goodbuddy', {
+      configurable: true,
+      value: {
+        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
+        channels: {
+          getSnapshot: vi.fn(() => new Promise(() => undefined)),
+          onStatusChanged: vi.fn(() => () => undefined),
+          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
+          onWeixinBindingChanged: vi.fn(() => () => undefined),
+        },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        marketplaceRuntimes: {
+          getInventory: vi.fn(async () => inventory),
+          install,
+          importPackage: vi.fn(),
+          exportPackage: vi.fn(),
+          uninstall: vi.fn(),
+          onChanged: vi.fn(() => () => undefined),
+        },
+      },
+    })
+    render(
+      <ApplicationCenter
+        {...props()}
+        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify }}
+        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
+        initialTab="runtimes"
+      />,
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
+    expect(await within(panel).findByText('未安装')).toBeInTheDocument()
+    expect(within(panel).getByText(/不提供待办清单、子代理和结构化提问/u)).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(install).toHaveBeenCalledWith({ runtimeId: 'pi' }))
+    expect(await within(panel).findByText('已安装')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: '卸载 Pi' })).toBeEnabled()
+    expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 已安装' })
+  })
+
+  it('shows the Pi bundled with GoodBuddy as installed without install or uninstall actions', async () => {
+    const item: MarketplaceRuntimeItem = {
+      runtimeId: 'pi', state: 'installed', version: '1.7.0', installedVersion: '1.7.0', installedBytes: 17_000_000,
+      source: 'bundled', bundledVersion: '1.7.0', downloadBytes: 10_000_000, inUse: false, error: null, progress: null,
+    }
+    Object.defineProperty(window, 'goodbuddy', {
+      configurable: true,
+      value: {
+        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
+        channels: {
+          getSnapshot: vi.fn(() => new Promise(() => undefined)),
+          onStatusChanged: vi.fn(() => () => undefined),
+          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
+          onWeixinBindingChanged: vi.fn(() => () => undefined),
+        },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        marketplaceRuntimes: {
+          getInventory: vi.fn(async () => ({ runtimes: [item] })),
+          install: vi.fn(),
+          importPackage: vi.fn(),
+          exportPackage: vi.fn(),
+          uninstall: vi.fn(),
+          onChanged: vi.fn(() => () => undefined),
+        },
+      },
+    })
+    render(
+      <ApplicationCenter
+        {...props()}
+        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify: vi.fn() }}
+        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
+        initialTab="runtimes"
+      />,
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
+    expect(await within(panel).findByText('已安装')).toBeInTheDocument()
+    expect(within(panel).getByText(/随 GoodBuddy 安装/u)).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '安装' })).toBeNull()
+    expect(within(panel).queryByRole('button', { name: '卸载 Pi' })).toBeNull()
   })
 
   it('opens on the connectors tab for a requested channel and on a requested tab', () => {

@@ -146,7 +146,7 @@ export class NativeClientCoordinator {
 
   private async launch(ownerId: number, key: string, context: Awaited<ReturnType<NativeClientCoordinator['resolve']>>): Promise<RuntimeNativeClientResult> {
     const { project, selected, space, skills, mcpServers, builtin, application, conversation, obsidian } = context
-    if (selected.target === 'model') throw new Error('This runtime has no native client')
+    if (selected.target === 'model' || selected.target === 'pi') throw new Error('This runtime has no native client')
     if (space.kind !== 'local') throw new Error('Native client requires a local execution space')
     const existing = this.services.get(key)
     if (existing) {

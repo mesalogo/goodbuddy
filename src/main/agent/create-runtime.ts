@@ -11,6 +11,8 @@ import {
   type DeepSeekHarnessRuntimeOptions
 } from './deepseek-harness-runtime'
 import type { AgentRuntime } from './runtime'
+import { PiRuntime, type PiRuntimeOptions } from './pi-runtime'
+import { applyRuntimeSelection } from './runtime-selection'
 import { UnconfiguredAgentRuntime } from './unconfigured-runtime'
 import type {
   ResolvedModelProfile,
@@ -70,6 +72,11 @@ export type AgentCapabilityContext = {
   workspaceAccess?: WorkspaceAccess
   directModelSubagentScheduler?: SubagentScheduler
   launchEnvironmentProvider?: LaunchEnvironmentProvider
+  /** Marketplace Pi installation and Host launch dependencies. */
+  pi?: Pick<
+    PiRuntimeOptions,
+    'hostPath' | 'agentDir' | 'environment' | 'fork' | 'terminate' | 'acquireInstallation' | 'inspectInstallation' | 'fetch'
+  >
 }
 
 function resolveContextCompression(
@@ -194,9 +201,41 @@ export function createAgentRuntime(
     (provider === 'continue' ||
       provider === 'opencode' ||
       provider === 'deepseek-harness' ||
+      provider === 'pi' ||
       provider === 'auto')
   ) {
     throw new Error(REMOTE_EXECUTION_SPACE_UNAVAILABLE)
+  }
+
+  if (provider === 'pi') {
+    const profile = settings?.piModelProfile ??
+      (settings ? applyRuntimeSelection(settings, { provider: 'pi' }).settings.piModelProfile : undefined)
+    if (!profile) throw new Error('Pi 需要一个可用的模型连接')
+    if (profile.authentication === 'api-key' && !profile.apiKey) {
+      throw new Error('Pi 模型连接未配置 API Key')
+    }
+    if (!capabilities.pi) throw new Error('Pi Runtime 启动器不可用')
+    const options: PiRuntimeOptions = {
+      ...capabilities.pi,
+      profile,
+      defaultWorkspace: capabilities.localRuntimeRegistry ? defaultWorkspace : workspace,
+      skillPackages: capabilities.skillPackages,
+      mcpServers: capabilities.mcpServers,
+      knowledgeGateway: capabilities.knowledgeGateway
+    }
+    const create = () => new PiRuntime(options)
+    if (!capabilities.localRuntimeRegistry) return create()
+    return capabilities.localRuntimeRegistry.acquire(
+      `pi:${profile.id}`,
+      {
+        profile,
+        skillPackages: capabilities.skillPackages,
+        mcpServers: capabilities.mcpServers,
+        launchEnvironment: capabilities.launchEnvironmentProvider?.()
+      },
+      workspace,
+      create
+    )
   }
 
   if (provider === 'deepseek-harness') {

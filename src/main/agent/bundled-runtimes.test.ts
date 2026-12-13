@@ -45,7 +45,8 @@ describe('bundled runtime paths', () => {
         'out',
         'main',
         'deepseek-harness-host-bootstrap.js'
-      )
+      ),
+      piHost: join('workspace', 'app', 'out', 'main', 'pi-host-bootstrap.js')
     })
   })
 
@@ -93,7 +94,9 @@ describe('bundled runtime paths', () => {
         'out',
         'main',
         'deepseek-harness-host-bootstrap.js'
-      )
+      ),
+      // Started as a UtilityProcess, so it must live outside app.asar like the DSH Host.
+      piHost: join('installed', 'resources', 'app.asar.unpacked', 'out', 'main', 'pi-host-bootstrap.js')
     })
   })
 })

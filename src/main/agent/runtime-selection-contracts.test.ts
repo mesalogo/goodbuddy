@@ -108,6 +108,24 @@ describe('layered runtime resolution', () => {
     expect(resolved.ignored).toMatchObject({ layer: 'project', kind: 'provider' })
   })
 
+  it('resolves Pi to a GoodBuddy connection only and keeps it local', () => {
+    const pi = resolveRuntimeChoice(settings(), { conversation: { provider: 'pi' } })
+    expect(pi.selection).toEqual({ provider: 'pi', profileId: defaultId })
+    // Pi has no configuration of its own: a project "own configuration" model falls back to a connection.
+    const ownConfiguration = resolveRuntimeChoice(settings(), {
+      project: { model: { kind: 'runtime-config' } },
+      conversation: { provider: 'pi' }
+    })
+    expect(ownConfiguration.selection).toEqual({ provider: 'pi', profileId: defaultId })
+    expect(ownConfiguration.ignored).toMatchObject({ layer: 'project', kind: 'model', reason: 'incompatible' })
+    expect(runtimeSelectionLayerSchema.safeParse({ provider: 'pi', model: { kind: 'runtime-config' } }).success).toBe(false)
+    expect(resolveRuntimeChoice(settings(), { conversation: { provider: 'pi', model: { kind: 'profile', profileId: imageId } } }).ignored)
+      .toMatchObject({ kind: 'model', reason: 'incompatible' })
+    const remote = resolveRuntimeChoice(settings(), { project: { provider: 'pi' } }, { remote: true })
+    expect(remote.provider).toBe('opencode')
+    expect(remote.ignored).toMatchObject({ layer: 'project', kind: 'provider' })
+  })
+
   it('treats legacy automatic global settings as the direct model', () => {
     expect(resolveRuntimeChoice(settings({ provider: 'auto' })).selection)
       .toEqual({ provider: 'model', profileId: defaultId })

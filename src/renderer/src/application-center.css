@@ -452,3 +452,37 @@
   flex-wrap: wrap;
 }
 
+
+/* Application Center Runtime tab (optional marketplace Runtimes). */
+.marketplace-runtime-card .application-card__copy p {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.marketplace-runtime-card__state {
+  margin-left: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  font-weight: 500;
+}
+.marketplace-runtime-card__progress {
+  display: flex !important;
+  align-items: center;
+  gap: var(--space-2);
+}
+.marketplace-runtime-card__progress progress {
+  flex: 1;
+  min-width: 80px;
+}
+.marketplace-runtime-card__error {
+  color: var(--danger, #b42318) !important;
+}
+.marketplace-runtime-card__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.marketplace-runtime-card .application-card__footer {
+  flex-wrap: wrap;
+}

@@ -127,8 +127,13 @@ import {
 } from './agent/deepseek-harness-utility-launcher'
 import {
   buildControlledHarnessEnvironment,
-  buildCredentialFilteredUserEnvironment
+  buildCredentialFilteredUserEnvironment,
+  buildPiHostEnvironment,
+  applyLaunchEnvironmentPath
 } from './agent/process-environment'
+import { RuntimeInstallManager } from './marketplace/runtime-install-manager'
+import { registerMarketplaceRuntimeIpc } from './marketplace/marketplace-runtime-ipc'
+import { checkPiInstallation, type PiRuntimeOptions } from './agent/pi-runtime'
 import {
   createStartupFailureDiagnostic,
   formatStartupFailureMessage,
@@ -1105,6 +1110,45 @@ if (hasSingleInstanceLock) {
         onExtensionStartupFailures: (extensionIds) =>
           runtimeExtensionStore.markStartupFailed(extensionIds)
       })
+    // Pi is installed from the Runtime marketplace; its state lives under userData/runtimes/pi.
+    const piAgentDirectory = join(app.getPath('userData'), 'runtimes', 'pi', 'agent')
+    const piHostLaunch: Pick<PiRuntimeOptions, 'hostPath' | 'agentDir' | 'environment' | 'fork' | 'terminate'> = {
+      hostPath: bundledRuntimePaths.piHost ?? join(mainModuleDirectory, 'pi-host-bootstrap.js'),
+      agentDir: piAgentDirectory,
+      environment: () => applyLaunchEnvironmentPath(
+        buildPiHostEnvironment(piAgentDirectory),
+        startupLocalToolEnvironmentService.launchEnvironmentProvider
+      ),
+      fork: forkDeepSeekHarness,
+      terminate: terminateHarnessUtilityProcess
+    }
+    const runtimeInstallManager = new RuntimeInstallManager({
+      userDataPath: app.getPath('userData'),
+      getUpdateSource: async () => (await applicationSettingsStore.get()).updateSource,
+      fetch: ((input: string | URL, init?: RequestInit) => net.fetch(String(input), init)) as typeof fetch,
+      selfCheck: (installed, signal) =>
+        checkPiInstallation({ ...piHostLaunch, bundlePath: installed.entryPath, signal: signal ?? AbortSignal.timeout(120_000) }),
+      onChange: (inventory) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ipcChannels.marketplaceRuntimeChanged, inventory)
+      },
+      // Pi ships with the installer (build/pi-resources.cjs); run that script once in development.
+      bundledRuntimesPath: app.isPackaged
+        ? join(process.resourcesPath, 'runtimes')
+        : join(app.getAppPath(), '.runtime-resources', 'marketplace')
+    })
+    const piCapability: NonNullable<Parameters<typeof createAgentRuntime>[2]>['pi'] = {
+      ...piHostLaunch,
+      fetch: net.fetch as unknown as typeof fetch,
+      acquireInstallation: () => runtimeInstallManager.acquire('pi'),
+      inspectInstallation: async () => {
+        const item = (await runtimeInstallManager.getInventory()).runtimes.find((runtime) => runtime.runtimeId === 'pi')
+        return item?.state === 'installed'
+          ? { available: true, detail: `Pi ${item.installedVersion} 已安装，将在首次使用时启动` }
+          : item?.state === 'update-available'
+            ? { available: false, detail: `Pi 需要更新到 ${item.version}，请在应用中心的 Runtime 页面更新` }
+            : { available: false, detail: 'Pi 未安装，请在应用中心的 Runtime 页面安装' }
+      }
+    }
     const startupKnowledgeService = new KnowledgeService({
       documentResults: storageFiles.results,
       credentialCipher: secureCipher,
@@ -1233,6 +1277,7 @@ if (hasSingleInstanceLock) {
         bundledRuntimePaths,
         continueHostLauncher: launchContinueHost,
         deepseekHarnessLauncher: launchDeepSeekHarness,
+        pi: piCapability,
         deepseekHarnessExtensions,
         browserService:
           browserCapability?.enabled && browserCapability.supported
@@ -1693,6 +1738,10 @@ if (hasSingleInstanceLock) {
     sharingService.startDistributionSync()
     stopDeviceSharingSync = () => sharingService.stopDistributionSync()
     removeDesktopUpdateIpc = registerDesktopUpdateIpc(mainWindow, desktopUpdateService)
+    removeMarketplaceRuntimeIpc = registerMarketplaceRuntimeIpc(mainWindow, runtimeInstallManager, () =>
+      // Close idle Pi Hosts first so install, update or uninstall does not find the version leased.
+      localRuntimeRegistry.closeMatching('pi:')
+    )
     officeService = new OfficeService(mainWindow, join(mainModuleDirectory, 'office-file-worker.js'), async source => {
       if (source.kind === 'attachment') {
         const original = await contextManager.assets?.original(source.resourceId)
@@ -1796,6 +1845,7 @@ if (hasSingleInstanceLock) {
 let cleanupStarted = false
 let desktopUpdateService: DesktopUpdateService | undefined
 let removeDesktopUpdateIpc: (() => void) | undefined
+let removeMarketplaceRuntimeIpc: (() => void) | undefined
 let pendingDesktopUpdateInstaller: string | undefined
 let cleanupComplete = false
 let officeService: OfficeService | undefined
@@ -1839,6 +1889,7 @@ app.on('before-quit', (event) => {
           () => stopDeviceSharingSync?.(),
           () => removeOfficeIpc?.(),
           () => removeDesktopUpdateIpc?.(),
+          () => removeMarketplaceRuntimeIpc?.(),
           () => desktopUpdateService?.dispose(),
           () => removeWecomIpc?.(),
           () => wecomService?.dispose(),

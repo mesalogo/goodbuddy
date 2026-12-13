@@ -70,11 +70,55 @@ export const app = {
     menuLabel: '应用',
     alwaysShown: '始终显示', optional: '可选',
     manage: '管理应用',
-    title: '应用中心', description: '管理内置应用、连接器、Skills 和 MCP。',
-    tabs: { ariaLabel: '应用中心分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP' },
+    title: '应用中心', description: '管理内置应用、连接器、Skills、MCP 和可选 Runtime。',
+    tabs: { ariaLabel: '应用中心分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtime' },
     tabDescriptions: {
       skills: '导入、启用 Skills，并把它们分配给各个 Runtime。',
       mcp: '管理内置 MCP、直连模型工具、自定义 MCP Server 和电脑控制能力。',
+      runtimes: '按需安装不随安装包提供的 Runtime。安装后可在对话的 Runtime 选择中使用。',
+    },
+    marketplaceRuntimes: {
+      listLabel: '可选 Runtime',
+      pi: {
+        description: '轻量的编码 Agent，在本机运行，使用 GoodBuddy 的模型连接、Skills 和 MCP。不提供待办清单、子代理和结构化提问。'
+      },
+      version: '版本 {{version}}',
+      installedVersion: '已安装 {{version}}',
+      downloadSize: '下载约 {{size}}',
+      installedSize: '占用 {{size}}',
+      localOnly: '仅本地项目',
+      bundled: '随 GoodBuddy 安装',
+      states: {
+        'not-installed': '未安装',
+        installing: '安装中',
+        installed: '已安装',
+        'update-available': '需要更新',
+        broken: '安装已损坏'
+      },
+      progress: {
+        downloading: '正在下载 {{completed}} / {{total}}',
+        verifying: '正在校验',
+        installing: '正在解压',
+        checking: '正在启动检查'
+      },
+      install: '安装',
+      update: '更新到 {{version}}',
+      reinstall: '重新安装',
+      uninstall: '卸载',
+      confirmUninstall: '卸载 {{name}}？对话历史会保留，使用该 Runtime 的对话需重新安装后才能继续。',
+      confirmUninstallToBundled: '移除手动安装的 {{name}}？之后改用 GoodBuddy 自带的 {{version}}，对话历史不受影响。',
+      confirm: '确认卸载',
+      cancel: '取消',
+      importPackage: '导入离线包',
+      exportPackage: '导出离线包',
+      inUse: '正在使用',
+      errorPrefix: '上次操作失败：',
+      notifications: {
+        installed: '{{name}} 已安装',
+        uninstalled: '{{name}} 已卸载',
+        exported: '离线安装包已导出',
+        failed: '{{name}} 操作失败：{{detail}}'
+      }
     },
     searchConnectors: '搜索连接器', localConnectorGroup: '本机应用',
     localInference: '本机推理监控', settings: '应用设置', enable: '启用应用', pin: '常驻左侧菜单',
@@ -364,7 +408,8 @@ export const app = {
       model: '直连模型',
       opencode: 'OpenCode',
       continue: 'Continue',
-      'deepseek-harness': 'DeepSeek Harness'
+      'deepseek-harness': 'DeepSeek Harness',
+      pi: 'Pi'
     },
     providerLabel: '执行方式',
     followRuntimeDefault: '跟随 {{runtime}} 默认（{{value}}）',

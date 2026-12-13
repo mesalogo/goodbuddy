@@ -3767,6 +3767,21 @@
   white-space: nowrap;
 }
 
+/* One-letter Runtime badge (O/C/D/P) in place of the icon; same footprint as the 15px icon. */
+.model-button__runtime {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .runtime-picker {
   position: relative;
   min-width: 0;

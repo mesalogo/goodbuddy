@@ -3,18 +3,21 @@
 通用规范与接入契约见 [Agent Runtime](../../README.md)。本目录维护 Pi Coding Agent
 （`@earendil-works/pi-coding-agent`）作为 GoodBuddy Runtime 的接入方案与验证证据。
 
-2026-11-16 状态：已完成上游 SDK 在 Electron UtilityProcess 中的可行性验证，**产品 Runtime
-尚未实现**。Pi 是 Continue 的替代候选；替换前 Continue 保持现状，可继续切换使用。
+2026-12-11 状态：**Pi 1.7.0 已作为应用市场的第一个 Runtime 接入产品**（本地项目）。
+2026-12-12 起 **Pi 随安装包内置**，装好 GoodBuddy 即可在 Runtime 选择器中使用；“应用中心 → Runtime”
+仍可重新下载、离线导入/导出，手动安装优先于内置版本。Continue 保持内置不变。
 
 ## 结论摘要
 
-- 接入方式：在受控 UtilityProcess 中加载 Pi 官方 bundle 的 SDK 入口，由 GoodBuddy 显式提供
-  模型、设置、会话、Skills 和官方 MCP 能力，不读取用户自己的 `~/.pi` 配置。
-- 已验证：Pi `1.5.2` 官方 bundle 精简后 14.56 MiB，宿主启动约 0.2 秒；确定性场景 16 项、
-  真实 `gpt-6-astra` / Responses 场景 7 项通过，详见[验证进度](./progress.md)。
+- 交付：Pi 按锁定的 npm tarball（版本 + sha512）在构建时安装到 `resources/runtimes/pi/<version>/`
+  随主包发布（约 +3.5 MiB 安装包、+17 MiB 磁盘）；用户安装位于 `<userData>/runtimes/pi/versions/<version>/`，
+  见[技术设计 §8](./technical-design.md#8-打包与安装)。
+- 宿主：受控 UtilityProcess 加载 Pi 官方 bundle，由 GoodBuddy 提供模型、设置、会话、Skills 和
+  官方 MCP，不读取用户自己的 `~/.pi` 配置。真实凭据只在 Main，经 `net.fetch` 转发。
+- 已验证：生产安装路径 + 确定性 11 项、真实 `gpt-6-astra` / Responses 3 项（5 次请求），
+  详见[验证进度](./progress.md)。
 - Pi 默认没有结构化问答、Todo 和子代理工具；按用户确认的原则，不通过自建或示例扩展补齐。
-  原生 UI 交互协议与模型可调用的提问工具分别声明。跨主回复后台任务和后台命令不支持。
-- 交付方式（主包携带或应用市场）尚未决定，见 [PRD 待决事项](./prd.md#待决事项)。
+  跨主回复后台任务、后台命令、远程执行和“在终端中打开”不支持。
 
 ## 文档导航
 

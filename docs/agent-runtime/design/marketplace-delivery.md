@@ -62,6 +62,29 @@ UI 留待实现设计确定，本次不新增通用插件框架或独立更新�
 
 ## 首个市场 Runtime：Pi
 
+**2026-12-12 改为随安装包内置**（用户决定，取代 12-03 的“不随主包、按需下载”）。理由：Pi 安装后
+只有 17.13 MiB，安装包只增加约 3.5 MiB（7z 估算），内置后开箱即用，离线和内网也不需要先下载。
+
+- 构建：`build/pi-resources.cjs` 在 electron-builder `beforePack` 中运行，用现有 `downloadPackage`
+  （npm 缓存 + sha512 校验）取锁定的 tarball，再用生产 `RuntimeInstallManager.importArchive`
+  安装到 `.runtime-resources/marketplace/pi/<version>/`，与用户安装同样的校验和裁剪。锁文件与安装
+  代码不变时复用（`ready.json` 记录源文件哈希）。`extraResources` 复制到 `resources/runtimes/pi/`。
+- Pi 宿主 bootstrap 加入 `asarUnpack`，打包后从 `app.asar.unpacked` 启动，与 DSH 宿主一致。
+- 运行：`RuntimeInstallManager` 的 `bundledRuntimesPath` 指向内置目录。用户安装了锁定版本时优先用
+  用户安装，否则用内置版本；清单项 `source` 区分 `bundled`/`user`。内置版本不能卸载；移除用户安装
+  后回退到内置。应用中心的安装、离线导入/导出保留，用于内置副本缺失时修复和内网分发。
+- `build-release.cjs` 校验产物中恰有一个内置 Pi 版本，且清单与入口文件存在。
+
+以下为 12-11 的市场按需安装实现与原方案，保留作历史参考。
+
+**2026-12-11 已实现（M1–M3）**。实现与下文方案的差异：没有签名目录和 `.gbruntime` 资源包
+发布流程；GoodBuddy 主包锁定上游 npm tarball 的版本与 sha512，直接从 npm 官方源或 npmmirror
+下载，离线包是这些 tarball 的 zip。这样不需要新增发布私钥流程，完整性仍由主包锁定。下载使用
+Electron `net.fetch`（走系统代理）；现有 Agent 包下载未修改。实现细节见
+[Pi 技术设计 §8](../providers/pi/technical-design.md#8-打包与安装)，验收见
+[Pi 验证进度](../providers/pi/progress.md#2026-12-11-产品接入验收)。M4 中 macOS/Linux、代理环境下载
+尚未验证。下文保留为原方案。
+
 ### 为什么从 Pi 开始
 
 | 条件 | Pi 1.7.0 | 对比 Droid／OpenCode v2 |

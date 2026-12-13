@@ -448,7 +448,8 @@ export const runtimeProviderSchema = z.enum([
   'model',
   'opencode',
   'continue',
-  'deepseek-harness'
+  'deepseek-harness',
+  'pi'
 ])
 
 export const continueModeSchema = z.enum(['chat', 'agent'])
@@ -1308,6 +1309,7 @@ export type AgentRuntimeStatus = {
     | 'opencode'
     | 'continue'
     | 'deepseek-harness'
+    | 'pi'
   label: string
   available: boolean
   detail: string
@@ -2070,6 +2072,7 @@ export type DesktopApi = {
     ) => () => void
   }
   desktopUpdates?: import('./desktop-update-contracts').DesktopUpdateBridge
+  marketplaceRuntimes?: import('./marketplace-runtime-contracts').MarketplaceRuntimeBridge
   updates?: {
     getSettings: () => Promise<ApplicationSettings>
     onSettingsChanged: (listener: (settings: ApplicationSettings) => void) => () => void

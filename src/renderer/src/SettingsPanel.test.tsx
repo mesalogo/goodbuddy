@@ -5738,7 +5738,7 @@ describe('SettingsPanel runtime files', () => {
       ...capabilitySnapshot,
       imageGeneration: {
         modelProfiles: enabled ? [{ id: modelProfileId, name: 'Image' }] : [],
-        assignments: enabled ? ['model', 'opencode', 'continue', 'deepseek-harness'] : []
+        assignments: enabled ? ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] : []
       }
     }
     getCapabilitySnapshot.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(snapshot)
@@ -5750,7 +5750,7 @@ describe('SettingsPanel runtime files', () => {
     const card = screen.getByRole('article', { name: '图片生成与编辑' })
     await waitFor(() => {
       const checkboxes = within(card).getAllByRole('checkbox')
-      expect(checkboxes).toHaveLength(4)
+      expect(checkboxes).toHaveLength(5)
       for (const checkbox of checkboxes) {
         expect(checkbox).toBeDisabled()
         if (enabled) expect(checkbox).toBeChecked()
@@ -5876,7 +5876,7 @@ describe('SettingsPanel runtime files', () => {
       within(capabilityTabs)
         .getAllByRole('tab')
         .map((tab) => tab.textContent)
-    ).toEqual(['内置应用', '连接器', 'Skills', 'MCP'])
+    ).toEqual(['内置应用', '连接器', 'Skills', 'MCP', 'Runtime'])
     expect(
       within(capabilityTabs).getByRole('tab', { name: '内置应用' })
     ).toHaveAttribute('aria-selected', 'true')
@@ -5959,7 +5959,7 @@ describe('SettingsPanel runtime files', () => {
     await waitFor(() =>
       expect(setBuiltinMcpServerAssignments).toHaveBeenCalledWith(
         'knowledge-base',
-        ['model', 'opencode']
+        ['model', 'opencode', 'pi']
       )
     )
     fireEvent.click(
@@ -5988,7 +5988,7 @@ describe('SettingsPanel runtime files', () => {
     await waitFor(() =>
       expect(setBuiltinMcpServerAssignments).toHaveBeenCalledWith(
         'builtin-browser',
-        ['model', 'opencode']
+        ['model', 'opencode', 'pi']
       )
     )
     fireEvent.click(

@@ -61,11 +61,14 @@ const ChannelApplicationSettings = lazy(() =>
 const SkillsSettingsSection = lazy(() =>
   import('./SkillsSettingsSection').then((module) => ({ default: module.SkillsSettingsSection })),
 )
+const MarketplaceRuntimesSection = lazy(() =>
+  import('./MarketplaceRuntimesSection').then((module) => ({ default: module.MarketplaceRuntimesSection })),
+)
 const McpSettingsSection = lazy(() =>
   import('./McpSettingsSection').then((module) => ({ default: module.McpSettingsSection })),
 )
 
-export type ApplicationCenterTab = 'builtin' | 'connectors' | 'skills' | 'mcp'
+export type ApplicationCenterTab = 'builtin' | 'connectors' | 'skills' | 'mcp' | 'runtimes'
 
 export type PlatformApplicationsProps = {
   projects: AssistantProject[]
@@ -362,7 +365,7 @@ export function ApplicationCenter({
   const availableTabs = useMemo<ApplicationCenterTab[]>(() => [
     'builtin',
     ...(platform || capabilities ? ['connectors' as const] : []),
-    ...(capabilities ? ['skills' as const, 'mcp' as const] : []),
+    ...(capabilities ? ['skills' as const, 'mcp' as const, 'runtimes' as const] : []),
   ], [platform, capabilities])
   const [activeTab, setActiveTab] = useState<ApplicationCenterTab>(() =>
     platform?.initialChannel ? 'connectors' : initialTab ?? 'builtin')
@@ -768,7 +771,7 @@ export function ApplicationCenter({
               )}
             </div>
           ) : null}
-          {capabilities && (['skills', 'mcp'] as const).map((tab) => visitedTabs.has(tab) && (
+          {capabilities && (['skills', 'mcp', 'runtimes'] as const).map((tab) => visitedTabs.has(tab) && (
             <section
               aria-labelledby={`application-center-tab-${tab}`}
               className="application-center__panel application-center__capability-panel"
@@ -783,6 +786,8 @@ export function ApplicationCenter({
               <Suspense fallback={<p role="status">{t('route.loading')}</p>}>
                 {tab === 'skills' ? (
                   <SkillsSettingsSection />
+                ) : tab === 'runtimes' ? (
+                  <MarketplaceRuntimesSection onNotify={platform?.onNotify} />
                 ) : (
                   <McpSettingsSection
                     magicNotesEnabled={capabilities.magicNotesEnabled}

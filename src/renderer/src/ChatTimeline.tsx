@@ -269,7 +269,7 @@ const ToolExecutionRow = memo(function ToolExecutionRow({ onCopy, expansionId, c
   const summary = tool.summary.trim()
   // Only suppress known boilerplate; recovery hints and custom summaries remain visible.
   const summaryIdentity = summary.replace(
-    /^(?:(?:OpenCode|Continue|DeepSeek Harness|远端 Runtime) 工具|直连模型工具(?:已完成|执行失败)?|正在执行直连模型工具)\s*[:：]\s*/u,
+    /^(?:(?:OpenCode|Continue|DeepSeek Harness|Pi|远端 Runtime) 工具|直连模型工具(?:已完成|执行失败)?|正在执行直连模型工具)\s*[:：]\s*/u,
     ''
   )
   const hasSummary = summary.length > 0 && summaryIdentity !== tool.name.trim()
