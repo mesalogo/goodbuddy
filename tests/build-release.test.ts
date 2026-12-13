@@ -1239,6 +1239,24 @@ describe('release output safety', () => {
     }
   })
 
+  it.each(['x64', 'arm64'])('moves the first %s MSI into a clean release tree', (arch) => {
+    const dist = mkdtempSync(join(tmpdir(), 'goodbuddy-msi-'))
+    const staging = join(dist, '.msi')
+    const destination = join(dist, 'release', `windows-${arch}-msi`)
+    const options = releaseBuilder.parseArguments([
+      '--platform', 'windows', '--arch', arch, '--format', 'msi'
+    ])
+    try {
+      mkdirSync(staging)
+      writeFileSync(join(staging, 'GoodBuddy.msi'), arch)
+      releaseBuilder.replaceOutput(staging, destination, options)
+      expect(readFileSync(join(destination, 'GoodBuddy.msi'), 'utf8')).toBe(arch)
+      expect(existsSync(staging)).toBe(false)
+    } finally {
+      rmSync(dist, { recursive: true, force: true })
+    }
+  })
+
   it('atomically replaces a recognized release directory', () => {
     const parent = mkdtempSync(
       join(tmpdir(), 'goodbuddy-release-replace-')
