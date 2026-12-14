@@ -1871,6 +1871,7 @@
 
 .message-reasoning > summary {
   padding: var(--space-2) var(--space-3);
+  border-radius: calc(var(--radius-control) - 1px);
   cursor: pointer;
   font-size: var(--font-body);
   font-weight: 600;
@@ -1882,7 +1883,6 @@
 }
 
 .message-reasoning > summary:focus-visible {
-  border-radius: var(--radius-control);
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1898,6 +1898,8 @@
 .message-reasoning[open] > summary {
   margin-bottom: var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
 }
 
 .message-blocks {
