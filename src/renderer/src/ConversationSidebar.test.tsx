@@ -523,6 +523,26 @@ describe('ConversationSidebar all-projects view', () => {
     expect(remote.querySelector('.project-tree__host')).toHaveClass('project-tree__host--disconnected')
   })
 
+  it('shows only the dot for a ready host and keeps the state in the tooltip', async () => {
+    vi.stubGlobal('goodbuddy', {
+      sshHosts: {
+        getSnapshot: vi.fn().mockResolvedValue({
+          hosts: [{ id: 'host-1', name: 'dev-server' }],
+          agentConnectionStatusByHostId: { 'host-1': 'ready' },
+          secureStorageAvailable: true,
+        }),
+        onAgentConnectionStatus: vi.fn(() => () => undefined),
+      },
+    })
+    setupAll()
+    const remote = screen.getByRole('button', { name: /^api-service/, expanded: true })
+    expect(await within(remote).findByText('dev-server')).toBeInTheDocument()
+    expect(remote.querySelector('.project-tree__host')).toHaveClass('project-tree__host--ready')
+    expect(remote.querySelector('.project-tree__host-state')).toHaveTextContent(/^$/)
+    expect(remote.querySelector('.project-tree__host-dot')).not.toBeNull()
+    expect(remote).toHaveAttribute('title', 'api-service\nSSH 主机 dev-server：就绪')
+  })
+
   it("shows all of today's conversations plus five earlier ones and keeps the active and busy ones visible", () => {
     const noon = new Date()
     noon.setHours(12, 0, 0, 0)

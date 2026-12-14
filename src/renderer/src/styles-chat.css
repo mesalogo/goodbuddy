@@ -928,7 +928,7 @@
 .project-tree__host--ready .project-tree__host-state { color: var(--success); }
 .project-tree__host--ready .project-tree__host-dot { background: var(--success); }
 .project-tree__host--connecting .project-tree__host-state { color: var(--accent); }
-.project-tree__host--connecting .project-tree__host-dot { background: var(--accent); }
+.project-tree__host--connecting .project-tree__host-dot { background: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
 .project-tree__host--error .project-tree__host-state { color: var(--danger); }
 .project-tree__host--error .project-tree__host-dot { background: var(--danger); }
 
@@ -4292,10 +4292,12 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  /* Running = pulsing accent, matching task dots and project activity counts;
+     green is reserved for "ready/completed". */
   animation: pulse 1.1s ease-in-out infinite;
-  background: var(--success);
+  background: var(--accent);
   box-shadow: 0 0 0 4px
-    color-mix(in srgb, var(--success) 14%, transparent);
+    color-mix(in srgb, var(--accent) 14%, transparent);
   pointer-events: none;
   transition: right var(--motion-fast) ease-out;
 }

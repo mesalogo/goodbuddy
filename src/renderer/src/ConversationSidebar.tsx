@@ -927,13 +927,14 @@ export const ConversationSidebar = memo(function ConversationSidebar({
             <span className="project-tree__title">
               <span className="project-tree__name">{name}</span>
               {host && (
-                // A caption line under the name: host and state always visible, including "ready".
+                // A caption line under the name. "Ready" is the normal case, so it is just a green dot;
+                // other states keep their label because colour alone does not tell them apart.
                 <span className={`project-tree__host project-tree__host--${host.state}`}>
                   <Server aria-hidden="true" size={11} />
                   <span className="project-tree__host-name">{host.name}</span>
                   <span aria-hidden="true" className="project-tree__host-state">
                     <i className="project-tree__host-dot" />
-                    {tWorkspace(`projectSwitcher.selector.connectionStates.${host.state}`)}
+                    {host.state !== "ready" && tWorkspace(`projectSwitcher.selector.connectionStates.${host.state}`)}
                   </span>
                 </span>
               )}
