@@ -310,30 +310,42 @@
   margin-left: var(--space-2);
 }
 
+/* Dot + label, matching the sidebar host caption; "ready" shows only the dot. */
 .project-switcher__host-status {
+  display: inline-flex;
   min-height: 18px;
-  padding: 1px 6px;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-caption);
   line-height: 1.25;
 }
 
+.project-switcher__host-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .project-switcher__host-status--disconnected {
-  background: var(--surface-muted);
   color: var(--text-muted);
 }
 
 .project-switcher__host-status--connecting {
-  background: var(--accent-subtle);
   color: var(--accent);
 }
 
+.project-switcher__host-status--connecting .project-switcher__host-dot {
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
 .project-switcher__host-status--ready {
-  background: var(--success-subtle);
   color: var(--success);
 }
 
 .project-switcher__host-status--error {
-  background: var(--danger-subtle);
   color: var(--danger);
 }
 

@@ -615,8 +615,11 @@ describe('ProjectSwitcher managed SSH projects', () => {
       name: /Deploy host/u
     })
     expect(buildHost).toHaveTextContent('Connecting')
+    expect(within(buildHost).getByText('Connecting')).not.toHaveClass('sr-only')
     expect(within(menu).getByRole('menuitemradio', { name: /\/srv\/api/u })).toHaveTextContent('/srv/api')
     expect(deployHost).toHaveTextContent('Ready')
+    // "Ready" is just the green dot; the label stays for screen readers only.
+    expect(within(deployHost).getByText('Ready')).toHaveClass('sr-only')
     expect(within(menu).getByRole('menuitemradio', { name: /\/srv\/web/u })).toHaveTextContent('/srv/web')
     expect(within(menu).queryByText(/Managed SSH/u)).not.toBeInTheDocument()
 
@@ -674,7 +677,7 @@ describe('ProjectSwitcher managed SSH projects', () => {
     await waitFor(() =>
       expect(
         screen.getByText('Ready', {
-          selector: '.project-switcher__host-status'
+          selector: '.project-switcher__host-status--ready > .sr-only'
         })
       ).toBeInTheDocument()
     )

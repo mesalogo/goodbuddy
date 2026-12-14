@@ -226,6 +226,16 @@
   font-size: var(--font-caption);
 }
 .workspace-menu__metadata time { color: var(--text-muted); white-space: nowrap; }
+.workspace-menu__metadata .project-activity__running { display: inline-flex; align-items: center; gap: 4px; }
+/* Running = pulsing accent dot, same as the sidebar conversation indicator. */
+.workspace-menu__running-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.1s ease-in-out infinite;
+}
 .workspace-menu__conversation:hover,
 .workspace-menu__new:not(:disabled):hover { background: var(--accent-subtle); }
 .workspace-menu__new:disabled { opacity: 0.5; cursor: default; }

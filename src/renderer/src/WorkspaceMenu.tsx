@@ -337,8 +337,12 @@ export function WorkspaceMenu({
                         return next
                       })}>
                       <span><ChevronDown size={12} aria-hidden="true" /><Server size={14} aria-hidden="true" /><b>{row.label}</b></span>
-                      <span className={`status-badge project-switcher__host-status project-switcher__host-status--${row.state}`}>
-                        {t(`projectSwitcher.selector.connectionStates.${row.state}`)}
+                      {/* Same as the sidebar: "ready" is just a green dot (label kept for screen readers). */}
+                      <span className={`project-switcher__host-status project-switcher__host-status--${row.state}`}>
+                        <i className="project-switcher__host-dot" aria-hidden="true" />
+                        <span className={row.state === 'ready' ? 'sr-only' : undefined}>
+                          {t(`projectSwitcher.selector.connectionStates.${row.state}`)}
+                        </span>
                       </span>
                     </button>}
               </div>
@@ -381,7 +385,10 @@ export function WorkspaceMenu({
                   <span><strong>{row.title}</strong>{scope === null && <>{' '}<small>{project ? getProjectDisplayText(project, t).name : t('projectActivity.unassigned')}</small></>}</span>{' '}
                   <span className="workspace-menu__metadata">
                     <WorkspaceConversationTime store={conversationStore} id={row.id} />{' '}
-                    {row.status && <small className={`project-activity__${row.status === 'running' || row.status === 'completed' ? row.status : 'attention'}`}>{t(`projectActivity.status.${row.status}`)}</small>}
+                    {row.status && <small className={`project-activity__${row.status === 'running' || row.status === 'completed' ? row.status : 'attention'}`}>
+                      {row.status === 'running' && <i className="workspace-menu__running-dot" aria-hidden="true" />}
+                      {t(`projectActivity.status.${row.status}`)}
+                    </small>}
                   </span>
                 </button>
               </div>

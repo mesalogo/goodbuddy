@@ -1616,6 +1616,8 @@ describe("App", () => {
       const running = screen.getByRole("list", { name: "会话" });
       expect(within(running).getAllByRole("button")).toHaveLength(2);
       expect(within(running).getByRole("button", { name: /Exact background discussion/u })).toHaveTextContent("运行中");
+      expect(within(running).getByRole("button", { name: /Exact background discussion/u })
+        .querySelector(".project-activity__running > .workspace-menu__running-dot")).not.toBeNull();
 
       vi.mocked(api.tasks.list).mockResolvedValue([{ ...task, status: "completed" }]);
       act(() => conversationQueueChangeListener?.(task.conversationId!));
