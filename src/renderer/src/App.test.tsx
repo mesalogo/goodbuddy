@@ -11573,9 +11573,13 @@ describe("App", () => {
   it("switches runtime profiles from the composer dropdown", async () => {
     render(<App />);
 
+    // The direct model now has its own mark (the GoodBuddy G) and names itself too.
     const runtimeButton = await screen.findByRole("button", {
-      name: "默认模型(sonnet-5)",
+      name: /^默认模型\s*\(sonnet-5\)\s*·\s*直连模型$/u,
     });
+    expect(
+      runtimeButton.querySelector('[data-runtime-icon="model"]'),
+    ).not.toBeNull();
     fireEvent.click(runtimeButton);
     const { providers, models } = runtimeMenuColumns();
     expect(screen.queryByText(/自动/u)).not.toBeInTheDocument();
@@ -11724,8 +11728,9 @@ describe("App", () => {
     );
 
     const openCodeButton = await screen.findByRole("button", { name: /^第二模型/u });
-    // The compact button keeps the Runtime visible as a one-letter badge; its name ends with the Runtime.
-    expect(openCodeButton.querySelector(".model-button__runtime")).toHaveTextContent("O");
+    // The compact button shows the Runtime's official mark; its name ends with the Runtime.
+    expect(openCodeButton.querySelector('[data-runtime-icon="opencode"]')).toBeInTheDocument();
+    expect(openCodeButton.querySelector(".lucide-sparkles")).toBeNull();
     expect(screen.getByRole("button", { name: /^第二模型\s*\(qwen3\)\s*· OpenCode$/u })).toBe(openCodeButton);
     fireEvent.click(openCodeButton);
     const reopened = runtimeMenuColumns();

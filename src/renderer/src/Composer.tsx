@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Send,
   SlidersHorizontal,
-  Sparkles,
   Square,
   TerminalSquare,
   X,
@@ -50,7 +49,8 @@ import {
   type AgentRuntimeSelection,
   type RuntimeSelectionLayer,
 } from "../../shared/runtime-selection-contracts";
-import { runtimeProviderLabel, runtimeProviderShortLabel } from "./runtime-selection";
+import { runtimeProviderLabel } from "./runtime-selection";
+import { RuntimeBrandIcon } from "./RuntimeBrandIcon";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import { AttachmentActions, AttachmentStatus } from "./AttachmentActions";
 import { directoryStorageKey, readDirectories, mergeDirectories } from './conversation-directories';
@@ -253,9 +253,9 @@ export const Composer = memo(function Composer({
   onResolveReferenceSource,
 }: ComposerProps): React.JSX.Element {
   const { t } = useTranslation("app");
-  // The compact button shows the model; Agent Runtimes add a one-letter badge (O/C/D/P).
-  const runtimeBadge = runtimeProvider ? runtimeProviderShortLabel(runtimeProvider) : undefined;
-  const runtimeProviderName = runtimeBadge && runtimeProvider ? runtimeProviderLabel(runtimeProvider, t) : undefined;
+  // The compact button shows the model next to the Runtime's mark; the full
+  // Runtime name goes to the tooltip and screen readers.
+  const runtimeProviderName = runtimeProvider ? runtimeProviderLabel(runtimeProvider, t) : undefined;
   const directoryKey = directoryStorageKey(activeProjectId, conversationId);
   const [directoryUpdate, refreshDirectories] = useState<{ key: string; paths: string[] }>();
   const directories = useMemo(() => directoryUpdate?.key === directoryKey ? directoryUpdate.paths : readDirectories(directoryKey), [directoryKey, directoryUpdate]);
@@ -1271,13 +1271,7 @@ export const Composer = memo(function Composer({
                   })}
                   type="button"
                 >
-                  {runtimeBadge ? (
-                    <span aria-hidden="true" className="model-button__runtime">
-                      {runtimeBadge}
-                    </span>
-                  ) : (
-                    <Sparkles aria-hidden="true" size={15} />
-                  )}
+                  <RuntimeBrandIcon provider={runtimeProvider ?? "model"} />
                   <span className="model-button__label">
                     {runtimeSwitching
                       ? t("runtime.switching")

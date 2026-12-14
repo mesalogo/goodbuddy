@@ -1,0 +1,60 @@
+/* Official Runtime marks (see RuntimeBrandIcon.tsx). Colours come from each brand's
+   published files; only the theme variant changes, never the hue. */
+.runtime-brand-icon {
+  display: block;
+  flex: none;
+}
+
+/* OpenCode: light-theme file ink #1F1F1F with a 20% inner shade; dark-theme file
+   ink #EEEEEE with a 28% inner shade. */
+.runtime-brand-icon__opencode-ink {
+  fill: #1f1f1f;
+}
+
+.runtime-brand-icon__opencode-inner {
+  fill: #1f1f1f;
+  fill-opacity: 0.2;
+}
+
+:root[data-theme='dark'] .runtime-brand-icon__opencode-ink {
+  fill: #eeeeee;
+}
+
+:root[data-theme='dark'] .runtime-brand-icon__opencode-inner {
+  fill: #eeeeee;
+  fill-opacity: 0.28;
+}
+
+/* Continue: published ink #33323A; no dark file exists, so dark themes use light ink. */
+.runtime-brand-icon__continue-ink {
+  fill: #33323a;
+}
+
+:root[data-theme='dark'] .runtime-brand-icon__continue-ink {
+  fill: #eeeeee;
+}
+
+/* Direct model: GoodBuddy's G mark in the app icon's light/dark colours. */
+.runtime-brand-icon--model {
+  width: 16px;
+  height: 16px;
+}
+
+.runtime-brand-icon--model img {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.runtime-brand-icon__goodbuddy-dark,
+:root[data-theme='dark'] .runtime-brand-icon__goodbuddy-light {
+  display: none !important;
+}
+
+:root[data-theme='dark'] .runtime-brand-icon__goodbuddy-dark {
+  display: block !important;
+}
+
+.model-button:disabled .runtime-brand-icon {
+  opacity: 0.5;
+}
