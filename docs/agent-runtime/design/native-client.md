@@ -19,7 +19,13 @@ Status: Local shortcut/coordinator paths and configured-model responses verified
 | Continue | 在终端中打开 | 工作栏新终端页签，启动原生 CLI | 本地项目 |
 | OpenCode | 在终端中打开 | 工作栏新终端页签，启动原生 TUI | 本地项目 |
 | DeepSeek Harness | 打开DSH Web | 系统默认浏览器，访问官方 Web 应用 | 本地项目 |
+| Pi | 在终端中打开 | 工作栏新终端页签，用标准 Node 启动 Pi 自带 TUI（2026-12-13 增加） | 本地项目 |
 | 内置模型 | 不显示此快捷入口 | 无 | 保持现状 |
+
+Pi 的终端入口与 Continue 相同：使用本地工具环境的标准 Node（Pi 要求 22.19+），模型经同一个
+回环模型桥转发，真实密钥只在 Main。配置写入临时的独立 Pi 配置目录，不读取 `~/.pi`、`~/.agents`
+和项目 `.pi`；只加载分配给 Pi 的 Skills，MCP 令牌通过环境变量传入。详见
+[Pi 技术设计](../providers/pi/technical-design.md)。
 
 2026-10-26 范围调整：三个 Runtime 在远程项目中均隐藏原生客户端按钮，本地项目保留入口。
 下文远程启动设计与 Host 验收计划留作后续扩展参考，不属于当前交付范围。

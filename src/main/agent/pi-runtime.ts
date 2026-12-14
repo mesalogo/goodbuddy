@@ -14,6 +14,7 @@ import {
   type PiHostMessage,
   type PiHostModel
 } from './pi-host-protocol'
+import { PI_NATIVE_TOOLS } from './pi-host-constants'
 import { PiModelForwarder } from './pi-model-forwarder'
 import { promptWithUntrustedConversationHistory } from './runtime-conversation-history'
 import type { AgentExecutionRequest, AgentRuntime, RuntimeEvent } from './runtime'
@@ -87,9 +88,7 @@ type ActiveRun = {
   questions: Set<string>
 }
 
-const piTools = process.platform === 'win32'
-  ? ['read', 'powershell', 'edit', 'write', 'grep', 'find', 'ls']
-  : ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
+const piTools = PI_NATIVE_TOOLS
 
 function cancelledError(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Pi 请求已取消', 'AbortError')

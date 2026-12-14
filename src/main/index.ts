@@ -1632,6 +1632,7 @@ if (hasSingleInstanceLock) {
       npmCliPath: npmCliPaths.npmCliPath,
       resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
       openExternal: (url) => shell.openExternal(url),
+      acquirePiInstallation: () => runtimeInstallManager.acquire('pi'),
       createGateway: () => new KnowledgeMcpGateway(startupKnowledgeService, {
         observeFailure: observeDesktopFailure,
         storyGraphService: {

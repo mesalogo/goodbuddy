@@ -209,6 +209,24 @@ OpenCode 和 DeepSeek Harness 同样按对话 ID 保留会话、只在新建会�
   [首个市场 Runtime：Pi](../../design/marketplace-delivery.md#首个市场-runtimepi)。
 - 与 DSH 的 `pi-ai`：官方 bundle 内已包含 Pi 自身依赖，不与 DSH 共享，体积数据已按此计算。
 
+### 8.2 在终端中打开（2026-12-13）
+
+- 入口：`NativeTerminalClient`（`src/main/agent/native-terminal-client.ts`）的 `pi` 分支，经
+  `NativeClientCoordinator` 只接受本地执行空间；渲染端对 Pi 显示“在终端中打开”。
+- 启动：通过安装管理器取得 Pi 租约（用户安装优先，否则随包副本），运行同目录下的
+  `dist/bundle/cli.js`。Pi 的 TUI 在 Electron 的 Node 下不可靠，与 Continue 一样要求本地工具环境的
+  标准 Node，并检查版本 ≥ 22.19。租约在子进程确认退出后才释放，避免运行中的版本被卸载或清理。
+- 模型：沿用 OpenCode/Continue 终端的 `ModelBridgeLoopbackProxy` 与 `AgentModelGateway`。CLI
+  不能像聊天宿主那样由代码传入设置，因此在临时目录写 `models.json`：`baseUrl` 指向带路由令牌的回环
+  地址（Anthropic 为 origin，OpenAI 类为 `/v1`），`apiKey` 为桥接占位值，真实密钥只在 Main。
+- 隔离：临时 `PI_CODING_AGENT_DIR` 写入 `models.json`、`mcp.json`、`settings.json`；参数
+  `--offline --no-extensions -e builtin:mcp --no-skills --skill <分配的 Skills> --no-prompt-templates
+  --no-themes --no-approve --thinking off`。不读取 `~/.pi`、`~/.agents` 与项目 `.pi`，项目
+  `AGENTS.md` 仍加载（与聊天宿主一致）。原生工具集与聊天共用 `PI_NATIVE_TOOLS`。
+- MCP：网关令牌不写文件，`mcp.json` 中以 `${GOODBUDDY_PI_MCP_<i>_<j>}` 引用，值放进子进程环境；
+  `exposure: 'direct'`、`autoEnableCodemode: false`，与聊天路径一致。
+- 会话：原生会话保存在 `<rootDirectory>/pi/<uuid>/sessions`，独立于 GoodBuddy 聊天历史，不接续当前聊天。
+
 ## 9. 注册改动清单
 
 | 范围 | 位置 |

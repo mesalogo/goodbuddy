@@ -39,7 +39,7 @@ Continue CLI 的后续维护存在不确定性，GoodBuddy 需要一个可本地
 
 ### 后续阶段
 
-- FR-13 在终端中打开 Pi TUI：独立会话，沿用[原生客户端合同](../../design/native-client.md)。
+- FR-13 在终端中打开 Pi TUI：独立会话，沿用[原生客户端合同](../../design/native-client.md)。2026-12-13 已实现，见[进度记录](./progress.md)。
 - FR-14 图片输入。
 - FR-15 托管远程执行。
 
@@ -47,7 +47,7 @@ Continue CLI 的后续维护存在不确定性，GoodBuddy 需要一个可本地
 
 | 能力 | 首版声明 |
 | --- | --- |
-| 原生客户端 | 后续阶段（FR-13）；首版不显示入口 |
+| 原生客户端 | 在终端中打开（FR-13，2026-12-13）；仅本地项目，独立会话，不接续聊天 |
 | 原生定制 | 不提供 agent/command 清单；Pi prompt template 首版不加载 |
 | 结构化问答 | 无默认模型提问工具；原生 select/confirm/input 交互通道可适配，仍需产品验证 |
 | Todo | 不支持，不加载官方示例或新增工具 |

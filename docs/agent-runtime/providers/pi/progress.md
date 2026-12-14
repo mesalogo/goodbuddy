@@ -1,5 +1,20 @@
 # Pi Runtime 验证进度
 
+## 2026-12-13：在终端中打开
+
+实现见[技术设计 8.2](./technical-design.md#82-在终端中打开2026-12-13)。Windows x64，标准 Node 22.22.0（本地工具环境）。
+
+- **端到端测试**（`native-terminal-client-pi.e2e.test.ts`，需 `GOODBUDDY_NATIVE_NODE`，本地确定性模型）：
+  通过。覆盖 print 模式下 PowerShell 写文件与 MCP 调用；请求经回环桥由 Main 补真实密钥，Pi 侧配置文件
+  不含模型密钥或 MCP 令牌；只出现分配的 Skill，项目 `.agents` Skill 不可见；再在真实 PTY 中启动 TUI，
+  显示模型名，输入问题后显示回复。
+- **真实模型**（`gpt-6-astra` / Responses，`validate-pi-runtime.mjs --live`，阶段 `live-terminal`）：
+  以与终端相同的启动参数运行 CLI，执行 Shell 工具并调用 MCP，回复 `PI-TERM-SHELL` 与 `MCP-ECHO:green`；
+  3 次真实请求，均成功；用户设置文件未变。
+- 相关单元/集成测试 21 项通过（1 项为需要单独环境变量的 DSH PTY 测试，跳过）；类型检查、lint 通过。
+- 未验证：打包后的 GoodBuddy.exe 中通过界面点击启动；macOS/Linux；关闭终端页签后的桥与进程回收只由
+  现有共享路径覆盖，未对 Pi 单独复测。
+
 ## 2026-12-12：能力默认分配与 Runtime 简写
 
 - **已有用户的能力分配**：新安装默认已包含 Pi，但 Pi 出现前保存的 `capabilities.json` 不含 Pi。设置版本

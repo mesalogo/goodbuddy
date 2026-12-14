@@ -16,6 +16,11 @@ import { PiRuntime, checkPiInstallation, type PiRuntimeOptions } from '../src/ma
 import { buildPiHostEnvironment } from '../src/main/agent/process-environment'
 import { RuntimeSettingsStore, type ResolvedModelProfile } from '../src/main/runtime-settings-store'
 import type { RuntimeEvent } from '../src/main/agent/runtime'
+import { spawn } from 'node:child_process'
+import { NativeTerminalClient } from '../src/main/agent/native-terminal-client'
+import { AgentModelCallLedger } from '../src/agent-daemon/agent-model-gateway'
+import type { NativeTerminalLaunch } from '../src/main/terminal/terminal-session-manager'
+import type { TerminalSnapshot } from '../src/shared/terminal-contracts'
 
 const directory = process.env.GB_PI_DIRECTORY!
 const hostPath = resolve(process.env.GB_PI_HOST!)
@@ -36,6 +41,8 @@ let lastLiveBody = ''
 let lastLiveResponse: Promise<string> = Promise.resolve('')
 /** Status and start of every real upstream response, reported when a live stage fails. */
 const liveLog: Array<Promise<string>> = []
+/** URL, header names and body keys of each live request (no values). */
+const requestShapes: string[] = []
 
 async function stage(name: string, action: () => Promise<unknown>): Promise<void> {
   // GB_PI_ONLY=a,b limits a rerun to some stages (installation always runs).
@@ -46,7 +53,7 @@ async function stage(name: string, action: () => Promise<unknown>): Promise<void
     report.stages.push({ name, ok: true, ms: Date.now() - started, result: await action() })
   } catch (error) {
     let message = String((error as Error)?.message ?? error)
-    if (live && liveLog.length > 0) message += ` | last upstream: ${await liveLog.at(-1)!}`
+    if (live && liveLog.length > 0) message += ` | last upstream: ${await liveLog.at(-1)!} | request: ${requestShapes.at(-1) ?? ''}`
     report.stages.push({ name, ok: false, ms: Date.now() - started, error: message.replaceAll(liveProfile?.apiKey || '\0', '[redacted]').slice(0, 700) })
   }
   report.stages.at(-1)!.ms = Date.now() - started
@@ -294,30 +301,35 @@ async function main(): Promise<void> {
     authentication: 'api-key',
     apiKey: modelSecret
   }
+  const modelFetch = ((input: string | URL, init?: RequestInit) => {
+    if (live) {
+      if (report.liveAttempts >= maxCalls) return Promise.resolve(new Response(JSON.stringify({ error: { message: 'validation budget exhausted' } }), { status: 429 }))
+      report.liveAttempts++
+      // What actually went to the real model, for checks that cannot rely on the model's wording.
+      lastLiveBody = typeof init?.body === 'string' ? init.body : ''
+      // Names only: header values and the body can hold the real key or the prompt.
+      let bodyKeys: string[] = []
+      try { bodyKeys = Object.keys(JSON.parse(lastLiveBody) as object) } catch { /* not JSON */ }
+      requestShapes.push(`${String(input)} headers=${[...new Headers(init?.headers).keys()].join(',')} body=${bodyKeys.join(',')}`)
+      lastLiveResponse = Promise.resolve('')
+      return net.fetch(String(input), init).then((response) => {
+        // A copy of the raw upstream stream, to tell missing upstream fields from dropped ones.
+        lastLiveResponse = response.clone().text().catch(() => '')
+        const status = response.status
+        liveLog.push(lastLiveResponse.then((text) => `${status} ${text.slice(0, 200)}`))
+        return response
+      }, (error: unknown) => {
+        liveLog.push(Promise.resolve(`fetch failed: ${String((error as Error)?.message ?? error).slice(0, 200)}`))
+        throw error
+      })
+    }
+    return net.fetch(String(input), init)
+  }) as typeof fetch
   const create = (overrides: Partial<PiRuntimeOptions> = {}) => new PiRuntime({
     ...hostLaunch,
     profile,
     defaultWorkspace: workspace,
-    fetch: ((input: string | URL, init?: RequestInit) => {
-      if (live) {
-        if (report.liveAttempts >= maxCalls) return Promise.resolve(new Response(JSON.stringify({ error: { message: 'validation budget exhausted' } }), { status: 429 }))
-        report.liveAttempts++
-        // What actually went to the real model, for checks that cannot rely on the model's wording.
-        lastLiveBody = typeof init?.body === 'string' ? init.body : ''
-        lastLiveResponse = Promise.resolve('')
-        return net.fetch(String(input), init).then((response) => {
-          // A copy of the raw upstream stream, to tell missing upstream fields from dropped ones.
-          lastLiveResponse = response.clone().text().catch(() => '')
-          const status = response.status
-          liveLog.push(lastLiveResponse.then((text) => `${status} ${text.slice(0, 200)}`))
-          return response
-        }, (error: unknown) => {
-          liveLog.push(Promise.resolve(`fetch failed: ${String((error as Error)?.message ?? error).slice(0, 200)}`))
-          throw error
-        })
-      }
-      return net.fetch(String(input), init)
-    }) as typeof fetch,
+    fetch: modelFetch,
     acquireInstallation: () => manager.acquire('pi'),
     inspectInstallation: async () => ({ available: true, detail: 'installed' }),
     skillPackages: [{ id: 'gb-pi-skill', directory: join(skillRoot, 'gb-pi-skill') }] as never,
@@ -592,13 +604,60 @@ async function main(): Promise<void> {
         assert.match(next.reply, /NEXT-OK/u)
         return { cancelled: cancelled.slice(0, 80), ...brief(next) }
       })
+      // "Open in terminal": the launch the terminal would run, in print mode so no PTY is needed here.
+      await stage('live-terminal', async () => {
+        const node = process.env.GB_PI_NATIVE_NODE
+        assert.ok(node, 'set GB_PI_NATIVE_NODE to a standard Node 22.19+ executable')
+        let launch: NativeTerminalLaunch | undefined
+        const client = new NativeTerminalClient({
+          openModelCallLedger: async (path) => new AgentModelCallLedger(path),
+          rootDirectory: join(directory, 'native-clients'),
+          nodeExecutable: node,
+          bundledRuntimePaths: {} as never,
+          acquirePiInstallation: () => manager.acquire('pi'),
+          fetcher: modelFetch,
+          terminalManager: { create: async (_owner, _request, prepared) => {
+            launch = prepared
+            return { sessionId: 'live-terminal', state: 'running' } as TerminalSnapshot
+          } }
+        })
+        try {
+          await client.open(1, {
+            projectId: 'project', projectName: 'Pi live', directory: workspace, runtime: 'pi',
+            settings: { piModelProfile: profile } as never,
+            mcpServers: [{ name: 'goodbuddy-0', url: `http://127.0.0.1:${mcpPort}/mcp`, headers: { Authorization: `Bearer ${mcpToken}` } }]
+          })
+          const spec = launch!.spawnSpec
+          const agentDir = spec.env.PI_CODING_AGENT_DIR!
+          for (const name of ['models.json', 'mcp.json', 'settings.json']) {
+            const content = await readFile(join(agentDir, name), 'utf8')
+            assert.ok(!content.includes(profile.apiKey ?? '\0') && !content.includes(mcpToken), `${name} holds a secret`)
+          }
+          const prompt = `First use the ${shell} tool to run exactly: echo PI-TERM-SHELL\n` +
+            'Then call the mcp__goodbuddy_0__echo tool with value "green".\n' +
+            'Finally reply with the shell output and the echo tool result, nothing else.'
+          const text = await new Promise<string>((done, fail) => {
+            const child = spawn(spec.executable, [...spec.args, '-p', prompt], { cwd: workspace, env: spec.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+            let out = ''
+            const timer = setTimeout(() => { child.kill(); fail(new Error(`timeout: ${out.slice(-600)}`)) }, 180_000)
+            child.stdout.on('data', (data) => { out += data })
+            child.stderr.on('data', (data) => { out += data })
+            child.on('close', (code) => { clearTimeout(timer); if (code === 0) done(out); else fail(new Error(`exit ${code}: ${out.slice(-600)}`)) })
+          })
+          assert.match(text, /PI-TERM-SHELL/u)
+          assert.match(text, /MCP-ECHO:green/u)
+          return { reply: text.trim().slice(0, 200) }
+        } finally {
+          await launch?.dispose()
+        }
+      })
     }
   } finally {
     await runtime?.dispose()
     modelServer.closeAllConnections()
     mcp.closeAllConnections()
     await Promise.all([modelServer, mcp].map((server) => new Promise((done) => server.close(() => done(undefined)))))
-    output({ summary: true, passed: report.stages.filter((s) => s.ok).length, failed: report.stages.filter((s) => !s.ok).length, modelRequests: report.modelRequests, liveAttempts: report.liveAttempts })
+    output({ summary: true, passed: report.stages.filter((s) => s.ok).length, failed: report.stages.filter((s) => !s.ok).length, modelRequests: report.modelRequests, liveAttempts: report.liveAttempts, ...(live ? { requestShapes } : {}) })
     app.exit(report.stages.every((s) => s.ok) ? 0 : 1)
   }
 }

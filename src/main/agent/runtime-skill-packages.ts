@@ -5,7 +5,7 @@ import type { RuntimeSkillPackage } from '../capabilities/capability-service'
 export async function stageRuntimeSkillPackages(
   root: string,
   skillPackages: readonly RuntimeSkillPackage[],
-  runtimeLabel: 'Continue' | 'OpenCode'
+  runtimeLabel: 'Continue' | 'OpenCode' | 'Pi'
 ): Promise<string> {
   const skillsRoot = join(root, 'skills')
   try {

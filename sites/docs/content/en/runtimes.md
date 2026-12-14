@@ -21,7 +21,7 @@ Pi is included in the GoodBuddy installer, so it is available in the Runtime pic
 
 If the included Pi is unavailable (for example, removed by security software), select **Install** on the same page to download the version GoodBuddy has validated. GoodBuddy checks each package against its pinned integrity hash and runs a startup check before Pi becomes available. The download follows the update-source setting: GitHub uses the official npm registry and Mirror uses npmmirror, both through the system proxy. Without npm access, export an offline package from another GoodBuddy and import it here. A manually installed Pi can be removed; GoodBuddy then uses the included version, and conversation history is not affected.
 
-Pi runs in local projects only and uses the selected GoodBuddy model connection; the model key stays in the GoodBuddy main process. Pi can use the Skills, built-in MCP, and custom MCP assigned to it, but it has no todo list, subagents, or structured questions. Choose OpenCode or Continue when you need those. Pi does not yet offer "Open in terminal".
+Pi runs in local projects only and uses the selected GoodBuddy model connection; the model key stays in the GoodBuddy main process. Pi can use the Skills, built-in MCP, and custom MCP assigned to it, but it has no todo list, subagents, or structured questions. Choose OpenCode or Continue when you need those. "Open in terminal" starts Pi's own terminal interface in a new workbar terminal tab, using the current project directory, model, and the Skills and MCP assigned to Pi. It is a separate session that does not continue the current chat, and it needs Node 22.19 or later in the local tool environment.
 
 ## Selection and capabilities
 

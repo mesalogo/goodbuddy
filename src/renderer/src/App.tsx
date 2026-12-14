@@ -6519,6 +6519,7 @@ function App(): React.JSX.Element {
 
   const nativeClientAvailable = activeProject?.executionSpace.kind === "local" && (activeRuntimeSelection?.provider === "continue" ||
     activeRuntimeSelection?.provider === "opencode" ||
+    activeRuntimeSelection?.provider === "pi" ||
     activeRuntimeSelection?.provider === "deepseek-harness");
   const nativeClientContextKey = useMemo(() => JSON.stringify([
     activeId, activeProjectId, activeRuntimeSelection, runtimeSettings,

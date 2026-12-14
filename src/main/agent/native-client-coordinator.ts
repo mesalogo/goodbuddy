@@ -13,6 +13,7 @@ import type { RuntimeSettingsStore } from '../runtime-settings-store'
 import type { TerminalSessionManager } from '../terminal/terminal-session-manager'
 import type { BundledRuntimePaths } from './bundled-runtimes'
 import type { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
+import type { RuntimeInstallationLease } from '../marketplace/runtime-install-manager'
 import { NativeDshWebClientService, type NativeDshWebClientOptions } from './native-dsh-web-client'
 import { NativeTerminalClient } from './native-terminal-client'
 import { buildLaunchUserEnvironment } from './process-environment'
@@ -35,6 +36,8 @@ type Options = {
   resourcesPath?: string
   createGateway: () => KnowledgeMcpGateway
   openExternal: (url: string) => Promise<void>
+  /** Installed Pi copy for the Pi terminal; held until the terminal exits. */
+  acquirePiInstallation?: () => Promise<RuntimeInstallationLease>
 }
 
 export class NativeClientCoordinator {
@@ -104,7 +107,8 @@ export class NativeClientCoordinator {
     ])
     const key = createHash('sha256').update(JSON.stringify({ projectId: project.id, conversationId, storyGraphEnabled: conversation.storyGraphEnabled !== false, space: space.cacheIdentity,
       target: selected.target, profile: selected.target === 'deepseek-harness' ? selected.settings.deepseekHarnessModelProfile
-        : selected.target === 'continue' ? selected.settings.continueModelProfile : selected.settings.opencodeModelProfile,
+        : selected.target === 'continue' ? selected.settings.continueModelProfile
+          : selected.target === 'pi' ? selected.settings.piModelProfile : selected.settings.opencodeModelProfile,
       skills, mcpServers, builtin,
       libraries: conversation.knowledgeLibraryIds, magicNotes: application.magicNotesEnabled, supervisor: application.heartbeatEnabled, obsidian,
       node: application.localToolEnvironment.node,
@@ -146,7 +150,7 @@ export class NativeClientCoordinator {
 
   private async launch(ownerId: number, key: string, context: Awaited<ReturnType<NativeClientCoordinator['resolve']>>): Promise<RuntimeNativeClientResult> {
     const { project, selected, space, skills, mcpServers, builtin, application, conversation, obsidian } = context
-    if (selected.target === 'model' || selected.target === 'pi') throw new Error('This runtime has no native client')
+    if (selected.target === 'model') throw new Error('This runtime has no native client')
     if (space.kind !== 'local') throw new Error('Native client requires a local execution space')
     const existing = this.services.get(key)
     if (existing) {
@@ -186,13 +190,14 @@ export class NativeClientCoordinator {
         await this.options.openExternal(handle.url)
         return { kind: 'browser', serviceId: handle.id }
       }
-      const nodeExecutable = selected.target === 'continue' ? await this.prepareNode() : undefined
+      const nodeExecutable = selected.target === 'continue' || selected.target === 'pi' ? await this.prepareNode() : undefined
       this.assertOwner(ownerId)
       const terminal = await new NativeTerminalClient({
         temporaryRoot: this.options.temporaryRoot,
         openModelCallLedger: this.options.openModelCallLedger,
         rootDirectory: join(this.options.rootDirectory, 'terminal'), bundledRuntimePaths: this.options.bundledRuntimePaths,
         nodeExecutable, launchEnvironmentProvider: this.options.localEnvironment.launchEnvironmentProvider,
+        acquirePiInstallation: this.options.acquirePiInstallation,
         terminalManager: { create: async (owner, input, launch) => {
           if (!launch) throw new Error('Native terminal launch is missing')
           return this.options.terminalManager.create(owner, input, { ...launch, dispose: async () => {
