@@ -39,6 +39,7 @@ import { ProjectActivityCompactCounts, type ProjectActivityCountsProps } from ".
 import { getProjectDisplayText } from "./project-display";
 import { findTaskSchedule } from "./TaskScheduleActions";
 import { formatConversationListTime, type TimeFormatLocale } from "./time-format";
+import { useCollapsedProjectIds } from "./use-collapsed-projects";
 import { useConversationListOrder } from "./use-conversation-list-order";
 import { useConversationListWindow } from "./use-conversation-list-window";
 import { useSshHostStatuses } from "./use-ssh-host-statuses";
@@ -755,7 +756,10 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   };
   const listTimeDay = new Date().toDateString();
   const hostStatuses = useSshHostStatuses(allProjectsView && remoteProjectsEnabled);
-  const [collapsedProjectIds, setCollapsedProjectIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Archived projects count as existing, so unarchiving one keeps its collapsed state.
+  const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
+  const [collapsedProjectIds, toggleCollapsedProject] = useCollapsedProjectIds(projectIds);
+  // "Show more" is a quick look; it resets on restart.
   const [expandedProjectIds, setExpandedProjectIds] = useState<ReadonlySet<string>>(() => new Set());
   const projectGroups = useMemo((): ProjectTreeGroup[] => {
     if (!allProjectsView) return [];
@@ -910,7 +914,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
             aria-controls={collapsed ? undefined : childrenId}
             aria-expanded={!collapsed}
             className="project-tree__toggle"
-            onClick={() => toggleProjectId(setCollapsedProjectIds, group.id)}
+            onClick={() => toggleCollapsedProject(group.id)}
             title={hostLabel ? `${name}\n${hostLabel}` : name}
             type="button"
           >

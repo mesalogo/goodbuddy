@@ -5,6 +5,7 @@ import type { AssistantProject } from '../../shared/assistant-contracts'
 import type { Conversation } from './chat-conversation'
 import { ConversationSidebar, type ConversationListRowHandlers } from './ConversationSidebar'
 import { createConversationStores, type ConversationStore } from './conversation-store'
+import { collapsedProjectsStorageKey } from './use-collapsed-projects'
 import { conversationListWindowThreshold, maxRenderedConversationRows } from './use-conversation-list-window'
 
 // --- A tiny fake layout: jsdom has none. ------------------------------------
@@ -496,6 +497,7 @@ describe('ConversationSidebar all-projects view', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.removeItem(collapsedProjectsStorageKey)
     vi.stubGlobal('goodbuddy', {
       sshHosts: {
         getSnapshot: vi.fn().mockResolvedValue({ hosts: [{ id: 'host-1', name: 'dev-server' }], secureStorageAvailable: true }),
@@ -571,5 +573,37 @@ describe('ConversationSidebar all-projects view', () => {
     expect(screen.queryByRole('group', { name: '全部项目的会话' })).toBeNull()
     expect(screen.getAllByRole('listitem').map((row) => row.querySelector('.conversation-item__title')?.textContent))
       .toEqual(['Title l1', 'Title l2', 'Title l3', 'Title l4', 'Title l5', 'Title l6'])
+  })
+
+  it('remembers collapsed projects across restarts but not "show more"', () => {
+    setupAll()
+    fireEvent.click(screen.getByRole('button', { name: '显示更多（1）' }))
+    fireEvent.click(screen.getByRole('button', { name: /^api-service/, expanded: true }))
+    expect(JSON.parse(localStorage.getItem(collapsedProjectsStorageKey)!)).toEqual(['remote'])
+    cleanup()
+
+    setupAll()
+    expect(screen.getByRole('button', { name: /^api-service/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'api-service' })).toBeNull()
+    expect(screen.getByRole('button', { name: '显示更多（1）' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^api-service/, expanded: false }))
+    expect(localStorage.getItem(collapsedProjectsStorageKey)).toBeNull()
+  })
+
+  it('forgets collapsed projects that were deleted, but only once projects have loaded', () => {
+    localStorage.setItem(collapsedProjectsStorageKey, JSON.stringify(['local', 'gone', 'archived', '']))
+    const { update } = setupAll({ projects: [] })
+    expect(JSON.parse(localStorage.getItem(collapsedProjectsStorageKey)!)).toEqual(['local', 'gone', 'archived', ''])
+    update({ projects })
+    expect(JSON.parse(localStorage.getItem(collapsedProjectsStorageKey)!)).toEqual(['local', 'archived', ''])
+    expect(screen.getByRole('button', { name: /^goodbuddy/ })).toHaveAttribute('aria-expanded', 'false')
+    update({ projects: projects.filter((item) => item.id !== 'local') })
+    expect(JSON.parse(localStorage.getItem(collapsedProjectsStorageKey)!)).toEqual(['archived', ''])
+  })
+
+  it('ignores an unreadable collapsed-projects value', () => {
+    localStorage.setItem(collapsedProjectsStorageKey, '{broken')
+    setupAll()
+    expect(screen.getByRole('button', { name: /^goodbuddy/ })).toHaveAttribute('aria-expanded', 'true')
   })
 })
