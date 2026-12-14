@@ -29,6 +29,9 @@ import type { ModelBridgeStreamResponse } from './model-bridge-broker'
 const RETRYABLE_DISPATCH_CODES = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNRESET'
 ])
+// A body reset before any byte reaches the Runtime is replayed like a dispatch reset.
+const RETRYABLE_BODY_CODES = new Set(['ECONNRESET', 'UND_ERR_SOCKET'])
+const MAXIMUM_RETRIES = 2
 const TRANSPORT_CODES = new Set([
   ...RETRYABLE_DISPATCH_CODES, 'EPIPE', 'ETIMEDOUT',
   'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'
@@ -416,34 +419,40 @@ export class AgentModelGateway {
       timeout.signal,
       abandoned.signal
     ])
+    const send = (): Promise<Response> => {
+      requestSignal.throwIfAborted()
+      return this.#fetch(prepared.url, {
+        method: 'POST',
+        redirect: 'error',
+        headers: prepared.headers,
+        body: prepared.body,
+        signal: requestSignal
+      })
+    }
+    const backoff = async (attempt: number): Promise<void> => {
+      let retryTimer: NodeJS.Timeout | undefined
+      try {
+        await raceWithAbort(new Promise<void>(resolve => {
+          retryTimer = setTimeout(resolve, attempt === 0 ? 250 : 1_000)
+        }), requestSignal)
+      } finally {
+        clearTimeout(retryTimer)
+      }
+    }
     let response: Response
     try {
       for (let attempt = 0; ; attempt += 1) {
-        requestSignal.throwIfAborted()
         try {
-          response = await this.#fetch(prepared.url, {
-            method: 'POST',
-            redirect: 'error',
-            headers: prepared.headers,
-            body: prepared.body,
-            signal: requestSignal
-          })
+          response = await send()
           break
         } catch (error) {
           if (
-            requestSignal.aborted || attempt >= 2 ||
+            requestSignal.aborted || attempt >= MAXIMUM_RETRIES ||
             !RETRYABLE_DISPATCH_CODES.has(transportCode(error) ?? '')
           ) {
             throw error
           }
-          let retryTimer: NodeJS.Timeout | undefined
-          try {
-            await raceWithAbort(new Promise<void>(resolve => {
-              retryTimer = setTimeout(resolve, attempt === 0 ? 250 : 1_000)
-            }), requestSignal)
-          } finally {
-            clearTimeout(retryTimer)
-          }
+          await backoff(attempt)
         }
       }
     } catch (error) {
@@ -481,7 +490,7 @@ export class AgentModelGateway {
         .catch(() => undefined)
     }
 
-    const declaredLength = parseContentLength(
+    let declaredLength = parseContentLength(
       response.headers.get('content-length')
     )
     if (
@@ -517,12 +526,50 @@ export class AgentModelGateway {
       }
     }
 
+    const replay = async (failure: unknown): Promise<void> => {
+      const next = await send()
+      if (next.status !== response.status) {
+        await next.body?.cancel().catch(() => undefined)
+        throw failure
+      }
+      response = next
+      declaredLength = parseContentLength(next.headers.get('content-length'))
+      if (
+        declaredLength === null ||
+        (declaredLength ?? 0) > REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes
+      ) {
+        throw new BoundedResponseTooLargeError(
+          'Provider response exceeds the configured byte limit'
+        )
+      }
+    }
+
     async function* body(): AsyncGenerator<Uint8Array> {
-      const reader = response.body?.getReader()
+      let reader = response.body?.getReader()
       let total = 0
+      let retries = 0
       try {
         while (reader !== undefined) {
-          const { done, value } = await reader.read()
+          let chunk: Awaited<ReturnType<typeof reader.read>>
+          try {
+            chunk = await reader.read()
+          } catch (error) {
+            if (
+              total > 0 || retries >= MAXIMUM_RETRIES || requestSignal.aborted ||
+              !RETRYABLE_BODY_CODES.has(transportCode(error) ?? '')
+            ) {
+              throw error
+            }
+            await reader.cancel().catch(() => undefined)
+            reader.releaseLock()
+            reader = undefined
+            await backoff(retries)
+            retries += 1
+            await replay(error)
+            reader = response.body?.getReader()
+            continue
+          }
+          const { done, value } = chunk
           if (done) break
           total += value.byteLength
           if (total > REMOTE_MODEL_GATEWAY_LIMITS.maximumResponseBodyBytes) {

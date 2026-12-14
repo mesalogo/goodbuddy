@@ -444,8 +444,62 @@ describe('AgentModelGateway', () => {
       expect(error).toMatchObject({ code: 'outcome-unknown', phase, transportCode: 'ECONNRESET', cause: failure })
       expect(error.message).toContain('ECONNRESET')
       expect(error.message).not.toContain(secret)
-      expect(fetcher).toHaveBeenCalledTimes(phase === 'dispatch' ? 3 : 1)
+      expect(fetcher).toHaveBeenCalledTimes(3)
     } finally { ledger.close() }
+  })
+
+  function resetStream(prefix?: string): ReadableStream<Uint8Array> {
+    const failure = new TypeError('terminated', { cause: Object.assign(new Error(secret), { code: 'UND_ERR_SOCKET' }) })
+    let pending = prefix
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pending === undefined) return controller.error(failure)
+        controller.enqueue(new TextEncoder().encode(pending))
+        pending = undefined
+      }
+    })
+  }
+
+  it('replays a body reset before any byte was delivered', async () => {
+    vi.useFakeTimers()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(resetStream()))
+      .mockResolvedValueOnce(new Response('{"ok":true}'))
+    const { gateway, ledger } = setup(fetcher)
+    try {
+      const result = await gateway.dispatch(context, request, new AbortController().signal)
+      const pending = drain(result)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await pending).toString()).toBe('{"ok":true}')
+      await result.acknowledgeDelivery()
+      expect(fetcher).toHaveBeenCalledTimes(2)
+      expect(ledger.get(createAgentModelCallId(context))).toMatchObject({ status: 'completed', response_delivered: 1 })
+    } finally { ledger.close(); vi.useRealTimers() }
+  })
+
+  it('never replays a body reset after bytes were delivered', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(resetStream('data: partial\n\n')))
+    const { gateway, ledger } = setup(fetcher)
+    try {
+      await expect(gateway.dispatch(context, request, new AbortController().signal).then(drain))
+        .rejects.toMatchObject({ code: 'outcome-unknown', phase: 'response-body', transportCode: 'UND_ERR_SOCKET' })
+      expect(fetcher).toHaveBeenCalledOnce()
+    } finally { ledger.close() }
+  })
+
+  it('stops replaying when the provider answers with a different status', async () => {
+    vi.useFakeTimers()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(resetStream()))
+      .mockResolvedValueOnce(new Response('{"error":{}}', { status: 429 }))
+    const { gateway, ledger } = setup(fetcher)
+    try {
+      const result = await gateway.dispatch(context, request, new AbortController().signal)
+      const rejected = expect(drain(result)).rejects.toMatchObject({ code: 'outcome-unknown', transportCode: 'UND_ERR_SOCKET' })
+      await vi.advanceTimersByTimeAsync(1_000)
+      await rejected
+      expect(fetcher).toHaveBeenCalledTimes(2)
+    } finally { ledger.close(); vi.useRealTimers() }
   })
 
   it.each(['exhausted', 'cancelled', 'timeout'] as const)('bounds connection retries when %s', async mode => {
