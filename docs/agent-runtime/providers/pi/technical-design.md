@@ -40,7 +40,7 @@ Renderer ──IPC──▶ Main
 | Main→宿主 | `session/open{conversationId, workspace, sessionFile?, skills, mcp, instructions, tools, model, thinking}` | 新建或恢复会话，返回 `sessionId`、`sessionFile` |
 | Main→宿主 | `session/prompt{requestId, text, files?}` | 一次前台请求 |
 | Main→宿主 | `session/abort{requestId}` | 调用 `session.abort()`，等待 idle 后回 `aborted` |
-| Main→宿主 | `session/compact`、`session/release` | 手动压缩；释放会话并 `dispose()` |
+| Main→宿主 | `release{sessionKey}` | 释放会话并 `dispose()`。实现中的消息为 `start`/`prompt`/`abort`/`answer`/`release`/`shutdown`；设计中的 `session/compact`（手动压缩）未实现 |
 | Main→宿主 | `question/answer{questionId, value \| skipped}` | 迟到答案按 questionId 丢弃 |
 | 宿主→Main | `event{requestId, parentCallId?, …}` | 见第 4 节 |
 | 宿主→Main | `question{requestId, questionId, parentCallId?, title, options, kind}` | 映射 `LiveAgentQuestion` |
