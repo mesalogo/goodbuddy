@@ -1863,43 +1863,39 @@
 .message-reasoning {
   max-width: 100%;
   margin: 0 0 var(--space-3);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .message-reasoning > summary {
-  padding: var(--space-2) var(--space-3);
-  border-radius: calc(var(--radius-control) - 1px);
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: var(--font-body);
-  font-weight: 600;
+  font-weight: 500;
   list-style-position: inside;
+  transition: background var(--motion-fast) ease-out;
 }
 
 .message-reasoning > summary:hover {
-  background: var(--surface-muted);
+  background: var(--accent-subtle);
+  color: var(--text-secondary);
 }
 
 .message-reasoning > summary:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .message-reasoning__content {
   max-height: 320px;
-  padding: 0 var(--space-3) var(--space-3);
+  margin: var(--space-1) 0 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
+  border-left: 2px solid var(--border-subtle);
   overflow-y: auto;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-size: var(--font-body);
-}
-
-.message-reasoning[open] > summary {
-  margin-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border-subtle);
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
 }
 
 .message-blocks {

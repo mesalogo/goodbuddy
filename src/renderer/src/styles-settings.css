@@ -1271,21 +1271,12 @@
   overflow: hidden;
   padding: var(--space-4);
   border: 1px solid var(--border-default);
-  border-top: 3px solid var(--accent);
   border-radius: var(--radius-card);
   background: var(--surface-raised);
   box-shadow: var(--shadow-dialog);
   gap: var(--space-3);
   outline: none;
   animation: model-test-log-enter 180ms ease-out;
-}
-
-.model-test-dialog.model-test-log--succeeded {
-  border-top-color: var(--success);
-}
-
-.model-test-dialog.model-test-log--failed {
-  border-top-color: var(--danger);
 }
 
 .model-test-dialog__header {
