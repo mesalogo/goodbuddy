@@ -1606,6 +1606,7 @@ function assertReplaceableOutput(directory, options) {
 function replaceOutput(stagingDirectory, destination, options) {
   const backup = `${destination}.previous-${process.pid}`
   assertReplaceableOutput(destination, options)
+  mkdirSync(dirname(destination), { recursive: true })
   rmSync(backup, { recursive: true, force: true })
   if (existsSync(destination)) {
     renameSync(destination, backup)
