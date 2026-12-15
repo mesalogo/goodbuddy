@@ -39,7 +39,9 @@
 }
 .magic-canvas-editor .canvas-note-tool-group { border-right: 1px solid var(--border-subtle); padding-right: var(--space-1); }
 .magic-canvas-editor .canvas-note-tool-group[hidden],
-.magic-canvas-editor .canvas-note-width[hidden] { display: none; }
+.magic-canvas-editor .canvas-note-width[hidden],
+.magic-canvas-editor .canvas-note-shape-kind[hidden],
+.magic-canvas-editor .canvas-note-shape-fill[hidden] { display: none; }
 .magic-canvas-editor .canvas-note-navigation {
   display: flex;
   flex: 1 0 auto;

@@ -91,7 +91,7 @@ reference refreshes the viewer. It does not own a modal or persistence.
 ## Editing And Assets
 
 - Blank, ruled, grid and dot templates; add/delete pages; PDF pages retain size.
-- Pen, highlighter, whole-object eraser, Fabric selection/move/scale/rotation,
+- Pen, highlighter, shapes, whole-object eraser, Fabric selection/move/scale/rotation,
   floating editable text, and JPEG/PNG/GIF/WebP images.
 - Quill body text flows across pages. Adding a page in flow mode inserts a page
   break. Deleting a page removes only its break and reflows body text, retaining
@@ -122,6 +122,12 @@ reference refreshes the viewer. It does not own a modal or persistence.
   pointer events are enabled for this.
 - The eraser removes every object it is dragged across, as one undo step.
   Color-picker drags record one history step on `change`.
+- The shape tool (`canvas-shapes.mjs`) drags out a line, arrow, rectangle or
+  ellipse; Shift snaps lines to 45° and makes rectangles/ellipses square or
+  circular. Lines and arrows are stroked `Path`s (`canvasKind` `line`/`arrow`,
+  open arrow head); closed shapes are `Rect`/`Ellipse` with an optional fill that
+  tints the stroke colour at 20% opacity. Shapes use `strokeUniform`, so scaling
+  keeps the outline width. One history step per shape; drags under 3px are dropped.
 - Flow export writes actual numbered/bullet/checked/unchecked marker spans,
   including nested decimal/letter/Roman numbering and list indentation. It does
   not rely on Quill's editor-only pseudo-elements.

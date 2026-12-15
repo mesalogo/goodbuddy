@@ -10,6 +10,16 @@ import {
 import { mountFlowText, normalizeFlowContent } from './canvas-flow.mjs';
 import { mountContinuousPages } from './continuous-pages.mjs';
 import { isPressureStroke, PressureBrush } from './canvas-pressure-brush.mjs';
+import {
+  CLOSED_SHAPE_KINDS,
+  constrainShapeEnd,
+  createShapeObject,
+  isShapeFilled,
+  isShapeLargeEnough,
+  SHAPE_KINDS,
+  SHAPE_LABELS,
+  shapeFill
+} from './canvas-shapes.mjs';
 import { invertMatrix, multiplyMatrix, writeCanvasPdf } from './canvas-pdf-export.mjs';
 
 const VERSION = 2;
@@ -33,7 +43,10 @@ const COMMON_OBJECT_KEYS = [
 const OBJECT_KEYS_BY_KIND = {
   pen: ['path'],
   highlight: ['path'],
+  line: ['path'],
+  arrow: ['path'],
   rectangle: ['rx', 'ry'],
+  ellipse: ['rx', 'ry'],
   text: [
     'fontSize', 'fontWeight', 'fontFamily', 'fontStyle', 'lineHeight', 'text',
     'charSpacing', 'textAlign', 'styles', 'pathStartOffset', 'pathSide',
@@ -56,7 +69,10 @@ const PAIR_BY_KIND = Object.freeze({
   text: 'IText',
   image: 'Image',
   attachment: 'IText',
-  rectangle: 'Rect'
+  line: 'Path',
+  arrow: 'Path',
+  rectangle: 'Rect',
+  ellipse: 'Ellipse'
 });
 const ASSET_ID_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
 const PAGE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
@@ -134,7 +150,8 @@ function hasUnsafeObjectValue(value, rootImage = false, depth = 0) {
   return false;
 }
 
-function normalizeObjects(value) {
+// Exported for tests: the whitelist every saved or pasted canvas object passes through.
+export function normalizeObjects(value) {
   if (!Array.isArray(value)) return [];
   const objects = [];
   for (const candidate of value) {
@@ -383,6 +400,8 @@ const BUTTON_ICONS = Object.freeze({
   'tool-pen': '<path d="m4 20 4.5-1 10-10a2 2 0 0 0-3-3l-10 10Z"/><path d="m14 7 3 3M4 20l1.5-4"/>',
   'tool-highlight': '<path d="m7 15 8-11 4 3-8 11H7Z"/><path d="m13 7 4 3M4 20h16"/>',
   'tool-eraser': '<path d="m4 15 8-10 7 6-7 8H7Z"/><path d="m9 19 7-11M12 19h8"/>',
+  'tool-shape': '<rect x="3" y="11" width="9" height="9" rx="1"/><circle cx="16" cy="8" r="5"/>',
+  'shape-fill': '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 14 14 4M4 20 20 4M10 20 20 10"/>',
   'tool-text': '<path d="M5 5h14M12 5v14M8 19h8"/>',
   'tool-image': '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 2-2 5 4"/>',
   'add-attachment': '<path d="M8 12.5 14.5 6a3.5 3.5 0 0 1 5 5l-8.25 8.25a5 5 0 0 1-7.1-7.1L12 4.3"/>',
@@ -478,7 +497,10 @@ export function mountCanvasNote(host, initialContent, options = {}) {
   let currentIndex = 0;
   let loadedPageId = null;
   let tool = 'select';
-  let style = { color: '#ff4d4f', width: 3 };
+  let style = { color: '#ff4d4f', width: 3, filled: false };
+  let shapeKind = 'rectangle';
+  // In-progress drag of the shape tool: start point and the live preview object.
+  let shapeDraft = null;
   let restoring = false;
   let destroyed = false;
   let busy = false;
@@ -518,6 +540,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     ['flow-text', '全局文本'],
     ['pen', '画笔'],
     ['highlight', '高亮'],
+    ['shape', '形状'],
     ['eraser', '橡皮'],
     ['text', '文字'],
     ['image', '图片']
@@ -552,6 +575,16 @@ export function mountCanvasNote(host, initialContent, options = {}) {
   }
   widthSelect.value = String(style.width);
   styleGroup.appendChild(widthSelect);
+
+  const shapeSelect = document.createElement('select');
+  shapeSelect.className = 'canvas-note-shape-kind';
+  shapeSelect.title = '形状';
+  shapeSelect.setAttribute('aria-label', '形状类型');
+  for (const kind of SHAPE_KINDS) shapeSelect.appendChild(makeOption(kind, SHAPE_LABELS[kind]));
+  shapeSelect.value = shapeKind;
+  const fillButton = makeButton('填充', '填充形状', 'shape-fill');
+  fillButton.setAttribute('aria-pressed', 'false');
+  styleGroup.append(shapeSelect, fillButton);
 
   const historyGroup = document.createElement('span');
   historyGroup.className = 'canvas-note-tool-group';
@@ -781,12 +814,24 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     if (!pages.length) return;
     const page = currentPage();
     const flowMode = tool === 'flow-text';
-    const drawing = tool === 'pen' || tool === 'highlight';
+    const drawing = tool === 'pen' || tool === 'highlight' || tool === 'shape';
     const selected = tool === 'select' ? fabricCanvas.getActiveObjects() : [];
-    const selectedStroke = selected.some(object => ['pen', 'highlight', 'rectangle'].includes(object.canvasKind));
+    const selectedStroke = selected.some(object => ['pen', 'highlight', ...SHAPE_KINDS].includes(object.canvasKind));
+    const selectedClosed = selected.filter(object => CLOSED_SHAPE_KINDS.includes(object.canvasKind));
     styleGroup.hidden = !drawing && tool !== 'text' && !selectedStroke
       && !selected.some(object => object.canvasKind === 'text');
     widthSelect.hidden = !drawing && !selectedStroke;
+    shapeSelect.hidden = tool !== 'shape';
+    fillButton.hidden = !(tool === 'shape' && CLOSED_SHAPE_KINDS.includes(shapeKind))
+      && !selectedClosed.length;
+    // With closed shapes selected the toggle reflects them; otherwise the tool default.
+    const fillActive = selectedClosed.length
+      ? selectedClosed.every(isShapeFilled)
+      : style.filled;
+    fillButton.classList.toggle('canvas-note-active', fillActive);
+    fillButton.setAttribute('aria-pressed', String(fillActive));
+    shapeSelect.disabled = busy;
+    fillButton.disabled = busy;
     pageCounter.textContent = `${currentIndex + 1} / ${pages.length}`;
     previousButton.disabled = busy || currentIndex <= 0;
     nextButton.disabled = busy || currentIndex >= pages.length - 1;
@@ -894,6 +939,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
   function setTool(nextTool) {
     if (!toolButtons.has(nextTool) || destroyed) return;
     flushPendingText();
+    cancelShape();
     if (nextTool !== tool) clearDeleteConfirmation();
     tool = nextTool;
     applyMode();
@@ -1174,6 +1220,8 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     const page = currentPage();
     restoring = true;
     loadedPageId = null;
+    // Loading replaces every object, including an unfinished shape preview.
+    shapeDraft = null;
     if (textTimer) {
       clearTimeout(textTimer);
       textTimer = 0;
@@ -1248,10 +1296,12 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     emitChange();
   }
 
-  function applyStyleToSelection(record = true) {
+  function applyStyleToSelection(record = true, fillChanged = false) {
     const active = fabricCanvas.getActiveObjects();
     let changed = false;
     for (const object of active) {
+      // The fill toggle must not restyle strokes or text that happen to be selected too.
+      if (fillChanged && !CLOSED_SHAPE_KINDS.includes(object.canvasKind)) continue;
       let objectChanged = false;
       if (object.canvasKind === 'text') {
         object.set({ fill: style.color });
@@ -1266,7 +1316,22 @@ export function mountCanvasNote(host, initialContent, options = {}) {
           strokeWidth: Math.max(8, Number(style.width) * 4)
         });
         objectChanged = true;
-      } else if (object.canvasKind === 'pen' || object.canvasKind === 'rectangle') {
+      } else if (CLOSED_SHAPE_KINDS.includes(object.canvasKind)) {
+        if (fillChanged) {
+          // Toggling fill keeps the shape's own outline and tints with its stroke colour.
+          const color = typeof object.stroke === 'string' ? object.stroke : style.color;
+          object.set({ fill: shapeFill(color, style.filled, rgba) });
+        } else {
+          // Recolouring keeps each shape's own fill state.
+          object.set({
+            stroke: style.color,
+            strokeWidth: Math.max(1, Number(style.width)),
+            fill: shapeFill(style.color, isShapeFilled(object), rgba)
+          });
+        }
+        objectChanged = true;
+      } else if (object.canvasKind === 'pen' || object.canvasKind === 'line'
+        || object.canvasKind === 'arrow') {
         object.set({
           stroke: style.color,
           strokeWidth: Math.max(1, Number(style.width))
@@ -1367,6 +1432,57 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     fabricCanvas.discardActiveObject();
     if (record) pushHistory();
     return true;
+  }
+
+  function startShape(event) {
+    cancelShape();
+    const start = fabricCanvas.getScenePoint(event);
+    shapeDraft = { kind: shapeKind, start, object: null };
+  }
+
+  function renderShapeDraft(event) {
+    const draft = shapeDraft;
+    const end = constrainShapeEnd(
+      draft.kind,
+      draft.start,
+      fabricCanvas.getScenePoint(event),
+      Boolean(event?.shiftKey)
+    );
+    // Paths cannot be reshaped in place, so the preview is rebuilt on every move.
+    if (draft.object) fabricCanvas.remove(draft.object);
+    draft.object = isShapeLargeEnough(draft.start, end)
+      ? createShapeObject(draft.kind, draft.start, end, style, rgba)
+      : null;
+    if (draft.object) fabricCanvas.add(draft.object);
+    fabricCanvas.requestRenderAll();
+  }
+
+  function updateShape(event) {
+    if (destroyed || restoring || readOnly || tool !== 'shape') {
+      cancelShape();
+      return;
+    }
+    renderShapeDraft(event);
+  }
+
+  function finishShape(event) {
+    if (destroyed || restoring || readOnly || tool !== 'shape') {
+      cancelShape();
+      return;
+    }
+    renderShapeDraft(event);
+    const created = shapeDraft.object;
+    shapeDraft = null;
+    if (created) pushHistory();
+  }
+
+  function cancelShape() {
+    if (!shapeDraft) return;
+    if (shapeDraft.object && !destroyed) {
+      fabricCanvas.remove(shapeDraft.object);
+      fabricCanvas.requestRenderAll();
+    }
+    shapeDraft = null;
   }
 
   async function addImageFile(file) {
@@ -1707,16 +1823,25 @@ export function mountCanvasNote(host, initialContent, options = {}) {
   fabricCanvas.on('mouse:down', (event) => {
     if (destroyed || restoring || busy || readOnly) return;
     if (tool === 'text' && !event.target) addText(event.e);
+    else if (tool === 'shape') startShape(event.e);
     else if (tool === 'eraser') {
       erasing = true;
       erasedDuringGesture = eraseObject(event.target, false);
     }
   });
   fabricCanvas.on('mouse:move', (event) => {
+    if (shapeDraft) {
+      updateShape(event.e);
+      return;
+    }
     if (!erasing || tool !== 'eraser' || destroyed || restoring || busy || readOnly) return;
     if (eraseObject(event.target, false)) erasedDuringGesture = true;
   });
-  fabricCanvas.on('mouse:up', () => {
+  fabricCanvas.on('mouse:up', (event) => {
+    if (shapeDraft) {
+      finishShape(event.e);
+      return;
+    }
     if (!erasing) return;
     erasing = false;
     if (erasedDuringGesture && !destroyed && !restoring) pushHistory();
@@ -1790,6 +1915,21 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     style = { ...style, width: Math.max(1, Number(widthSelect.value) || 1) };
     if (fabricCanvas.isDrawingMode) brushStyle();
     applyStyleToSelection();
+  }, { signal: uiAbort.signal });
+  shapeSelect.addEventListener('change', () => {
+    if (SHAPE_KINDS.includes(shapeSelect.value)) shapeKind = shapeSelect.value;
+    updateControls();
+  }, { signal: uiAbort.signal });
+  fillButton.addEventListener('click', () => {
+    if (destroyed || readOnly || busy) return;
+    const selectedClosed = tool === 'select'
+      ? fabricCanvas.getActiveObjects().filter(object => CLOSED_SHAPE_KINDS.includes(object.canvasKind))
+      : [];
+    // With shapes selected the toggle flips them; it also becomes the default for new shapes.
+    const current = selectedClosed.length ? selectedClosed.every(isShapeFilled) : style.filled;
+    style = { ...style, filled: !current };
+    if (selectedClosed.length) applyStyleToSelection(true, true);
+    updateControls();
   }, { signal: uiAbort.signal });
   undoButton.addEventListener('click', () => enqueueBusy(undo), { signal: uiAbort.signal });
   redoButton.addEventListener('click', () => enqueueBusy(redo), { signal: uiAbort.signal });
