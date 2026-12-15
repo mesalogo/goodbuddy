@@ -1,4 +1,4 @@
-/* global HTMLCanvasElement, HTMLElement, document, Event, WheelEvent */
+/* global HTMLCanvasElement, HTMLElement, document, WheelEvent */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mountCanvasNote } from './canvas-note.mjs';
 
@@ -188,21 +188,32 @@ it('fits when a hidden container becomes visible and preserves subsequent manual
   expect(editor.content()).toEqual(before);
 });
 
-it('shows the shape picker with the shape tool and fill only for closed shapes', () => {
-  const kind = host.querySelector('.canvas-note-shape-kind');
+it('lists every shape as its own tool, grouped in a logical order', () => {
+  const group = host.querySelector('.canvas-note-tool-group');
+  const sequence = Array.from(group.children, element => element.dataset.tool
+    ?? (element.classList.contains('canvas-note-tool-divider') ? '|' : 'attachment'));
+  expect(sequence).toEqual([
+    'select', '|', 'pen', 'highlight', 'eraser', '|',
+    'line', 'arrow', 'rectangle', 'ellipse', '|',
+    'text', 'flow-text', '|', 'image', 'attachment'
+  ]);
+});
+
+it('offers fill only while a closed-shape tool is active', () => {
   const fill = host.querySelector('.canvas-note-shape-fill');
-  expect(kind.hidden).toBe(true);
-  host.querySelector('[data-tool="shape"]').click();
-  expect(kind.hidden).toBe(false);
-  expect(kind.value).toBe('rectangle');
+  expect(fill.hidden).toBe(true);
+  host.querySelector('[data-tool="rectangle"]').click();
   expect(fill.hidden).toBe(false);
   fill.click();
   expect(fill.getAttribute('aria-pressed')).toBe('true');
-  kind.value = 'arrow';
-  kind.dispatchEvent(new Event('change'));
+  host.querySelector('[data-tool="ellipse"]').click();
+  expect(fill.hidden).toBe(false);
+  expect(fill.getAttribute('aria-pressed')).toBe('true');
+  host.querySelector('[data-tool="arrow"]').click();
   expect(fill.hidden).toBe(true);
-  host.querySelector('[data-tool="pen"]').click();
-  expect(kind.hidden).toBe(true);
+  expect(host.querySelector('.canvas-note-width').hidden).toBe(false);
+  host.querySelector('[data-tool="select"]').click();
+  expect(fill.hidden).toBe(true);
 });
 
 it('removes the wheel listener on destroy', async () => {

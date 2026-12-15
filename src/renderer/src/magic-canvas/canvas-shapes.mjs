@@ -1,16 +1,10 @@
 // Geometric shapes drawn by dragging: line, arrow, rectangle and ellipse.
 import { Ellipse, Path, Polygon, Rect } from 'fabric';
 
-// Shapes offered by the drag tool. Polygons only come from shape recognition.
+// Shapes with their own drag tool. Polygons only come from shape recognition.
 export const SHAPE_KINDS = Object.freeze(['line', 'arrow', 'rectangle', 'ellipse']);
 export const ALL_SHAPE_KINDS = Object.freeze([...SHAPE_KINDS, 'polygon']);
 export const CLOSED_SHAPE_KINDS = Object.freeze(['rectangle', 'ellipse', 'polygon']);
-export const SHAPE_LABELS = Object.freeze({
-  line: '直线',
-  arrow: '箭头',
-  rectangle: '矩形',
-  ellipse: '椭圆'
-});
 // Fill reuses the stroke colour at this opacity so text and ink stay readable underneath.
 export const SHAPE_FILL_ALPHA = 0.2;
 export const NO_FILL = 'transparent';

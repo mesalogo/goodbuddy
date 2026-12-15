@@ -122,8 +122,10 @@ reference refreshes the viewer. It does not own a modal or persistence.
   pointer events are enabled for this.
 - The eraser removes every object it is dragged across, as one undo step.
   Color-picker drags record one history step on `change`.
-- The shape tool (`canvas-shapes.mjs`) drags out a line, arrow, rectangle or
-  ellipse; Shift snaps lines to 45° and makes rectangles/ellipses square or
+- Line, arrow, rectangle and ellipse each have their own toolbar tool
+  (`canvas-shapes.mjs`) and are drawn by dragging. The toolbar groups tools as
+  select | pen, highlighter, eraser | shapes | text, flow text | image, attachment.
+  Shift snaps lines to 45° and makes rectangles/ellipses square or
   circular. Lines and arrows are stroked `Path`s (`canvasKind` `line`/`arrow`,
   open arrow head); closed shapes are `Rect`/`Ellipse` with an optional fill that
   tints the stroke colour at 20% opacity. Shapes use `strokeUniform`, so scaling
