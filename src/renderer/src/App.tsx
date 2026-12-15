@@ -7044,7 +7044,7 @@ function App(): React.JSX.Element {
   );
 
   return (
-    <div className="app-shell" data-frosted-glass={applicationSettings?.transparentFrostedEffectEnabled ? 'true' : undefined}>
+    <div className="app-shell" data-frosted-glass={applicationSettings?.transparentFrostedEffectEnabled ? 'true' : undefined} data-platform={window.goodbuddy.platform}>
       <LiveMessageStoreContext value={liveMessages}>
       <MessageEditDialog store={messageEdit} unavailable={activeId && (activeConversationIds.has(activeId) || queuedConversationIds.has(activeId)) ? t('conversation.branch.unavailable') : undefined} />
       <ConversationStoreEffects
@@ -7076,7 +7076,7 @@ function App(): React.JSX.Element {
               name={brandingPreferences.name}
             />
             {topbarActions}
-            <WindowControls onError={handleWindowControlError} />
+            {window.goodbuddy.platform !== "darwin" && <WindowControls onError={handleWindowControlError} />}
           </div>
           <div className="app-rail">
             {primaryNavigation}
@@ -7368,7 +7368,7 @@ function App(): React.JSX.Element {
             </>
           )}
           {!workbenchLayout && topbarActions}
-          {!workbenchLayout && <WindowControls onError={handleWindowControlError} />}
+          {!workbenchLayout && window.goodbuddy.platform !== "darwin" && <WindowControls onError={handleWindowControlError} />}
         </header>
 
         <div className="app-content">

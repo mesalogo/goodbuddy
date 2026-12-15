@@ -12,6 +12,12 @@ const electron = vi.hoisted(() => ({
 vi.mock('electron', () => electron)
 
 describe('sandboxed preload', () => {
+  it('exposes the host platform synchronously for window chrome', async () => {
+    await import('./index')
+    const api = electron.contextBridge.exposeInMainWorld.mock.calls[0]![1] as DesktopApi
+    expect(api.platform).toBe(process.platform)
+  })
+
   it('distinguishes failed update persistence from a successful acknowledgement', async () => {
     await import('./index')
     const api = electron.contextBridge.exposeInMainWorld.mock.calls[0]![1] as DesktopApi
