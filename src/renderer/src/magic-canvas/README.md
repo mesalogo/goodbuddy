@@ -128,6 +128,14 @@ reference refreshes the viewer. It does not own a modal or persistence.
   open arrow head); closed shapes are `Rect`/`Ellipse` with an optional fill that
   tints the stroke colour at 20% opacity. Shapes use `strokeUniform`, so scaling
   keeps the outline width. One history step per shape; drags under 3px are dropped.
+- Draw-and-hold shape recognition (`canvas-shape-recognition.mjs`): a pen stroke
+  whose pointer stays within 4px for 450ms before lifting is matched against a
+  line (snapped to an axis within 6°), an upright rectangle, an ellipse, or a
+  polygon with 3–6 corners (`canvasKind: 'polygon'`, Fabric `Polygon`). The
+  closer of the polygon and bounding-box ellipse fits wins if its mean deviation
+  is within 6% of the shape's size. Centre-line points come from pointer events,
+  because a pressure stroke's `Path` is an outline. The raw stroke is recorded
+  first, so undo turns the shape back into ink. The highlighter is not recognised.
 - Flow export writes actual numbered/bullet/checked/unchecked marker spans,
   including nested decimal/letter/Roman numbering and list indentation. It does
   not rely on Quill's editor-only pseudo-elements.

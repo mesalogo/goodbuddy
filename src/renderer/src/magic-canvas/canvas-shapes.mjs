@@ -1,8 +1,10 @@
 // Geometric shapes drawn by dragging: line, arrow, rectangle and ellipse.
-import { Ellipse, Path, Rect } from 'fabric';
+import { Ellipse, Path, Polygon, Rect } from 'fabric';
 
+// Shapes offered by the drag tool. Polygons only come from shape recognition.
 export const SHAPE_KINDS = Object.freeze(['line', 'arrow', 'rectangle', 'ellipse']);
-export const CLOSED_SHAPE_KINDS = Object.freeze(['rectangle', 'ellipse']);
+export const ALL_SHAPE_KINDS = Object.freeze([...SHAPE_KINDS, 'polygon']);
+export const CLOSED_SHAPE_KINDS = Object.freeze(['rectangle', 'ellipse', 'polygon']);
 export const SHAPE_LABELS = Object.freeze({
   line: '直线',
   arrow: '箭头',
@@ -80,12 +82,8 @@ export function isShapeFilled(object) {
   return typeof object?.fill === 'string' && object.fill !== '' && object.fill !== NO_FILL;
 }
 
-/**
- * Build the Fabric object for a dragged shape. `style` is
- * `{ color, width, filled }`; `rgba(hex, alpha)` converts colours.
- */
-export function createShapeObject(kind, start, end, style, rgba) {
-  const common = {
+function shapeCommon(kind, style) {
+  return {
     canvasKind: kind,
     stroke: style.color,
     strokeWidth: Math.max(1, Number(style.width) || 1),
@@ -97,6 +95,14 @@ export function createShapeObject(kind, start, end, style, rgba) {
     selectable: false,
     evented: false
   };
+}
+
+/**
+ * Build the Fabric object for a dragged shape. `style` is
+ * `{ color, width, filled }`; `rgba(hex, alpha)` converts colours.
+ */
+export function createShapeObject(kind, start, end, style, rgba) {
+  const common = shapeCommon(kind, style);
   if (kind === 'line' || kind === 'arrow') {
     return new Path(shapePathData(kind, start, end, common.strokeWidth), {
       ...common,
@@ -112,4 +118,31 @@ export function createShapeObject(kind, start, end, style, rgba) {
     return new Ellipse({ ...common, left, top, rx: width / 2, ry: height / 2, fill });
   }
   return new Rect({ ...common, left, top, width, height, fill });
+}
+
+/**
+ * Build the Fabric object for a `recognizeShape` result, drawn in `style`.
+ * Returns null for an unknown result.
+ */
+export function createRecognizedShape(shape, style, rgba) {
+  if (!shape) return null;
+  if (shape.kind === 'line') {
+    return createShapeObject('line', shape.start, shape.end, style, rgba);
+  }
+  if (shape.kind === 'rectangle' || shape.kind === 'ellipse') {
+    return createShapeObject(
+      shape.kind,
+      { x: shape.left, y: shape.top },
+      { x: shape.left + shape.width, y: shape.top + shape.height },
+      style,
+      rgba
+    );
+  }
+  if (shape.kind === 'polygon' && Array.isArray(shape.points) && shape.points.length >= 3) {
+    return new Polygon(shape.points.map(({ x, y }) => ({ x, y })), {
+      ...shapeCommon('polygon', style),
+      fill: shapeFill(style.color, style.filled, rgba)
+    });
+  }
+  return null;
 }

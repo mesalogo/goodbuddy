@@ -1,5 +1,5 @@
 // Adapted from PeopleLib (MIT). See NOTICE.md.
-/* global document, FileReader, DOMException, AbortController, clearTimeout, setTimeout, HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, Element, Worker, atob, Blob, URL */
+/* global document, FileReader, DOMException, AbortController, clearTimeout, setTimeout, HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, Element, Worker, atob, Blob, URL, performance */
 import {
   Canvas,
   FabricImage,
@@ -11,8 +11,10 @@ import { mountFlowText, normalizeFlowContent } from './canvas-flow.mjs';
 import { mountContinuousPages } from './continuous-pages.mjs';
 import { isPressureStroke, PressureBrush } from './canvas-pressure-brush.mjs';
 import {
+  ALL_SHAPE_KINDS,
   CLOSED_SHAPE_KINDS,
   constrainShapeEnd,
+  createRecognizedShape,
   createShapeObject,
   isShapeFilled,
   isShapeLargeEnough,
@@ -20,6 +22,7 @@ import {
   SHAPE_LABELS,
   shapeFill
 } from './canvas-shapes.mjs';
+import { recognizeShape } from './canvas-shape-recognition.mjs';
 import { invertMatrix, multiplyMatrix, writeCanvasPdf } from './canvas-pdf-export.mjs';
 
 const VERSION = 2;
@@ -30,6 +33,10 @@ const MAX_DIMENSION = 3000;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 const MAX_CANVAS_PIXELS = 24 * 1024 * 1024;
+// Holding the pen this long (ms) within this many screen pixels before lifting
+// turns the stroke into a recognised shape.
+const SHAPE_HOLD_MS = 450;
+const SHAPE_HOLD_TOLERANCE = 4;
 // Custom fields Fabric must serialize; attachment cards carry their file payload.
 const SERIAL_PROPS = ['canvasKind', 'name', 'mimeType', 'size', 'dataUrl'];
 const COMMON_OBJECT_KEYS = [
@@ -47,6 +54,7 @@ const OBJECT_KEYS_BY_KIND = {
   arrow: ['path'],
   rectangle: ['rx', 'ry'],
   ellipse: ['rx', 'ry'],
+  polygon: ['points'],
   text: [
     'fontSize', 'fontWeight', 'fontFamily', 'fontStyle', 'lineHeight', 'text',
     'charSpacing', 'textAlign', 'styles', 'pathStartOffset', 'pathSide',
@@ -72,7 +80,8 @@ const PAIR_BY_KIND = Object.freeze({
   line: 'Path',
   arrow: 'Path',
   rectangle: 'Rect',
-  ellipse: 'Ellipse'
+  ellipse: 'Ellipse',
+  polygon: 'Polygon'
 });
 const ASSET_ID_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
 const PAGE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
@@ -538,7 +547,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
   const toolDefinitions = [
     ['select', '选择'],
     ['flow-text', '全局文本'],
-    ['pen', '画笔'],
+    ['pen', '画笔（画完停住片刻再抬笔，可转为规整形状）'],
     ['highlight', '高亮'],
     ['shape', '形状'],
     ['eraser', '橡皮'],
@@ -816,7 +825,7 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     const flowMode = tool === 'flow-text';
     const drawing = tool === 'pen' || tool === 'highlight' || tool === 'shape';
     const selected = tool === 'select' ? fabricCanvas.getActiveObjects() : [];
-    const selectedStroke = selected.some(object => ['pen', 'highlight', ...SHAPE_KINDS].includes(object.canvasKind));
+    const selectedStroke = selected.some(object => ['pen', 'highlight', ...ALL_SHAPE_KINDS].includes(object.canvasKind));
     const selectedClosed = selected.filter(object => CLOSED_SHAPE_KINDS.includes(object.canvasKind));
     styleGroup.hidden = !drawing && tool !== 'text' && !selectedStroke
       && !selected.some(object => object.canvasKind === 'text');
@@ -1859,13 +1868,69 @@ export function mountCanvasNote(host, initialContent, options = {}) {
       reportError('附件无法下载');
     }
   });
+  // Draw-and-hold: a pen stroke that ends with the pointer held still is recognised
+  // as a shape. Points are tracked here because a pressure stroke's Path is an
+  // outline, not the centre line the recogniser needs.
+  let penGesture = null;
+  const gestureDocument = annotationElement.ownerDocument || document;
+  fabricCanvas.upperCanvasEl?.addEventListener('pointerdown', (event) => {
+    penGesture = null;
+    if (tool !== 'pen' || readOnly || busy || destroyed || event.button > 0) return;
+    penGesture = {
+      pointerId: event.pointerId,
+      points: [fabricCanvas.getScenePoint(event)],
+      anchor: { x: event.clientX, y: event.clientY },
+      lastMoveAt: performance.now()
+    };
+  }, { capture: true, signal: uiAbort.signal });
+  gestureDocument.addEventListener('pointermove', (event) => {
+    if (!penGesture || event.pointerId !== penGesture.pointerId) return;
+    penGesture.points.push(fabricCanvas.getScenePoint(event));
+    if (Math.hypot(event.clientX - penGesture.anchor.x, event.clientY - penGesture.anchor.y) > SHAPE_HOLD_TOLERANCE) {
+      penGesture.anchor = { x: event.clientX, y: event.clientY };
+      penGesture.lastMoveAt = performance.now();
+    }
+  }, { capture: true, signal: uiAbort.signal });
+  gestureDocument.addEventListener('pointercancel', () => {
+    penGesture = null;
+  }, { capture: true, signal: uiAbort.signal });
+
+  function takeHeldPenPoints() {
+    const gesture = penGesture;
+    penGesture = null;
+    if (!gesture || performance.now() - gesture.lastMoveAt < SHAPE_HOLD_MS) return null;
+    return gesture.points;
+  }
+
+  // Replaces a just-drawn pen stroke with its recognised shape. The stroke is
+  // recorded first, so undo turns the shape back into the original ink.
+  function replaceWithRecognizedShape(path, points) {
+    const shape = createRecognizedShape(
+      recognizeShape(points),
+      { ...style, filled: false },
+      rgba
+    );
+    if (!shape) return false;
+    pushHistory();
+    fabricCanvas.remove(path);
+    fabricCanvas.add(shape);
+    fabricCanvas.requestRenderAll();
+    pushHistory();
+    return true;
+  }
+
   fabricCanvas.on('path:created', (event) => {
-    if (destroyed || restoring || !event.path) return;
+    if (destroyed || restoring || !event.path) {
+      penGesture = null;
+      return;
+    }
     event.path.set({
       canvasKind: tool === 'highlight' ? 'highlight' : 'pen',
       selectable: false,
       evented: false
     });
+    const heldPoints = tool === 'pen' ? takeHeldPenPoints() : null;
+    if (heldPoints && replaceWithRecognizedShape(event.path, heldPoints)) return;
     pushHistory();
   });
   fabricCanvas.on('object:modified', () => {
