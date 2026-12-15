@@ -98,6 +98,7 @@ import {
   compactRuntimeSelectionLayer,
   resolveRuntimeChoice,
   runtimeSelectionLayerSchema,
+  type AgentRuntimeProvider,
   type ResolvedRuntimeChoice,
   type RuntimeSelectionLayer,
 } from "../../shared/runtime-selection-contracts";
@@ -1398,6 +1399,8 @@ function App(): React.JSX.Element {
     useState<SettingsCategoryId>();
   const [applicationCenterChannel, setApplicationCenterChannel] =
     useState<ProjectChannel>();
+  const [applicationCenterRuntime, setApplicationCenterRuntime] = useState<AgentRuntimeProvider>();
+  const [applicationCenterSettings, setApplicationCenterSettings] = useState(false);
   const settingsEntryFocusRef = useRef<HTMLElement | undefined>(undefined);
   const settingsExitFocusRef = useRef<HTMLElement | undefined>(undefined);
   const settingsLeaveRequesterRef = useRef<SettingsLeaveRequester | undefined>(
@@ -4260,7 +4263,7 @@ function App(): React.JSX.Element {
       }));
     });
     const removeOpenSettingsListener = window.goodbuddy.app.onOpenSettings((category) => {
-      setSettingsInitialCategory(category ?? "runtime");
+      setSettingsInitialCategory(category ?? "appearance");
       setView("settings");
     });
     return () => {
@@ -5723,6 +5726,11 @@ function App(): React.JSX.Element {
     setView("settings");
   }, [setView]);
 
+  // Runtime settings live in the Application Center (Runtime tab).
+  const openRuntimeSettings = useCallback((provider: AgentRuntimeProvider): void => {
+    setApplicationCenterChannel(undefined); setApplicationCenterRuntime(provider); setApplicationCenterOpen(true);
+  }, []);
+
   const reselectImageSources = useCallback((operation: ImageOperation): void => {
     if (operation.conversationId !== activeConversationIdRef.current) return;
     setConversationInput(operation.conversationId, current => current || t("chat.images.recoveryPrompt", {
@@ -6571,6 +6579,7 @@ function App(): React.JSX.Element {
     compactRuntimeContext: () => void compactRuntimeContext(),
     openImageViewer,
     openModelSettings: openImageModelSettings,
+    openRuntimeSettings,
     setEnabledKnowledgeLibraryIds,
     setStoryGraphEnabled: async (conversationId, enabled) => {
       persistLocalConversationChanges();
@@ -7675,6 +7684,7 @@ function App(): React.JSX.Element {
                 onClose={() => {
                   setApplicationCenterOpen(false);
                   setApplicationCenterChannel(undefined);
+                  setApplicationCenterRuntime(undefined); setApplicationCenterSettings(false);
                 }}
                 onOpen={(id) => {
                   if (!isApplicationOpenable(applicationSettings, id)) return;
@@ -7690,9 +7700,13 @@ function App(): React.JSX.Element {
                   onOpenImageModelSettings: () => {
                     setApplicationCenterOpen(false);
                     setApplicationCenterChannel(undefined);
+                    setApplicationCenterRuntime(undefined);
                     openImageModelSettings();
                   },
                 }}
+                initialRuntime={applicationCenterRuntime}
+                initialSettings={applicationCenterSettings}
+                onNotify={notify}
                 platform={{
                   projects,
                   initialChannel: applicationCenterChannel,
@@ -7742,9 +7756,8 @@ function App(): React.JSX.Element {
                   setView(id);
                   if (window.innerWidth < 900) setSidebarOpen(false);
                 }}
-                onManage={() => {
-                  setApplicationCenterOpen(true);
-                }}
+                onManage={() => { setApplicationCenterSettings(false); setApplicationCenterOpen(true); }}
+                onSettings={() => { setApplicationCenterSettings(true); setApplicationCenterOpen(true); }}
                 onRetry={() => void reloadApplicationSettings()}
               />
             )}

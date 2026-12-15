@@ -65,10 +65,12 @@ import type { BrandingPreferences } from './branding'
 const modelProfileId = '00000000-0000-4000-8000-000000000001'
 const nativeImage = globalThis.Image
 
-function harnessModelSourceRadios(): HTMLElement[] {
-  return screen
-    .queryAllByRole('radio')
-    .filter((radio) => radio.getAttribute('name') !== 'runtime-default-provider')
+/** Waits until SettingsPanel has loaded and hydrated the saved settings. */
+async function settingsLoaded(): Promise<void> {
+  await waitFor(() => expect(getRuntime).toHaveBeenCalled())
+  await act(async () => {
+    await getRuntime.mock.results.at(-1)?.value
+  })
 }
 
 // Connector servers (Obsidian) are listed under Connectors, not the MCP tab.
@@ -1470,15 +1472,10 @@ describe('SettingsPanel runtime files', () => {
       )
     )
 
-    fireEvent.click(
-      screen.getByRole('tab', { name: 'Agent Runtime' })
-    )
+    // Agent Runtime settings moved to the Application Center.
     expect(
-      screen.getByRole('heading', {
-        level: 2,
-        name: 'Agent Runtime'
-      })
-    ).toBeInTheDocument()
+      screen.queryByRole('tab', { name: 'Agent Runtime' })
+    ).not.toBeInTheDocument()
     fireEvent.click(
       screen.getByRole('tab', { name: /Platform Features/i })
     )
@@ -1486,28 +1483,6 @@ describe('SettingsPanel runtime files', () => {
     expect(
       screen.getByLabelText('Default workspace folder')
     ).toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole('tab', { name: 'Agent Runtime' })
-    )
-    expect(
-      screen.getByRole('button', { name: 'Save settings' })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText(/OpenCode and Continue are bundled with GoodBuddy/u)
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Automatically detected OpenCode 1.2.3'
-      )
-    ).toBeInTheDocument()
-    expect(screen.queryByText('通过 PATH 检测')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: 'Continue' }))
-    expect(
-      screen.getByText('Bundled Continue 1.5.47 is ready')
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText('内置 Continue CLI 1.5.47 已就绪')
-    ).not.toBeInTheDocument()
   })
 
   it('does not translate user-defined model connection names', async () => {
@@ -1562,6 +1537,7 @@ describe('SettingsPanel runtime files', () => {
       <SettingsPanel
         {...heartbeatSettingsProps}
         open
+        initialCategory="model"
         onClearLocalData={vi.fn(async () => {})}
         onClose={vi.fn()}
         onSaved={vi.fn()}
@@ -2118,14 +2094,8 @@ describe('SettingsPanel runtime files', () => {
     ).not.toHaveLength(0)
   })
 
-  it('navigates model and Runtime panels with tabs without writing settings', async () => {
+  it('navigates model panels with tabs without writing settings', async () => {
     render(<SettingsPanel {...heartbeatSettingsProps} open onClearLocalData={vi.fn(async () => {})} onClose={vi.fn()} onSaved={vi.fn()} />)
-    const runtimeTab = await screen.findByRole('tab', { name: 'OpenCode' })
-    expect(runtimeTab).not.toHaveAttribute('aria-pressed')
-    runtimeTab.focus()
-    fireEvent.keyDown(runtimeTab, { key: 'ArrowRight' })
-    expect(screen.getByRole('tab', { name: 'Continue' })).toHaveFocus()
-    expect(screen.getByRole('tabpanel', { name: 'Continue' })).toHaveAttribute('id', 'settings-runtime-panel-continue')
     fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
     const modelTab = screen.getByRole('tab', { name: 'LLM 模型' })
     modelTab.focus()
@@ -2153,23 +2123,23 @@ describe('SettingsPanel runtime files', () => {
     const navigation = screen.getByRole('tablist', {
       name: '设置分类'
     })
-    const content = screen.getByRole('tabpanel', { name: 'Agent Runtime' })
+    const content = screen.getByRole('tabpanel', { name: '外观' })
     expect(navigation.parentElement).toHaveClass('settings-panel__body')
     expect(content.parentElement).toBe(navigation.parentElement)
     expect(content).toHaveClass('settings-panel__content')
     expect(
       screen.queryByText('管理模型、Runtime、平台能力、消息通道与本地数据。')
     ).not.toBeInTheDocument()
-    const runtimeTab = screen.getByRole('tab', {
-      name: 'Agent Runtime'
-    })
-    expect(runtimeTab).toHaveTextContent(/^Agent Runtime$/)
+    // Agent Runtime settings moved to the Application Center.
+    expect(
+      screen.queryByRole('tab', { name: 'Agent Runtime' })
+    ).not.toBeInTheDocument()
     expect(
       Array.from(navigation.querySelectorAll('.settings-tabs__group-label'), node => node.textContent)
     ).toEqual(['常规', '模型与执行', '功能与扩展', '系统'])
     expect(within(navigation).getAllByRole('tab').map(tab => tab.id)).toEqual([
       'settings-tab-appearance', 'settings-tab-platform-features',
-      'settings-tab-model', 'settings-tab-context-control', 'settings-tab-runtime',
+      'settings-tab-model', 'settings-tab-context-control',
       'settings-tab-tool-environment',
       'settings-tab-document-parsing', 'settings-tab-roles',
       'settings-tab-about'
@@ -2231,6 +2201,7 @@ describe('SettingsPanel runtime files', () => {
       <SettingsPanel
         {...heartbeatSettingsProps}
         open
+        initialCategory="model"
         onClearLocalData={vi.fn(async () => {})}
         onClose={vi.fn()}
         onSaved={vi.fn()}
@@ -2241,7 +2212,7 @@ describe('SettingsPanel runtime files', () => {
     const settings = screen.getByRole('region', {
       name: '设置中心'
     })
-    const content = screen.getByRole('tabpanel', { name: 'Agent Runtime' })
+    const content = screen.getByRole('tabpanel', { name: '模型连接' })
     const categoryHeader = content.querySelector(
       '.settings-category-header'
     )
@@ -2250,7 +2221,7 @@ describe('SettingsPanel runtime files', () => {
     expect(
       within(categoryHeader as HTMLElement).getByRole('heading', {
         level: 2,
-        name: 'Agent Runtime'
+        name: '模型连接'
       })
     ).toBeInTheDocument()
     expect(
@@ -2260,7 +2231,7 @@ describe('SettingsPanel runtime files', () => {
     ).toBeInTheDocument()
     expect(
       within(categoryHeader as HTMLElement).getByRole('button', {
-        name: '保存并测试 OpenCode'
+        name: '保存并测试模型'
       })
     ).toBeInTheDocument()
     expect(
@@ -2289,10 +2260,11 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     await screen.findByLabelText('默认工作区目录')
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent Runtime' }))
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByRole('button', { name: /编辑模型连接/u })
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>
@@ -2491,7 +2463,7 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     expect(
       screen.getByRole('tab', { name: '平台功能' })
@@ -2579,7 +2551,7 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
     const sidebar = await screen.findByRole('textbox', { name: '显示或隐藏侧栏' })
@@ -2635,7 +2607,7 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
     const accelerator = await screen.findByRole('textbox', { name: '快捷键' })
@@ -2656,7 +2628,7 @@ describe('SettingsPanel runtime files', () => {
     const onClose = vi.fn()
     const onSaved = vi.fn()
     render(<SettingsPanel {...heartbeatSettingsProps} open onClearLocalData={vi.fn(async () => {})} onClose={onClose} onSaved={onSaved} />)
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     const save = screen.getByRole('button', { name: '保存设置' })
     expect(save).toBeDisabled()
@@ -2679,7 +2651,7 @@ describe('SettingsPanel runtime files', () => {
     const onClose = vi.fn()
     updateRuntime.mockRejectedValueOnce(new Error('Workspace save failed'))
     render(<SettingsPanel {...heartbeatSettingsProps} open onClearLocalData={vi.fn(async () => {})} onClose={onClose} onSaved={vi.fn()} />)
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     fireEvent.change(screen.getByLabelText('默认工作区目录'), { target: { value: 'C:\\Unsaved' } })
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
@@ -2704,7 +2676,7 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     const workspace = await screen.findByLabelText('默认工作区目录')
     fireEvent.change(workspace, {
@@ -2769,7 +2741,7 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     fireEvent.change(await screen.findByLabelText('默认工作区目录'), {
       target: { value: 'C:\\Pending external navigation' }
@@ -2804,7 +2776,7 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
     await waitFor(() =>
@@ -2922,18 +2894,19 @@ describe('SettingsPanel runtime files', () => {
       <SettingsPanel
         {...heartbeatSettingsProps}
         open
+        initialCategory="context-control"
         onClearLocalData={vi.fn(async () => {})}
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />
     )
 
-    const runtimeTab = screen.getByRole('tab', {
-      name: 'Agent Runtime'
+    const contextTab = screen.getByRole('tab', {
+      name: '上下文控制'
     })
-    expect(runtimeTab).toHaveAttribute('tabindex', '0')
-    runtimeTab.focus()
-    fireEvent.keyDown(runtimeTab, { key: 'ArrowRight' })
+    expect(contextTab).toHaveAttribute('tabindex', '0')
+    contextTab.focus()
+    fireEvent.keyDown(contextTab, { key: 'ArrowRight' })
 
     const toolEnvironmentTab = screen.getByRole('tab', {
       name: '工具执行环境'
@@ -2941,7 +2914,7 @@ describe('SettingsPanel runtime files', () => {
     expect(toolEnvironmentTab).toHaveFocus()
     expect(toolEnvironmentTab).toHaveAttribute('aria-selected', 'true')
     expect(toolEnvironmentTab).toHaveAttribute('tabindex', '0')
-    expect(runtimeTab).toHaveAttribute('tabindex', '-1')
+    expect(contextTab).toHaveAttribute('tabindex', '-1')
 
     fireEvent.keyDown(toolEnvironmentTab, { key: 'End' })
     const aboutTab = screen.getByRole('tab', { name: '关于与更新' })
@@ -3072,545 +3045,6 @@ describe('SettingsPanel runtime files', () => {
     )
   })
 
-
-  it('places Runtime detection details in the semantic overview card', async () => {
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    expect(detectAgentRuntimes).toHaveBeenCalledOnce()
-    const runtimeLabel = await screen.findByText('Runtime：', {
-      selector: 'dt'
-    })
-    const overview = runtimeLabel.closest<HTMLElement>(
-      '.runtime-overview'
-    )
-    if (!overview) {
-      throw new Error('Missing OpenCode Runtime overview')
-    }
-    expect(
-      within(overview).getByText('GoodBuddy 内置 OpenCode')
-    ).toBeInTheDocument()
-    expect(
-      within(overview).getByText('模型配置：', { selector: 'dt' })
-    ).toBeInTheDocument()
-    const status = within(overview).getByText('已就绪')
-    expect(status.tagName).toBe('DD')
-    expect(status).toHaveAttribute('aria-live', 'polite')
-    expect(
-      within(overview).getByText('C:\\Tools\\opencode.exe')
-    ).toHaveClass('runtime-overview__path')
-    expect(within(overview).getByText('1.2.3')).toBeInTheDocument()
-    expect(
-      within(overview).getByText('已自动检测到 OpenCode 1.2.3')
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText(
-        '已就绪 · C:\\Tools\\opencode.exe · 1.2.3 · 通过 PATH 检测'
-      )
-    ).not.toBeInTheDocument()
-    await screen.findByText('GoodBuddy 内置 OpenCode')
-    fireEvent.click(screen.getByRole('tab', { name: 'Continue' }))
-    const continueOverview = screen
-      .getByText('GoodBuddy 内置 Continue')
-      .closest<HTMLElement>('.runtime-overview')
-    if (!continueOverview) {
-      throw new Error('Missing Continue Runtime overview')
-    }
-    expect(
-      within(continueOverview).getByText('已就绪')
-    ).toBeInTheDocument()
-    expect(
-      within(continueOverview).getByText('1.5.47')
-    ).toBeInTheDocument()
-    expect(
-      within(continueOverview).getByText('bundled://continue')
-    ).toHaveClass('runtime-overview__path')
-
-    expect(
-      screen.queryByRole('button', { name: '重新检测 Continue' })
-    ).not.toBeVisible()
-    fireEvent.click(screen.getByText('高级设置'))
-    expect(
-      screen.getByText(
-        '普通使用无需修改。这里可以切换模型来源、复用 Runtime 自有配置，或覆盖内置程序。'
-      )
-    ).toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole('button', { name: '重新检测 Continue' })
-    )
-    await waitFor(() =>
-      expect(detectAgentRuntimes).toHaveBeenCalledTimes(2)
-    )
-  })
-
-  it('configures DeepSeek Harness with an OpenAI-compatible gateway', async () => {
-    const harnessProfileId =
-      '00000000-0000-4000-8000-000000000051'
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      modelProfiles: [
-        runtimeSettings.modelProfiles[0]!,
-        {
-          ...runtimeSettings.modelProfiles[0]!,
-          id: harnessProfileId,
-          name: 'Compatible Gateway',
-          baseUrl: 'https://gateway.example/openai/v1',
-          modelName: 'qwen-plus',
-          protocol: 'openai-chat-completions'
-        }
-      ],
-      deepseekHarnessModelSource: {
-        kind: 'profile',
-        profileId: harnessProfileId
-      }
-    } as unknown as RuntimeSettings)
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(
-      await screen.findByRole('tab', {
-        name: 'DeepSeek Harness（预览）'
-      })
-    )
-    expect(
-      screen.getByText('开发者预览 · OpenAI 兼容')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'DSH 插件市场' })
-    ).toBeInTheDocument()
-    expect(
-      await screen.findByText(
-        /第三方插件的安装脚本、初始化代码及工具均以当前用户权限运行/
-      )
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('switch', {
-        name: '启用 DSH 插件市场'
-      })
-    ).toBeChecked()
-    const harnessOverview = screen
-      .getByText('GoodBuddy 内置 DeepSeek Harness')
-      .closest<HTMLElement>('.runtime-overview')
-    if (!harnessOverview) {
-      throw new Error('Missing DeepSeek Harness overview')
-    }
-    expect(
-      within(harnessOverview).getByText('已就绪')
-    ).toHaveAttribute('aria-live', 'polite')
-    expect(
-      within(harnessOverview).getByText(
-        'bundled://deepseek-harness'
-      )
-    ).toHaveClass('runtime-overview__path')
-    expect(
-      within(harnessOverview).getByText('0.2.1-rc.2')
-    ).toBeInTheDocument()
-    expect(
-      within(harnessOverview).getByText(
-        '内置 DeepSeek Harness 0.2.1-rc.2 已就绪'
-      )
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText(/自定义 Harness Host/)
-    ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByText('高级设置'))
-    expect(
-      screen.getByText(
-        /已启用的市场插件由 GoodBuddy 托管并随 Host 启动/
-      )
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', {
-        name: /选择.*Harness/
-      })
-    ).not.toBeInTheDocument()
-    const source = screen.getByLabelText(
-      'DeepSeek Harness OpenAI 兼容模型连接'
-    )
-    // Only the global execution-mode choice uses radios; Harness has no model-source radios.
-    expect(harnessModelSourceRadios()).toHaveLength(0)
-    expect(
-      screen.queryByText('使用管理员预置模型连接')
-    ).not.toBeInTheDocument()
-    expect(
-      within(source).getByRole('option', { name: '默认模型（不兼容）' })
-    ).toBeDisabled()
-    expect(
-      within(source).getByRole('option', {
-        name: 'Compatible Gateway'
-      })
-    ).not.toBeDisabled()
-
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          deepseekHarnessModelSource: {
-            kind: 'profile',
-            profileId: harnessProfileId
-          }
-        })
-      )
-    )
-  })
-
-  it.each(['environment', 'profile'] as const)(
-    'uses the Main-projected Harness %s source instead of guessing from environment credentials',
-    async (sourceKind) => {
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      modelBaseUrl: 'https://gateway.example/openai/v1',
-      modelName: 'qwen-plus',
-      modelProtocol: 'openai-chat-completions',
-      modelProfiles: [
-        {
-          ...runtimeSettings.modelProfiles[0]!,
-          baseUrl: 'https://gateway.example/openai/v1',
-          modelName: 'qwen-plus',
-          protocol: 'openai-chat-completions',
-          credentialSource: 'environment'
-        }
-      ],
-      deepseekHarnessModelSource: { kind: 'platform' },
-      deepseekHarnessPlatformModel: sourceKind === 'environment'
-        ? { source: 'environment', name: '管理员预置模型', modelName: 'actual-administrator-model' }
-        : { source: 'profile', profileId: modelProfileId, name: '默认模型', modelName: 'qwen-plus' },
-      configured: {
-        modelProfiles: [
-          {
-            ...runtimeSettings.modelProfiles[0]!,
-            baseUrl: 'https://bigtoken.ai',
-            modelName: 'sonnet-5',
-            protocol: 'openai-chat-completions',
-            credentialSource: 'environment'
-          }
-        ],
-        opencodeBaseUrl: '',
-        opencodeBinaryPath: '',
-        opencodeConfigPath: '',
-        continueBinaryPath: '',
-        continueConfigPath: '',
-        workspacePath: 'C:\\Workspace',
-        opencodeModelSource: runtimeSettings.opencodeModelSource,
-        continueModelSource: runtimeSettings.continueModelSource,
-        deepseekHarnessModelSource: { kind: 'platform' }
-      }
-    } as unknown as RuntimeSettings)
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(
-      await screen.findByRole('tab', {
-        name: 'DeepSeek Harness（预览）'
-      })
-    )
-    expect(harnessModelSourceRadios()).toHaveLength(0)
-    if (sourceKind === 'environment') {
-      expect(screen.getByText('此选项实际使用管理员预置：actual-administrator-model。')).toBeInTheDocument()
-      expect(screen.queryByText(/已保存配置中的实际回退/)).not.toBeInTheDocument()
-    } else {
-      expect(screen.getByText(/未配置完整的管理员预置；已保存配置中的实际回退：默认模型 · qwen-plus。/)).toBeInTheDocument()
-      expect(screen.queryByText(/此选项实际使用管理员预置/)).not.toBeInTheDocument()
-    }
-    const source = screen.getByLabelText(
-      'DeepSeek Harness OpenAI 兼容模型连接'
-    )
-    expect(source).toHaveValue('platform')
-    expect(screen.queryByText(/当前环境生效模型/)).not.toBeInTheDocument()
-    expect(
-      within(source).getByRole('option', {
-        name: '管理员环境优先，回退 GoodBuddy 兼容连接'
-      })
-    ).toHaveValue('platform')
-    expect(
-      within(source).queryByRole('option', { name: /自有配置/ })
-    ).not.toBeInTheDocument()
-    fireEvent.change(source, {
-      target: { value: runtimeSettings.modelProfiles[0]!.id }
-    })
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          deepseekHarnessModelSource: { kind: 'profile', profileId: runtimeSettings.defaultModelProfileId }
-        })
-      )
-    )
-  })
-
-  it.each([
-    ['zh-CN', true],
-    ['zh-CN', false],
-    ['en-US', true],
-    ['en-US', false]
-  ] as const)('shows the saved Harness fallback in %s (compatible default: %s)', async (locale, compatibleDefault) => {
-    await changeUiLocale(locale)
-    const firstCompatible = {
-      ...runtimeSettings.modelProfiles[0]!,
-      id: '00000000-0000-4000-8000-000000000052',
-      name: 'First compatible',
-      modelName: 'first-model',
-      protocol: 'openai-chat-completions' as const
-    }
-    const preferred = {
-      ...firstCompatible,
-      id: modelProfileId,
-      name: 'Preferred',
-      modelName: 'preferred-model',
-      protocol: compatibleDefault
-        ? 'openai-chat-completions' as const
-        : 'openai-images-generations' as const
-    }
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      modelProfiles: [firstCompatible, preferred],
-      deepseekHarnessModelSource: { kind: 'platform' },
-      deepseekHarnessPlatformModel: {
-        source: 'profile',
-        profileId: compatibleDefault ? preferred.id : firstCompatible.id,
-        name: compatibleDefault ? preferred.name : firstCompatible.name,
-        modelName: compatibleDefault ? preferred.modelName : firstCompatible.modelName
-      }
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-    fireEvent.click(await screen.findByRole('tab', {
-      name: locale === 'zh-CN' ? 'DeepSeek Harness（预览）' : 'DeepSeek Harness (Preview)'
-    }))
-    const source = screen.getByLabelText(locale === 'zh-CN'
-      ? 'DeepSeek Harness OpenAI 兼容模型连接'
-      : 'DeepSeek Harness OpenAI-compatible model connection')
-    expect(source).toHaveValue('platform')
-    expect(within(source).getByRole('option', {
-      name: locale === 'zh-CN'
-        ? '管理员环境优先，回退 GoodBuddy 兼容连接'
-        : 'Administrator environment, then GoodBuddy fallback'
-    })).not.toBeDisabled()
-    const resolvedName = compatibleDefault ? 'Preferred · preferred-model' : 'First compatible · first-model'
-    expect(screen.getByText(locale === 'zh-CN'
-      ? `未配置完整的管理员预置；已保存配置中的实际回退：${resolvedName}。`
-      : `No complete administrator preset; actual fallback in saved settings: ${resolvedName}.`)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: locale === 'zh-CN'
-      ? 'OpenAI 兼容模型连接' : 'OpenAI-compatible model connection' }))
-    expect(source).toHaveAccessibleDescription(/Harness/)
-  })
-
-  it.each([true, false])('keeps the Harness platform option usable without compatible saved profiles (administrator available: %s)', async (available) => {
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings, deepseekHarnessModelSource: { kind: 'default' },
-      deepseekHarnessPlatformModel: available
-        ? { source: 'environment', name: '管理员预置模型', modelName: 'administrator-model' }
-        : { source: 'unavailable' }
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-    fireEvent.click(await screen.findByRole('tab', { name: 'DeepSeek Harness（预览）' }))
-    const source = screen.getByLabelText('DeepSeek Harness OpenAI 兼容模型连接')
-    expect(source).not.toBeDisabled()
-    expect(within(source).getByRole('option', { name: '跟随全局默认模型' })).toBeDisabled()
-    fireEvent.change(source, { target: { value: 'platform' } })
-    expect(source).toHaveValue('platform')
-    expect(screen.getByText(available
-      ? '此选项实际使用管理员预置：administrator-model。'
-      : '没有可用的管理员预置或兼容的 GoodBuddy 连接。')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-    await waitFor(() => expect(updateRuntime).toHaveBeenCalledWith(
-      expect.objectContaining({ deepseekHarnessModelSource: { kind: 'platform' } })
-    ))
-  })
-
-  it('keeps the actual saved Harness fallback separate from the unsaved draft preview', async () => {
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      modelProfiles: [{
-        ...runtimeSettings.modelProfiles[0]!,
-        protocol: 'openai-chat-completions', modelName: 'saved-model'
-      }],
-      deepseekHarnessPlatformModel: {
-        source: 'profile', profileId: modelProfileId, name: '默认模型', modelName: 'saved-model'
-      }
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()} onSaved={vi.fn()}
-      />
-    )
-    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
-    await screen.findByDisplayValue('默认模型')
-    fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'Draft connection' } })
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent Runtime' }))
-    fireEvent.click(await screen.findByRole('tab', { name: 'DeepSeek Harness（预览）' }))
-    expect(screen.getByText(/已保存配置中的实际回退：默认模型 · saved-model。/)).toBeInTheDocument()
-    expect(screen.getByText(/草稿兼容候选（未保存）：Draft connection · saved-model。/)).toBeInTheDocument()
-    expect(updateRuntime).not.toHaveBeenCalled()
-  })
-
-  it('selects, warns about, clears, and saves a custom binary', async () => {
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    await screen.findByText('GoodBuddy 内置 OpenCode')
-    fireEvent.click(screen.getByRole('tab', { name: 'Continue' }))
-    fireEvent.click(screen.getByText('高级设置'))
-    const input = await screen.findByLabelText('Continue 可执行文件路径')
-    const field = input.closest('label')
-    if (!field) {
-      throw new Error('Missing Continue binary field')
-    }
-    fireEvent.click(within(field).getByRole('button', { name: '选择' }))
-
-    await waitFor(() =>
-      expect(selectRuntimeFile).toHaveBeenCalledWith('continueBinary')
-    )
-    await waitFor(() => expect(input).toHaveValue('C:\\Tools\\cn.exe'))
-    expect(
-      screen.getByText(/自定义 Continue 可执行文件将以当前用户权限运行/)
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/可用工具由所选 Runtime 和设置决定/)
-    ).toBeInTheDocument()
-    fireEvent.click(within(field).getByRole('button', { name: '清除' }))
-    expect(input).toHaveValue('')
-
-    fireEvent.change(input, { target: { value: 'C:\\Tools\\cn.exe' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          continueBinaryPath: 'C:\\Tools\\cn.exe',
-          continueConfigPath: '',
-          continueMode: 'chat',
-          opencodeBinaryPath: '',
-          opencodeConfigPath: ''
-        })
-      )
-    )
-  })
-
-  it('separates bundled Agent Runtimes and collapses low-level overrides', async () => {
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    await screen.findByText('GoodBuddy 内置 OpenCode')
-    expect(
-      screen.queryByText(/配置可兼容的直连文本模型后即可使用/)
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'OpenCode' }))
-      .toHaveAttribute('aria-selected', 'true')
-    const defaultRuntime = screen.getByRole('combobox', { name: '默认 Runtime' })
-    fireEvent.change(defaultRuntime, { target: { value: 'continue' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-    await waitFor(() => expect(updateRuntime).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: 'continue' })
-    ))
-    expect(
-      screen.getAllByText(/GoodBuddy 内置 OpenCode/).length
-    ).toBeGreaterThan(0)
-    expect(
-      screen.getByText(/模型配置：/).closest('.runtime-note')
-    ).toHaveTextContent(
-      '跟随 GoodBuddy · 默认模型（sonnet-5）'
-    )
-    expect(screen.getByText('已就绪')).toBeInTheDocument()
-    expect(screen.getByText('高级设置').closest('details'))
-      .not.toHaveAttribute('open')
-    expect(
-      screen.queryByLabelText('OpenCode GoodBuddy 模型连接')
-    ).not.toBeVisible()
-
-    fireEvent.click(screen.getByText('高级设置'))
-    expect(
-      screen.getByText(
-        '普通使用无需修改。这里可以切换模型来源、复用 Runtime 自有配置，或覆盖内置程序与服务。'
-      )
-    ).toBeInTheDocument()
-    expect(
-      screen.getByLabelText('OpenCode 可执行文件路径')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByLabelText('OpenCode GoodBuddy 模型连接')
-    ).toHaveValue(modelProfileId)
-    expect(
-      screen.getByText(/留空时自动启动 GoodBuddy 内置的本机 OpenCode/)
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('checkbox', {
-        name: /自动启动内置 OpenCode/
-      })
-    ).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Continue' }))
-    expect(
-      screen.getAllByText(/GoodBuddy 内置 Continue/).length
-    ).toBeGreaterThan(0)
-    expect(
-      screen.getByText(/模型配置：/).closest('.runtime-note')
-    ).toHaveTextContent(
-      '跟随 GoodBuddy · 默认模型（sonnet-5）'
-    )
-    expect(screen.getByText('已就绪')).toBeInTheDocument()
-    expect(screen.getByText('1.5.47')).toBeInTheDocument()
-    expect(screen.getByText('高级设置').closest('details'))
-      .not.toHaveAttribute('open')
-    fireEvent.click(screen.getByText('高级设置'))
-    expect(
-      screen.getByText(
-        '普通使用无需修改。这里可以切换模型来源、复用 Runtime 自有配置，或覆盖内置程序。'
-      )
-    ).toBeInTheDocument()
-  })
 
   it('selects a native OpenCode Agent and excludes GoodBuddy assignments from inventory', async () => {
     const settings = {
@@ -4047,173 +3481,6 @@ describe('SettingsPanel runtime files', () => {
     expect(getRuntimeCustomizationSettings).toHaveBeenCalledOnce()
   })
 
-  it('saves Runtime customization with the page action and protects unsaved drafts', async () => {
-    const presetId = '00000000-0000-4000-8000-000000000705'
-    const customization = {
-      opencode: {},
-      continue: {
-        presets: [
-          {
-            id: presetId,
-            name: 'Saved preset',
-            rules: [],
-            prompts: []
-          }
-        ]
-      }
-    }
-    getRuntimeCustomizationSettings
-      .mockResolvedValueOnce(customization)
-      .mockResolvedValueOnce(customization)
-    updateRuntimeCustomizationSettings.mockImplementationOnce(
-      async (input) => input
-    )
-    const onClose = vi.fn()
-
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={onClose}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(await screen.findByRole('tab', { name: 'Continue' }))
-    const presetName = await screen.findByLabelText('预设名称')
-    fireEvent.change(presetName, {
-      target: { value: 'Unsaved preset' }
-    })
-    expect(
-      screen.getByText(/有未保存的 Runtime 定制更改/u)
-    ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('tab', { name: '外观' }))
-    expect(presetName).toHaveValue('Unsaved preset')
-    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }))
-
-    expect(onClose).not.toHaveBeenCalled()
-    expect(
-      await screen.findByText(
-        '请先保存或撤销 Runtime 定制更改，再关闭设置中心。'
-      )
-    ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-    await waitFor(() =>
-      expect(updateRuntimeCustomizationSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          continue: expect.objectContaining({
-            presets: [
-              expect.objectContaining({ name: 'Unsaved preset' })
-            ]
-          })
-        })
-      )
-    )
-    expect(updateRuntime).toHaveBeenCalled()
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/有未保存的 Runtime 定制更改/u)
-      ).not.toBeInTheDocument()
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }))
-    expect(onClose).toHaveBeenCalledOnce()
-  })
-
-  it('opens only saved Runtime-owned config files or fixed config directories', async () => {
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      continueModelSource: { kind: 'platform' },
-      continueConfigPath: 'C:\\Users\\test\\.continue\\config.yaml'
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    await screen.findByText('GoodBuddy 内置 OpenCode')
-    fireEvent.click(screen.getByRole('tab', { name: 'Continue' }))
-    fireEvent.click(screen.getByText('高级设置'))
-    expect(
-      screen.getByRole('radio', {
-        name: /使用 Continue 自有配置/
-      })
-    ).toBeChecked()
-    expect(
-      screen.getByLabelText('Continue 配置文件路径')
-    ).toHaveValue('C:\\Users\\test\\.continue\\config.yaml')
-
-    fireEvent.click(
-      screen.getByRole('button', { name: '打开配置文件' })
-    )
-    fireEvent.click(
-      screen.getByRole('button', { name: '在文件夹中显示' })
-    )
-    await waitFor(() =>
-      expect(openRuntimeConfig).toHaveBeenNthCalledWith(1, {
-        runtime: 'continue',
-        action: 'open-file'
-      })
-    )
-    expect(openRuntimeConfig).toHaveBeenNthCalledWith(2, {
-      runtime: 'continue',
-      action: 'show-file'
-    })
-
-    fireEvent.click(screen.getByRole('tab', { name: 'OpenCode' }))
-    fireEvent.click(screen.getByText('高级设置'))
-    fireEvent.click(
-      screen.getByRole('radio', {
-        name: /使用 OpenCode 自有配置/
-      })
-    )
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: '打开 OpenCode 配置目录'
-      })
-    )
-    await waitFor(() =>
-      expect(openRuntimeConfig).toHaveBeenLastCalledWith({
-        runtime: 'opencode',
-        action: 'open-directory'
-      })
-    )
-  })
-
-  it('saves blank OpenCode Server addresses as bundled local mode', async () => {
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    await screen.findByText('GoodBuddy 内置 OpenCode')
-    fireEvent.click(screen.getByText('高级设置'))
-    expect(screen.getByLabelText('OpenCode Server 地址')).toHaveValue('')
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          opencodeBaseUrl: '',
-          opencodeEmbedded: true
-        })
-      )
-    )
-  })
-
   it('adds model connections and assigns one to OpenCode', async () => {
     render(
       <SettingsPanel
@@ -4278,38 +3545,21 @@ describe('SettingsPanel runtime files', () => {
         name: '编辑模型连接 OpenCode 独立模型'
       })
     )
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent Runtime' }))
-    fireEvent.click(screen.getByText('高级设置'))
-    const profileOption = (
-      await screen.findAllByRole('option', {
-        name: 'OpenCode 独立模型'
-      })
-    )[0]!
-    const sourceSelect = profileOption.closest('select')
-    if (!sourceSelect) {
-      throw new Error('Missing OpenCode model source select')
-    }
-    const sourceOptions = within(sourceSelect).getAllByRole('option')
-    fireEvent.change(sourceSelect, {
-      target: {
-        value: (sourceOptions.at(-1) as HTMLOptionElement).value
-      }
-    })
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
+    // Runtime fields are owned by the Application Center and not sent from here.
     await waitFor(() =>
       expect(updateRuntime).toHaveBeenCalledWith(
         expect.objectContaining({
           modelProfiles: expect.arrayContaining([
             expect.objectContaining({ name: '默认模型' }),
             expect.objectContaining({ name: 'OpenCode 独立模型' })
-          ]),
-          opencodeModelSource: expect.objectContaining({
-            kind: 'profile'
-          })
+          ])
         })
       )
     )
+    expect(updateRuntime.mock.lastCall![0]).not.toHaveProperty('opencodeModelSource')
+    expect(updateRuntime.mock.lastCall![0]).not.toHaveProperty('provider')
   })
 
   it('identifies the model connection when its endpoint URL is invalid', async () => {
@@ -4483,65 +3733,6 @@ describe('SettingsPanel runtime files', () => {
     fireEvent.click(screen.getByRole('switch', { name: '用作角色选择模型' }))
     expect(within(list).getByText('角色选择')).toBeInTheDocument()
   })
-  it('assigns an OpenAI Responses connection to both Agent Runtimes', async () => {
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
-    await screen.findByDisplayValue('默认模型')
-    fireEvent.change(
-      screen.getByLabelText('接口协议 默认模型'),
-      {
-        target: { value: 'openai-responses' }
-      }
-    )
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent Runtime' }))
-    for (const runtimeName of ['OpenCode', 'Continue']) {
-      fireEvent.click(screen.getByRole('tab', { name: runtimeName }))
-      fireEvent.click(screen.getByText('高级设置'))
-      const option = await screen.findByRole('option', {
-        name: '默认模型'
-      })
-      expect(option).not.toBeDisabled()
-      const select = option.closest('select')
-      if (!select) {
-        throw new Error('Missing Agent Runtime model source select')
-      }
-      fireEvent.change(select, {
-        target: { value: modelProfileId }
-      })
-    }
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          modelProfiles: [
-            expect.objectContaining({
-              id: modelProfileId,
-              protocol: 'openai-responses'
-            })
-          ],
-          opencodeModelSource: {
-            kind: 'profile',
-            profileId: modelProfileId
-          },
-          continueModelSource: {
-            kind: 'profile',
-            profileId: modelProfileId
-          }
-        })
-      )
-    )
-  })
-
   it('saves the image input capability for a model connection', async () => {
     render(
       <SettingsPanel
@@ -4724,161 +3915,6 @@ describe('SettingsPanel runtime files', () => {
       cleanup()
       await rm(root, { recursive: true, force: true })
     }
-  })
-
-  it('keeps saved Runtime sources valid when defaulting a new text profile', async () => {
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
-    await screen.findByDisplayValue('默认模型')
-    fireEvent.click(screen.getByRole('button', { name: '添加自定义' }))
-    fireEvent.change(screen.getByLabelText('模型接口 URL'), {
-      target: { value: 'https://runtime-model.example/v1' }
-    })
-    fireEvent.change(screen.getByLabelText('模型'), {
-      target: { value: 'runtime-model' }
-    })
-    fireEvent.change(screen.getByLabelText('名称'), {
-      target: { value: '新的默认文本模型' }
-    })
-    fireEvent.click(screen.getByRole('radio', { name: '默认连接' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-
-    await waitFor(() => expect(updateRuntime).toHaveBeenCalled())
-    const savedInput = updateRuntime.mock.lastCall?.[0]
-    const nextDefault = savedInput?.modelProfiles?.find(
-      (profile) => profile.name === '新的默认文本模型'
-    )
-    expect(nextDefault).toBeDefined()
-    expect(savedInput).toEqual(
-      expect.objectContaining({
-        defaultModelProfileId: nextDefault?.id,
-        opencodeModelSource: {
-          kind: 'profile',
-          profileId: runtimeSettings.defaultModelProfileId
-        },
-        continueModelSource: {
-          kind: 'profile',
-          profileId: runtimeSettings.defaultModelProfileId
-        }
-      })
-    )
-  })
-
-  it('preserves explicit profile and platform overrides when defaulting', async () => {
-    const explicitProfileId = '00000000-0000-4000-8000-000000000002'
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      modelProfiles: [
-        runtimeSettings.modelProfiles[0]!,
-        {
-          ...runtimeSettings.modelProfiles[0]!,
-          id: explicitProfileId,
-          name: 'Runtime 专用模型',
-          modelName: 'runtime-model'
-        }
-      ],
-      opencodeModelSource: {
-        kind: 'profile',
-        profileId: explicitProfileId
-      },
-      continueModelSource: { kind: 'platform' }
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
-    await screen.findByDisplayValue('默认模型')
-    fireEvent.click(screen.getByRole('button', { name: '添加自定义' }))
-    fireEvent.change(screen.getByLabelText('模型接口 URL'), {
-      target: { value: 'https://runtime-default.example/v1' }
-    })
-    fireEvent.change(screen.getByLabelText('模型'), {
-      target: { value: 'runtime-default' }
-    })
-    fireEvent.click(screen.getByRole('radio', { name: '默认连接' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          opencodeModelSource: {
-            kind: 'profile',
-            profileId: explicitProfileId
-          },
-          continueModelSource: { kind: 'platform' }
-        })
-      )
-    )
-  })
-
-  it('repoints a removed Runtime profile to a compatible text profile', async () => {
-    const removedProfileId = '00000000-0000-4000-8000-000000000003'
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      modelProfiles: [
-        runtimeSettings.modelProfiles[0]!,
-        {
-          ...runtimeSettings.modelProfiles[0]!,
-          id: removedProfileId,
-          name: '待删除 Runtime 模型',
-          modelName: 'runtime-model'
-        }
-      ],
-      opencodeModelSource: {
-        kind: 'profile',
-        profileId: removedProfileId
-      }
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
-    await screen.findByDisplayValue('默认模型')
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: '编辑模型连接 待删除 Runtime 模型'
-      })
-    )
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: '删除模型连接 待删除 Runtime 模型'
-      })
-    )
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-
-    await waitFor(() =>
-      expect(updateRuntime).toHaveBeenCalledWith(
-        expect.objectContaining({
-          opencodeModelSource: {
-            kind: 'profile',
-            profileId: modelProfileId
-          }
-        })
-      )
-    )
   })
 
   it('tests the selected model instead of a selected Continue Runtime', async () => {
@@ -5205,13 +4241,14 @@ describe('SettingsPanel runtime files', () => {
       <SettingsPanel
         {...heartbeatSettingsProps}
         open
+        initialCategory="model"
         onClearLocalData={vi.fn(async () => {})}
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />
     )
 
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     expect(
@@ -5219,52 +4256,6 @@ describe('SettingsPanel runtime files', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/Error invoking remote method/u))
       .not.toBeInTheDocument()
-  })
-
-  it('tests the active Runtime with its saved model source', async () => {
-    getRuntime.mockResolvedValueOnce({
-      ...runtimeSettings,
-      opencodeModelSource: {
-        kind: 'profile',
-        profileId: modelProfileId
-      },
-      continueModelSource: { kind: 'platform' }
-    })
-    render(
-      <SettingsPanel
-        {...heartbeatSettingsProps}
-        open
-        onClearLocalData={vi.fn(async () => {})}
-        onClose={vi.fn()}
-        onSaved={vi.fn()}
-      />
-    )
-
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: '保存并测试 OpenCode'
-      })
-    )
-
-    await waitFor(() =>
-      expect(testRuntime).toHaveBeenCalledWith({
-        provider: 'opencode',
-        profileId: modelProfileId
-      })
-    )
-    fireEvent.click(screen.getByRole('tab', { name: 'Continue' }))
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: '保存并测试 Continue'
-      })
-    )
-    await waitFor(() =>
-      expect(testRuntime).toHaveBeenLastCalledWith({
-        provider: 'continue',
-        runtimeConfig: true
-      })
-    )
-    expect(testModelConnection).not.toHaveBeenCalled()
   })
 
   it('moves the detail selection after deleting a model connection', async () => {
@@ -5368,12 +4359,8 @@ describe('SettingsPanel runtime files', () => {
         })
       )
     )
-    expect(updateRuntime).toHaveBeenCalledWith(
-      expect.objectContaining({
-        opencodeModelSource: { kind: 'platform' },
-        continueModelSource: { kind: 'platform' }
-      })
-    )
+    // Runtime choices that no longer fit are repaired by Main, not sent from here.
+    expect(updateRuntime.mock.lastCall![0]).not.toHaveProperty('opencodeModelSource')
   })
 
   it('renders vector settings synchronously under model connections instead of security', async () => {
@@ -5787,7 +4774,7 @@ describe('SettingsPanel runtime files', () => {
         onSaved={vi.fn()}
       />
     )
-    await screen.findByText('GoodBuddy 内置 OpenCode')
+    await settingsLoaded()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
     const workspace = await screen.findByLabelText('默认工作区目录')
     const dialog = screen.getByRole('dialog', { name: '设置中心' })

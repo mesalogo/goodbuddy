@@ -75,10 +75,33 @@ export const app = {
     tabDescriptions: {
       skills: '导入、启用 Skills，并把它们分配给各个 Runtime。',
       mcp: '管理内置 MCP、直连模型工具、自定义 MCP Server 和电脑控制能力。',
-      runtimes: '按需安装不随安装包提供的 Runtime。安装后可在对话的 Runtime 选择中使用。',
+      runtimes: '选择默认 Runtime，设置每个 Runtime 使用的模型和程序，并按需安装可选 Runtime。',
+    },
+    runtimes: {
+      builtinGroup: '内置 Runtime',
+      installedGroup: '已安装 Runtime',
+      availableGroup: '可安装 Runtime',
+      unknownGroup: '可选 Runtime（安装状态未知）',
+      default: '默认',
+      defaultDescription: '新对话和未单独设置的项目使用此 Runtime。',
+      defaultSaved: '默认 Runtime 已改为 {{name}}',
+      detecting: '正在检测版本…',
+      notReady: '尚未就绪',
+      versionUnknown: '版本未知',
+      sources: {
+        bundled: '随 GoodBuddy 安装',
+        configured: '自定义程序',
+        automatic: '系统中已安装'
+      },
+      descriptions: {
+        model: 'GoodBuddy 直接调用模型连接，使用平台内置工具。',
+        opencode: '随 GoodBuddy 内置的 OpenCode，支持子代理、问答和待办清单。',
+        continue: '随 GoodBuddy 内置的 Continue CLI。',
+        'deepseek-harness': '开发者预览，使用 OpenAI 兼容的 Chat Completions 连接。',
+        pi: '轻量的编码 Agent，在本机运行，使用 GoodBuddy 的模型连接。'
+      }
     },
     marketplaceRuntimes: {
-      listLabel: '可选 Runtime',
       pi: {
         description: '轻量的编码 Agent，在本机运行，使用 GoodBuddy 的模型连接、Skills 和 MCP。不提供待办清单、子代理和结构化提问。'
       },
@@ -113,6 +136,7 @@ export const app = {
       exportPackage: '导出离线包',
       inUse: '正在使用',
       errorPrefix: '上次操作失败：',
+      inventoryUnavailable: '无法读取安装状态，暂时不能安装或导入。',
       notifications: {
         installed: '{{name}} 已安装',
         uninstalled: '{{name}} 已卸载',
@@ -440,7 +464,7 @@ export const app = {
     unavailableSuffix: '（缺少 API Key）',
     conversationOnly: '仅对本会话生效',
     resetToProject: '恢复为项目默认',
-    manage: '管理模型连接…',
+    manage: 'Runtime 设置…',
     menuLabel: '执行方式和模型',
     providerListLabel: '执行方式',
     modelListLabel: '模型',

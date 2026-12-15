@@ -7,7 +7,6 @@ import {
   Plus,
   Save,
   SunMoon,
-  TerminalSquare,
   Trash2,
   X
 } from 'lucide-react'
@@ -26,13 +25,8 @@ import { createPortal } from 'react-dom'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import type { AssistantExpert } from '../../shared/assistant-contracts'
 import type {
-  AgentRuntimeDetection,
   ContextCompressionSettings,
-  RuntimeConfigActionInput,
-  RuntimeFileSelectionKind,
-  RuntimeSettings,
-  RuntimeSettingsInput,
-  RuntimeModelSource
+  RuntimeSettings
 } from '../../shared/contracts'
 import {
   defaultContextCompressionSettings,
@@ -57,7 +51,6 @@ import type { ModelDownloadSource } from '../../shared/application-settings-cont
 import { SpeechModelSettingsSection } from './SpeechModelSettingsSection'
 import { SpeechConnectionSettings, type SpeechConnectionSettingsHandle } from './SpeechConnectionSettings'
 import { DocumentParsingSettingsSection } from './DocumentParsingSettingsSection'
-import { DshMarketplaceSection } from './DshMarketplaceSection'
 import { displayErrorMessage } from './error-message'
 import { formatTokenMagnitude } from './token-format'
 import {
@@ -65,12 +58,7 @@ import {
   type ModelConnectionTestRun
 } from './ModelConnectionTestDialog'
 import { runModelConnectionTest } from './model-connection-test'
-import {
-  RuntimeCustomizationSection,
-  type RuntimeCustomizationSectionHandle
-} from './RuntimeCustomizationSection'
 import { PageHeader, PageTabs } from './WorkspacePrimitives'
-import { agentRuntimeProviders, agentRuntimeProviderSchema } from '../../shared/runtime-selection-contracts'
 import {
   SettingsCategoryHeader,
   SettingsWarningList
@@ -98,9 +86,6 @@ import {
 } from './branding'
 
 type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'document-recognition'
-type AgentRuntimeType =
-  | RuntimeConfigActionInput['runtime']
-  | 'deepseek-harness'
 type ModelProfileDraft = Omit<
   RuntimeSettings['modelProfiles'][number],
   'requestHeaders' | 'requestBody'
@@ -342,21 +327,11 @@ function hydrateRuntimeSettings(
   value: RuntimeSettings,
   setters: {
     settings: (value: RuntimeSettings) => void
-    provider: (value: RuntimeSettings['provider']) => void
     modelProfiles: (value: ModelProfileDraft[]) => void
     selectedModelProfileId: (value: RuntimeDraftSelection) => void
     defaultModelProfileId: (value: string) => void
     defaultImageModelProfileId: (value: string | null) => void
     roleSelectionModelProfileId: (value: string | null) => void
-    opencodeModelSource: (value: RuntimeModelSource) => void
-    continueModelSource: (value: RuntimeModelSource) => void
-    deepseekHarnessModelSource: (value: RuntimeModelSource) => void
-    opencodeBaseUrl: (value: string) => void
-    opencodeBinaryPath: (value: string) => void
-    opencodeConfigPath: (value: string) => void
-    continueBinaryPath: (value: string) => void
-    continueConfigPath: (value: string) => void
-    continueMode: (value: RuntimeSettings['continueMode']) => void
     knowledgeEmbeddingEnabled: (value: boolean) => void
     knowledgeEmbeddingBaseUrl: (value: string) => void
     knowledgeEmbeddingModel: (value: string) => void
@@ -377,7 +352,6 @@ function hydrateRuntimeSettings(
 ): void {
   const configured = configuredRuntimeSettings(value)
   setters.settings(value)
-  setters.provider(value.provider)
   setters.modelProfiles(toModelProfileDrafts(value))
   const fallbackProfileId = value.modelProfiles.some(
     (profile) => profile.id === value.defaultModelProfileId
@@ -397,17 +371,6 @@ function hydrateRuntimeSettings(
   setters.defaultModelProfileId(value.defaultModelProfileId)
   setters.defaultImageModelProfileId(value.defaultImageModelProfileId ?? null)
   setters.roleSelectionModelProfileId(value.roleSelectionModelProfileId ?? null)
-  setters.opencodeModelSource(configured.opencodeModelSource)
-  setters.continueModelSource(configured.continueModelSource)
-  setters.deepseekHarnessModelSource(
-    configured.deepseekHarnessModelSource ?? { kind: 'platform' }
-  )
-  setters.opencodeBaseUrl(configured.opencodeBaseUrl)
-  setters.opencodeBinaryPath(configured.opencodeBinaryPath)
-  setters.opencodeConfigPath(configured.opencodeConfigPath)
-  setters.continueBinaryPath(configured.continueBinaryPath)
-  setters.continueConfigPath(configured.continueConfigPath)
-  setters.continueMode(value.continueMode)
   setters.knowledgeEmbeddingEnabled(value.knowledgeEmbeddingEnabled)
   setters.knowledgeEmbeddingBaseUrl(value.knowledgeEmbeddingBaseUrl)
   setters.knowledgeEmbeddingModel(value.knowledgeEmbeddingModel)
@@ -437,185 +400,6 @@ function hydrateRuntimeSettings(
   )
   setters.contextCompression(
     value.contextCompression ?? defaultContextCompressionSettings
-  )
-}
-
-type RuntimeConfigCardProps = {
-  runtime: RuntimeConfigActionInput['runtime']
-  runtimeLabel: string
-  description: string
-  fileKind: Extract<
-    RuntimeFileSelectionKind,
-    'opencodeConfig' | 'continueConfig'
-  >
-  path: string
-  savedPath?: string
-  onPathChange: (value: string) => void
-  onSelect: (
-    kind: RuntimeFileSelectionKind,
-    setValue: (value: string) => void
-  ) => Promise<void>
-  onOpen: (
-    runtime: RuntimeConfigActionInput['runtime'],
-    action: RuntimeConfigActionInput['action']
-  ) => Promise<void>
-}
-
-function RuntimeConfigCard({
-  runtime,
-  runtimeLabel,
-  description,
-  fileKind,
-  path,
-  savedPath,
-  onPathChange,
-  onSelect,
-  onOpen
-}: RuntimeConfigCardProps): React.JSX.Element {
-  const { t } = useTranslation('settings')
-  const saved = Boolean(path) && savedPath === path
-  return (
-    <div className="runtime-config-card">
-      <div>
-        <strong>
-          {t('runtime.configCard.title', { runtime: runtimeLabel })}
-        </strong>
-        <small>{description}</small>
-      </div>
-      <label className="field">
-        <span>{t('runtime.configCard.fileLabel')}</span>
-        <div className="workspace-picker">
-          <input
-            aria-label={t('runtime.configCard.pathAriaLabel', {
-              runtime: runtimeLabel
-            })}
-            onChange={(event) => onPathChange(event.target.value)}
-            placeholder={t('runtime.configCard.pathPlaceholder', {
-              runtime: runtimeLabel
-            })}
-            value={path}
-          />
-          <button
-            className="secondary-button"
-            onClick={() => void onSelect(fileKind, onPathChange)}
-            type="button"
-          >
-            {t('actions.selectFile')}
-          </button>
-          <button
-            className="secondary-button"
-            disabled={!path}
-            onClick={() => onPathChange('')}
-            type="button"
-          >
-            {t('actions.clear')}
-          </button>
-        </div>
-      </label>
-      <div className="runtime-config-actions">
-        {saved ? (
-          <>
-            <button
-              className="secondary-button"
-              onClick={() => void onOpen(runtime, 'open-file')}
-              type="button"
-            >
-              {t('actions.openConfigFile')}
-            </button>
-            <button
-              className="secondary-button"
-              onClick={() => void onOpen(runtime, 'show-file')}
-              type="button"
-            >
-              {t('actions.revealInFolder')}
-            </button>
-          </>
-        ) : (
-          <button
-            className="secondary-button"
-            onClick={() => void onOpen(runtime, 'open-directory')}
-            type="button"
-          >
-            {t('actions.openConfigDirectory', {
-              runtime: runtimeLabel
-            })}
-          </button>
-        )}
-      </div>
-      {path && !saved && (
-        <small className="runtime-config-card__hint">
-          {t('runtime.configCard.unsavedHint')}
-        </small>
-      )}
-    </div>
-  )
-}
-
-function RuntimeOverviewCard({
-  detection,
-  detectionLabel,
-  detecting,
-  modelConfiguration,
-  recommendation,
-  runtime
-}: {
-  detection: AgentRuntimeDetection['opencode'] | undefined
-  detectionLabel: string
-  detecting: boolean
-  modelConfiguration: string
-  recommendation: string
-  runtime: string
-}): React.JSX.Element {
-  const { t } = useTranslation('settings')
-  const localizedDetail =
-    detection?.available && detection.source
-      ? t(`runtime.detection.details.${detection.source}`, {
-          runtime: detectionLabel,
-          versionSuffix: detection.version ? ` ${detection.version}` : ''
-        })
-      : detection?.detail
-  const status = detecting
-    ? t('runtime.detection.detecting')
-    : detection?.available
-      ? t('runtime.detection.ready')
-      : detection
-        ? t('runtime.detection.unavailable')
-        : t('runtime.detection.notDetected')
-
-  return (
-    <div className="runtime-note runtime-overview">
-      <dl className="runtime-overview__details">
-        <dt>{t('runtime.runtimeLabel')}</dt>
-        <dd>{runtime}</dd>
-        <dt>{t('runtime.modelConfigurationLabel')}</dt>
-        <dd>{modelConfiguration}</dd>
-        <dt>{t('runtime.detection.statusLabel')}</dt>
-        <dd aria-atomic="true" aria-live="polite">
-          {status}
-        </dd>
-        {!detecting && detection?.available && (
-          <>
-            <dt>{t('runtime.detection.pathLabel')}</dt>
-            <dd className="runtime-overview__path">
-              {detection.path}
-            </dd>
-            {detection.version && (
-              <>
-                <dt>{t('runtime.detection.versionLabel')}</dt>
-                <dd>{detection.version}</dd>
-              </>
-            )}
-          </>
-        )}
-        {!detecting && localizedDetail && (
-          <>
-            <dt>{t('runtime.detection.detailLabel')}</dt>
-            <dd>{localizedDetail}</dd>
-          </>
-        )}
-      </dl>
-      <p>{recommendation}</p>
-    </div>
   )
 }
 
@@ -654,10 +438,6 @@ function SettingsPanelView({
   } = useUiLocale()
   const [settings, setSettings] = useState<RuntimeSettings>()
   const [brandingDirty, setBrandingDirty] = useState(false)
-  const [provider, setProvider] =
-    useState<RuntimeSettingsInput['provider']>(
-      defaultRuntimeSettings.provider
-    )
   const [modelProfiles, setModelProfiles] = useState<ModelProfileDraft[]>([])
   const [modelValidationAttempted, setModelValidationAttempted] = useState(false)
   const [selectedModelProfileId, setSelectedModelProfileId] =
@@ -667,31 +447,6 @@ function SettingsPanelView({
     useState<string | null>(null)
   const [roleSelectionModelProfileId, setRoleSelectionModelProfileId] =
     useState<string | null>(null)
-  const [opencodeModelSource, setOpencodeModelSource] =
-    useState<RuntimeModelSource>({ kind: 'platform' })
-  const [continueModelSource, setContinueModelSource] =
-    useState<RuntimeModelSource>({ kind: 'platform' })
-  const [deepseekHarnessModelSource, setDeepseekHarnessModelSource] =
-    useState<RuntimeModelSource>({ kind: 'platform' })
-  const [opencodeBaseUrl, setOpencodeBaseUrl] = useState<string>(
-    defaultRuntimeSettings.opencodeBaseUrl
-  )
-  const [opencodeBinaryPath, setOpencodeBinaryPath] = useState<string>(
-    defaultRuntimeSettings.opencodeBinaryPath
-  )
-  const [opencodeConfigPath, setOpencodeConfigPath] = useState<string>(
-    defaultRuntimeSettings.opencodeConfigPath
-  )
-  const [continueBinaryPath, setContinueBinaryPath] = useState<string>(
-    defaultRuntimeSettings.continueBinaryPath
-  )
-  const [continueConfigPath, setContinueConfigPath] = useState<string>(
-    defaultRuntimeSettings.continueConfigPath
-  )
-  const [continueMode, setContinueMode] =
-    useState<RuntimeSettingsInput['continueMode']>(
-      defaultRuntimeSettings.continueMode
-    )
   const [knowledgeEmbeddingEnabled, setKnowledgeEmbeddingEnabled] =
     useState<boolean>(defaultRuntimeSettings.knowledgeEmbeddingEnabled)
   const [knowledgeEmbeddingBaseUrl, setKnowledgeEmbeddingBaseUrl] =
@@ -771,10 +526,8 @@ function SettingsPanelView({
   const [error, setError] = useState<string>()
   const [confirmingClear, setConfirmingClear] = useState(false)
   const [clearingLocalData, setClearingLocalData] = useState(false)
-  const [detection, setDetection] = useState<AgentRuntimeDetection>()
-  const [detecting, setDetecting] = useState(false)
   const [selectedTab, setActiveTab] =
-    useState<SettingsCategoryId>(initialCategory ?? 'runtime')
+    useState<SettingsCategoryId>(initialCategory ?? 'appearance')
   const activeTab = selectedTab
   const [modelType, setModelType] = useState<ModelType>('llm')
   const [modelDownloadSourceOpen, setModelDownloadSourceOpen] = useState(false)
@@ -793,10 +546,6 @@ function SettingsPanelView({
     useState(false)
   const [speechConnectionDirty, setSpeechConnectionDirty] = useState(false)
   const speechConnectionRef = useRef<SpeechConnectionSettingsHandle>(null)
-  const [agentRuntimeType, setAgentRuntimeType] =
-    useState<AgentRuntimeType>('opencode')
-  const [runtimeCustomizationDirty, setRuntimeCustomizationDirty] =
-    useState(false)
   const [platformFeaturesDirty, setPlatformFeaturesDirty] =
     useState(false)
   const [documentModelActions, setDocumentModelActions] = useState<HTMLDivElement | null>(null)
@@ -807,25 +556,10 @@ function SettingsPanelView({
     | { kind: 'navigate'; category: SettingsCategoryId; openModelDownloadSource?: boolean; modelType?: ModelType }
     | { kind: 'external'; proceed: () => void }
   >()
-  const runtimeCustomizationRef =
-    useRef<RuntimeCustomizationSectionHandle>(null)
   const keepEditingRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const leaveTriggerRef = useRef<HTMLElement | undefined>(undefined)
-  const handleRuntimeCustomizationDirtyChange = useCallback(
-    (dirty: boolean): void => {
-      setRuntimeCustomizationDirty(dirty)
-      if (!dirty) {
-        setError((current) =>
-          current === t('runtime.customization.unsavedClose')
-            ? undefined
-            : current
-        )
-      }
-    },
-    [t]
-  )
   const settingsBodyRef = useRef<HTMLDivElement>(null)
   const hydrateSettings = useCallback(
     (
@@ -837,21 +571,11 @@ function SettingsPanelView({
         value,
         {
         settings: setSettings,
-        provider: setProvider,
         modelProfiles: setModelProfiles,
         selectedModelProfileId: setSelectedModelProfileId,
         defaultModelProfileId: setDefaultModelProfileId,
         defaultImageModelProfileId: setDefaultImageModelProfileId,
         roleSelectionModelProfileId: setRoleSelectionModelProfileId,
-        opencodeModelSource: setOpencodeModelSource,
-        continueModelSource: setContinueModelSource,
-        deepseekHarnessModelSource: setDeepseekHarnessModelSource,
-        opencodeBaseUrl: setOpencodeBaseUrl,
-        opencodeBinaryPath: setOpencodeBinaryPath,
-        opencodeConfigPath: setOpencodeConfigPath,
-        continueBinaryPath: setContinueBinaryPath,
-        continueConfigPath: setContinueConfigPath,
-        continueMode: setContinueMode,
         knowledgeEmbeddingEnabled: setKnowledgeEmbeddingEnabled,
         knowledgeEmbeddingBaseUrl: setKnowledgeEmbeddingBaseUrl,
         knowledgeEmbeddingModel: setKnowledgeEmbeddingModel,
@@ -883,7 +607,6 @@ function SettingsPanelView({
   const configurationTab =
     activeTab === 'model' ||
     activeTab === 'context-control' ||
-    activeTab === 'runtime' ||
     activeTab === 'roles'
   const categoryRendersOwnHeader =
     activeTab === 'platform-features' ||
@@ -897,20 +620,10 @@ function SettingsPanelView({
   const runtimeDraftDirty =
     settings !== undefined &&
     JSON.stringify({
-      provider,
       modelProfiles,
       defaultModelProfileId,
       defaultImageModelProfileId,
       roleSelectionModelProfileId,
-      opencodeModelSource,
-      continueModelSource,
-      deepseekHarnessModelSource,
-      opencodeBaseUrl,
-      opencodeBinaryPath,
-      opencodeConfigPath,
-      continueBinaryPath,
-      continueConfigPath,
-      continueMode,
       knowledgeEmbeddingEnabled,
       knowledgeEmbeddingBaseUrl,
       knowledgeEmbeddingModel,
@@ -929,29 +642,10 @@ function SettingsPanelView({
       contextCompressionTokenInput
     }) !==
       JSON.stringify({
-        provider: settings.provider,
         modelProfiles: toModelProfileDrafts(settings),
         defaultModelProfileId: settings.defaultModelProfileId,
         defaultImageModelProfileId: settings.defaultImageModelProfileId ?? null,
         roleSelectionModelProfileId: settings.roleSelectionModelProfileId ?? null,
-        opencodeModelSource:
-          savedConfiguredSettings?.opencodeModelSource,
-        continueModelSource:
-          savedConfiguredSettings?.continueModelSource,
-        deepseekHarnessModelSource:
-          savedConfiguredSettings?.deepseekHarnessModelSource ?? {
-            kind: 'platform'
-          },
-        opencodeBaseUrl: savedConfiguredSettings?.opencodeBaseUrl,
-        opencodeBinaryPath:
-          savedConfiguredSettings?.opencodeBinaryPath,
-        opencodeConfigPath:
-          savedConfiguredSettings?.opencodeConfigPath,
-        continueBinaryPath:
-          savedConfiguredSettings?.continueBinaryPath,
-        continueConfigPath:
-          savedConfiguredSettings?.continueConfigPath,
-        continueMode: settings.continueMode,
         knowledgeEmbeddingEnabled:
           settings.knowledgeEmbeddingEnabled,
         knowledgeEmbeddingBaseUrl:
@@ -989,27 +683,16 @@ function SettingsPanelView({
     speechConnectionDirty ||
     runtimeDraftDirty ||
     speechModelSelectionDirty ||
-    runtimeCustomizationDirty ||
     brandingDirty ||
     platformFeaturesDirty ||
     documentParsingDirty
   useWorkspaceUnsavedChanges(open && hasUnsavedDrafts)
   const navigationWouldLoseDraft =
     speechConnectionDirty ||
-    runtimeCustomizationDirty ||
     brandingDirty ||
     platformFeaturesDirty ||
     documentParsingDirty
-  const unsavedCloseMessage =
-    runtimeCustomizationDirty &&
-    !runtimeDraftDirty &&
-    !speechConnectionDirty &&
-    !speechModelSelectionDirty &&
-    !brandingDirty &&
-    !platformFeaturesDirty &&
-    !documentParsingDirty
-      ? t('runtime.customization.unsavedClose')
-      : t('unsaved.close')
+  const unsavedCloseMessage = t('unsaved.close')
 
   useEffect(() => {
     if (!open || !hasUnsavedDrafts) {
@@ -1106,7 +789,6 @@ function SettingsPanelView({
         setPlatformFeaturesDirty(false)
         setDocumentParsingDirty(false)
         setPendingLeave(undefined)
-        setAgentRuntimeType('opencode')
         hydrateSettings(value)
       })
       .catch((reason: unknown) => {
@@ -1114,17 +796,6 @@ function SettingsPanelView({
           settingsErrorMessage(
             reason,
             i18n.t('errors.readSettings', { ns: 'settings' })
-          )
-        )
-      })
-    void window.goodbuddy.settings
-      .detectAgentRuntimes()
-      .then(setDetection)
-      .catch((reason: unknown) => {
-        setError(
-          settingsErrorMessage(
-            reason,
-            i18n.t('errors.detectRuntimes', { ns: 'settings' })
           )
         )
       })
@@ -1297,8 +968,6 @@ function SettingsPanelView({
     }
     setSpeechModelDraftId(persistedSpeechModelId)
     setSpeechModelSelectionDirty(false)
-    runtimeCustomizationRef.current?.discard()
-    setRuntimeCustomizationDirty(false)
     setBrandingDirty(false)
     setPlatformFeaturesDirty(false)
     setDocumentParsingDirty(false)
@@ -1320,7 +989,6 @@ function SettingsPanelView({
       return
     }
     if (leave?.kind === 'external') {
-      setActiveTab('runtime')
       leaveSettings(leave.proceed)
       return
     }
@@ -1506,21 +1174,15 @@ function SettingsPanelView({
         profileInputs.find(
           (profile) => profile.id === defaultProfile.id
         ) ?? profileInputs[0]!
+      // Agent Runtime fields are owned by the Application Center and omitted here,
+      // so the saved values are kept.
       const value = await window.goodbuddy.settings.updateRuntime({
-        provider,
         modelBaseUrl: defaultProfileInput.baseUrl,
         modelName: defaultProfileInput.modelName,
         modelProtocol: defaultProfileInput.protocol,
         modelAuthentication: defaultProfileInput.authentication,
         imageGenerationQuality:
           defaultProfileInput.imageGenerationQuality,
-        opencodeBaseUrl,
-        opencodeEmbedded: !opencodeBaseUrl,
-        opencodeBinaryPath,
-        opencodeConfigPath,
-        continueBinaryPath,
-        continueConfigPath,
-        continueMode,
         knowledgeEmbeddingEnabled,
         knowledgeEmbeddingBaseUrl,
         knowledgeEmbeddingModel,
@@ -1576,9 +1238,6 @@ function SettingsPanelView({
         defaultModelProfileId: defaultProfile.id,
         defaultImageModelProfileId,
         roleSelectionModelProfileId,
-        opencodeModelSource,
-        continueModelSource,
-        deepseekHarnessModelSource,
         contextCompression: contextCompressionInput,
         subagentSmartRoutingEnabled
       })
@@ -1617,13 +1276,6 @@ function SettingsPanelView({
         }
       }
       onSaved(value)
-      if (activeTab === 'runtime') {
-        const customizationSaved =
-          (await runtimeCustomizationRef.current?.save()) ?? true
-        if (!customizationSaved) {
-          return undefined
-        }
-      }
       if (notifySuccess) {
         onNotify({
           tone: 'success',
@@ -1640,8 +1292,8 @@ function SettingsPanelView({
     }
   }
 
+  // Agent Runtime tests moved to the Application Center; this only tests model connections.
   const testConnection = async (): Promise<void> => {
-    const testingModel = activeTab === 'model' && modelType === 'llm'
     const profileId = selectedModelProfileId
     setTesting(true)
     const savedSettings = await save(false)
@@ -1649,21 +1301,18 @@ function SettingsPanelView({
       setTesting(false)
       return
     }
-    const testId = testingModel ? crypto.randomUUID() : undefined
-    if (testId) {
-      setModelTestRun({
-        testId,
-        profileId,
-        status: 'running',
-        startedAt: performance.now(),
-        events: []
-      })
-    }
+    const testId = crypto.randomUUID()
+    setModelTestRun({
+      testId,
+      profileId,
+      status: 'running',
+      startedAt: performance.now(),
+      events: []
+    })
     const finishModelTestRun = (
       status: 'succeeded' | 'failed',
       error?: string
     ): void => {
-      if (!testId) return
       setModelTestRun((current) =>
         current?.testId === testId
           ? { ...current, status, finishedAt: Date.now(), ...(error ? { error } : {}) }
@@ -1671,61 +1320,29 @@ function SettingsPanelView({
       )
     }
     try {
-      const runtimeSource =
-        agentRuntimeType === 'opencode'
-          ? savedSettings.opencodeModelSource
-          : agentRuntimeType === 'continue'
-            ? savedSettings.continueModelSource
-            : savedSettings.deepseekHarnessModelSource ?? {
-                kind: 'platform'
-              }
-      const runtimeSelection =
-        runtimeSource.kind === 'profile'
-          ? {
-              provider: agentRuntimeType,
-              profileId: runtimeSource.profileId
-            }
-          : runtimeSource.kind === 'platform'
-            ? { provider: agentRuntimeType, runtimeConfig: true as const }
-            : { provider: agentRuntimeType }
-      const status = testId
-        ? await runModelConnectionTest(profileId, testId, (event) =>
-            setModelTestRun((current) =>
-              current?.testId === testId
-                ? { ...current, events: [...current.events, event] }
-                : current
-            )
-          )
-        : await window.goodbuddy.settings.testRuntime(runtimeSelection)
+      const status = await runModelConnectionTest(profileId, testId, (event) =>
+        setModelTestRun((current) =>
+          current?.testId === testId
+            ? { ...current, events: [...current.events, event] }
+            : current
+        )
+      )
       if (!status.available) {
         throw new Error(status.detail)
       }
       finishModelTestRun('succeeded')
       onNotify({
         tone: 'success',
-        message: testingModel
-          ? modelProfiles.find((profile) => profile.id === profileId)?.protocol === 'system-one'
-            ? t('notifications.systemOneTestSucceeded', { label: status.label })
-            : t('notifications.modelGenerationTestSucceeded', {
-                label: status.label
-              })
-          : t('notifications.connectionSucceeded', {
+        message: modelProfiles.find((profile) => profile.id === profileId)?.protocol === 'system-one'
+          ? t('notifications.systemOneTestSucceeded', { label: status.label })
+          : t('notifications.modelGenerationTestSucceeded', {
               label: status.label
             }),
-        dedupeKey: testingModel
-          ? 'model-connection-tested'
-          : `runtime-connection-tested-${agentRuntimeType}`
+        dedupeKey: 'model-connection-tested'
       })
     } catch (reason) {
-      const message = settingsErrorMessage(
-        reason,
-        testingModel
-          ? t('errors.testModel')
-          : t('errors.testRuntime')
-      )
-      finishModelTestRun('failed', message)
       // Model test failures are shown in the test log next to the connection.
-      if (!testId) setError(message)
+      finishModelTestRun('failed', settingsErrorMessage(reason, t('errors.testModel')))
     } finally {
       setTesting(false)
     }
@@ -1835,51 +1452,6 @@ function SettingsPanelView({
     }
   }
 
-  const selectRuntimeFile = async (
-    kind: RuntimeFileSelectionKind,
-    setValue: (value: string) => void
-  ): Promise<void> => {
-    try {
-      const selected =
-        await window.goodbuddy.settings.selectRuntimeFile(kind)
-      if (selected) {
-        setValue(selected)
-      }
-    } catch (reason) {
-      setError(settingsErrorMessage(reason, t('errors.selectFile')))
-    }
-  }
-
-  const openRuntimeConfig = async (
-    runtime: RuntimeConfigActionInput['runtime'],
-    action: RuntimeConfigActionInput['action']
-  ): Promise<void> => {
-    try {
-      await window.goodbuddy.settings.openRuntimeConfig({
-        runtime,
-        action
-      })
-    } catch (reason) {
-      setError(
-        settingsErrorMessage(reason, t('errors.openRuntimeConfig'))
-      )
-    }
-  }
-
-  const detectRuntimes = async (): Promise<void> => {
-    setDetecting(true)
-    setError(undefined)
-    try {
-      setDetection(
-        await window.goodbuddy.settings.detectAgentRuntimes()
-      )
-    } catch (reason) {
-      setError(settingsErrorMessage(reason, t('errors.detectRuntimes')))
-    } finally {
-      setDetecting(false)
-    }
-  }
-
   const updateModelProfile = (
     id: string,
     update: Partial<ModelProfileDraft>
@@ -1965,9 +1537,6 @@ function SettingsPanelView({
       (profile) =>
         isAgentRuntimeModelProtocol(profile.protocol)
     )
-    const runtimeFallback: RuntimeModelSource = compatibleFallback
-      ? { kind: 'profile', profileId: compatibleFallback.id }
-      : { kind: 'platform' }
     setModelProfiles(remaining)
     if (roleSelectionModelProfileId === id) {
       setRoleSelectionModelProfileId(null)
@@ -1983,33 +1552,7 @@ function SettingsPanelView({
         compatibleFallback?.id ?? remaining[0]!.id
       )
     }
-    if (
-      opencodeModelSource.kind === 'profile' &&
-      opencodeModelSource.profileId === id
-    ) {
-      setOpencodeModelSource(runtimeFallback)
-    }
-    if (
-      continueModelSource.kind === 'profile' &&
-      continueModelSource.profileId === id
-    ) {
-      setContinueModelSource(runtimeFallback)
-    }
-    if (
-      deepseekHarnessModelSource.kind === 'profile' &&
-      deepseekHarnessModelSource.profileId === id
-    ) {
-      const harnessFallback = findPreferredCompatibleModelProfile(
-        remaining,
-        defaultModelProfileId,
-        (profile) => profile.protocol === 'openai-chat-completions'
-      )
-      setDeepseekHarnessModelSource(
-        harnessFallback
-          ? { kind: 'profile', profileId: harnessFallback.id }
-          : { kind: 'platform' }
-      )
-    }
+    // Runtime choices that used this connection are repaired by Main on save.
     if (
       contextCompression.modelSource.kind === 'profile' &&
       contextCompression.modelSource.profileId === id
@@ -2027,19 +1570,6 @@ function SettingsPanelView({
     setDefaultModelProfileId(profile.id)
   }
 
-  const parseModelSource = (value: string): RuntimeModelSource =>
-    value === 'platform' || value === 'default'
-      ? { kind: value }
-      : { kind: 'profile', profileId: value }
-
-  const isOpenCodeCompatible = (
-    profile: ModelProfileDraft
-  ): boolean => isAgentRuntimeModelProtocol(profile.protocol)
-
-  const isContinueCompatible = (
-    profile: ModelProfileDraft
-  ): boolean => isAgentRuntimeModelProtocol(profile.protocol)
-
   const isDeepseekHarnessCompatible = (
     profile: ModelProfileDraft
   ): boolean => isDeepSeekHarnessModelProfile(profile)
@@ -2048,73 +1578,6 @@ function SettingsPanelView({
     modelProfiles.find(
       (profile) => profile.id === selectedModelProfileId
     ) ?? modelProfiles[0]
-  const defaultTextModelProfile =
-    findPreferredCompatibleModelProfile(
-      modelProfiles,
-      defaultModelProfileId,
-      (profile) =>
-        isAgentRuntimeModelProtocol(profile.protocol)
-    )
-  const defaultDeepseekHarnessModelProfile =
-    findPreferredCompatibleModelProfile(
-      modelProfiles,
-      defaultModelProfileId,
-      isDeepseekHarnessCompatible
-    )
-  const harnessPlatformModel = settings?.deepseekHarnessPlatformModel
-  const harnessDraftFallbackChanged =
-    harnessPlatformModel &&
-    harnessPlatformModel.source !== 'environment' &&
-    (harnessPlatformModel.source === 'profile'
-      ? harnessPlatformModel.profileId !== defaultDeepseekHarnessModelProfile?.id ||
-        harnessPlatformModel.name !== defaultDeepseekHarnessModelProfile?.name ||
-        harnessPlatformModel.modelName !== defaultDeepseekHarnessModelProfile?.modelName
-      : Boolean(defaultDeepseekHarnessModelProfile))
-  const harnessPlatformSummary = [
-    !harnessPlatformModel
-      ? t('runtime.deepseekHarness.platformSourceUnavailable')
-      : harnessPlatformModel.source === 'environment'
-        ? t('runtime.deepseekHarness.environmentSource', {
-            model: harnessPlatformModel.modelName
-          })
-        : harnessPlatformModel.source === 'profile'
-          ? t('runtime.deepseekHarness.platformFallback', {
-              name: modelProfileDisplayName({
-                id: harnessPlatformModel.profileId,
-                name: harnessPlatformModel.name
-              }),
-              model: harnessPlatformModel.modelName
-            })
-          : t('runtime.deepseekHarness.platformNoFallback'),
-    harnessDraftFallbackChanged
-      ? defaultDeepseekHarnessModelProfile
-        ? t('runtime.deepseekHarness.platformDraftFallback', {
-            name: modelProfileDisplayName(defaultDeepseekHarnessModelProfile),
-            model: defaultDeepseekHarnessModelProfile.modelName
-          })
-        : t('runtime.deepseekHarness.platformDraftNoFallback')
-      : ''
-  ].filter(Boolean).join(' ')
-  const activeRuntimeModelSource =
-    agentRuntimeType === 'opencode'
-      ? opencodeModelSource
-      : agentRuntimeType === 'continue'
-        ? continueModelSource
-        : deepseekHarnessModelSource
-  const activeRuntimeModelProfile =
-    activeRuntimeModelSource.kind === 'profile'
-      ? modelProfiles.find(
-          (profile) =>
-            profile.id === activeRuntimeModelSource.profileId &&
-            (agentRuntimeType === 'deepseek-harness'
-              ? isDeepseekHarnessCompatible(profile)
-              : isAgentRuntimeModelProtocol(profile.protocol))
-        )
-      : activeRuntimeModelSource.kind === 'default'
-        ? agentRuntimeType === 'deepseek-harness'
-          ? defaultDeepseekHarnessModelProfile
-          : defaultTextModelProfile
-        : undefined
   const savedRoleModelProfiles = (settings?.modelProfiles ?? [])
     .filter((profile) =>
       isAgentRuntimeModelProtocol(profile.protocol)
@@ -2282,26 +1745,7 @@ function SettingsPanelView({
               actions={
                 configurationTab && !(activeTab === 'model' && modelType === 'document-recognition') ? (
                   <>
-                    {activeTab === 'runtime' && (
-                      <label className="settings-runtime-default">
-                        <span>{t('runtime.defaultProvider')}</span>
-                        <select
-                          className="field-control"
-                          aria-label={t('runtime.defaultProvider')}
-                          disabled={!settings || saving || testing}
-                          value={provider}
-                          onChange={(event) => setProvider(agentRuntimeProviderSchema.parse(event.target.value))}
-                        >
-                          {agentRuntimeProviders.map((candidate) => (
-                            <option key={candidate} value={candidate}>
-                              {t(`runtimeSelection.providers.${candidate}`, { ns: 'app' })}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    {(activeTab === 'runtime' ||
-                      (activeTab === 'model' && modelType === 'llm')) && (
+                    {activeTab === 'model' && modelType === 'llm' && (
                       <button
                         className="secondary-button"
                         disabled={saving || testing}
@@ -2310,16 +1754,7 @@ function SettingsPanelView({
                       >
                         {testing
                           ? t('actions.testing')
-                          : activeTab === 'model'
-                            ? t('actions.saveAndTestModel')
-                            : t('actions.saveAndTestRuntime', {
-                                runtime:
-                                  agentRuntimeType === 'opencode'
-                                    ? 'OpenCode'
-                                    : agentRuntimeType === 'continue'
-                                      ? 'Continue'
-                                      : 'DeepSeek Harness'
-                              })}
+                          : t('actions.saveAndTestModel')}
                       </button>
                     )}
                     <button
@@ -2346,25 +1781,7 @@ function SettingsPanelView({
                 </p>
               ) : undefined}
               navigation={
-                activeTab === 'runtime' ? (
-                  <div className="model-type-navigation agent-runtime-navigation">
-                    <PageTabs
-                      ariaLabel="Agent Runtime"
-                      idPrefix="settings-runtime"
-                      variant="segmented"
-                      onChange={setAgentRuntimeType}
-                      tabs={[
-                        { label: 'OpenCode', id: 'opencode' },
-                        { label: 'Continue', id: 'continue' },
-                        {
-                          label: t('runtime.deepseekHarness.selectorLabel'),
-                          id: 'deepseek-harness'
-                        }
-                      ]}
-                      value={agentRuntimeType}
-                    />
-                  </div>
-                ) : activeTab === 'model' ? (
+                activeTab === 'model' ? (
                 <div className="model-type-navigation model-connections-navigation">
                   <PageTabs
                     ariaLabel={t('model.typeAriaLabel')}
@@ -2586,568 +2003,11 @@ function SettingsPanelView({
               onShortcutSettingsChanged={onShortcutSettingsChanged}
             />
           )}
-          <div className="settings-tab-panel" hidden={activeTab !== 'runtime'} role="tabpanel"
-            id={`settings-runtime-panel-${agentRuntimeType}`} aria-labelledby={`settings-runtime-tab-${agentRuntimeType}`} tabIndex={0}>
-          {activeTab === 'runtime' && (
-            <>
-              <SettingsWarningList warnings={settings?.warnings} />
-          {agentRuntimeType === 'opencode' && (
-            <div className="settings-section">
-              <div className="settings-section__title">
-                <TerminalSquare size={17} />
-                <div>
-                  <strong>{t('runtime.opencode.title')}</strong>
-                  <small>{t('runtime.bundledDescription')}</small>
-                </div>
-              </div>
-              <RuntimeOverviewCard
-                detection={detection?.opencode}
-                detectionLabel="OpenCode"
-                detecting={detecting}
-                modelConfiguration={
-                  activeRuntimeModelSource.kind === 'platform'
-                    ? t('runtime.ownConfiguration', {
-                        runtime: 'OpenCode'
-                      })
-                    : activeRuntimeModelProfile
-                      ? t('runtime.followGoodBuddy', {
-                          name: modelProfileDisplayName(
-                            activeRuntimeModelProfile
-                          ),
-                          model: activeRuntimeModelProfile.modelName
-                        })
-                      : defaultTextModelProfile
-                        ? t('runtime.followGoodBuddy', {
-                            name: modelProfileDisplayName(
-                              defaultTextModelProfile
-                            ),
-                            model: defaultTextModelProfile.modelName
-                          })
-                        : t('runtime.noCompatibleModel')
-                }
-                recommendation={t('runtime.opencode.recommendation')}
-                runtime={t('runtime.bundledRuntime', {
-                  runtime: 'OpenCode'
-                })}
-              />
-              <div className="runtime-note">
-                {t('runtime.permissions')}
-              </div>
-              <details className="settings-section">
-                <summary>{t('runtime.advanced')}</summary>
-                <p className="settings-panel__description">
-                  {t('runtime.opencode.advancedDescription')}
-                </p>
-                <fieldset className="runtime-source-options">
-                  <legend>{t('runtime.sourceLegend')}</legend>
-                  <label>
-                    <input
-                      checked={opencodeModelSource.kind !== 'platform'}
-                      disabled={!defaultTextModelProfile}
-                      name="opencode-model-source"
-                      onChange={() => {
-                        if (defaultTextModelProfile) {
-                          setOpencodeModelSource({
-                            kind: 'default'
-                          })
-                          setOpencodeBaseUrl('')
-                        }
-                      }}
-                      type="radio"
-                    />
-                    <span>
-                      <strong>{t('runtime.goodBuddyModelSource')}</strong>
-                      <small>
-                        {t('runtime.opencode.followDescription')}
-                      </small>
-                    </span>
-                  </label>
-                  <label>
-                    <input
-                      checked={opencodeModelSource.kind === 'platform'}
-                      name="opencode-model-source"
-                      onChange={() =>
-                        setOpencodeModelSource({ kind: 'platform' })
-                      }
-                      type="radio"
-                    />
-                    <span>
-                      <strong>
-                        {t('runtime.ownConfiguration', {
-                          runtime: 'OpenCode'
-                        })}
-                      </strong>
-                      <small>
-                        {t('runtime.opencode.ownDescription')}
-                      </small>
-                    </span>
-                  </label>
-                </fieldset>
-                {opencodeModelSource.kind !== 'platform' && (
-                  <label className="field">
-                    <span>{t('runtime.goodBuddyConnection')}</span>
-                    <select
-                      aria-label={`OpenCode ${t(
-                        'runtime.goodBuddyConnection'
-                      )}`}
-                      value={opencodeModelSource.kind === 'default' ? 'default' : opencodeModelSource.profileId}
-                      onChange={(event) => {
-                        setOpencodeModelSource(
-                          parseModelSource(event.target.value)
-                        )
-                        setOpencodeBaseUrl('')
-                      }}
-                    >
-                      <option value="default">{t('runtime.followRecommended')}</option>
-                      {modelProfiles.map((profile) => (
-                        <option
-                          disabled={!isOpenCodeCompatible(profile)}
-                          key={profile.id}
-                          value={profile.id}
-                        >
-                          {modelProfileDisplayName(profile)}
-                          {isOpenCodeCompatible(profile)
-                            ? ''
-                            : t('runtime.incompatibleSuffix')}
-                        </option>
-                      ))}
-                    </select>
-                    <small>
-                      {t('runtime.pinConnectionDescription')}
-                    </small>
-                  </label>
-                )}
-                {opencodeModelSource.kind === 'platform' &&
-                  !opencodeBaseUrl.trim() && (
-                  <RuntimeConfigCard
-                    description={t(
-                      'runtime.opencode.configDescription'
-                    )}
-                    fileKind="opencodeConfig"
-                    onOpen={openRuntimeConfig}
-                    onPathChange={setOpencodeConfigPath}
-                    onSelect={selectRuntimeFile}
-                    path={opencodeConfigPath}
-                    runtime="opencode"
-                    runtimeLabel="OpenCode"
-                    savedPath={
-                      settings
-                        ? configuredRuntimeSettings(settings)
-                            .opencodeConfigPath
-                        : undefined
-                    }
-                  />
-                )}
-                {opencodeModelSource.kind === 'platform' &&
-                  Boolean(opencodeBaseUrl.trim()) && (
-                    <p className="settings-warning">
-                      {t('runtime.opencode.externalServerWarning')}
-                    </p>
-                  )}
-                <label className="field">
-                  <span>{t('runtime.serverAddress')}</span>
-                  <input
-                    aria-label={t('runtime.opencode.serverAriaLabel')}
-                    inputMode="url"
-                    onChange={(event) => {
-                      const value = event.target.value
-                      setOpencodeBaseUrl(value)
-                      if (value.trim()) {
-                        setOpencodeModelSource({ kind: 'platform' })
-                      }
-                    }}
-                    placeholder={t(
-                      'runtime.opencode.serverPlaceholder'
-                    )}
-                    value={opencodeBaseUrl}
-                  />
-                  <small>
-                    {t('runtime.opencode.serverDescription')}
-                  </small>
-                </label>
-                <label className="field">
-                  <span>{t('runtime.opencode.binaryPath')}</span>
-                  <div className="workspace-picker">
-                    <input
-                      aria-label={t('runtime.opencode.binaryPath')}
-                      onChange={(event) =>
-                        setOpencodeBinaryPath(event.target.value)
-                      }
-                      placeholder={t(
-                        'runtime.bundledProgramPlaceholder'
-                      )}
-                      value={opencodeBinaryPath}
-                    />
-                    <button
-                      className="secondary-button"
-                      onClick={() =>
-                        void selectRuntimeFile(
-                          'opencodeBinary',
-                          setOpencodeBinaryPath
-                        )
-                      }
-                      type="button"
-                    >
-                      {t('actions.select')}
-                    </button>
-                    <button
-                      className="secondary-button"
-                      disabled={!opencodeBinaryPath}
-                      onClick={() => setOpencodeBinaryPath('')}
-                      type="button"
-                    >
-                      {t('actions.clear')}
-                    </button>
-                  </div>
-                </label>
-                {opencodeBinaryPath && (
-                  <p className="settings-warning">
-                    {t('runtime.customBinaryWarning', {
-                      runtime: 'OpenCode'
-                    })}
-                  </p>
-                )}
-                <button
-                  className="secondary-button"
-                  disabled={detecting}
-                  onClick={() => void detectRuntimes()}
-                  type="button"
-                >
-                  {detecting
-                    ? t('actions.detecting')
-                    : t('actions.redetectRuntime', {
-                        runtime: 'OpenCode'
-                      })}
-                </button>
-              </details>
-            </div>
-          )}
-          {agentRuntimeType === 'continue' && (
-            <div className="settings-section">
-              <div className="settings-section__title">
-                <TerminalSquare size={17} />
-                <div>
-                  <strong>{t('runtime.continue.title')}</strong>
-                  <small>{t('runtime.bundledDescription')}</small>
-                </div>
-              </div>
-              <RuntimeOverviewCard
-                detection={detection?.continue}
-                detectionLabel="Continue"
-                detecting={detecting}
-                modelConfiguration={
-                  activeRuntimeModelSource.kind === 'platform'
-                    ? t('runtime.ownConfiguration', {
-                        runtime: 'Continue'
-                      })
-                    : activeRuntimeModelProfile
-                      ? t('runtime.followGoodBuddy', {
-                          name: modelProfileDisplayName(
-                            activeRuntimeModelProfile
-                          ),
-                          model: activeRuntimeModelProfile.modelName
-                        })
-                      : defaultTextModelProfile
-                        ? t('runtime.followGoodBuddy', {
-                            name: modelProfileDisplayName(
-                              defaultTextModelProfile
-                            ),
-                            model: defaultTextModelProfile.modelName
-                          })
-                        : t('runtime.noCompatibleModel')
-                }
-                recommendation={t('runtime.continue.recommendation')}
-                runtime={t('runtime.bundledRuntime', {
-                  runtime: 'Continue'
-                })}
-              />
-              <div className="runtime-note">
-                {t('runtime.permissions')}
-              </div>
-              <details className="settings-section">
-                <summary>{t('runtime.advanced')}</summary>
-                <p className="settings-panel__description">
-                  {t('runtime.continue.advancedDescription')}
-                </p>
-                <fieldset className="runtime-source-options">
-                  <legend>{t('runtime.sourceLegend')}</legend>
-                  <label>
-                    <input
-                      checked={continueModelSource.kind !== 'platform'}
-                      disabled={!defaultTextModelProfile}
-                      name="continue-model-source"
-                      onChange={() => {
-                        if (defaultTextModelProfile) {
-                          setContinueModelSource({
-                            kind: 'default'
-                          })
-                        }
-                      }}
-                      type="radio"
-                    />
-                    <span>
-                      <strong>{t('runtime.goodBuddyModelSource')}</strong>
-                      <small>
-                        {t('runtime.continue.followDescription')}
-                      </small>
-                    </span>
-                  </label>
-                  <label>
-                    <input
-                      checked={continueModelSource.kind === 'platform'}
-                      name="continue-model-source"
-                      onChange={() =>
-                        setContinueModelSource({ kind: 'platform' })
-                      }
-                      type="radio"
-                    />
-                    <span>
-                      <strong>
-                        {t('runtime.ownConfiguration', {
-                          runtime: 'Continue'
-                        })}
-                      </strong>
-                      <small>
-                        {t('runtime.continue.ownDescription')}
-                      </small>
-                    </span>
-                  </label>
-                </fieldset>
-                {continueModelSource.kind !== 'platform' && (
-                  <label className="field">
-                    <span>{t('runtime.goodBuddyConnection')}</span>
-                    <select
-                      aria-label={`Continue ${t(
-                        'runtime.goodBuddyConnection'
-                      )}`}
-                      value={continueModelSource.kind === 'default' ? 'default' : continueModelSource.profileId}
-                      onChange={(event) =>
-                        setContinueModelSource(
-                          parseModelSource(event.target.value)
-                        )
-                      }
-                    >
-                      <option value="default">{t('runtime.followRecommended')}</option>
-                      {modelProfiles.map((profile) => (
-                        <option
-                          disabled={!isContinueCompatible(profile)}
-                          key={profile.id}
-                          value={profile.id}
-                        >
-                          {modelProfileDisplayName(profile)}
-                          {isContinueCompatible(profile)
-                            ? ''
-                            : t('runtime.incompatibleSuffix')}
-                        </option>
-                      ))}
-                    </select>
-                    <small>
-                      {t('runtime.pinConnectionDescription')}
-                    </small>
-                  </label>
-                )}
-                {continueModelSource.kind === 'platform' && (
-                  <RuntimeConfigCard
-                    description={t(
-                      'runtime.continue.configDescription'
-                    )}
-                    fileKind="continueConfig"
-                    onOpen={openRuntimeConfig}
-                    onPathChange={setContinueConfigPath}
-                    onSelect={selectRuntimeFile}
-                    path={continueConfigPath}
-                    runtime="continue"
-                    runtimeLabel="Continue"
-                    savedPath={
-                      settings
-                        ? configuredRuntimeSettings(settings)
-                            .continueConfigPath
-                        : undefined
-                    }
-                  />
-                )}
-                <label className="field">
-                  <span>{t('runtime.continue.binaryPath')}</span>
-                  <div className="workspace-picker">
-                    <input
-                      aria-label={t('runtime.continue.binaryPath')}
-                      onChange={(event) =>
-                        setContinueBinaryPath(event.target.value)
-                      }
-                      placeholder={t(
-                        'runtime.bundledProgramPlaceholder'
-                      )}
-                      value={continueBinaryPath}
-                    />
-                    <button
-                      className="secondary-button"
-                      onClick={() =>
-                        void selectRuntimeFile(
-                          'continueBinary',
-                          setContinueBinaryPath
-                        )
-                      }
-                      type="button"
-                    >
-                      {t('actions.select')}
-                    </button>
-                    <button
-                      className="secondary-button"
-                      disabled={!continueBinaryPath}
-                      onClick={() => setContinueBinaryPath('')}
-                      type="button"
-                    >
-                      {t('actions.clear')}
-                    </button>
-                  </div>
-                </label>
-                {continueModelSource.kind === 'platform' &&
-                  !continueConfigPath && (
-                  <p className="settings-warning">
-                    {t('runtime.continue.missingConfigWarning')}
-                  </p>
-                  )}
-                {continueBinaryPath && (
-                  <p className="settings-warning">
-                    {t('runtime.customBinaryWarning', {
-                      runtime: 'Continue'
-                    })}
-                  </p>
-                )}
-                <button
-                  className="secondary-button"
-                  disabled={detecting}
-                  onClick={() => void detectRuntimes()}
-                  type="button"
-                >
-                  {detecting
-                    ? t('actions.detecting')
-                    : t('actions.redetectRuntime', {
-                        runtime: 'Continue'
-                      })}
-                </button>
-              </details>
-            </div>
-          )}
-          {agentRuntimeType === 'deepseek-harness' && (
-            <div className="settings-section">
-              <div className="settings-section__title">
-                <TerminalSquare size={17} />
-                <div>
-                  <strong>{t('runtime.deepseekHarness.title')}</strong>
-                  <small>
-                    {t('runtime.deepseekHarness.previewDescription')}
-                  </small>
-                </div>
-              </div>
-              <RuntimeOverviewCard
-                detection={detection?.deepseekHarness}
-                detectionLabel="DeepSeek Harness"
-                detecting={detecting}
-                modelConfiguration={
-                  activeRuntimeModelSource.kind === 'platform'
-                    ? harnessPlatformSummary
-                    : activeRuntimeModelProfile
-                      ? t('runtime.followGoodBuddy', {
-                          name: modelProfileDisplayName(
-                            activeRuntimeModelProfile
-                          ),
-                          model: activeRuntimeModelProfile.modelName
-                        })
-                      : t('runtime.noCompatibleModel')
-                }
-                recommendation={t(
-                  'runtime.deepseekHarness.description'
-                )}
-                runtime={t('runtime.bundledRuntime', {
-                  runtime: 'DeepSeek Harness'
-                })}
-              />
-              <div className="field">
-                <span className="inline-help-label">
-                  <label htmlFor="deepseek-harness-connection">{t('runtime.deepseekHarness.connection')}</label>
-                  <InlineHelp label={t('runtime.deepseekHarness.connection')} id="deepseek-harness-connection-description">
-                    {t('runtime.deepseekHarness.connectionDescription')}
-                  </InlineHelp>
-                </span>
-                <select
-                  id="deepseek-harness-connection"
-                  aria-label={`DeepSeek Harness ${t(
-                    'runtime.deepseekHarness.connection'
-                  )}`}
-                  aria-describedby="deepseek-harness-connection-description"
-                  onChange={(event) =>
-                    setDeepseekHarnessModelSource(
-                      parseModelSource(event.target.value)
-                    )
-                  }
-                  value={
-                    deepseekHarnessModelSource.kind === 'profile'
-                      ? deepseekHarnessModelSource.profileId
-                      : deepseekHarnessModelSource.kind
-                  }
-                >
-                  <option disabled={!defaultDeepseekHarnessModelProfile} value="default">{t('runtime.followRecommended')}</option>
-                  <option value="platform">{t('runtime.deepseekHarness.platformSource')}</option>
-                  {modelProfiles.map((profile) => (
-                    <option
-                      disabled={!isDeepseekHarnessCompatible(profile)}
-                      key={profile.id}
-                      value={profile.id}
-                    >
-                      {modelProfileDisplayName(profile)}
-                      {isDeepseekHarnessCompatible(profile)
-                        ? ''
-                        : t('runtime.incompatibleSuffix')}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <details className="settings-section">
-                <summary>{t('runtime.advanced')}</summary>
-                <p className="settings-panel__description">
-                  {t(
-                    'runtime.deepseekHarness.advancedDescription'
-                  )}
-                </p>
-                <button
-                  className="secondary-button"
-                  disabled={detecting}
-                  onClick={() => void detectRuntimes()}
-                  type="button"
-                >
-                  {detecting
-                    ? t('actions.detecting')
-                    : t('actions.redetectRuntime', {
-                        runtime: 'DeepSeek Harness'
-                      })}
-                </button>
-              </details>
-            </div>
-          )}
-            </>
-          )}
-          <div hidden={activeTab !== 'runtime'}>
-            <RuntimeCustomizationSection
-              onDirtyChange={handleRuntimeCustomizationDirtyChange}
-              profileId={
-                activeRuntimeModelSource.kind === 'profile'
-                  ? activeRuntimeModelSource.profileId
-                  : undefined
-              }
-              provider={agentRuntimeType}
-              ref={runtimeCustomizationRef}
-            />
-          </div>
-          {activeTab === 'runtime' &&
-            agentRuntimeType === 'deepseek-harness' && (
-              <DshMarketplaceSection onNotify={onNotify} />
-            )}
-          </div>
-
           {activeTab === 'model' && (
             <div className="settings-tab-panel" role="tabpanel" id={`settings-model-panel-${modelType}`}
               aria-labelledby={`settings-model-tab-${modelType}`} tabIndex={0}>
+          {/* Recovery and unreadable-credential warnings concern model connections too. */}
+          {modelType === 'llm' && <SettingsWarningList warnings={settings?.warnings} />}
           {modelType === 'llm' && (
           <div className="settings-section">
             <div className="settings-section__title settings-section__title--actions">
@@ -3372,62 +2232,7 @@ function SettingsPanelView({
                             )
                             if (fallback) setDefaultModelProfileId(fallback.id)
                           }
-                          const compatibleFallback =
-                            findPreferredCompatibleModelProfile(
-                              modelProfiles.filter(
-                                (candidate) =>
-                                  candidate.id !== profile.id
-                              ),
-                              defaultModelProfileId,
-                              (candidate) =>
-                                isAgentRuntimeModelProtocol(
-                                  candidate.protocol
-                                )
-                            )
-                          const runtimeFallback: RuntimeModelSource =
-                            compatibleFallback
-                              ? {
-                                  kind: 'profile',
-                                  profileId: compatibleFallback.id
-                                }
-                              : { kind: 'platform' }
-                          if (
-                            !isAgentRuntimeModelProtocol(protocol) &&
-                            opencodeModelSource.kind === 'profile' &&
-                            opencodeModelSource.profileId === profile.id
-                          ) {
-                            setOpencodeModelSource(runtimeFallback)
-                          }
-                          if (
-                            !isAgentRuntimeModelProtocol(protocol) &&
-                            continueModelSource.kind === 'profile' &&
-                            continueModelSource.profileId === profile.id
-                          ) {
-                            setContinueModelSource(runtimeFallback)
-                          }
-                          if (
-                            protocol !== 'openai-chat-completions' &&
-                            deepseekHarnessModelSource.kind ===
-                              'profile' &&
-                            deepseekHarnessModelSource.profileId ===
-                              profile.id
-                          ) {
-                            const harnessFallback =
-                              modelProfiles.find(
-                                (candidate) =>
-                                  candidate.id !== profile.id &&
-                                  candidate.protocol ===
-                                    'openai-chat-completions'
-                              )
-                            setDeepseekHarnessModelSource(
-                              harnessFallback
-                                ? {
-                                    kind: 'profile',
-                                    profileId: harnessFallback.id
-                                  }
-                                : { kind: 'platform' }
-                            )
-                          }
+                          // Runtime choices this protocol no longer fits are repaired by Main on save.
                           if (
                             !isAgentRuntimeModelProtocol(protocol) &&
                             contextCompression.modelSource.kind ===

@@ -1300,7 +1300,7 @@ export const Composer = memo(function Composer({
                     }}
                     onManage={() => {
                       setRuntimeMenuOpen(false);
-                      actions.openModelSettings();
+                      actions.openRuntimeSettings(runtimeProvider ?? "model");
                     }}
                     onSelect={(layer) => actions.switchRuntime(layer)}
                     projectLayer={projectRuntimeSelection}

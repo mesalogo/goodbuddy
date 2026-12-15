@@ -5379,6 +5379,7 @@ describe('registerIpcHandlers Runtime customization', () => {
       ipcChannels.runtimeCustomizationUpdate,
       ipcChannels.runtimeNativeSnapshot,
       ipcChannels.runtimeSettingsUpdate,
+      ipcChannels.agentRuntimeSettingsUpdate,
       ipcChannels.runtimeSettingsSelectWorkspace,
       ipcChannels.runtimeSettingsDetect,
       ipcChannels.runtimeSettingsSelectFile,
@@ -5388,7 +5389,7 @@ describe('registerIpcHandlers Runtime customization', () => {
     ]
     const registeredChannels = [...electronMocks.handlers.keys()]
     const settingsStart = registeredChannels.indexOf(settingsChannels[0]!)
-    expect(registeredChannels.slice(settingsStart - 1, settingsStart + 12)).toEqual([
+    expect(registeredChannels.slice(settingsStart - 1, settingsStart + 13)).toEqual([
       ipcChannels.agentCompactConversation,
       ...settingsChannels,
       ipcChannels.sshHostsGet

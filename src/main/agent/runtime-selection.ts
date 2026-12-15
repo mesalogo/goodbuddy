@@ -87,6 +87,7 @@ export function runtimeResolutionSettings(
     opencodeModelSource: known(settings.opencodeModelProfile),
     continueModelSource: known(settings.continueModelProfile),
     deepseekHarnessModelSource: known(settings.deepseekHarnessModelProfile),
+    piModelSource: settings.piModelSource,
     opencodeBaseUrl: settings.opencodeBaseUrl
   }
 }

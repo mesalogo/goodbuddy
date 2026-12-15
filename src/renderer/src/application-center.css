@@ -1,5 +1,6 @@
 .settings-backdrop .settings-panel.application-center:not(.application-center--detail) {
-  width: min(1040px, calc(100vw - 2 * var(--space-4)));
+  /* Two card columns; the settings detail view keeps the wider system-settings frame. */
+  width: min(880px, calc(100vw - 2 * var(--space-4)));
   height: auto;
   max-height: calc(100vh - 2 * var(--space-4));
 }
@@ -415,6 +416,18 @@
   font-size: var(--font-caption);
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+/* Runtime tab: default Runtime selector above the Runtime cards. */
+.agent-runtimes-section__default {
+  max-width: 360px;
+}
+.agent-runtimes-section .application-center__group:first-of-type {
+  margin-top: var(--space-4);
+}
+.agent-runtime-card .application-card__icon,
+.marketplace-runtime-card .application-card__icon {
+  display: inline-grid;
+  place-items: center;
 }
 .channel-application-settings {
   display: grid;

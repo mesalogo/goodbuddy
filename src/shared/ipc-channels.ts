@@ -105,6 +105,7 @@ export const ipcChannels = {
   terminalEvent: 'terminal:event',
   runtimeSettingsGet: 'settings:runtime:get',
   runtimeSettingsUpdate: 'settings:runtime:update',
+  agentRuntimeSettingsUpdate: 'settings:agent-runtimes:update',
   runtimeSettingsSelectWorkspace: 'settings:runtime:select-workspace',
   runtimeSettingsDetect: 'settings:runtime:detect',
   runtimeSettingsSelectFile: 'settings:runtime:select-file',

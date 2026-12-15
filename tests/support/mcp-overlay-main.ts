@@ -135,7 +135,7 @@ app.whenReady().then(async () => {
         // MCP lives in the application center (Apps menu → Manage Apps → MCP tab).
         await click(appsTrigger)
         await wait('!!document.querySelector("#application-menu")')
-        await click('#application-menu [role=menuitem]:last-of-type')
+        await click('#application-menu .application-menu__manage-row > [role=menuitem]:first-child')
         await wait('!!document.querySelector("#application-center-tab-mcp")')
         await click('#application-center-tab-connectors')
         const obsidianCard = '#application-center-local-heading + .application-center__cards .application-card'
@@ -239,6 +239,53 @@ app.whenReady().then(async () => {
     const reloaded = new CapabilityService(join(directory, 'capabilities.json'),
       join(directory, 'builtin-skills'), join(directory, 'imported-skills'), cipher)
     assert.equal((await reloaded.getSnapshot()).mcpServers.length, 4)
+    // Runtime settings moved from system settings to the Application Center Runtime tab.
+    const screenDirectory = process.env.GB_MCP_SCREENSHOTS ?? directory
+    const runtimeScreens: string[] = []
+    for (const theme of ['light', 'dark']) {
+      await js(`document.documentElement.dataset.theme = '${theme}'`)
+      await click(appsTrigger)
+      await wait('!!document.querySelector("#application-menu .application-menu__settings")')
+      // "Manage Apps" and its settings gear share one row inside the menu.
+      assert(await js(`(() => { const row = document.querySelector('.application-menu__manage-row');
+        const [manage, gear] = row.querySelectorAll('[role=menuitem]'), m = manage.getBoundingClientRect(), g = gear.getBoundingClientRect();
+        return Math.abs(m.top - g.top) < 1 && m.right <= g.left && g.right <= row.getBoundingClientRect().right + 0.5 })()`),
+      'Manage Apps and the gear must share one row')
+      const menuShot = join(screenDirectory, `apps-menu-${theme}.png`)
+      await writeFile(menuShot, (await win.webContents.capturePage()).toPNG())
+      runtimeScreens.push(menuShot)
+      await click('#application-menu .application-menu__manage-row > [role=menuitem]:first-child')
+      await click('#application-center-tab-runtimes')
+      await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && !!document.querySelector(".marketplace-runtime-card")')
+      assert.equal(await js('document.querySelectorAll(".agent-runtimes-section .application-card .icon-button").length'), 5,
+        'Every Runtime card must have a settings button')
+      assert(await js(`(() => { const body = document.querySelector('.application-center__body');
+        return body.scrollWidth <= body.clientWidth + 1 })()`), 'Runtime tab must not overflow horizontally')
+      const listShot = join(screenDirectory, `runtime-tab-${theme}.png`)
+      await writeFile(listShot, (await win.webContents.capturePage()).toPNG())
+      runtimeScreens.push(listShot)
+      await click('.marketplace-runtime-card .icon-button')
+      await wait('!!document.querySelector("#application-settings-tab-runtime\\\\:pi[aria-selected=true]") && !!document.querySelector(".agent-runtime-settings select")')
+      assert(await js(`(() => { const panel = document.querySelector('.application-center__detail-content');
+        return panel.scrollWidth <= panel.clientWidth + 1 })()`), 'Runtime detail must not overflow horizontally')
+      const detailShot = join(screenDirectory, `runtime-pi-${theme}.png`)
+      await writeFile(detailShot, (await win.webContents.capturePage()).toPNG())
+      runtimeScreens.push(detailShot)
+      await click('#application-settings-tab-runtime\\:opencode')
+      await wait('!!document.querySelector(".agent-runtime-settings .runtime-overview")')
+      const openCodeShot = join(screenDirectory, `runtime-opencode-${theme}.png`)
+      await writeFile(openCodeShot, (await win.webContents.capturePage()).toPNG())
+      runtimeScreens.push(openCodeShot)
+      await key('Escape')
+      await wait('!document.querySelector("#application-center")')
+      // The gear opens every app's settings directly, starting with the first app.
+      await click(appsTrigger)
+      await click('#application-menu .application-menu__settings')
+      await wait('!!document.querySelector(".application-center--detail #application-settings-panel") && document.querySelector(".application-center__detail .settings-tabs [role=tab]").getAttribute("aria-selected") === "true"')
+      await key('Escape')
+      await wait('!document.querySelector("#application-center")')
+    }
+    evidence.runtimeScreens = runtimeScreens
     evidence.scenarios = scenarios
     evidence.persistedAfterReload = true
     evidence.modelAttempts = (globalThis as typeof globalThis & { overlayModelAttempts?: number }).overlayModelAttempts ?? 0

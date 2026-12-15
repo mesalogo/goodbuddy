@@ -7,7 +7,6 @@ import {
   Info,
   Palette,
   SlidersHorizontal,
-  Terminal,
   Users
 } from 'lucide-react'
 
@@ -35,12 +34,6 @@ export const settingsCategoryList = [
     group: 'execution',
     translationKey: 'contextControl',
     icon: Gauge
-  },
-  {
-    id: 'runtime',
-    group: 'execution',
-    translationKey: 'runtime',
-    icon: Terminal
   },
   {
     id: 'tool-environment',
@@ -76,8 +69,8 @@ export type SettingsCategoryDefinition =
   (typeof settingsCategoryList)[number]
 export type SettingsCategoryId = SettingsCategoryDefinition['id']
 
-// SSH hosts moved to the Hosts application, and Skills and MCP to the Application
-// Center; neither is a settings category any more.
+// SSH hosts moved to the Hosts application, and Skills, MCP and Agent Runtimes to
+// the Application Center; none of them is a settings category any more.
 export function getSettingsCategoryList(): readonly SettingsCategoryDefinition[] {
   return settingsCategoryList
 }

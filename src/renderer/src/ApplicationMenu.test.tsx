@@ -10,17 +10,34 @@ const settings = applicationSettingsSchema.parse({
   localToolEnvironment: defaultLocalToolEnvironmentSettings,
   conversationHtmlRenderingEnabled: true, remoteProjectsEnabled: false,
 })
-function Harness({ value = settings, pending = false, error, onOpen = vi.fn(), onManage = vi.fn(), onRetry = vi.fn() }: {
+function Harness({ value = settings, pending = false, error, onOpen = vi.fn(), onManage = vi.fn(), onSettings, onRetry = vi.fn() }: {
   value?: ApplicationSettings | null; pending?: boolean; error?: string
-  onOpen?: (id: string) => void; onManage?: () => void; onRetry?: () => void
+  onOpen?: (id: string) => void; onManage?: () => void; onSettings?: () => void; onRetry?: () => void
 }): React.JSX.Element {
   const anchorRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   return <><button ref={anchorRef} onClick={() => setOpen(!open)}>Launcher</button><button>Outside</button>
     {open && <ApplicationMenu anchorRef={anchorRef} settings={value ?? undefined} pending={pending} error={error}
-      onClose={() => setOpen(false)} onOpen={onOpen} onManage={onManage} onRetry={onRetry} />}</>
+      onClose={() => setOpen(false)} onOpen={onOpen} onManage={onManage} onSettings={onSettings} onRetry={onRetry} />}</>
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+it('offers an app settings shortcut beside Manage Apps', () => {
+  const onManage = vi.fn()
+  const onSettings = vi.fn()
+  render(<Harness onManage={onManage} onSettings={onSettings} />)
+  const trigger = screen.getByText('Launcher')
+  fireEvent.click(trigger)
+  const gear = screen.getByRole('menuitem', { name: '应用设置' })
+  expect(gear.parentElement).toBe(screen.getByRole('menuitem', { name: '管理应用' }).parentElement)
+  fireEvent.keyDown(document.activeElement!, { key: 'End' })
+  expect(gear).toHaveFocus()
+  fireEvent.click(gear)
+  expect(onSettings).toHaveBeenCalledOnce()
+  expect(onManage).not.toHaveBeenCalled()
+  expect(trigger).toHaveFocus()
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+})
 
 it('only shows device sharing when explicitly enabled and removes it on disable', () => {
   const onOpen = vi.fn()

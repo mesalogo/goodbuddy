@@ -358,22 +358,22 @@
   gap: var(--space-2);
 }
 
-.settings-runtime-default {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  color: var(--text-secondary);
-  font-size: var(--font-body);
-}
-
-.settings-runtime-default > span {
-  white-space: nowrap;
-}
-
-.settings-runtime-default > select {
-  width: auto;
+/* Agent Runtime settings in the Application Center detail view. */
+.agent-runtime-settings {
+  display: grid;
+  gap: var(--space-3);
   min-width: 0;
+}
+
+.agent-runtime-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.agent-runtime-settings .settings-section > .secondary-button {
+  justify-self: start;
 }
 
 .settings-category-header > .settings-warning {
@@ -488,17 +488,6 @@
   color: var(--text-muted);
   font-size: var(--font-caption);
   line-height: 1.5;
-}
-
-.agent-runtime-navigation {
-  display: grid;
-  align-items: center;
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.agent-runtime-navigation > small {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .runtime-note {

@@ -12,6 +12,9 @@
 直连模型使用 GoodBuddy 的 G 标志，不再显示 ✨；完整名称（含“直连模型”）见提示与无障碍名称。
 图标随应用打包，运行时不联网获取，来源见 `src/renderer/src/RuntimeBrandIcon.tsx`。
 
+所有 Runtime 的设置（默认 Runtime、模型来源、程序路径、Pi 连接）在“管理应用 → Runtime”中，系统设置不再有
+Agent Runtime 分类；契约见 [选择契约 3.3](./contracts/selection.md#33-runtime-设置应用中心)。
+
 ## 聊天与执行
 
 | 能力 | 直连模型 | OpenCode | Continue | DeepSeek Harness | Pi | Droid |

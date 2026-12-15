@@ -636,10 +636,6 @@ textarea:focus-visible {
     flex: 1;
   }
 
-  .agent-runtime-navigation {
-    grid-template-columns: 1fr;
-  }
-
   .runtime-preset-toolbar {
     grid-template-columns: 1fr;
   }

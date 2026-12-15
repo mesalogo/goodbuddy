@@ -57,13 +57,6 @@ export const settings = {
       description:
         'Configure parsing workflows, page limits, and timeouts for chat attachments and knowledge imports'
     },
-    runtime: {
-      label: 'Agent Runtime',
-      navigationDescription:
-        'Configure Agent Runtimes, the default workspace, and native capabilities',
-      description:
-        'Configure Agent Runtimes, model sources, and native capabilities'
-    },
     toolEnvironment: {
       label: 'Tool execution environment',
       navigationDescription: 'Node.js, Python, and pip',
@@ -389,6 +382,26 @@ export const settings = {
       missingConfigWarning:
         'Continue remains unavailable without a configuration file and will not load a remote default model anonymously.'
     },
+    model: {
+      title: 'Direct model',
+      description: 'GoodBuddy calls the model connection directly',
+      runtime: 'GoodBuddy direct',
+      recommendation:
+        'The direct model has no separate Runtime program. Manage models and credentials in Settings → Model connections, and context compression in Settings → Context control.'
+    },
+    pi: {
+      title: 'Pi',
+      description: 'Local coding agent · uses GoodBuddy model connections',
+      recommendation:
+        'Pi only uses GoodBuddy model connections and does not read your own ~/.pi configuration. It follows the recommended connection unless you pin one.',
+      connectionDescription:
+        'Supports OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages connections.',
+      terminalNote:
+        '“Open in terminal” needs a standard Node.js 22.19 or newer from the local tool environment; check it in Settings → Tool environment.',
+      unsupportedNote:
+        'Pi has no todo list, subagents, or structured questions, and does not run projects on remote Hosts.'
+    },
+    manageModelConnections: 'Manage model connections',
     deepseekHarness: {
       selectorLabel: 'DeepSeek Harness (Preview)',
       title: 'DeepSeek Harness',

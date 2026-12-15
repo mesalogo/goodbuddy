@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { SettingsPanel } from '../../src/renderer/src/SettingsPanel'
+import { ApplicationCenter } from '../../src/renderer/src/ApplicationCenter'
 import { DEFAULT_WORKBAR_INSTANCES, WorkbarShell } from '../../src/renderer/src/WorkbarShell'
 import { UiLocaleProvider } from '../../src/renderer/src/i18n/UiLocaleProvider'
 import { changeUiLocale } from '../../src/renderer/src/i18n'
@@ -58,7 +59,17 @@ Object.defineProperty(window, 'goodbuddy', { value: {
     }], defaultModelProfileId: profileId, embeddingConnections: [],
     opencodeModelSource: { kind: 'platform' }, continueModelSource: { kind: 'platform' },
     deepseekHarnessModelSource: { kind: 'platform' } }),
-    detectAgentRuntimes: async () => ({})
+    detectAgentRuntimes: async () => ({
+      opencode: { available: true, path: 'bundled://opencode', version: '1.19.3', source: 'bundled', detail: '' },
+      continue: { available: true, path: 'bundled://continue', version: '1.5.47', source: 'bundled', detail: '' },
+      deepseekHarness: { available: true, path: 'bundled://dsh', version: '0.2.2-rc.1', source: 'bundled', detail: '' }
+    })
+  },
+  marketplaceRuntimes: {
+    getInventory: async () => ({ runtimes: [{ runtimeId: 'pi', state: 'installed', version: '1.7.0',
+      installedVersion: '1.7.0', source: 'bundled', bundledVersion: '1.7.0', downloadBytes: 3_600_000,
+      installedBytes: 17_960_000, inUse: false }] }),
+    onChanged: () => () => {}
   },
   runtimeCustomization: {
     getSettings: async () => ({ opencode: {}, continue: { presets: [] } }),
@@ -93,9 +104,14 @@ function WorkbarFixture(): React.JSX.Element {
 function Fixture(): React.JSX.Element {
   return <UiLocaleProvider initialPreference={locale}>
     {query.get('surface') === 'settings'
-      ? <SettingsPanel open initialCategory={query.get('category') === 'platform-features' ? 'platform-features' : query.get('category') === 'runtime' ? 'runtime' : 'model'} projects={[]} onClose={() => {}} onSaved={() => {}}
+      ? <SettingsPanel open initialCategory={query.get('category') === 'platform-features' ? 'platform-features' : 'model'} projects={[]} onClose={() => {}} onSaved={() => {}}
           onUpdateProject={async () => { throw new Error('Unused fixture API') }} onClearLocalData={async () => {}} />
-      : <WorkbarFixture />}
+      : query.get('surface') === 'runtimes'
+        // Runtime settings live in the Application Center Runtime tab.
+        ? <ApplicationCenter capabilities={{ magicNotesEnabled: false, onOpenImageModelSettings: () => {} }}
+            initialTab="runtimes" onClose={() => {}} onOpen={() => {}} onRetry={() => {}}
+            onUpdate={async () => true} pending={false} />
+        : <WorkbarFixture />}
   </UiLocaleProvider>
 }
 

@@ -1,5 +1,34 @@
 # Pi Runtime 验证进度
 
+## 2026-12-15：Runtime 设置移到应用中心，新增 Pi 设置
+
+- **系统设置不再有 Agent Runtime 分类。** 默认 Runtime 和各 Runtime 的设置移到“管理应用 → Runtime”：
+  页签顶部选择默认 Runtime（立即保存）；五个 Runtime 都有卡片和设置按钮，点开进入应用中心详情页，左侧
+  “Runtime”分组列出全部 Runtime。输入框 Runtime 选择器底部改为“Runtime 设置…”，直接打开当前 Runtime 的页面。
+  托盘“设置”默认打开“外观”。
+- **Pi 设置页：** 显示安装状态与版本，可固定一个兼容的 GoodBuddy 连接（Chat Completions / Responses /
+  Anthropic Messages，图像生成连接不可选），说明“在终端中打开”的 Node 要求和不支持的能力。
+- **`piModelSource` 持久化：** 新增可选字段，旧版本读取时会丢弃（等同跟随默认），无需升级设置版本。
+  只接受 `default` 或 `profile`；引用的连接被删除或改成不兼容协议时回到跟随默认。
+- **保存不再互相覆盖：** 新 IPC `settings:agent-runtimes:update` 只写 Runtime 字段；系统设置的
+  `settings:runtime:update` 中 Runtime 字段改为可选，省略时保留已存值，模型连接页不再发送。连接被删除或改协议时，
+  Main 在保存时修复引用它的 Runtime 来源（此前在渲染进程中预先改写）。
+- **发现并修复：** Pi 安装状态读取失败时，Runtime 页签原先一直显示“加载中”且没有进入设置的入口，并留下未处理的
+  Promise 异常；现在显示错误并保留设置按钮。详情页列表底部的 Runtime 项选中时会滚动到可见位置。
+- **测试：** 单元测试 543 个文件、6,413 项全部通过；集成测试 921 项通过，1 项失败（`build-release`，由工作区中
+  他人未提交的 cua-driver 构建改动引起，与本次无关）。新增 `AgentRuntimeSettings.test.tsx`（8 项）和
+  Runtime 设置存储测试（4 项）；原 SettingsPanel 中只针对 Runtime 页的 16 项测试随功能移出并由新测试覆盖。
+  真实 Electron（生产 IPC）中打开 Runtime 页签、Pi 与 OpenCode 详情页，浅色/深色截图核对，无横向溢出。
+- **未验证：** 打包后的应用中操作；真实模型下用新入口“保存并测试”。
+- **补充（同日）：** 左下角“应用”菜单的“管理应用”右侧新增齿轮按钮，直接打开应用设置页（默认选中第一个应用，
+  左侧含全部应用、连接器和 Runtime）；“管理应用”仍打开卡片列表。卡片列表弹窗由 1040px 收窄为 880px（两列卡片），
+  设置详情页宽度不变。渲染进程测试 2,231 项通过；相关 Electron 测试 12 项通过，并在浅色、深色下截图核对菜单行与弹窗。
+- **补充（同日）：** Runtime 页签中 OpenCode、Continue、DeepSeek Harness 卡片显示当前使用的版本与来源（内置 / 自定义
+  程序 / 系统中已安装），读取不到时显示“尚未就绪”或“版本未知”；Pi 卡片原本已显示版本，直连模型不显示版本。
+- **补充（同日）：** Runtime 页签分为“内置 / 已安装 / 可安装”三组。是否“已安装”按是否有已安装副本判断（随安装包或
+  用户安装），首次安装过程中仍留在“可安装”，更新中留在“已安装”；空分组不显示；安装状态读取失败时归入“可选 Runtime
+  （安装状态未知）”。渲染进程测试 2,257 项通过。
+
 ## 2026-12-14：Runtime 官方图标
 
 - 底部 Runtime 按钮的单字母徽标与 ✨ 改为各 Runtime 的官方图标（OpenCode、Continue、DeepSeek Harness、

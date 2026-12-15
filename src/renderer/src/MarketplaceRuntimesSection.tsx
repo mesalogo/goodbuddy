@@ -1,36 +1,49 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot } from 'lucide-react'
+import { Settings } from 'lucide-react'
 import type {
   MarketplaceRuntimeId,
   MarketplaceRuntimeInventory,
   MarketplaceRuntimeItem
 } from '../../shared/marketplace-runtime-contracts'
+import { marketplaceRuntimeIds } from '../../shared/marketplace-runtime-contracts'
 import type { AppNotificationInput } from './notifications'
 import { formatModelPackageBytes } from './model-download-presentation'
+import { RuntimeBrandIcon } from './RuntimeBrandIcon'
 
 const runtimeNames: Record<MarketplaceRuntimeId, string> = { pi: 'Pi' }
 
 type Action = 'install' | 'import' | 'export' | 'uninstall'
 
-/** Application Center "Runtime" tab: install optional Runtimes such as Pi. */
+/** Installable Runtimes such as Pi, listed in the Application Center "Runtime" tab. */
 export function MarketplaceRuntimesSection({
-  onNotify
+  onNotify,
+  onOpenSettings,
+  defaultRuntimeId
 }: {
   onNotify?: (notification: AppNotificationInput) => void
+  /** Opens the Runtime's settings in the Application Center detail view. */
+  onOpenSettings?: (runtimeId: MarketplaceRuntimeId) => void
+  defaultRuntimeId?: MarketplaceRuntimeId
 }): React.JSX.Element {
   const { t } = useTranslation('app')
   const bridge = window.goodbuddy.marketplaceRuntimes
   const [inventory, setInventory] = useState<MarketplaceRuntimeInventory>()
+  const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<{ runtimeId: MarketplaceRuntimeId; action: Action }>()
   const [confirming, setConfirming] = useState<MarketplaceRuntimeId>()
 
   useEffect(() => {
     if (!bridge) return
     let active = true
-    void bridge.getInventory().then((value) => {
-      if (active) setInventory(value)
-    })
+    void bridge.getInventory().then(
+      (value) => {
+        if (active) setInventory(value)
+      },
+      (error: unknown) => {
+        if (active) setLoadError(error instanceof Error ? error.message : String(error))
+      }
+    )
     const unsubscribe = bridge.onChanged((value) => setInventory(value))
     return () => {
       active = false
@@ -79,7 +92,51 @@ export function MarketplaceRuntimesSection({
     [bridge, inventory, onNotify, t]
   )
 
-  if (!bridge) return <p role="status">{t('route.loading')}</p>
+  const settingsButton = (runtimeId: MarketplaceRuntimeId): React.JSX.Element | null =>
+    onOpenSettings ? (
+      <button
+        className="icon-button"
+        type="button"
+        title={t('applications.settings')}
+        aria-label={`${runtimeNames[runtimeId]} ${t('applications.settings')}`}
+        onClick={() => onOpenSettings(runtimeId)}
+      >
+        <Settings size={16} aria-hidden="true" />
+      </button>
+    ) : null
+
+  // Without an install inventory (service unavailable or failed), still list the
+  // Runtimes so their settings stay reachable; their install state is unknown.
+  if (!bridge || loadError) {
+    return (
+      <section className="application-center__group" aria-labelledby="application-center-runtimes-unknown">
+        <h2 id="application-center-runtimes-unknown">{t('applications.runtimes.unknownGroup')}</h2>
+      <div className="application-center__cards" role="list">
+        {marketplaceRuntimeIds.map((runtimeId) => (
+          <div role="listitem" key={runtimeId}>
+            <article className="application-card marketplace-runtime-card">
+              <div className="application-card__body">
+                <span className="application-card__icon"><RuntimeBrandIcon provider={runtimeId} /></span>
+                <div className="application-card__copy">
+                  <strong>{runtimeNames[runtimeId]}</strong>
+                  <p>{t(`applications.marketplaceRuntimes.${runtimeId}.description`)}</p>
+                  <p role="alert" className="marketplace-runtime-card__error">
+                    {t('applications.marketplaceRuntimes.inventoryUnavailable')}
+                    {loadError ? ` ${loadError}` : ''}
+                  </p>
+                </div>
+              </div>
+              <footer className="application-card__footer">
+                <span className="application-card__spacer" />
+                {settingsButton(runtimeId)}
+              </footer>
+            </article>
+          </div>
+        ))}
+      </div>
+      </section>
+    )
+  }
   if (!inventory) return <p role="status">{t('route.loading')}</p>
 
   const card = (item: MarketplaceRuntimeItem): React.JSX.Element => {
@@ -98,13 +155,19 @@ export function MarketplaceRuntimesSection({
     return (
       <article className="application-card marketplace-runtime-card" key={item.runtimeId} aria-busy={working}>
         <div className="application-card__body">
-          <span className="application-card__icon"><Bot size={20} aria-hidden="true" /></span>
+          <span className="application-card__icon"><RuntimeBrandIcon provider={item.runtimeId} /></span>
           <div className="application-card__copy">
             <strong>
               {name}{' '}
               <span className="marketplace-runtime-card__state">
                 {t(`applications.marketplaceRuntimes.states.${item.state}`)}
               </span>
+              {defaultRuntimeId === item.runtimeId && (
+                <>
+                  {' '}
+                  <span className="marketplace-runtime-card__state">{t('applications.runtimes.default')}</span>
+                </>
+              )}
             </strong>
             <p>{t(`applications.marketplaceRuntimes.${item.runtimeId}.description`)}</p>
             <p className="marketplace-runtime-card__meta">
@@ -197,18 +260,32 @@ export function MarketplaceRuntimesSection({
               {t('applications.marketplaceRuntimes.uninstall')}
             </button>
           )}
+          {settingsButton(item.runtimeId)}
         </footer>
       </article>
     )
   }
 
+  // An installed copy (bundled or user) puts a Runtime under "Installed"; one being
+  // installed for the first time stays under "Available" until it is ready.
+  const groups = [
+    { id: 'installed', items: inventory.runtimes.filter((item) => item.installedVersion) },
+    { id: 'available', items: inventory.runtimes.filter((item) => !item.installedVersion) }
+  ] as const
   return (
-    <div className="application-center__cards" aria-label={t('applications.marketplaceRuntimes.listLabel')} role="list">
-      {inventory.runtimes.map((item) => (
-        <div role="listitem" key={item.runtimeId}>
-          {card(item)}
-        </div>
+    <>
+      {groups.map(({ id, items }) => items.length > 0 && (
+        <section className="application-center__group" aria-labelledby={`application-center-runtimes-${id}`} key={id}>
+          <h2 id={`application-center-runtimes-${id}`}>{t(`applications.runtimes.${id}Group`)}</h2>
+          <div className="application-center__cards" role="list">
+            {items.map((item) => (
+              <div role="listitem" key={item.runtimeId}>
+                {card(item)}
+              </div>
+            ))}
+          </div>
+        </section>
       ))}
-    </div>
+    </>
   )
 }

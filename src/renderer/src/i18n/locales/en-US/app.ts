@@ -78,10 +78,33 @@ export const app = {
     tabDescriptions: {
       skills: 'Import and enable Skills, and assign them to each Runtime.',
       mcp: 'Manage built-in MCP, direct-model tools, custom MCP servers, and computer control.',
-      runtimes: 'Install Runtimes that are not included in the installer. Once installed, choose them in a conversation’s Runtime menu.',
+      runtimes: 'Choose the default Runtime, set the model and program each Runtime uses, and install optional Runtimes.',
+    },
+    runtimes: {
+      builtinGroup: 'Built-in Runtimes',
+      installedGroup: 'Installed Runtimes',
+      availableGroup: 'Available to install',
+      unknownGroup: 'Optional Runtimes (install status unknown)',
+      default: 'Default',
+      defaultDescription: 'New conversations and projects without their own setting use this Runtime.',
+      defaultSaved: 'Default Runtime changed to {{name}}',
+      detecting: 'Checking version…',
+      notReady: 'Not ready',
+      versionUnknown: 'Version unknown',
+      sources: {
+        bundled: 'Included with GoodBuddy',
+        configured: 'Custom program',
+        automatic: 'Installed on this computer'
+      },
+      descriptions: {
+        model: 'GoodBuddy calls the model connection directly and uses the built-in tools.',
+        opencode: 'OpenCode, included with GoodBuddy, with subagents, questions, and a todo list.',
+        continue: 'Continue CLI, included with GoodBuddy.',
+        'deepseek-harness': 'Developer preview that uses an OpenAI-compatible Chat Completions connection.',
+        pi: 'A lightweight coding agent that runs on this computer with GoodBuddy model connections.'
+      }
     },
     marketplaceRuntimes: {
-      listLabel: 'Optional Runtimes',
       pi: {
         description: 'A lightweight coding agent that runs on this computer with GoodBuddy model connections, Skills, and MCP. It has no todo list, subagents, or structured questions.'
       },
@@ -116,6 +139,7 @@ export const app = {
       exportPackage: 'Export offline package',
       inUse: 'In use',
       errorPrefix: 'Last operation failed: ',
+      inventoryUnavailable: 'The installation status could not be read, so install and import are unavailable.',
       notifications: {
         installed: '{{name}} installed',
         uninstalled: '{{name}} uninstalled',
@@ -454,7 +478,7 @@ export const app = {
     unavailableSuffix: ' (no API key)',
     conversationOnly: 'Applies to this conversation only',
     resetToProject: 'Reset to project default',
-    manage: 'Manage model connections…',
+    manage: 'Runtime settings…',
     menuLabel: 'Execution mode and model',
     providerListLabel: 'Execution mode',
     modelListLabel: 'Model',

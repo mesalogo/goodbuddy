@@ -465,19 +465,20 @@ const api: DesktopApi & RuntimeNativeClientApi = {
     })),
     updateRuntime: vi.fn<DesktopApi["settings"]["updateRuntime"]>(
       async (input) => ({
-        provider: input.provider,
+        // Runtime fields are optional (Application Center owns them); keep defaults when omitted.
+        provider: input.provider ?? "auto",
         modelBaseUrl: input.modelBaseUrl,
         modelName: input.modelName,
         modelProtocol: input.modelProtocol,
         modelAuthentication: input.modelAuthentication,
         imageGenerationQuality: input.imageGenerationQuality,
-        opencodeBaseUrl: input.opencodeBaseUrl,
-        opencodeEmbedded: input.opencodeEmbedded,
-        opencodeBinaryPath: input.opencodeBinaryPath,
-        opencodeConfigPath: input.opencodeConfigPath,
-        continueBinaryPath: input.continueBinaryPath,
-        continueConfigPath: input.continueConfigPath,
-        continueMode: input.continueMode,
+        opencodeBaseUrl: input.opencodeBaseUrl ?? "",
+        opencodeEmbedded: input.opencodeEmbedded ?? false,
+        opencodeBinaryPath: input.opencodeBinaryPath ?? "",
+        opencodeConfigPath: input.opencodeConfigPath ?? "",
+        continueBinaryPath: input.continueBinaryPath ?? "",
+        continueConfigPath: input.continueConfigPath ?? "",
+        continueMode: input.continueMode ?? "chat",
         subagentSmartRoutingEnabled: input.subagentSmartRoutingEnabled ?? false,
         knowledgeEmbeddingEnabled: input.knowledgeEmbeddingEnabled,
         knowledgeEmbeddingBaseUrl: input.knowledgeEmbeddingBaseUrl,
@@ -517,6 +518,14 @@ const api: DesktopApi & RuntimeNativeClientApi = {
         opencodeModelSource: input.opencodeModelSource ?? { kind: "platform" },
         continueModelSource: input.continueModelSource ?? { kind: "platform" },
         secureStorageAvailable: true,
+      }),
+    ),
+    updateAgentRuntimes: vi.fn<DesktopApi["settings"]["updateAgentRuntimes"]>(
+      async (input) => ({
+        ...(await api.settings.getRuntime()),
+        ...Object.fromEntries(
+          Object.entries(input).filter(([, value]) => value !== undefined),
+        ),
       }),
     ),
     selectWorkspace: vi.fn(async () => undefined),
@@ -9244,7 +9253,7 @@ describe("App", () => {
     expect(within(models).queryByText(/自有配置/u)).not.toBeInTheDocument();
     expect(within(runtimeMenu).queryByRole("status")).not.toBeInTheDocument();
     expect(
-      within(runtimeMenu).getByRole("menuitem", { name: "管理模型连接…" }),
+      within(runtimeMenu).getByRole("menuitem", { name: "Runtime 设置…" }),
     ).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -11415,7 +11424,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     expect(screen.getByLabelText('向 GoodBuddy 提问')).toHaveValue('Keep my image request');
     fireEvent.click(screen.getByRole('button', { name: /^设置$/u }));
-    expect(await screen.findByRole('tab', { name: 'Agent Runtime' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: '外观' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     fireEvent.click(screen.getByRole('button', { name: '前往图片模型设置' }));
     expect(await screen.findByRole('tab', { name: '模型连接' })).toHaveAttribute('aria-selected', 'true');
@@ -11568,6 +11577,22 @@ describe("App", () => {
     expect(
       completedStatus.querySelector(".message__status-dot"),
     ).not.toHaveClass("message__status-dot--active");
+  });
+
+  it("opens the current Runtime's settings in the Application Center from the picker", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", {
+      name: /^默认模型\s*\(sonnet-5\)\s*·\s*直连模型$/u,
+    }));
+    const { menu } = runtimeMenuColumns();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Runtime 设置…" }));
+
+    const center = await screen.findByRole("dialog", { name: "直连模型" });
+    expect(within(center).getByRole("heading", { level: 2, name: "直连模型" })).toBeInTheDocument();
+    expect(
+      within(center).getByRole("tab", { name: "直连模型" }),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   it("switches runtime profiles from the composer dropdown", async () => {
@@ -13950,9 +13975,10 @@ describe("App", () => {
     expect(
       screen.getByRole("dialog", { name: "设置中心" }),
     ).toHaveAttribute("aria-modal", "true");
+    // Agent Runtime settings moved to the Application Center.
     expect(
-      screen.getByRole("tab", { name: "Agent Runtime" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("tab", { name: "Agent Runtime" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "安全与数据" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "模型连接" }));
 
@@ -15570,7 +15596,23 @@ describe("App", () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
     expect(nav()).toEqual(['对话', '魔法笔记', '监督者', '主机管理', '运行记录'])
     fireEvent.click(screen.getByRole('button', { name: '应用' }))
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['魔法笔记', '知识库', '监督者', '主机管理', '本机推理监控', '管理应用'])
+    expect(screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label') ?? item.textContent))
+      .toEqual(['魔法笔记', '知识库', '监督者', '主机管理', '本机推理监控', '管理应用', '应用设置'])
+  })
+
+  it('opens every app setting from the gear beside Manage Apps, and Manage Apps still opens the cards', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '应用设置' }))
+    const tabs = await screen.findByRole('tablist', { name: '应用' })
+    expect(within(tabs).getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true')
+    expect(within(tabs).getByRole('tab', { name: 'OpenCode' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '管理应用' }))
+    expect(await screen.findByRole('tablist', { name: '应用中心分类' })).toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '应用' })).not.toBeInTheDocument()
   })
 
   it('leaves device sharing on an external settings event and keeps it closed when re-enabled', async () => {

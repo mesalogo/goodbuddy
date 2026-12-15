@@ -1,11 +1,11 @@
 import { useMemo, type RefObject } from 'react'
-import { LayoutGrid } from 'lucide-react'
+import { LayoutGrid, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { applicationDisplayOrder, type ApplicationSettings, type BuiltInApplicationId } from '../../shared/application-settings-contracts'
 import { applicationDefinitions, isApplicationOpenable } from './ApplicationCenter'
 import { AnchoredMenu } from './AnchoredMenu'
 
-export function ApplicationMenu({ anchorRef, settings, pending, error, onClose, onOpen, onManage, onRetry }: {
+export function ApplicationMenu({ anchorRef, settings, pending, error, onClose, onOpen, onManage, onSettings, onRetry }: {
   anchorRef: RefObject<HTMLButtonElement | null>
   settings?: ApplicationSettings
   pending: boolean
@@ -13,6 +13,8 @@ export function ApplicationMenu({ anchorRef, settings, pending, error, onClose, 
   onClose: () => void
   onOpen: (id: BuiltInApplicationId) => void
   onManage: () => void
+  /** Opens the settings of every app, connector and Runtime directly. */
+  onSettings?: () => void
   onRetry: () => void
 }): React.JSX.Element {
   const { t } = useTranslation('app')
@@ -36,8 +38,17 @@ export function ApplicationMenu({ anchorRef, settings, pending, error, onClose, 
       </button>
     })}
     <div role="separator" />
-    <button type="button" role="menuitem" tabIndex={-1} onClick={() => { onClose(); anchorRef.current?.focus(); onManage() }}>
-      <LayoutGrid size={16} aria-hidden="true" /><span>{t('applications.manage')}</span>
-    </button>
+    <div className="application-menu__manage-row">
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { onClose(); anchorRef.current?.focus(); onManage() }}>
+        <LayoutGrid size={16} aria-hidden="true" /><span>{t('applications.manage')}</span>
+      </button>
+      {onSettings && (
+        <button type="button" role="menuitem" tabIndex={-1} className="application-menu__settings"
+          aria-label={t('applications.settingsTitle')} title={t('applications.settingsTitle')}
+          onClick={() => { onClose(); anchorRef.current?.focus(); onSettings() }}>
+          <Settings size={16} aria-hidden="true" />
+        </button>
+      )}
+    </div>
   </AnchoredMenu>
 }

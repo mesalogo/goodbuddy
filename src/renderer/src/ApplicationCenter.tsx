@@ -45,6 +45,11 @@ import type { AppNotificationInput } from './notifications'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { PageHeader, PageTabs, SegmentedControl } from './WorkspacePrimitives'
 import { ChannelIcon } from './ChannelIcon'
+import { RuntimeBrandIcon } from './RuntimeBrandIcon'
+import {
+  agentRuntimeProviders,
+  type AgentRuntimeProvider,
+} from '../../shared/runtime-selection-contracts'
 import './application-center.css'
 
 // Message channel settings pull in QR rendering, so load them on demand.
@@ -61,14 +66,24 @@ const ChannelApplicationSettings = lazy(() =>
 const SkillsSettingsSection = lazy(() =>
   import('./SkillsSettingsSection').then((module) => ({ default: module.SkillsSettingsSection })),
 )
-const MarketplaceRuntimesSection = lazy(() =>
-  import('./MarketplaceRuntimesSection').then((module) => ({ default: module.MarketplaceRuntimesSection })),
+const AgentRuntimesSection = lazy(() =>
+  import('./AgentRuntimesSection').then((module) => ({ default: module.AgentRuntimesSection })),
+)
+const AgentRuntimeSettings = lazy(() =>
+  import('./AgentRuntimeSettings').then((module) => ({ default: module.AgentRuntimeSettings })),
 )
 const McpSettingsSection = lazy(() =>
   import('./McpSettingsSection').then((module) => ({ default: module.McpSettingsSection })),
 )
 
 export type ApplicationCenterTab = 'builtin' | 'connectors' | 'skills' | 'mcp' | 'runtimes'
+/** Detail entry for one Agent Runtime's settings. */
+type RuntimeDetailId = `runtime:${AgentRuntimeProvider}`
+const runtimeDetailId = (provider: AgentRuntimeProvider): RuntimeDetailId => `runtime:${provider}`
+const runtimeOfDetail = (id: string | undefined): AgentRuntimeProvider | undefined =>
+  id?.startsWith('runtime:')
+    ? (agentRuntimeProviders as readonly string[]).find((provider) => `runtime:${provider}` === id) as AgentRuntimeProvider | undefined
+    : undefined
 
 export type PlatformApplicationsProps = {
   projects: AssistantProject[]
@@ -343,6 +358,9 @@ export function ApplicationCenter({
   platform,
   capabilities,
   initialTab,
+  initialRuntime,
+  initialSettings = false,
+  onNotify,
 }: {
   settings?: ApplicationSettings
   pending: boolean
@@ -353,14 +371,22 @@ export function ApplicationCenter({
   onUpdate: (patch: ApplicationSettingsUpdate) => Promise<boolean>
   onRetry: () => void
   platform?: PlatformApplicationsProps
-  /** Enables the Skills and MCP tabs, which used to live in system settings. */
+  /** Enables the Skills, MCP and Runtime tabs, which used to live in system settings. */
   capabilities?: { magicNotesEnabled: boolean; onOpenImageModelSettings: () => void }
   initialTab?: ApplicationCenterTab
+  /** Opens this Runtime's settings directly (Runtime picker, menu shortcuts). */
+  initialRuntime?: AgentRuntimeProvider
+  /** Opens the settings view directly (Apps menu gear), starting with the first app. */
+  initialSettings?: boolean
+  onNotify?: (notification: AppNotificationInput) => void
 }): React.JSX.Element {
   const { t } = useTranslation(['app', 'integrations'])
+  const notify = onNotify ?? platform?.onNotify
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<EditableApplicationId | ProjectChannel | 'obsidian' | undefined>(
-    platform?.initialChannel,
+  const [selected, setSelected] = useState<EditableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId | undefined>(
+    () => platform?.initialChannel
+      ?? (capabilities && initialRuntime ? runtimeDetailId(initialRuntime) : undefined)
+      ?? (initialSettings ? applicationDisplayOrder.find((id): id is EditableApplicationId => id !== 'knowledge') : undefined),
   )
   const availableTabs = useMemo<ApplicationCenterTab[]>(() => [
     'builtin',
@@ -368,7 +394,7 @@ export function ApplicationCenter({
     ...(capabilities ? ['skills' as const, 'mcp' as const, 'runtimes' as const] : []),
   ], [platform, capabilities])
   const [activeTab, setActiveTab] = useState<ApplicationCenterTab>(() =>
-    platform?.initialChannel ? 'connectors' : initialTab ?? 'builtin')
+    platform?.initialChannel ? 'connectors' : capabilities && initialRuntime ? 'runtimes' : initialTab ?? 'builtin')
   const currentTab = availableTabs.includes(activeTab) ? activeTab : 'builtin'
   // Keep a visited capability tab mounted so switching tabs keeps its drafts and snapshot.
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<ApplicationCenterTab>>(
@@ -379,10 +405,13 @@ export function ApplicationCenter({
     setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]))
   }
   const searchable = currentTab === 'builtin' || currentTab === 'connectors'
+  const selectedRuntime = runtimeOfDetail(selected)
   const selectedChannel = selected && (projectChannels as readonly string[]).includes(selected)
     ? selected as ProjectChannel
     : undefined
-  const selectedApplication = selectedChannel || selected === 'obsidian' ? undefined : selected as EditableApplicationId | undefined
+  const selectedApplication = selectedChannel || selected === 'obsidian' || selectedRuntime
+    ? undefined
+    : selected as EditableApplicationId | undefined
   const dialog = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -394,6 +423,8 @@ export function ApplicationCenter({
   const inDetail = selected !== undefined
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0
+    // Runtimes sit at the end of the list; keep the selected entry visible.
+    if (selected) document.getElementById(`application-settings-tab-${selected}`)?.scrollIntoView?.({ block: 'nearest' })
   }, [selected])
   useLayoutEffect(() => {
     ;(inDetail ? close.current : search.current)?.focus()
@@ -439,7 +470,11 @@ export function ApplicationCenter({
   }
   // Settings detail mirrors the system settings dialog: every configurable
   // app in a vertical tab list, the selected app's settings on the right.
-  const detailTabs: { id: EditableApplicationId | ProjectChannel | 'obsidian'; label: string; group: 'work' | 'local' | 'platform' }[] = [
+  const detailTabs: {
+    id: EditableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId
+    label: string
+    group: 'work' | 'local' | 'platform' | 'runtime'
+  }[] = [
     ...applicationDisplayOrder
       .filter((id): id is EditableApplicationId => id !== 'knowledge')
       .map((id) => ({ id, label: t(applicationDefinitions[id].title), group: 'work' as const })),
@@ -451,12 +486,24 @@ export function ApplicationCenter({
           group: 'platform' as const,
         }))
       : []),
+    ...(capabilities
+      ? agentRuntimeProviders.map((provider) => ({
+          id: runtimeDetailId(provider),
+          label: t(`runtimeSelection.providers.${provider}`),
+          group: 'runtime' as const,
+        }))
+      : []),
   ]
-  const selectedTitle = selected === 'obsidian' ? 'Obsidian' : selectedChannel
-    ? t(`channels.tabs.${selectedChannel}`, { ns: 'integrations' })
-    : selectedApplication
-      ? t(applicationDefinitions[selectedApplication].title)
-      : ''
+  const selectedTitle = selected === 'obsidian' ? 'Obsidian' : selectedRuntime
+    ? t(`runtimeSelection.providers.${selectedRuntime}`)
+    : selectedChannel
+      ? t(`channels.tabs.${selectedChannel}`, { ns: 'integrations' })
+      : selectedApplication
+        ? t(applicationDefinitions[selectedApplication].title)
+        : ''
+  const selectedDescription = selectedRuntime
+    ? t(`applications.runtimes.descriptions.${selectedRuntime}`)
+    : selected ? t(`applications.descriptions.${selected}`) : ''
   return createPortal(
     <div className="settings-backdrop" role="presentation">
       <section
@@ -529,11 +576,17 @@ export function ApplicationCenter({
                 const Icon = tab.group === 'work'
                   ? applicationDefinitions[tab.id as EditableApplicationId].icon
                   : tab.group === 'local' ? Gem : undefined
+                const runtime = runtimeOfDetail(tab.id)
                 return (
                   <Fragment key={tab.id}>
                     {detailTabs[index - 1]?.group !== tab.group && (
                       <span className="settings-tabs__group-label" aria-hidden="true">
-                        {t(tab.group === 'work' ? 'applications.workGroup' : tab.group === 'local' ? 'applications.localConnectorGroup' : 'applications.platformGroup')}
+                        {t(
+                          tab.group === 'work' ? 'applications.workGroup'
+                            : tab.group === 'local' ? 'applications.localConnectorGroup'
+                              : tab.group === 'runtime' ? 'applications.tabs.runtimes'
+                                : 'applications.platformGroup',
+                        )}
                       </span>
                     )}
                     <button
@@ -558,7 +611,9 @@ export function ApplicationCenter({
                     >
                       {Icon
                         ? <Icon aria-hidden="true" size={16} strokeWidth={1.8} />
-                        : <ChannelIcon channel={tab.id as ProjectChannel} size={16} />}
+                        : runtime
+                          ? <RuntimeBrandIcon provider={runtime} />
+                          : <ChannelIcon channel={tab.id as ProjectChannel} size={16} />}
                       <strong>{tab.label}</strong>
                     </button>
                   </Fragment>
@@ -575,10 +630,10 @@ export function ApplicationCenter({
               <header className="settings-category-header">
                 <div className="settings-category-header__content">
                   <h2 id="application-settings-title">{selectedTitle}</h2>
-                  <p>{t(`applications.descriptions.${selected}`)}</p>
+                  <p>{selectedDescription}</p>
                 </div>
               </header>
-              {error && (
+              {error && !selectedRuntime && (
                 <div role="alert" className="settings-warning">
                   {error}{' '}
                   <button type="button" className="secondary-button" disabled={pending} onClick={onRetry}>
@@ -586,7 +641,16 @@ export function ApplicationCenter({
                   </button>
                 </div>
               )}
-              {selected === 'obsidian' && capabilities ? (
+              {selectedRuntime && capabilities ? (
+                <Suspense fallback={<p role="status">{t('route.loading')}</p>}>
+                  <AgentRuntimeSettings
+                    key={selectedRuntime}
+                    provider={selectedRuntime}
+                    onNotify={notify}
+                    onOpenModelSettings={capabilities.onOpenImageModelSettings}
+                  />
+                </Suspense>
+              ) : selected === 'obsidian' && capabilities ? (
                 <Suspense fallback={<p role="status">{t('route.loading')}</p>}>
                   <McpSettingsSection
                     connectorServerIds={connectorBuiltinMcpServerIds}
@@ -787,7 +851,10 @@ export function ApplicationCenter({
                 {tab === 'skills' ? (
                   <SkillsSettingsSection />
                 ) : tab === 'runtimes' ? (
-                  <MarketplaceRuntimesSection onNotify={platform?.onNotify} />
+                  <AgentRuntimesSection
+                    onNotify={notify}
+                    onOpenSettings={(provider) => setSelected(runtimeDetailId(provider))}
+                  />
                 ) : (
                   <McpSettingsSection
                     magicNotesEnabled={capabilities.magicNotesEnabled}

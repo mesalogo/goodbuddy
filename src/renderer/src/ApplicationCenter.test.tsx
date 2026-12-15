@@ -307,7 +307,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
       },
     })
     const handlers = props()
@@ -368,7 +368,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
       },
     })
     render(<ApplicationCenter {...props()} platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn() }} />)
@@ -392,7 +392,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
       },
     })
     render(<ApplicationCenter {...props()} platform={{ projects: [], initialChannel: 'wecom', onOpenChannel: vi.fn(), onUpdateProject: vi.fn() }} />)
@@ -420,7 +420,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
       },
     })
     render(
@@ -481,7 +481,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
         marketplaceRuntimes: {
           getInventory: vi.fn(async () => inventory),
           install,
@@ -525,7 +525,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
         marketplaceRuntimes: {
           getInventory: vi.fn(async () => ({ runtimes: [item] })),
           install: vi.fn(),
@@ -562,7 +562,7 @@ describe('Application Center', () => {
           getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
           onWeixinBindingChanged: vi.fn(() => () => undefined),
         },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)) },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
       },
     })
     const platform = { projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn() }

@@ -35,3 +35,8 @@
 .anchored-menu [role="menuitemradio"][aria-checked="true"] { background: var(--accent-subtle); font-weight: 600; }
 .anchored-menu [role="separator"] { border-top: 1px solid var(--border-subtle); margin: var(--space-2) 0; }
 .anchored-menu p { margin: var(--space-2); color: var(--text-secondary); overflow-wrap: anywhere; }
+
+/* Apps menu: "Manage Apps" with a settings shortcut on the same row. */
+.application-menu__manage-row { display: flex; align-items: center; gap: var(--space-1); }
+.application-menu__manage-row > [role="menuitem"]:first-child { flex: 1 1 auto; min-width: 0; }
+.anchored-menu .application-menu__manage-row > .application-menu__settings { flex: 0 0 auto; width: 32px; justify-content: center; }

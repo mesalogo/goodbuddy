@@ -3,6 +3,7 @@ import { mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import {
+  agentRuntimeSettingsInputSchema,
   modelConnectionTestIdSchema,
   modelConnectionTestProgressSchema,
   modelProfileIdSchema,
@@ -209,6 +210,25 @@ export function registerModelSettingsIpcHandlers(
             })
             return saved
           },
+          activate: onRuntimeSettingsChanged,
+          persistPrevious: () => rollback.restore()
+        })
+        await repairRuntimeSelections(savedSettings)
+        return savedSettings
+      })
+    }
+  )
+
+  registerHandler(
+    ipcChannels.agentRuntimeSettingsUpdate,
+    async (event, input: unknown): Promise<RuntimeSettings> => {
+      assertTrustedSender(event, window)
+      const settings = agentRuntimeSettingsInputSchema.parse(input)
+      return enqueueRuntimeSettingsUpdate(async () => {
+        const rollback = await settingsStore.captureRollback()
+        const savedSettings = await activateOrRollback({
+          previous: rollback.publicSettings,
+          persistCandidate: () => settingsStore.updateAgentRuntimes(settings),
           activate: onRuntimeSettingsChanged,
           persistPrevious: () => rollback.restore()
         })

@@ -129,23 +129,26 @@ app.whenReady().then(async () => {
           continue
         }
         if (process.env.GB_LAYOUT_MODE === 'runtime') {
+          // The default Runtime selector moved from Settings to the Application Center Runtime tab.
           for (const width of [640, 960, 1280]) {
             win.setContentSize(width, 720)
-            await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=settings&category=runtime&locale=${locale}&theme=${theme}`)
-            await wait('!!document.querySelector(".settings-runtime-default select:not(:disabled)")')
+            await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=runtimes&locale=${locale}&theme=${theme}`)
+            await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && !!document.querySelector(".marketplace-runtime-card") && document.querySelectorAll(".agent-runtime-card .marketplace-runtime-card__meta").length === 3')
             await js('document.fonts.ready')
             await settle()
             const layout = await js(`(() => {
-              const select=document.querySelector('.settings-runtime-default select'), s=getComputedStyle(select), r=select.getBoundingClientRect();
+              const select=document.querySelector('.agent-runtimes-section select'), s=getComputedStyle(select), r=select.getBoundingClientRect();
               const label=select.previousElementSibling.getBoundingClientRect();
-              const pane=document.querySelector('.settings-panel__content');
+              const pane=document.querySelector('.application-center__body');
               const reference=document.createElement('select'); reference.className='field-control'; pane.append(reference);
               const expected=getComputedStyle(reference);
               const styled=['backgroundColor','color','borderRadius','borderTopColor','fontSize','minHeight'].every(key=>s[key]===expected[key]);
               reference.remove();
-              return {styled,height:r.height,overlap:label.right>r.left,overflow:pane.scrollWidth>pane.clientWidth+1,
+              return {styled,height:r.height,overlap:label.bottom>r.top,overflow:pane.scrollWidth>pane.clientWidth+1,
                 visible:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight,
-                options:select.options.length};
+                options:select.options.length,
+                cards:document.querySelectorAll('.agent-runtimes-section .application-card').length,
+                settingsButtons:document.querySelectorAll('.agent-runtimes-section .application-card .icon-button').length};
             })()`)
             observations.push({locale,theme,width,layout})
             assert.equal(layout.styled, true, JSON.stringify(layout))
@@ -155,6 +158,8 @@ app.whenReady().then(async () => {
             assert.equal(layout.visible, true)
             // OpenCode, Continue, DeepSeek Harness, Pi (listed even before installation) and the direct model.
             assert.equal(layout.options, 5)
+            assert.equal(layout.cards, 5)
+            assert.equal(layout.settingsButtons, 5)
             await screenshot(`${locale}-${theme}-runtime-${width}`)
           }
           continue
@@ -378,8 +383,8 @@ app.whenReady().then(async () => {
             descriptions: nav.querySelectorAll('small').length,
             font: getComputedStyle(nav.querySelector('strong')).fontSize };
         })()`)
-        assert.deepEqual(navigation.ids, ['appearance', 'platform-features', 'model', 'context-control', 'runtime', 'tool-environment',
-          // Skills and MCP moved to the application center and are no longer a settings category.
+        assert.deepEqual(navigation.ids, ['appearance', 'platform-features', 'model', 'context-control', 'tool-environment',
+          // Skills, MCP and Agent Runtimes moved to the application center and are no longer settings categories.
           'document-parsing', 'roles', 'about'].map(id => `settings-tab-${id}`))
         assert.equal(navigation.groups, 4)
         assert.equal(navigation.descriptions, 0)

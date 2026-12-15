@@ -41,6 +41,7 @@ import {
   type RuntimeNativeSnapshotInput,
   type RuntimeSettings,
   type RuntimeSettingsInput,
+  type AgentRuntimeSettingsInput,
   type RuntimeConfigActionInput,
   type RuntimeFileSelectionKind,
   type RemoteProjectSaveProgress,
@@ -494,6 +495,11 @@ const desktopApi: DesktopApi = {
     updateRuntime: (input: RuntimeSettingsInput) =>
       ipcRenderer.invoke(
         ipcChannels.runtimeSettingsUpdate,
+        input
+      ) as Promise<RuntimeSettings>,
+    updateAgentRuntimes: (input: AgentRuntimeSettingsInput) =>
+      ipcRenderer.invoke(
+        ipcChannels.agentRuntimeSettingsUpdate,
         input
       ) as Promise<RuntimeSettings>,
     selectWorkspace: () =>

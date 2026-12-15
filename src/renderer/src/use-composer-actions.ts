@@ -1,6 +1,6 @@
 import type { SetStateAction } from "react";
 import type { ContextAttachment } from "../../shared/contracts";
-import type { RuntimeSelectionLayer } from "../../shared/runtime-selection-contracts";
+import type { AgentRuntimeProvider, RuntimeSelectionLayer } from "../../shared/runtime-selection-contracts";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import type { ImageViewerItem } from "./ChatTimeline";
 import { useStableHandlers } from "./stable-derived-value";
@@ -33,6 +33,8 @@ export type ComposerActions = {
   compactRuntimeContext: () => void;
   openImageViewer: (item: ImageViewerItem, trigger: HTMLElement) => void;
   openModelSettings: () => void;
+  /** Opens a Runtime's settings in the Application Center. */
+  openRuntimeSettings: (provider: AgentRuntimeProvider) => void;
   setEnabledKnowledgeLibraryIds: (update: SetStateAction<string[]>) => void;
   setKnowledgeRetrievalMode: (mode: "auto" | "always") => void;
   setStoryGraphEnabled: (conversationId: string, enabled: boolean) => Promise<void>;

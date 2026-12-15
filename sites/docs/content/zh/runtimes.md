@@ -15,6 +15,20 @@ Runtime 决定请求由哪条执行路径处理。它与模型连接不同：连
 
 先用直连模型完成普通问答或知识检索；需要持续操作项目文件、命令和 Skills 时选择 OpenCode 或 Continue；需要其固定 Host 能力时再选择 DeepSeek Harness。Factory Droid 目前处于设计与验证阶段，计划通过原生 SDK 和本地 daemon 接入 BYOK、问答和会话后台任务；已验证 Todo、Skills/MCP 和后台子代理控制，产品 UI、后台 Shell 独立停止及完整组合仍待接入验证。不同 Runtime 的工具、问答和原生客户端能力可能不同，选择器会显示当前可用项。详见 [Factory Droid Airgap Runtime 设计](https://github.com/mesalogo/goodbuddy/blob/main/docs/agent-runtime/providers/factory-droid/README.md)。
 
+## Runtime 设置
+
+Runtime 的设置都在“管理应用 → Runtime”页签中，不在系统设置里：
+
+- 页签顶部选择**默认 Runtime**，新对话和未单独设置的项目使用它，选择后立即保存。
+- Runtime 分三组列出：**内置**（直连模型、OpenCode、Continue、DeepSeek Harness）、**已安装**（本机已有的可选 Runtime，例如随 GoodBuddy 安装的 Pi）、**可安装**（尚未安装、可下载或导入的 Runtime）。没有内容的分组不显示。
+- OpenCode、Continue、DeepSeek Harness 和 Pi 的卡片显示当前使用的版本和来源（随 GoodBuddy 安装、自定义程序或系统中已安装）；直连模型没有独立程序，不显示版本。
+- 每个 Runtime 卡片右下角的设置按钮打开它的详情页。OpenCode、Continue 可以选择跟随 GoodBuddy 模型连接或使用自有配置、指定可执行文件；DeepSeek Harness 选择兼容连接；Pi 可以固定一个 GoodBuddy 连接，默认跟随推荐连接；直连模型页只做说明并提供“管理模型连接”的入口。
+- 详情页的“保存设置”只保存当前 Runtime 的选项，不会改动模型连接或其他 Runtime。“保存并测试”会先保存，再用当前设置做一次连接测试。
+- 输入框 Runtime 选择器底部的“Runtime 设置…”会直接打开当前 Runtime 的详情页。
+- 左下角“应用”菜单中，“管理应用”右侧的齿轮按钮直接打开设置页，左侧列出全部应用、连接器和 Runtime。
+
+模型连接、API Key、上下文压缩仍在“设置 → 模型连接”和“设置 → 上下文控制”中管理。删除或改动模型连接后，原来使用它的 Runtime 会自动改回跟随推荐连接或自有配置。
+
 ## Pi 的安装与管理
 
 Pi 随 GoodBuddy 安装包提供，装好 GoodBuddy 即可在 Runtime 选择器中使用，不需要联网下载（占用约 17 MB）。“应用中心 → Runtime”中的 Pi 卡片会标明“随 GoodBuddy 安装”。内置的 Pi 随 GoodBuddy 版本一起更新，不能单独卸载。

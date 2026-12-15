@@ -29,8 +29,10 @@ import {
   runtimeProviderSchema,
   type RuntimeSettings,
   type RuntimeCustomizationSettings,
-  type RuntimeSettingsInput
+  type RuntimeSettingsInput,
+  type AgentRuntimeSettingsInput
 } from '../shared/contracts'
+import { isProfileCompatibleWithProvider } from '../shared/runtime-selection-contracts'
 import {
   settingsWarningsEqual,
   type SettingsWarning
@@ -303,7 +305,12 @@ const version21StoredSettingsSchema = version20StoredSettingsSchema
 
 const storedSettingsSchema = version21StoredSettingsSchema
   .omit({ version: true, toolApproval: true })
-  .extend({ version: z.literal(CURRENT_SETTINGS_VERSION) })
+  .extend({
+    version: z.literal(CURRENT_SETTINGS_VERSION),
+    // Added without a version bump: older builds strip the unknown key and Pi then
+    // follows the default connection, which is the same as leaving it unset.
+    piModelSource: runtimeModelSourceSchema.optional()
+  })
 
 type StoredSettings = z.infer<typeof storedSettingsSchema>
 export type RuntimeSettingsRollback = {
@@ -438,6 +445,8 @@ export type ResolvedRuntimeSettings = {
   deepseekHarnessPlatformModelProfile?: ResolvedModelProfile
   /** Set by `applyRuntimeSelection` when Pi is selected. */
   piModelProfile?: ResolvedModelProfile
+  /** Saved global Pi connection choice; unset follows the default connection. */
+  piModelSource?: RuntimeSettings['piModelSource']
   opencodeBaseUrl: string
   opencodeEmbedded: boolean
   opencodeBinaryPath: string
@@ -1897,6 +1906,11 @@ export class RuntimeSettingsStore {
         : settings.opencodeModelSource,
       continueModelSource: settings.continueModelSource,
       deepseekHarnessModelSource,
+      piModelSource: this.resolvePiModelSource(
+        undefined,
+        settings.piModelSource,
+        settings.modelProfiles
+      ) ?? { kind: 'default' },
       deepseekHarnessPlatformModel,
       secureStorageAvailable: this.cipher.isAvailable(),
       configured: {
@@ -1911,7 +1925,8 @@ export class RuntimeSettingsStore {
         opencodeModelSource: settings.opencodeModelSource,
         continueModelSource: settings.continueModelSource,
         deepseekHarnessModelSource:
-          settings.deepseekHarnessModelSource
+          settings.deepseekHarnessModelSource,
+        piModelSource: settings.piModelSource ?? { kind: 'default' }
       },
       ...(this.loadWarnings.length > 0
         ? { warnings: [...this.loadWarnings] }
@@ -2044,6 +2059,11 @@ export class RuntimeSettingsStore {
       continueModelProfile,
       deepseekHarnessModelProfile,
       deepseekHarnessPlatformModelProfile,
+      piModelSource: this.resolvePiModelSource(
+        undefined,
+        settings.piModelSource,
+        settings.modelProfiles
+      ),
       ...agent,
       subagentSmartRoutingEnabled:
         settings.subagentSmartRoutingEnabled,
@@ -2492,30 +2512,6 @@ export class RuntimeSettingsStore {
       )
     }
 
-    const [
-      opencodeBinaryPath,
-      opencodeConfigPath,
-      continueBinaryPath,
-      continueConfigPath
-    ] = await Promise.all([
-      this.canonicalizeRuntimeFile(
-        input.opencodeBinaryPath,
-        'OpenCode 可执行文件'
-      ),
-      this.canonicalizeRuntimeFile(
-        input.opencodeConfigPath,
-        'OpenCode 配置文件'
-      ),
-      this.canonicalizeRuntimeFile(
-        input.continueBinaryPath,
-        'Continue 可执行文件'
-      ),
-      this.canonicalizeRuntimeFile(
-        input.continueConfigPath,
-        'Continue 配置文件'
-      )
-    ])
-
     const defaultModelProfileId =
       input.defaultModelProfileId ??
       (input.modelProfiles
@@ -2528,92 +2524,12 @@ export class RuntimeSettingsStore {
     ) {
       throw new Error('默认模型连接不存在')
     }
-    const validateRuntimeSource = (
-      source: RuntimeSettings['opencodeModelSource'],
-      runtimeLabel: 'OpenCode' | 'Continue'
-    ): void => {
-      if (source.kind === 'platform') {
-        return
-      }
-      const profile =
-        source.kind === 'default'
-          ? (modelProfiles.find(
-              (candidate) =>
-                candidate.id === defaultModelProfileId &&
-                isAgentRuntimeModelProtocol(candidate.protocol)
-            ) ??
-            modelProfiles.find((candidate) =>
-              isAgentRuntimeModelProtocol(candidate.protocol)
-            ))
-          : modelProfiles.find(
-              (candidate) => candidate.id === source.profileId
-            )
-      if (!profile) {
-        throw new Error(`${runtimeLabel} 引用的模型连接不存在`)
-      }
-      if (!isAgentRuntimeModelProtocol(profile.protocol)) {
-        throw new Error(
-          `${runtimeLabel} 模型连接仅支持文本对话协议，不支持图像生成协议`
-        )
-      }
-    }
-    const opencodeBaseUrl = input.opencodeBaseUrl
-      ? normalizeModelBaseUrl(input.opencodeBaseUrl)
-      : ''
-    const fallbackRuntimeProfileId = modelProfiles.find(
-      (profile) => isAgentRuntimeModelProtocol(profile.protocol)
-    )?.id
-    const repairRuntimeSource = (
-      source: RuntimeSettings['opencodeModelSource']
-    ): RuntimeSettings['opencodeModelSource'] => {
-      if (source.kind !== 'profile') {
-        return source
-      }
-      const profile = modelProfiles.find(
-        (candidate) => candidate.id === source.profileId
-      )
-      if (profile && isAgentRuntimeModelProtocol(profile.protocol)) {
-        return source
-      }
-      return fallbackRuntimeProfileId
-        ? { kind: 'profile', profileId: fallbackRuntimeProfileId }
-        : { kind: 'platform' }
-    }
-    const requestedOpenCodeSource = input.opencodeModelSource
-      ? input.opencodeModelSource
-      : repairRuntimeSource(current.opencodeModelSource)
-    const opencodeModelSource = opencodeBaseUrl
-      ? ({ kind: 'platform' } as const)
-      : requestedOpenCodeSource
-    const continueModelSource = input.continueModelSource
-      ? input.continueModelSource
-      : repairRuntimeSource(current.continueModelSource)
-    validateRuntimeSource(opencodeModelSource, 'OpenCode')
-    validateRuntimeSource(continueModelSource, 'Continue')
-    const requestedDeepSeekHarnessSource =
-      input.deepseekHarnessModelSource ??
-      current.deepseekHarnessModelSource
-    if (requestedDeepSeekHarnessSource.kind !== 'platform') {
-      const profile =
-        requestedDeepSeekHarnessSource.kind === 'default'
-          ? (modelProfiles.find(
-              (candidate) =>
-                candidate.id === defaultModelProfileId &&
-                isDeepSeekHarnessModelProfile(candidate)
-            ) ?? modelProfiles.find(isDeepSeekHarnessModelProfile))
-          : modelProfiles.find(
-              (candidate) =>
-                candidate.id === requestedDeepSeekHarnessSource.profileId
-            )
-      if (!profile) {
-        throw new Error('DeepSeek Harness 引用的模型连接不存在')
-      }
-      if (!isDeepSeekHarnessModelProfile(profile)) {
-        throw new Error(
-          'DeepSeek Harness 仅支持使用 API Key 的 OpenAI 兼容 Chat Completions 连接'
-        )
-      }
-    }
+    const agentRuntime = await this.resolveAgentRuntimeFields(
+      current,
+      modelProfiles,
+      defaultModelProfileId,
+      input
+    )
     const requestedContextCompression =
       input.contextCompression ?? current.contextCompression
     const requestedContextModelSource =
@@ -2633,27 +2549,16 @@ export class RuntimeSettingsStore {
 
     const next: StoredSettings = {
       ...current,
+      ...agentRuntime,
       version: CURRENT_SETTINGS_VERSION,
-      provider: input.provider === 'auto' ? 'model' : input.provider,
       modelProfiles,
       defaultModelProfileId,
-      opencodeModelSource,
       defaultImageModelProfileId: input.defaultImageModelProfileId === undefined
         ? current.defaultImageModelProfileId
         : input.defaultImageModelProfileId,
       roleSelectionModelProfileId: input.roleSelectionModelProfileId === undefined
         ? current.roleSelectionModelProfileId
         : input.roleSelectionModelProfileId,
-      continueModelSource,
-      deepseekHarnessModelSource:
-        requestedDeepSeekHarnessSource,
-      opencodeBaseUrl,
-      opencodeEmbedded: !opencodeBaseUrl,
-      opencodeBinaryPath,
-      opencodeConfigPath,
-      continueBinaryPath,
-      continueConfigPath,
-      continueMode: input.continueMode,
       subagentSmartRoutingEnabled:
         input.subagentSmartRoutingEnabled ??
         current.subagentSmartRoutingEnabled,
@@ -2684,6 +2589,239 @@ export class RuntimeSettingsStore {
     this.settings = next
     this.loadWarnings = []
     return this.toPublicSettings(next)
+  }
+
+  /** Saves only Agent Runtime fields (Application Center); model connections are untouched. */
+  updateAgentRuntimes(
+    input: AgentRuntimeSettingsInput
+  ): Promise<RuntimeSettings> {
+    const operation = this.updateQueue.then(async () => {
+      const current = await this.load()
+      const next: StoredSettings = {
+        ...current,
+        ...(await this.resolveAgentRuntimeFields(
+          current,
+          current.modelProfiles,
+          current.defaultModelProfileId,
+          input
+        )),
+        version: CURRENT_SETTINGS_VERSION
+      }
+      await writeJsonFileAtomically(this.filePath, next)
+      this.settings = next
+      this.loadWarnings = []
+      return this.toPublicSettings(next)
+    })
+    this.updateQueue = operation.then(
+      () => undefined,
+      () => undefined
+    )
+    return operation
+  }
+
+  /**
+   * Validates the Agent Runtime fields of an update against the connections that
+   * will be saved. A field missing from `input` keeps its saved value.
+   */
+  private async resolveAgentRuntimeFields(
+    current: StoredSettings,
+    modelProfiles: StoredSettings['modelProfiles'],
+    defaultModelProfileId: string,
+    input: AgentRuntimeSettingsInput
+  ): Promise<Pick<
+    StoredSettings,
+    | 'provider'
+    | 'opencodeBaseUrl'
+    | 'opencodeEmbedded'
+    | 'opencodeBinaryPath'
+    | 'opencodeConfigPath'
+    | 'continueBinaryPath'
+    | 'continueConfigPath'
+    | 'continueMode'
+    | 'opencodeModelSource'
+    | 'continueModelSource'
+    | 'deepseekHarnessModelSource'
+    | 'piModelSource'
+  >> {
+    const keepOrCanonicalize = (
+      value: string | undefined,
+      saved: string,
+      label: string
+    ): Promise<string> =>
+      value === undefined
+        ? Promise.resolve(saved)
+        : this.canonicalizeRuntimeFile(value, label)
+    const [
+      opencodeBinaryPath,
+      opencodeConfigPath,
+      continueBinaryPath,
+      continueConfigPath
+    ] = await Promise.all([
+      keepOrCanonicalize(input.opencodeBinaryPath, current.opencodeBinaryPath, 'OpenCode 可执行文件'),
+      keepOrCanonicalize(input.opencodeConfigPath, current.opencodeConfigPath, 'OpenCode 配置文件'),
+      keepOrCanonicalize(input.continueBinaryPath, current.continueBinaryPath, 'Continue 可执行文件'),
+      keepOrCanonicalize(input.continueConfigPath, current.continueConfigPath, 'Continue 配置文件')
+    ])
+    const validateRuntimeSource = (
+      source: RuntimeSettings['opencodeModelSource'],
+      runtimeLabel: 'OpenCode' | 'Continue'
+    ): void => {
+      if (source.kind === 'platform') {
+        return
+      }
+      const profile =
+        source.kind === 'default'
+          ? (modelProfiles.find(
+              (candidate) =>
+                candidate.id === defaultModelProfileId &&
+                isAgentRuntimeModelProtocol(candidate.protocol)
+            ) ??
+            modelProfiles.find((candidate) =>
+              isAgentRuntimeModelProtocol(candidate.protocol)
+            ))
+          : modelProfiles.find(
+              (candidate) => candidate.id === source.profileId
+            )
+      if (!profile) {
+        throw new Error(`${runtimeLabel} 引用的模型连接不存在`)
+      }
+      if (!isAgentRuntimeModelProtocol(profile.protocol)) {
+        throw new Error(
+          `${runtimeLabel} 模型连接仅支持文本对话协议，不支持图像生成协议`
+        )
+      }
+    }
+    const opencodeBaseUrl =
+      input.opencodeBaseUrl === undefined
+        ? current.opencodeBaseUrl
+        : input.opencodeBaseUrl
+          ? normalizeModelBaseUrl(input.opencodeBaseUrl)
+          : ''
+    const fallbackRuntimeProfileId = modelProfiles.find(
+      (profile) => isAgentRuntimeModelProtocol(profile.protocol)
+    )?.id
+    const repairRuntimeSource = (
+      source: RuntimeSettings['opencodeModelSource']
+    ): RuntimeSettings['opencodeModelSource'] => {
+      if (source.kind === 'default') {
+        return fallbackRuntimeProfileId ? source : { kind: 'platform' }
+      }
+      if (source.kind !== 'profile') {
+        return source
+      }
+      const profile = modelProfiles.find(
+        (candidate) => candidate.id === source.profileId
+      )
+      if (profile && isAgentRuntimeModelProtocol(profile.protocol)) {
+        return source
+      }
+      return fallbackRuntimeProfileId
+        ? { kind: 'profile', profileId: fallbackRuntimeProfileId }
+        : { kind: 'platform' }
+    }
+    const requestedOpenCodeSource =
+      input.opencodeModelSource ?? repairRuntimeSource(current.opencodeModelSource)
+    const opencodeModelSource = opencodeBaseUrl
+      ? ({ kind: 'platform' } as const)
+      : requestedOpenCodeSource
+    const continueModelSource =
+      input.continueModelSource ?? repairRuntimeSource(current.continueModelSource)
+    validateRuntimeSource(opencodeModelSource, 'OpenCode')
+    validateRuntimeSource(continueModelSource, 'Continue')
+    const savedHarnessSource = current.deepseekHarnessModelSource
+    const deepseekHarnessModelSource =
+      input.deepseekHarnessModelSource ??
+      // A connection change made elsewhere (model settings) must not block the save:
+      // like loading, fall back to the Harness's own configuration.
+      (savedHarnessSource.kind === 'profile' &&
+      !modelProfiles.some(
+        (candidate) =>
+          candidate.id === savedHarnessSource.profileId &&
+          isDeepSeekHarnessModelProfile(candidate)
+      )
+        ? ({ kind: 'platform' } as const)
+        : savedHarnessSource.kind === 'default' &&
+            !modelProfiles.some(isDeepSeekHarnessModelProfile)
+          ? ({ kind: 'platform' } as const)
+          : savedHarnessSource)
+    if (deepseekHarnessModelSource.kind !== 'platform') {
+      const profile =
+        deepseekHarnessModelSource.kind === 'default'
+          ? (modelProfiles.find(
+              (candidate) =>
+                candidate.id === defaultModelProfileId &&
+                isDeepSeekHarnessModelProfile(candidate)
+            ) ?? modelProfiles.find(isDeepSeekHarnessModelProfile))
+          : modelProfiles.find(
+              (candidate) =>
+                candidate.id === deepseekHarnessModelSource.profileId
+            )
+      if (!profile) {
+        throw new Error('DeepSeek Harness 引用的模型连接不存在')
+      }
+      if (!isDeepSeekHarnessModelProfile(profile)) {
+        throw new Error(
+          'DeepSeek Harness 仅支持使用 API Key 的 OpenAI 兼容 Chat Completions 连接'
+        )
+      }
+    }
+    const piModelSource = this.resolvePiModelSource(
+      input.piModelSource,
+      current.piModelSource,
+      modelProfiles
+    )
+    return {
+      provider:
+        input.provider === undefined
+          ? current.provider
+          : input.provider === 'auto'
+            ? 'model'
+            : input.provider,
+      opencodeBaseUrl,
+      opencodeEmbedded: !opencodeBaseUrl,
+      opencodeBinaryPath,
+      opencodeConfigPath,
+      continueBinaryPath,
+      continueConfigPath,
+      continueMode: input.continueMode ?? current.continueMode,
+      opencodeModelSource,
+      continueModelSource,
+      deepseekHarnessModelSource,
+      piModelSource
+    }
+  }
+
+  /**
+   * Pi only runs GoodBuddy connections. A requested connection must exist and use a
+   * protocol Pi supports; a saved one that was deleted or changed since then falls
+   * back to following the default connection instead of blocking unrelated saves.
+   */
+  private resolvePiModelSource(
+    requested: AgentRuntimeSettingsInput['piModelSource'],
+    saved: StoredSettings['piModelSource'],
+    modelProfiles: StoredSettings['modelProfiles']
+  ): StoredSettings['piModelSource'] {
+    const compatible = (profileId: string): boolean => {
+      const profile = modelProfiles.find((candidate) => candidate.id === profileId)
+      return Boolean(profile && isProfileCompatibleWithProvider('pi', profile))
+    }
+    if (requested) {
+      // `platform` is already rejected by the input schema.
+      if (requested.kind === 'profile') {
+        if (!modelProfiles.some((candidate) => candidate.id === requested.profileId)) {
+          throw new Error('Pi 引用的模型连接不存在')
+        }
+        if (!compatible(requested.profileId)) {
+          throw new Error(
+            'Pi 仅支持 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 连接'
+          )
+        }
+      }
+      return requested
+    }
+    if (!saved || saved.kind === 'platform') return undefined
+    if (saved.kind === 'profile' && !compatible(saved.profileId)) return undefined
+    return saved
   }
 
   async getRuntimeCustomization(): Promise<RuntimeCustomizationSettings> {

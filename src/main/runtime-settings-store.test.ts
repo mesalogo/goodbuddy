@@ -99,6 +99,81 @@ const cipher: CredentialCipher = {
   decrypt: (value) => value.toString().replace(/^encrypted:/, '')
 }
 
+describe('Agent Runtime settings (Application Center)', () => {
+  const piProfile = 'a0000000-0000-5000-a000-0000000000a1'
+  const imageProfile = 'a0000000-0000-5000-a000-0000000000a2'
+
+  async function storeWithProfiles() {
+    const created = await createStore()
+    const before = await created.store.getPublicSettings()
+    await created.store.update(settings({
+      modelProfiles: [
+        ...before.modelProfiles.map((profile) => ({ ...profile, apiKey: { action: 'keep' as const } })),
+        { id: piProfile, name: 'Pi chat', baseUrl: 'https://example.test/v1', modelName: 'chat', protocol: 'openai-responses', authentication: 'none', imageGenerationQuality: 'auto', apiKey: { action: 'keep' } },
+        { id: imageProfile, name: 'Images', baseUrl: 'https://example.test/v1', modelName: 'img', protocol: 'openai-images-generations', authentication: 'none', imageGenerationQuality: 'auto', apiKey: { action: 'keep' } }
+      ],
+      defaultModelProfileId: before.defaultModelProfileId
+    }))
+    return created
+  }
+
+  it('saves only Runtime fields and keeps connections, other Runtimes and model settings', async () => {
+    const { store, filePath } = await storeWithProfiles()
+    const before = await store.getPublicSettings()
+    expect(before.piModelSource).toEqual({ kind: 'default' })
+    const saved = await store.updateAgentRuntimes({
+      provider: 'pi',
+      piModelSource: { kind: 'profile', profileId: piProfile }
+    })
+    expect(saved.provider).toBe('pi')
+    expect(saved.piModelSource).toEqual({ kind: 'profile', profileId: piProfile })
+    expect(saved.modelProfiles).toEqual(before.modelProfiles)
+    expect(saved.defaultModelProfileId).toBe(before.defaultModelProfileId)
+    expect(saved.continueModelSource).toEqual(before.continueModelSource)
+    expect(saved.deepseekHarnessModelSource).toEqual(before.deepseekHarnessModelSource)
+    expect(saved.knowledgeEmbeddingModel).toBe(before.knowledgeEmbeddingModel)
+    const reloaded = new RuntimeSettingsStore(filePath, cipher, {})
+    expect((await reloaded.getResolvedSettings()).piModelSource).toEqual({ kind: 'profile', profileId: piProfile })
+  })
+
+  it('keeps the saved Pi choice when the full settings update omits it', async () => {
+    const { store } = await storeWithProfiles()
+    await store.updateAgentRuntimes({ piModelSource: { kind: 'profile', profileId: piProfile }, provider: 'pi' })
+    const current = await store.getPublicSettings()
+    const saved = await store.update(settings({
+      modelProfiles: current.modelProfiles.map((profile) => ({ ...profile, apiKey: { action: 'keep' as const } })),
+      defaultModelProfileId: current.defaultModelProfileId,
+      provider: undefined
+    }))
+    expect(saved.piModelSource).toEqual({ kind: 'profile', profileId: piProfile })
+    expect(saved.provider).toBe('pi')
+  })
+
+  it('rejects missing or Pi-incompatible connections', async () => {
+    const { store } = await storeWithProfiles()
+    await expect(store.updateAgentRuntimes({
+      piModelSource: { kind: 'profile', profileId: 'a0000000-0000-5000-a000-0000000000ff' }
+    })).rejects.toThrow('Pi 引用的模型连接不存在')
+    await expect(store.updateAgentRuntimes({
+      piModelSource: { kind: 'profile', profileId: imageProfile }
+    })).rejects.toThrow('Pi 仅支持')
+  })
+
+  it('falls back to the default connection when the saved Pi connection is deleted', async () => {
+    const { store } = await storeWithProfiles()
+    await store.updateAgentRuntimes({ piModelSource: { kind: 'profile', profileId: piProfile } })
+    const current = await store.getPublicSettings()
+    const saved = await store.update(settings({
+      modelProfiles: current.modelProfiles
+        .filter((profile) => profile.id !== piProfile)
+        .map((profile) => ({ ...profile, apiKey: { action: 'keep' as const } })),
+      defaultModelProfileId: current.defaultModelProfileId
+    }))
+    expect(saved.piModelSource).toEqual({ kind: 'default' })
+    expect((await store.getResolvedSettings()).piModelSource).toBeUndefined()
+  })
+})
+
 function settings(
   overrides: Partial<RuntimeSettingsInput> = {}
 ): RuntimeSettingsInput {

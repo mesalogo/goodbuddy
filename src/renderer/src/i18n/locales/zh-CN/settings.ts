@@ -50,11 +50,6 @@ export const settings = {
       navigationDescription: '附件与知识库工作流、限制和解析测试',
       description: '配置聊天附件和知识库的解析工作流、页数限制与超时'
     },
-    runtime: {
-      label: 'Agent Runtime',
-      navigationDescription: '配置 Agent Runtime、默认工作区与原生能力',
-      description: '配置 Agent Runtime、模型来源与原生能力'
-    },
     toolEnvironment: {
       label: '工具执行环境',
       navigationDescription: 'Node.js、Python 与 pip',
@@ -358,6 +353,26 @@ export const settings = {
       missingConfigWarning:
         '未指定配置文件时 Continue 将保持不可用，不会匿名加载远程默认模型。'
     },
+    model: {
+      title: '直连模型',
+      description: 'GoodBuddy 直接调用模型连接',
+      runtime: 'GoodBuddy 直连',
+      recommendation:
+        '直连模型没有独立的 Runtime 程序。模型和凭据在“设置 → 模型连接”中管理，上下文压缩在“设置 → 上下文控制”中管理。'
+    },
+    pi: {
+      title: 'Pi',
+      description: '本机编码 Agent · 使用 GoodBuddy 模型连接',
+      recommendation:
+        'Pi 只使用 GoodBuddy 的模型连接，不读取你自己的 ~/.pi 配置。默认跟随推荐连接，需要时可以固定一个连接。',
+      connectionDescription:
+        '支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 连接。',
+      terminalNote:
+        '“在终端中打开”需要本地工具环境中的标准 Node.js 22.19 或更高版本，可在“设置 → 工具执行环境”中查看。',
+      unsupportedNote:
+        'Pi 不提供待办清单、子代理和结构化提问，也不支持远程 Host 上的项目。'
+    },
+    manageModelConnections: '管理模型连接',
     deepseekHarness: {
       selectorLabel: 'DeepSeek Harness（预览）',
       title: 'DeepSeek Harness',
