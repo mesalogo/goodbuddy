@@ -1,3 +1,4 @@
+import { bundledDeepSeekHarnessVersion } from './bundled-runtimes'
 import { EventEmitter } from 'node:events'
 import { realpath } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
@@ -219,7 +220,7 @@ describe('runtime discovery', () => {
       binaryPath: '',
       bundledPath: bundledScript,
       bundledValidation: 'canonical-file',
-      bundledVersion: '0.2.1-rc.2',
+      bundledVersion: bundledDeepSeekHarnessVersion,
       binaryNames: [],
       label: 'GoodBuddy DeepSeek Harness Host'
     })
@@ -227,7 +228,7 @@ describe('runtime discovery', () => {
     expect(detection).toMatchObject({
       available: true,
       path: await realpath(bundledScript),
-      version: '0.2.1-rc.2',
+      version: bundledDeepSeekHarnessVersion,
       source: 'bundled'
     })
     expect(detection.detail).toContain('内置')

@@ -1,3 +1,4 @@
+import { bundledDeepSeekHarnessVersion } from './bundled-runtimes'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createCanvas } from '@napi-rs/canvas'
@@ -22,7 +23,7 @@ function controlPlane() {
       provider: 'goodbuddy',
       model: 'deepseek-test',
       workspace: resolve('workspace'),
-      harnessVersion: '0.2.1-rc.2',
+      harnessVersion: bundledDeepSeekHarnessVersion,
       execution: { mode: 'host' },
       credentialRefs: ['GOODBUDDY_API_KEY'],
       skills: []
@@ -75,7 +76,7 @@ function stubAgentContext() {
     provider: 'goodbuddy',
     model: 'deepseek-test',
     workspace: resolve('workspace'),
-    harnessVersion: '0.2.1-rc.2',
+    harnessVersion: bundledDeepSeekHarnessVersion,
     execution: { mode: 'host' },
     credentialRefs: ['GOODBUDDY_API_KEY'],
     skills: [],
@@ -176,7 +177,7 @@ describe('GoodBuddy Harness internal control plane', () => {
       model: 'vision-test',
       supportsImageInput: true,
       workspace: resolve('workspace'),
-      harnessVersion: '0.2.1-rc.2',
+      harnessVersion: bundledDeepSeekHarnessVersion,
       execution: { mode: 'host' },
       credentialRefs: ['GOODBUDDY_API_KEY'],
       skills: []

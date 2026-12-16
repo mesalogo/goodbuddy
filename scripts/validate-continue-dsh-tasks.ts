@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- This manual probe records heterogeneous upstream wire catalogs and events verbatim. */
+import { bundledDeepSeekHarnessVersion } from '../src/main/agent/bundled-runtimes'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve, dirname } from 'node:path'
@@ -157,7 +158,7 @@ async function main() {
       let exit!: (value: any) => void
       const exited = new Promise<any>(resolveExit => { exit = resolveExit })
       const host = await startControlledDeepSeekHarnessHost({ workspace: options.cwd, dshHome: join(root, 'home'), baseUrl: options.baseUrl,
-        api: 'openai-completions', provider: 'goodbuddy', model: options.model, harnessVersion: '0.2.1-rc.2', supportsImageInput: false,
+        api: 'openai-completions', provider: 'goodbuddy', model: options.model, harnessVersion: bundledDeepSeekHarnessVersion, supportsImageInput: false,
         credentialRefs: options.credentialRefs, skillPackages: options.skillPackages, extensionPackages: options.extensionPackages,
         stream: createBoundedNdJsonStream(output.writable, input.readable, 8 * 1024 * 1024) })
       report.controlledDshHosts = (report.controlledDshHosts ?? 0) + 1

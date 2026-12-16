@@ -1,3 +1,4 @@
+import { bundledDeepSeekHarnessVersion } from './agent/bundled-runtimes'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   createBoundedNdJsonStream,
@@ -34,7 +35,7 @@ describe('controlled DeepSeek Harness host', () => {
         api: 'openai-completions',
         provider: 'goodbuddy',
         model: 'deepseek-test',
-        harnessVersion: '0.2.1-rc.2',
+        harnessVersion: bundledDeepSeekHarnessVersion,
         credentialRefs: ['GOODBUDDY_API_KEY'],
         dshHome: 'C:\\controlled-dsh-home',
         skillPackages: []
@@ -85,7 +86,7 @@ describe('controlled DeepSeek Harness host', () => {
       provider: 'goodbuddy',
       model: 'qwen-plus',
       supportsImageInput: true,
-      harnessVersion: '0.2.1-rc.2',
+      harnessVersion: bundledDeepSeekHarnessVersion,
       credentialRefs: ['GOODBUDDY_API_KEY'],
       skillPackages: [],
       stream: {
@@ -152,7 +153,7 @@ describe('controlled DeepSeek Harness host', () => {
       api: 'openai-completions',
       provider: 'goodbuddy',
       model: 'deepseek-test',
-      harnessVersion: '0.2.1-rc.2',
+      harnessVersion: bundledDeepSeekHarnessVersion,
       credentialRefs: ['GOODBUDDY_API_KEY'],
       skillPackages: [],
       stream: {
@@ -190,7 +191,7 @@ describe('controlled DeepSeek Harness host', () => {
       api: 'openai-completions',
       provider: 'goodbuddy',
       model: 'deepseek-test',
-      harnessVersion: '0.2.1-rc.2',
+      harnessVersion: bundledDeepSeekHarnessVersion,
       credentialRefs: ['GOODBUDDY_API_KEY'],
       skillPackages: [],
       extensionPackages: [
@@ -246,7 +247,7 @@ describe('controlled DeepSeek Harness host', () => {
       api: 'openai-completions',
       provider: 'goodbuddy',
       model: 'deepseek-test',
-      harnessVersion: '0.2.1-rc.2',
+      harnessVersion: bundledDeepSeekHarnessVersion,
       credentialRefs: ['GOODBUDDY_API_KEY'],
       skillPackages: [
         { id: 'web-3d-game', directory: skillDirectory }

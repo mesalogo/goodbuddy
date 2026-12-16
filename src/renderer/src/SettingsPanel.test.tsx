@@ -245,7 +245,7 @@ const detectAgentRuntimes = vi.fn<
   deepseekHarness: {
     available: true,
     path: 'bundled://deepseek-harness',
-    version: '0.2.1-rc.2',
+    version: '0.3.0-rc.2',
     source: 'bundled',
     detail: '内置 Harness Adapter 已就绪'
   }

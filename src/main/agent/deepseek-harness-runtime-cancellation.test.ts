@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { bundledDeepSeekHarnessVersion } from './bundled-runtimes'
 import { expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -32,7 +33,7 @@ it('cancels the owned shell and descendant while a sibling completes on the same
       const host = await startControlledDeepSeekHarnessHost({
         workspace: root, dshHome: root, baseUrl: options.baseUrl,
         api: 'openai-completions', provider: 'goodbuddy', model: options.model,
-        harnessVersion: '0.2.1-rc.2', credentialRefs: options.credentialRefs,
+        harnessVersion: bundledDeepSeekHarnessVersion, credentialRefs: options.credentialRefs,
         skillPackages: [], stream: createBoundedNdJsonStream(output.writable, input.readable, 8 * 1024 * 1024)
       })
       host.context.on('llm/stream', async function* (body): AsyncIterable<StreamChunk> {
@@ -115,7 +116,7 @@ it.skipIf(process.platform !== 'win32')('preserves selected PowerShell 7 syntax,
     host = await startControlledDeepSeekHarnessHost({
       workspace: root, dshHome: root, baseUrl: 'http://127.0.0.1:1/v1',
       api: 'openai-completions', provider: 'goodbuddy', model: 'fixture',
-      harnessVersion: '0.2.1-rc.2', credentialRefs: ['GOODBUDDY_HARNESS_MODEL_API_KEY'],
+      harnessVersion: bundledDeepSeekHarnessVersion, credentialRefs: ['GOODBUDDY_HARNESS_MODEL_API_KEY'],
       skillPackages: [],
       stream: { readable: new TransformStream().readable, writable: new WritableStream() }
     })

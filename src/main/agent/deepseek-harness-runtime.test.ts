@@ -1,3 +1,4 @@
+import { bundledDeepSeekHarnessVersion } from './bundled-runtimes'
 import { describe, expect, it, vi } from 'vitest'
 import { resolve } from 'node:path'
 import { realpath } from 'node:fs/promises'
@@ -159,7 +160,7 @@ function setup(
         if (method === 'goodbuddy/handshake') {
           return {
             controlProtocolVersion: 2,
-            harnessVersion: '0.2.1-rc.2',
+            harnessVersion: bundledDeepSeekHarnessVersion,
             acpProtocolVersion: 1,
             supports: {
               cancellation: true,

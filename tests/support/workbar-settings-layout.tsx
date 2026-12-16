@@ -62,7 +62,7 @@ Object.defineProperty(window, 'goodbuddy', { value: {
     detectAgentRuntimes: async () => ({
       opencode: { available: true, path: 'bundled://opencode', version: '1.19.3', source: 'bundled', detail: '' },
       continue: { available: true, path: 'bundled://continue', version: '1.5.47', source: 'bundled', detail: '' },
-      deepseekHarness: { available: true, path: 'bundled://dsh', version: '0.2.2-rc.1', source: 'bundled', detail: '' }
+      deepseekHarness: { available: true, path: 'bundled://dsh', version: '0.3.0-rc.2', source: 'bundled', detail: '' }
     })
   },
   marketplaceRuntimes: {

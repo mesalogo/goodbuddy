@@ -1,3 +1,4 @@
+import { bundledDeepSeekHarnessVersion } from './agent/bundled-runtimes'
 import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +32,7 @@ describe.skipIf(!entrypoint)(
         api: 'openai-completions',
         provider: 'goodbuddy',
         model: 'deepseek-test',
-        harnessVersion: '0.2.1-rc.2',
+        harnessVersion: bundledDeepSeekHarnessVersion,
         credentialRefs: ['GOODBUDDY_API_KEY'],
         skillPackages: [],
         extensionPackages: [
