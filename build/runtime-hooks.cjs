@@ -20,6 +20,7 @@ const {
 const { npmInvocation } = require("./npm-invocation.cjs");
 const { prepareNativeDshResources } = require("./native-dsh-resources.cjs");
 const { prepareWecomResources } = require("./wecom-resources.cjs");
+const { prepareCuaDriverResources } = require("./cua-driver-resources.cjs");
 const { preparePiResources } = require("./pi-resources.cjs");
 
 const architectureNames = {
@@ -189,6 +190,7 @@ module.exports = async function prepareBundledRuntimes(context) {
   const projectDir = context.packager.projectDir;
   await prepareNativeDshResources(projectDir, platform, architecture, downloadPackage, lockedIntegrity);
   await prepareWecomResources(projectDir, platform, architecture, downloadPackage);
+  await prepareCuaDriverResources(projectDir, platform, architecture);
   await preparePiResources(projectDir, downloadPackage);
   await prepareBundledOpenCodeConfig(projectDir);
   const projectPackage = JSON.parse(

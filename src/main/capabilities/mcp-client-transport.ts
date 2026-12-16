@@ -4,54 +4,38 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { ResolvedMcpServer } from './capability-service'
 import {
-  isCuratedMcpLaunchDescriptor,
-  type CuratedMcpLaunchDescriptor
-} from './curated-mcp-launch'
-import {
   applyLaunchEnvironmentPath,
   buildCredentialFilteredUserEnvironment
 } from '../agent/process-environment'
 import type { LaunchEnvironmentProvider } from '../local-tool-environment/launch-environment-provider'
+import {
+  MCP_RESULT_IMAGES_MAX_BASE64_BYTES,
+  MCP_TEXT_RESULT_MAX_BYTES
+} from '../agent/mcp-tool-utils'
+
+/**
+ * One stdio JSON-RPC message must fit a result at the image and text budgets,
+ * plus room for structured content and protocol framing.
+ */
+export const MCP_STDIO_MAX_MESSAGE_BYTES =
+  MCP_RESULT_IMAGES_MAX_BASE64_BYTES + 4 * MCP_TEXT_RESULT_MAX_BYTES
 
 export function createMcpTransport(
-  server: ResolvedMcpServer | CuratedMcpLaunchDescriptor,
+  server: ResolvedMcpServer,
   launchEnvironmentProvider?: LaunchEnvironmentProvider
 ): Transport {
-  if (isCuratedMcpLaunchDescriptor(server)) {
-    const environment = Object.fromEntries(
-      Object.entries(
-        applyLaunchEnvironmentPath(
-          { ...server.env },
+  if (server.transport === 'stdio') {
+    const inherited = launchEnvironmentProvider
+      ? applyLaunchEnvironmentPath(
+          buildCredentialFilteredUserEnvironment(),
           launchEnvironmentProvider
         )
-      ).filter(
-        (entry): entry is [string, string] =>
-          entry[1] !== undefined
-      )
-    )
-    return new StdioClientTransport({
-      command: server.command,
-      args: [...server.args],
-      cwd: server.cwd,
-      env: environment,
-      stderr: 'ignore',
-      maxBufferSize: 2 * 1024 * 1024
-    })
-  }
-
-  if ((server as { transport?: string }).transport === 'curated-stdio') {
-    throw new Error('无效的精选 MCP 启动描述')
-  }
-
-  if (server.transport === 'stdio') {
-    const env = launchEnvironmentProvider
+      : server.environment
+        ? buildCredentialFilteredUserEnvironment()
+        : undefined
+    const env = inherited
       ? Object.fromEntries(
-          Object.entries(
-            applyLaunchEnvironmentPath(
-              buildCredentialFilteredUserEnvironment(),
-              launchEnvironmentProvider
-            )
-          ).filter(
+          Object.entries({ ...inherited, ...server.environment }).filter(
             (entry): entry is [string, string] =>
               entry[1] !== undefined
           )
@@ -62,7 +46,7 @@ export function createMcpTransport(
       args: server.args,
       ...(env ? { env } : {}),
       stderr: 'ignore',
-      maxBufferSize: 2 * 1024 * 1024
+      maxBufferSize: MCP_STDIO_MAX_MESSAGE_BYTES
     })
   }
 

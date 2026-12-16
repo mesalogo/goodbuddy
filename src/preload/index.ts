@@ -1699,14 +1699,6 @@ const desktopApi: DesktopApi = {
       ipcRenderer.invoke(
         ipcChannels.capabilitiesTestWebSearch
       ) as Promise<WebSearchTestResult>,
-    setComputerCapabilityEnabled: (
-      capabilityId: ComputerCapabilityId,
-      enabled: boolean
-    ) =>
-      ipcRenderer.invoke(ipcChannels.capabilitiesToggleComputer, {
-        capabilityId,
-        enabled
-      }) as Promise<CapabilitySnapshot>,
     setComputerCapabilityBrowserProfile: (
       capabilityId: ComputerCapabilityId,
       browserProfileId: string | null

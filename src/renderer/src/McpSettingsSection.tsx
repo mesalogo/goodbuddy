@@ -125,6 +125,13 @@ export function McpSettingsSection({
       ? connectorServerIds.includes(server.id)
       : !connectorBuiltinMcpServerIds.includes(server.id)
   )
+  // Computer Use has its own tab; the built-in tab lists the rest.
+  const builtinTabServers = visibleBuiltinServers.filter(
+    (server) => server.id !== 'computer-use'
+  )
+  const computerUseServer = builtinMcpServers.find(
+    (server) => server.id === 'computer-use'
+  )
   const { t } = useTranslation('integrations')
   const tRef = useRef(t)
   useEffect(() => {
@@ -441,9 +448,6 @@ export function McpSettingsSection({
   }
 
   const computerCapabilities = useMemo(() => snapshot?.computerCapabilities ?? [], [snapshot?.computerCapabilities])
-  const desktopCapabilities = useMemo(() => computerCapabilities.filter(
-    (capability) => capability.id !== 'host-browser-control'
-  ), [computerCapabilities])
   const builtinMcpStates = useMemo(() => new Map(
     snapshot?.builtinMcpServers?.map((server) => [server.id, server])
   ), [snapshot?.builtinMcpServers])
@@ -454,6 +458,339 @@ export function McpSettingsSection({
   }
 
   const currentTab: McpSettingsTab = connectorMode ? 'builtin' : activeTab
+
+  const renderBuiltinServerCard = (
+    server: (typeof builtinMcpServers)[number]
+  ): React.JSX.Element => {
+    const expansionId = `builtin:${server.id}`
+    const expanded = expandedItemIds.has(expansionId)
+    const panelId = `mcp-server-tools-${server.id}`
+    const state = builtinMcpStates.get(server.id) ?? {
+      id: server.id,
+      enabled: server.id !== 'obsidian' && server.id !== 'computer-use',
+      assignments:
+        [...server.supportedAssignments] as CapabilityAssignments
+    }
+    const computerCapability =
+      'computerCapabilityId' in server
+        ? computerCapabilities.find(
+            (capability) =>
+              capability.id === server.computerCapabilityId
+          )
+        : undefined
+    const installed =
+      server.id !== 'computer-use' || state.available !== false
+    const featureAvailable =
+      installed &&
+      (!('requiresFeature' in server) ||
+        magicNotesEnabled === true) &&
+      (!computerCapability || computerCapability.supported)
+    return (
+      <article
+        className={`capability-card builtin-mcp-card${
+          state.enabled && featureAvailable
+            ? ''
+            : ' capability-card--disabled'
+        }`}
+        key={server.id}
+      >
+        <div className="capability-card__header">
+          <div>
+            <strong>{server.name}</strong>
+            <small>
+              {!installed
+                ? t('mcp.computerUse.unavailable')
+                : !state.enabled
+                ? t('mcp.builtin.disabled')
+                : computerCapability &&
+                    !computerCapability.supported
+                  ? t('mcp.browser.unsupported')
+                : !featureAvailable
+                  ? t('mcp.builtin.serverSummaryDisabled')
+                  : server.id === 'obsidian'
+                    ? t('mcp.obsidian.access')
+                  : server.access === 'mixed'
+                    ? t('mcp.builtin.serverSummaryMixed')
+                    : t('mcp.builtin.serverSummaryReadOnly')}
+            </small>
+          </div>
+        </div>
+        <label className="toggle-row">
+          <input
+            aria-label={t('mcp.builtin.enableAriaLabel', {
+              name: server.name
+            })}
+            checked={state.enabled}
+            disabled={Boolean(busy) || !featureAvailable}
+            onChange={(event) =>
+              void run(`builtin:toggle:${server.id}`, () =>
+                window.goodbuddy.capabilities.setBuiltinMcpServerEnabled(
+                  server.id,
+                  event.target.checked
+                )
+              )
+            }
+            role="switch"
+            type="checkbox"
+          />
+          <span>
+            {state.enabled
+              ? t('mcp.builtin.enabled')
+              : t('mcp.builtin.disabled')}
+          </span>
+        </label>
+        <p>{server.id === 'obsidian' ? t('mcp.obsidian.description') : server.description}</p>
+        {server.id === 'obsidian' && (
+          <div className="capability-diagnostic capability-diagnostic--obsidian">
+            <label className="field">
+              <span>{t('mcp.obsidian.scope')}</span>
+              <select
+                disabled={Boolean(busy) || !snapshot}
+                value={specifiedVault ? 'folder' : 'all'}
+                onChange={(event) => {
+                  setObsidianSpecified(event.target.value === 'folder')
+                  setObsidianResult(undefined)
+                  setObsidianError(undefined)
+                }}
+              >
+                <option value="all">{t('mcp.obsidian.all')}</option>
+                <option value="folder">{t('mcp.obsidian.folder')}</option>
+              </select>
+            </label>
+            {specifiedVault && (
+              <label className="field">
+                <span>{t('mcp.obsidian.path')}</span>
+                <input
+                  aria-describedby={obsidianError ? 'obsidian-settings-error' : undefined}
+                  disabled={Boolean(busy)}
+                  maxLength={4096}
+                  value={vaultPath}
+                  onChange={(event) => {
+                    setObsidianPath(event.target.value)
+                    setObsidianResult(undefined)
+                    setObsidianError(undefined)
+                  }}
+                />
+              </label>
+            )}
+            <p>{t('mcp.obsidian.scopeHelp')}</p>
+            <p>{t('mcp.obsidian.savedScope', { path: snapshot?.obsidian?.vaultPath || t('mcp.obsidian.all') })}</p>
+            <div className="capability-card__actions">
+              <button className="secondary-button" disabled={Boolean(busy) || !snapshot} onClick={() => void configureObsidian('select')} type="button">
+                {t('mcp.obsidian.select')}
+              </button>
+              <button className="secondary-button" disabled={Boolean(busy) || !snapshot} onClick={() => void configureObsidian('test')} type="button">
+                {busy === 'obsidian:test' ? t('mcp.obsidian.testing') : t('mcp.obsidian.test')}
+              </button>
+              <button className="primary-button" disabled={Boolean(busy) || !snapshot} onClick={() => void configureObsidian('save')} type="button">
+                {busy === 'obsidian:save' ? t('mcp.editor.saving') : t('mcp.editor.save')}
+              </button>
+            </div>
+            {obsidianError && <p className="settings-warning" id="obsidian-settings-error" role="alert">{obsidianError}</p>}
+            {obsidianResult && (
+              <div className="capability-diagnostic__result" role="status">
+                <strong>{t('mcp.obsidian.result', { vaults: obsidianResult.vaults.length, tools: obsidianResult.toolCount })}</strong>
+                {obsidianResult.vaults.length === 0 && <p>{t('mcp.obsidian.empty')}</p>}
+                {obsidianResult.vaults.map((vault) => <p key={vault.id}>{vault.name}: <code>{vault.path}</code></p>)}
+              </div>
+            )}
+          </div>
+        )}
+        {!featureAvailable && (
+          <p className="computer-capability-risk">
+            <CircleAlert aria-hidden="true" size={13} />
+            {!installed
+              ? t('mcp.computerUse.unavailable')
+              : computerCapability
+              ? t('mcp.browser.unsupported')
+              : t('mcp.builtin.featureDisabled')}
+          </p>
+        )}
+        {server.id === 'computer-use' && (
+          <p>{t('mcp.computerUse.browserNote')}</p>
+        )}
+        {server.id === 'computer-use' && installed && (
+          <p className="computer-capability-risk">
+            <CircleAlert aria-hidden="true" size={13} />
+            {t('mcp.computerUse.risk')}
+          </p>
+        )}
+        {computerCapability && (
+          <>
+            <p className="computer-capability-risk">
+              <CircleAlert aria-hidden="true" size={13} />
+              {computerCapability.riskSummary}
+            </p>
+            <div className="capability-diagnostic">
+              <button
+                aria-label={t('mcp.browser.diagnoseAriaLabel')}
+                className="secondary-button"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  void diagnose(computerCapability.id)
+                }
+                type="button"
+              >
+                <RefreshCw size={13} />
+                {busy ===
+                `diagnose:${computerCapability.id}`
+                  ? t('mcp.computer.diagnosing')
+                  : t('mcp.computer.diagnose')}
+              </button>
+              {diagnostics[computerCapability.id] && (
+                <div
+                  aria-live="polite"
+                  className="capability-diagnostic__result"
+                >
+                  <strong>
+                    {t('mcp.computer.result', {
+                      status:
+                        diagnosticStatusLabels[
+                          diagnostics[computerCapability.id]!
+                            .status
+                        ]
+                    })}
+                  </strong>
+                  {diagnostics[
+                    computerCapability.id
+                  ]!.checks.map((check) => (
+                    <p key={check.id}>
+                      {check.summary}
+                      {check.remedy
+                        ? t('mcp.computer.remedy', {
+                            remedy: check.remedy
+                          })
+                        : ''}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+        <div className="runtime-assignments">
+          <small>{t('mcp.builtin.assignedTo')}</small>
+          {configurableMcpTargets.map((target) => {
+            const unsupported =
+              !server.supportedAssignments.some(
+                (supportedTarget) =>
+                  supportedTarget === target
+              )
+            return (
+              <label
+                className={
+                  unsupported
+                    ? 'runtime-assignment--unsupported'
+                    : undefined
+                }
+                key={target}
+                title={
+                  unsupported
+                    ? t('mcp.builtin.runtimeUnsupported')
+                    : undefined
+                }
+              >
+                <input
+                  aria-label={
+                    unsupported
+                      ? t(
+                          'mcp.builtin.runtimeAssignmentUnsupportedAriaLabel',
+                          {
+                            name: server.name,
+                            runtime: runtimeLabels[target]
+                          }
+                        )
+                      : undefined
+                  }
+                  checked={
+                    !unsupported &&
+                    state.assignments.includes(target)
+                  }
+                  disabled={Boolean(busy) || unsupported}
+                  onChange={(event) =>
+                    updateBuiltinAssignment(
+                      server.id,
+                      state.assignments,
+                      target,
+                      event.target.checked
+                    )
+                  }
+                  type="checkbox"
+                />
+                {runtimeLabels[target]}
+                {unsupported
+                  ? t('mcp.builtin.unsupportedSuffix')
+                  : ''}
+              </label>
+            )
+          })}
+        </div>
+        <button
+          aria-controls={panelId}
+          aria-expanded={expanded}
+          aria-label={t(
+            expanded
+              ? 'mcp.builtin.collapseServer'
+              : 'mcp.builtin.expandServer',
+            { name: server.name }
+          )}
+          className="secondary-button builtin-mcp-card__details"
+          onClick={() => toggleItem(expansionId)}
+          type="button"
+        >
+          {t('mcp.builtin.toolCount', {
+            count: server.tools.length
+          })}
+          <ChevronDown
+            aria-hidden="true"
+            className={
+              expanded
+                ? 'mcp-server-card__chevron mcp-server-card__chevron--expanded'
+                : 'mcp-server-card__chevron'
+            }
+            size={15}
+          />
+        </button>
+        {expanded && (
+          <div
+            className="builtin-mcp-card__tools"
+            id={panelId}
+          >
+            <section
+              aria-label={t('mcp.builtin.toolsAriaLabel', {
+                name: server.name
+              })}
+              className="mcp-server-tools"
+            >
+              <div className="mcp-server-tools__heading">
+                <strong>{t('mcp.builtin.tools')}</strong>
+                <small>
+                  {t('mcp.profiles.count', {
+                    count: server.tools.length
+                  })}
+                </small>
+              </div>
+              <ul>
+                {server.tools.map((tool) => (
+                  <li key={tool.name}>
+                    <div>
+                      <code>{tool.name}</code>
+                      <span className="builtin-tool-badge">
+                        {tool.access === 'write'
+                          ? t('mcp.builtin.write')
+                          : t('mcp.builtin.readOnly')}
+                      </span>
+                    </div>
+                    <p>{tool.description}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+      </article>
+    )
+  }
 
   if (connectorMode && onOpenConnectorSettings) {
     return (
@@ -573,7 +910,7 @@ export function McpSettingsSection({
         </>
       )}
       {currentTab === 'computer' && (
-        <section
+      <section
         aria-labelledby="computer-capabilities-heading"
         className="mcp-tool-section"
       >
@@ -585,89 +922,8 @@ export function McpSettingsSection({
             </strong>
           </div>
         </div>
-        <div className="capability-list">
-          {desktopCapabilities.map((capability) => {
-            const report = diagnostics[capability.id]
-            return (
-              <article className="capability-card" key={capability.id}>
-                <div className="capability-card__header">
-                  <div>
-                    <strong>{capability.name}</strong>
-                    <small>
-                      {capability.supported
-                        ? t('mcp.computer.supported')
-                        : t('mcp.computer.unsupported')}
-                    </small>
-                  </div>
-                </div>
-                <label className="toggle-row">
-                  <input
-                    aria-label={t('mcp.computer.enableAriaLabel', {
-                      name: capability.name
-                    })}
-                    checked={capability.enabled}
-                    disabled={Boolean(busy) || !capability.supported}
-                    onChange={(event) =>
-                      void run(`computer:${capability.id}`, () =>
-                        window.goodbuddy.capabilities.setComputerCapabilityEnabled?.(
-                          capability.id,
-                          event.target.checked
-                        ) ??
-                        Promise.reject(
-                          new Error(
-                            t('mcp.errors.unsupportedComputerControl')
-                          )
-                        )
-                      )
-                    }
-                    role="switch"
-                    type="checkbox"
-                  />
-                  <span>{t('mcp.computer.enable')}</span>
-                </label>
-                <p>{capability.description}</p>
-                <p className="computer-capability-risk">
-                  <CircleAlert aria-hidden="true" size={13} />
-                  {capability.riskSummary}
-                </p>
-                <div className="capability-diagnostic">
-                  <button
-                    aria-label={t('mcp.computer.diagnoseAriaLabel', {
-                      name: capability.name
-                    })}
-                    className="secondary-button"
-                    disabled={Boolean(busy)}
-                    onClick={() => void diagnose(capability.id)}
-                    type="button"
-                  >
-                    <RefreshCw size={13} />
-                    {busy === `diagnose:${capability.id}`
-                      ? t('mcp.computer.diagnosing')
-                      : t('mcp.computer.diagnose')}
-                  </button>
-                  {report && (
-                    <div aria-live="polite" className="capability-diagnostic__result">
-                      <strong>
-                        {t('mcp.computer.result', {
-                          status: diagnosticStatusLabels[report.status]
-                        })}
-                      </strong>
-                      {report.checks.map((check) => (
-                        <p key={check.id}>
-                          {check.summary}
-                          {check.remedy
-                            ? t('mcp.computer.remedy', {
-                                remedy: check.remedy
-                              })
-                            : ''}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            )
-          })}
+        <div className="mcp-server-list">
+          {computerUseServer && renderBuiltinServerCard(computerUseServer)}
         </div>
       </section>
       )}
@@ -687,7 +943,7 @@ export function McpSettingsSection({
           </div>
           <small>
             {t('mcp.profiles.count', {
-              count: visibleBuiltinServers.length + 1
+              count: builtinTabServers.length + 1
             })}
           </small>
         </div>
@@ -792,320 +1048,7 @@ export function McpSettingsSection({
             )}
           </article>
           )}
-          {visibleBuiltinServers.map((server) => {
-            const expansionId = `builtin:${server.id}`
-            const expanded = expandedItemIds.has(expansionId)
-            const panelId = `mcp-server-tools-${server.id}`
-            const state = builtinMcpStates.get(server.id) ?? {
-              id: server.id,
-              enabled: server.id !== 'obsidian',
-              assignments:
-                [...server.supportedAssignments] as CapabilityAssignments
-            }
-            const computerCapability =
-              'computerCapabilityId' in server
-                ? computerCapabilities.find(
-                    (capability) =>
-                      capability.id === server.computerCapabilityId
-                  )
-                : undefined
-            const featureAvailable =
-              (!('requiresFeature' in server) ||
-                magicNotesEnabled === true) &&
-              (!computerCapability || computerCapability.supported)
-            return (
-              <article
-                className={`capability-card builtin-mcp-card${
-                  state.enabled && featureAvailable
-                    ? ''
-                    : ' capability-card--disabled'
-                }`}
-                key={server.id}
-              >
-                <div className="capability-card__header">
-                  <div>
-                    <strong>{server.name}</strong>
-                    <small>
-                      {!state.enabled
-                        ? t('mcp.builtin.disabled')
-                        : computerCapability &&
-                            !computerCapability.supported
-                          ? t('mcp.browser.unsupported')
-                        : !featureAvailable
-                          ? t('mcp.builtin.serverSummaryDisabled')
-                          : server.id === 'obsidian'
-                            ? t('mcp.obsidian.access')
-                          : server.access === 'mixed'
-                            ? t('mcp.builtin.serverSummaryMixed')
-                            : t('mcp.builtin.serverSummaryReadOnly')}
-                    </small>
-                  </div>
-                </div>
-                <label className="toggle-row">
-                  <input
-                    aria-label={t('mcp.builtin.enableAriaLabel', {
-                      name: server.name
-                    })}
-                    checked={state.enabled}
-                    disabled={Boolean(busy) || !featureAvailable}
-                    onChange={(event) =>
-                      void run(`builtin:toggle:${server.id}`, () =>
-                        window.goodbuddy.capabilities.setBuiltinMcpServerEnabled(
-                          server.id,
-                          event.target.checked
-                        )
-                      )
-                    }
-                    role="switch"
-                    type="checkbox"
-                  />
-                  <span>
-                    {state.enabled
-                      ? t('mcp.builtin.enabled')
-                      : t('mcp.builtin.disabled')}
-                  </span>
-                </label>
-                <p>{server.id === 'obsidian' ? t('mcp.obsidian.description') : server.description}</p>
-                {server.id === 'obsidian' && (
-                  <div className="capability-diagnostic capability-diagnostic--obsidian">
-                    <label className="field">
-                      <span>{t('mcp.obsidian.scope')}</span>
-                      <select
-                        disabled={Boolean(busy) || !snapshot}
-                        value={specifiedVault ? 'folder' : 'all'}
-                        onChange={(event) => {
-                          setObsidianSpecified(event.target.value === 'folder')
-                          setObsidianResult(undefined)
-                          setObsidianError(undefined)
-                        }}
-                      >
-                        <option value="all">{t('mcp.obsidian.all')}</option>
-                        <option value="folder">{t('mcp.obsidian.folder')}</option>
-                      </select>
-                    </label>
-                    {specifiedVault && (
-                      <label className="field">
-                        <span>{t('mcp.obsidian.path')}</span>
-                        <input
-                          aria-describedby={obsidianError ? 'obsidian-settings-error' : undefined}
-                          disabled={Boolean(busy)}
-                          maxLength={4096}
-                          value={vaultPath}
-                          onChange={(event) => {
-                            setObsidianPath(event.target.value)
-                            setObsidianResult(undefined)
-                            setObsidianError(undefined)
-                          }}
-                        />
-                      </label>
-                    )}
-                    <p>{t('mcp.obsidian.scopeHelp')}</p>
-                    <p>{t('mcp.obsidian.savedScope', { path: snapshot?.obsidian?.vaultPath || t('mcp.obsidian.all') })}</p>
-                    <div className="capability-card__actions">
-                      <button className="secondary-button" disabled={Boolean(busy) || !snapshot} onClick={() => void configureObsidian('select')} type="button">
-                        {t('mcp.obsidian.select')}
-                      </button>
-                      <button className="secondary-button" disabled={Boolean(busy) || !snapshot} onClick={() => void configureObsidian('test')} type="button">
-                        {busy === 'obsidian:test' ? t('mcp.obsidian.testing') : t('mcp.obsidian.test')}
-                      </button>
-                      <button className="primary-button" disabled={Boolean(busy) || !snapshot} onClick={() => void configureObsidian('save')} type="button">
-                        {busy === 'obsidian:save' ? t('mcp.editor.saving') : t('mcp.editor.save')}
-                      </button>
-                    </div>
-                    {obsidianError && <p className="settings-warning" id="obsidian-settings-error" role="alert">{obsidianError}</p>}
-                    {obsidianResult && (
-                      <div className="capability-diagnostic__result" role="status">
-                        <strong>{t('mcp.obsidian.result', { vaults: obsidianResult.vaults.length, tools: obsidianResult.toolCount })}</strong>
-                        {obsidianResult.vaults.length === 0 && <p>{t('mcp.obsidian.empty')}</p>}
-                        {obsidianResult.vaults.map((vault) => <p key={vault.id}>{vault.name}: <code>{vault.path}</code></p>)}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {!featureAvailable && (
-                  <p className="computer-capability-risk">
-                    <CircleAlert aria-hidden="true" size={13} />
-                    {computerCapability
-                      ? t('mcp.browser.unsupported')
-                      : t('mcp.builtin.featureDisabled')}
-                  </p>
-                )}
-                {computerCapability && (
-                  <>
-                    <p className="computer-capability-risk">
-                      <CircleAlert aria-hidden="true" size={13} />
-                      {computerCapability.riskSummary}
-                    </p>
-                    <div className="capability-diagnostic">
-                      <button
-                        aria-label={t('mcp.browser.diagnoseAriaLabel')}
-                        className="secondary-button"
-                        disabled={Boolean(busy)}
-                        onClick={() =>
-                          void diagnose(computerCapability.id)
-                        }
-                        type="button"
-                      >
-                        <RefreshCw size={13} />
-                        {busy ===
-                        `diagnose:${computerCapability.id}`
-                          ? t('mcp.computer.diagnosing')
-                          : t('mcp.computer.diagnose')}
-                      </button>
-                      {diagnostics[computerCapability.id] && (
-                        <div
-                          aria-live="polite"
-                          className="capability-diagnostic__result"
-                        >
-                          <strong>
-                            {t('mcp.computer.result', {
-                              status:
-                                diagnosticStatusLabels[
-                                  diagnostics[computerCapability.id]!
-                                    .status
-                                ]
-                            })}
-                          </strong>
-                          {diagnostics[
-                            computerCapability.id
-                          ]!.checks.map((check) => (
-                            <p key={check.id}>
-                              {check.summary}
-                              {check.remedy
-                                ? t('mcp.computer.remedy', {
-                                    remedy: check.remedy
-                                  })
-                                : ''}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-                <div className="runtime-assignments">
-                  <small>{t('mcp.builtin.assignedTo')}</small>
-                  {configurableMcpTargets.map((target) => {
-                    const unsupported =
-                      !server.supportedAssignments.some(
-                        (supportedTarget) =>
-                          supportedTarget === target
-                      )
-                    return (
-                      <label
-                        className={
-                          unsupported
-                            ? 'runtime-assignment--unsupported'
-                            : undefined
-                        }
-                        key={target}
-                        title={
-                          unsupported
-                            ? t('mcp.builtin.runtimeUnsupported')
-                            : undefined
-                        }
-                      >
-                        <input
-                          aria-label={
-                            unsupported
-                              ? t(
-                                  'mcp.builtin.runtimeAssignmentUnsupportedAriaLabel',
-                                  {
-                                    name: server.name,
-                                    runtime: runtimeLabels[target]
-                                  }
-                                )
-                              : undefined
-                          }
-                          checked={
-                            !unsupported &&
-                            state.assignments.includes(target)
-                          }
-                          disabled={Boolean(busy) || unsupported}
-                          onChange={(event) =>
-                            updateBuiltinAssignment(
-                              server.id,
-                              state.assignments,
-                              target,
-                              event.target.checked
-                            )
-                          }
-                          type="checkbox"
-                        />
-                        {runtimeLabels[target]}
-                        {unsupported
-                          ? t('mcp.builtin.unsupportedSuffix')
-                          : ''}
-                      </label>
-                    )
-                  })}
-                </div>
-                <button
-                  aria-controls={panelId}
-                  aria-expanded={expanded}
-                  aria-label={t(
-                    expanded
-                      ? 'mcp.builtin.collapseServer'
-                      : 'mcp.builtin.expandServer',
-                    { name: server.name }
-                  )}
-                  className="secondary-button builtin-mcp-card__details"
-                  onClick={() => toggleItem(expansionId)}
-                  type="button"
-                >
-                  {t('mcp.builtin.toolCount', {
-                    count: server.tools.length
-                  })}
-                  <ChevronDown
-                    aria-hidden="true"
-                    className={
-                      expanded
-                        ? 'mcp-server-card__chevron mcp-server-card__chevron--expanded'
-                        : 'mcp-server-card__chevron'
-                    }
-                    size={15}
-                  />
-                </button>
-                {expanded && (
-                  <div
-                    className="builtin-mcp-card__tools"
-                    id={panelId}
-                  >
-                    <section
-                      aria-label={t('mcp.builtin.toolsAriaLabel', {
-                        name: server.name
-                      })}
-                      className="mcp-server-tools"
-                    >
-                      <div className="mcp-server-tools__heading">
-                        <strong>{t('mcp.builtin.tools')}</strong>
-                        <small>
-                          {t('mcp.profiles.count', {
-                            count: server.tools.length
-                          })}
-                        </small>
-                      </div>
-                      <ul>
-                        {server.tools.map((tool) => (
-                          <li key={tool.name}>
-                            <div>
-                              <code>{tool.name}</code>
-                              <span className="builtin-tool-badge">
-                                {tool.access === 'write'
-                                  ? t('mcp.builtin.write')
-                                  : t('mcp.builtin.readOnly')}
-                              </span>
-                            </div>
-                            <p>{tool.description}</p>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  </div>
-                )}
-              </article>
-            )
-          })}
+          {builtinTabServers.map(renderBuiltinServerCard)}
         </div>
       </section>
       )}

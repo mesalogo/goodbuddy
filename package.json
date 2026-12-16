@@ -153,6 +153,17 @@
         ]
       },
       {
+        "from": ".runtime-resources/cua-driver-${arch}",
+        "to": "runtimes/cua-driver",
+        "filter": [
+          "cua-driver",
+          "cua-driver.exe",
+          "goodbuddy-policy.rego",
+          "LICENSE",
+          "THIRD_PARTY_NOTICES.md"
+        ]
+      },
+      {
         "from": ".runtime-resources/marketplace/pi",
         "to": "runtimes/pi",
         "filter": [
@@ -344,6 +355,14 @@
       {
         "from": "node_modules/dompurify/LICENSE-MPL",
         "to": "licenses/dompurify-MPL-2.0.txt"
+      },
+      {
+        "from": ".runtime-resources/cua-driver-${arch}/LICENSE",
+        "to": "licenses/cua-driver-MIT.txt"
+      },
+      {
+        "from": ".runtime-resources/cua-driver-${arch}/THIRD_PARTY_NOTICES.md",
+        "to": "licenses/cua-driver-THIRD_PARTY_NOTICES.md"
       }
     ],
     "win": {

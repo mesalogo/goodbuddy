@@ -474,7 +474,6 @@ describe('registerIpcHandlers computer capabilities', () => {
       importSkill: vi.fn(async () => snapshot),
       setBuiltinMcpServerEnabled: vi.fn(async () => snapshot),
       setBuiltinMcpServerAssignments: vi.fn(async () => snapshot),
-      setComputerCapabilityEnabled: vi.fn(async () => snapshot),
       getComputerCapabilityStatus: vi.fn(async () => ({
         enabled: true,
         supported: true
@@ -722,24 +721,11 @@ describe('registerIpcHandlers computer capabilities', () => {
 
     await expect(
       electronMocks.handlers.get(
-        ipcChannels.capabilitiesToggleComputer
-      )?.(event, {
-        capabilityId: 'host-browser-control',
-        enabled: true
-      })
-    ).resolves.toEqual(snapshot)
-    expect(
-      capabilityService.setComputerCapabilityEnabled
-    ).toHaveBeenCalledWith('host-browser-control', true)
-    expect(onRuntimeSettingsChanged).toHaveBeenCalledOnce()
-
-    await expect(
-      electronMocks.handlers.get(
         ipcChannels.capabilitiesToggleWebSearch
       )?.(event, false)
     ).resolves.toEqual(snapshot)
     expect(capabilityService.setWebSearchEnabled).toHaveBeenCalledWith(false)
-    expect(onRuntimeSettingsChanged).toHaveBeenCalledTimes(2)
+    expect(onRuntimeSettingsChanged).toHaveBeenCalledOnce()
 
     await expect(
       electronMocks.handlers.get(
@@ -764,7 +750,7 @@ describe('registerIpcHandlers computer capabilities', () => {
     expect(
       capabilityService.setBuiltinMcpServerAssignments
     ).toHaveBeenCalledWith('knowledge-base', ['model', 'continue'])
-    expect(onRuntimeSettingsChanged).toHaveBeenCalledTimes(4)
+    expect(onRuntimeSettingsChanged).toHaveBeenCalledTimes(3)
 
     electronMocks.showOpenDialog.mockResolvedValueOnce({
       canceled: false,
@@ -1079,7 +1065,7 @@ describe('registerIpcHandlers computer capabilities', () => {
     expect(capabilityService.createBrowserProfile).toHaveBeenCalledWith(
       '工作配置'
     )
-    expect(onRuntimeSettingsChanged).toHaveBeenCalledTimes(5)
+    expect(onRuntimeSettingsChanged).toHaveBeenCalledTimes(4)
 
     const capabilityChannels = [
       ipcChannels.capabilitiesSnapshot,
@@ -1099,7 +1085,6 @@ describe('registerIpcHandlers computer capabilities', () => {
       ipcChannels.capabilitiesTestMcp,
       ipcChannels.capabilitiesToggleWebSearch,
       ipcChannels.capabilitiesTestWebSearch,
-      ipcChannels.capabilitiesToggleComputer,
       ipcChannels.capabilitiesConfigureComputer,
       ipcChannels.capabilitiesDiagnoseComputer,
       ipcChannels.capabilitiesCreateBrowserProfile,

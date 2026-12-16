@@ -7,9 +7,7 @@ export const computerCapabilityIds = computerCapabilityIdSchema.options
 export type { ComputerCapabilityId }
 export type ComputerCapabilityPlatform = 'win32' | 'darwin' | 'linux'
 export type ComputerCapabilityArchitecture = 'x64' | 'arm64'
-export type ComputerCapabilityImplementationKind =
-  | 'managed-browser-driver'
-  | 'managed-linux-desktop-driver'
+export type ComputerCapabilityImplementationKind = 'managed-browser-driver'
 
 const PRODUCTION_IMPLEMENTATIONS: ReadonlySet<ComputerCapabilityImplementationKind> =
   new Set(['managed-browser-driver'])
@@ -58,27 +56,6 @@ export const computerCapabilityCatalog: readonly ComputerCapabilityCatalogEntry[
       requiredDiagnostics: Object.freeze([
         'browser-executable',
         'managed-profile-root'
-      ])
-    }),
-    Object.freeze({
-      id: 'linux-desktop-control',
-      name: 'Linux 桌面控制',
-      description:
-        '技术预览：保留 Linux 桌面控制核心与诊断，注册真实原生适配器后才可启用。',
-      enabledByDefault: false,
-      implementationKind: 'managed-linux-desktop-driver',
-      supportedTargets: Object.freeze([
-        Object.freeze({
-          platform: 'linux',
-          architectures: ARCHITECTURES
-        })
-      ]),
-      riskSummary:
-        '真实 D-Bus、PipeWire、libei 或 XTest 适配器尚未随产品提供；注册适配器后仍须保持审批、超时和审计边界。',
-      requiredDiagnostics: Object.freeze([
-        'linux-session',
-        'desktop-driver',
-        'desktop-permissions'
       ])
     })
   ] satisfies ComputerCapabilityCatalogEntry[])

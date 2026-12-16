@@ -29,8 +29,8 @@ callback or live repository API. `AssistantStoragePort` uses `Awaitable` results
 so existing synchronous database fixtures can be injected into unit tests.
 Domain change callbacks run in Main through `DesktopStorageClient.onChanged`.
 
-The subagent service, native client coordinator, terminal manager, computer-control
-audit sink, channel dedup/outbox, image service and Magic Notes IPC helpers accept
+The subagent service, native client coordinator, terminal manager,
+channel dedup/outbox, image service and Magic Notes IPC helpers accept
 this port. Notes helpers retain sender validation, schema validation, source-message
 checks and revision checks. Note analysis awaits the model-usage callback before
 publishing its result. Channel and audit adapters return persistence completion to

@@ -1156,6 +1156,18 @@ function verifyUnpackedOutput(directory, options) {
     join(
       resources,
       'runtimes',
+      'cua-driver',
+      definition.runtimeExecutable.endsWith('.exe') ? 'cua-driver.exe' : 'cua-driver'
+    ),
+    'Cua Driver 电脑操作'
+  )
+  for (const license of ['cua-driver-MIT.txt', 'cua-driver-THIRD_PARTY_NOTICES.md']) {
+    assertFile(join(resources, 'licenses', license), 'Cua Driver 许可证')
+  }
+  assertFile(
+    join(
+      resources,
+      'runtimes',
       'npm',
       'bin',
       'npm-cli.js'

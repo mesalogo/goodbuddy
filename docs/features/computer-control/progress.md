@@ -39,28 +39,24 @@ Linux x64 和 Linux arm64。
 - 已支持 Anthropic Messages、OpenAI Responses 和兼容 Chat Completions
   的多模态工具结果。
 - 已支持 MCP 进度续期、硬超时、Tasks、取消和关闭。
-- 自定义 stdio MCP 不继承桌面会话变量。
-- 已增加受审计 curated MCP 启动描述符，但在没有签名和打包的 helper
-  前不启用外部桌面 helper。
+- 自定义 stdio MCP 继承过滤掉凭据变量后的用户环境，包括桌面会话变量。
 
-### Computer Control Broker
+### 已移除的早期桌面控制实现（2026-12-15）
 
-- 已实现动作契约、风险分类、窗口租约、感知版本、过期引用、单次变更、
-  审批、超时和取消核心。
-- 注入开始后的不确定失败记录为 `outcome_unknown`，防止重试造成重复提交。
-- 已实现 SQLite 持久审计，输入文本只保存长度和 SHA-256 摘要。
+内置“电脑操作”（Cua Driver，见下文）上线后，以下从未在生产路径启用的代码已删除：
 
-### Linux 技术预览
+- 桌面控制 broker（`src/main/computer-control/`）及其动作契约（`src/shared/computer-control-contracts.ts`）：动作契约、风险分类、窗口租约、审批与审计核心，没有任何生产调用方和可用驱动。审计写入与查询方法已从 `AssistantDatabase` 与存储契约中删除；`computer_control_actions` 表由历史迁移 v6 创建，始终为空，保留以免改动历史迁移。
+- Linux 桌面技术预览（`src/main/linux-desktop/`）：AT-SPI、Portal、坐标映射与输入路由核心，没有原生适配器，从未可启用。
+- 受管外部 MCP 启动描述符（`src/main/capabilities/curated-mcp-launch.ts`）：只有测试调用；Cua Driver 改用托管 stdio 服务器的环境叠加实现。
+- 能力目录中的“Linux 桌面控制”与对应设置。能力设置文件升级到版本 8：去掉该项状态并保存电脑操作；读取版本 1–7 时自动迁移。版本号提升使旧版应用遇到新文件时报错而不是当作损坏文件重置。
+- 设置页“电脑控制”标签改为显示内置“电脑操作”卡片。
+- 已无调用方的电脑能力开关 IPC（`setComputerCapabilityEnabled` / `capabilitiesToggleComputer`）及其入参契约；内置浏览器与电脑操作统一走 `setBuiltinMcpServerEnabled`。
 
-- 已实现 AT-SPI 语义核心、Portal 会话状态机、PipeWire 元数据校验、
-  坐标映射和输入路由核心。
-- DDE、Treeland、UKUI、GNOME 和 KDE 名称只用于诊断，不用于假定能力。
-- 当前没有打包真实 D-Bus、PipeWire/libei 或 XTest 原生适配器，因此 Linux
-  桌面控制保持不可启用，不能表述为生产可用。
+逐次审批与操作审计未保留；如需为电脑操作补充，应重新设计。
 
 ### 设置与安全边界
 
-- 能力存储已迁移到版本 6。版本 2 至 5 中原有的浏览器启停状态会迁移到
+- 能力存储曾迁移到版本 6（当前为版本 8，见上文）。版本 2 至 5 中原有的浏览器启停状态会迁移到
   `builtin-browser`，已有启用状态不丢失；默认分配给直连模型、GoodBuddy 管理的
   OpenCode 和 Continue。
 - 内置浏览器位于“内置 MCP”，与知识库、笔记和 GoodBuddy 配置一样提供独立启停、
@@ -70,7 +66,7 @@ Linux x64 和 Linux arm64。
   开启后，已分配 Runtime 可直接使用，不逐次询问。
 - 尚未实际参与浏览器执行的命名配置已从界面隐藏；底层旧数据和兼容接口继续
   保留，不删除用户已有记录。
-- “电脑控制”只显示实际操作客户端电脑的能力。能力启用、配置变更和本地
+- “电脑控制”标签显示内置电脑操作卡片。能力启用、配置变更和本地
   数据清除仍会替换或清理相关 Runtime 和会话。
 
 ## 本轮已修复缺陷
@@ -159,11 +155,77 @@ Conversation 串行队列和有界状态，不引入恢复、版本化或第二�
 随机创建的临时分区，不复用登录状态。为避免用户误以为该配置已经生效，设置
 界面暂不显示创建、选择、重命名或删除入口；底层数据与兼容接口继续保留。
 
+### Cua Driver Windows spike（2026-12-14，未集成）
+
+选型背景与方案见 [Cua Driver 集成调研](./cua-driver-research.md)。本节只记录对上游二进制的实测，GoodBuddy 源码未改动，应用内尚无该能力。
+
+环境：Windows 11（10.0.26300）x64，3120×2080 @2x，普通用户、中等完整性级别。客户端为仓库内 `@modelcontextprotocol/sdk` 1.30.0 的 `StdioClientTransport`，与 GoodBuddy 自定义 stdio MCP 使用同一传输实现；未通过 GoodBuddy 设置界面添加。
+
+制品：
+
+- `cua-driver-rs-0.73.7-windows-x86_64.zip`，33,205,887 字节，SHA-256 `d8a984cfad3207abab60fdf80e14b9aeefb81f7676d6f71941611efa264abf7c`，与发布页 `SHA256SUMS`、`checksums.txt` 一致。
+- 包内文件：`cua-driver.exe`（33,989,968 字节）、`cua-driver-uia.exe`、`cua-cursor-theme.exe`、`cua_driver_sdk.dll`、`cua_driver_node_runtime.node`、`cua_driver_abi.h`、`LICENSE`、`THIRD_PARTY_NOTICES.md`。
+- 所有 exe、dll、node 文件的 Authenticode 状态均为 Valid，签名者为 `CN="Cua AI, Inc."`。
+- `cua-driver.exe` 中未发现 `vcruntime*.dll`、`msvcp*.dll` 或 `api-ms-win-crt-*` 引用（按字符串扫描，未用 dumpbin 确认），推断不依赖 VC++ 运行库。
+
+结果：
+
+| 项目 | 结果 |
+| --- | --- |
+| `doctor --json` | `ok: true`；交互式会话、UI Automation、窗口枚举均通过 |
+| `check_permissions` | 未提权，Medium 完整性；UIA 与 PostMessage 可用 |
+| MCP 握手 | 连接 47 ms，`tools/list` 86 ms；提供 tools、resources（8 个 skill 文档）与 skills 扩展；`prompts/list` 返回 -32601 |
+| 工具数 | 63 个（含 4 个已废弃）；34 个带 `outputSchema`；全部带 `readOnlyHint`/`destructiveHint` 注解 |
+| 工具定义体积 | 紧凑 JSON 合计约 212 KB，最大为 `get_window_state` 15.5 KB |
+| 记事本（打包版） | `launch_app` 后台启动 1.7 s；30 个元素、完整树；`type_text` 经 UIA ValuePattern 写入含中文文本，`effect: confirmed`，回读一致 |
+| 计算器（UWP） | 中等完整性下 42 个元素、完整树；`run_steps` 4 步点击“六、乘以、七、等于”1.9 s，结果读取为“显示为 42” |
+| GoodBuddy 窗口（Electron） | 首次读取 0 个元素（树遍历默认 1 s 预算）；随后 119 个元素，`truncated: true` |
+| 截图格式与大小 | Windows 仅 PNG。记事本 69,673 B、计算器 76,645 B；GoodBuddy 窗口默认 1,053,437 B，`max_image_dimension: 1024` 仍为 606,773 B；全屏默认 1,813,357 B，1280 px 为 871,028 B |
+| 代理光标 | 全屏截图报告 `win32_display_affinity_exclude_from_capture`，已排除 |
+| 遥测与更新检查 | 设置 `DO_NOT_TRACK=1`、`CUA_DRIVER_RS_TELEMETRY_ENABLED=false`、`CUA_DRIVER_RS_UPDATE_CHECK=false` 时不创建 `~/.cua-driver`，轮询期间未见 TCP 连接。不设置时 stderr 提示默认发送遥测，并写入 `.telemetry_id`、`.installation_recorded` 与 `version_check.json`（含从 GitHub 获取的最新版本） |
+
+对 GoodBuddy 的影响（按代码推断，未在应用内实测）：
+
+- 直连模型路径把 `structuredContent` 与 `content` 一起计入 256 KB 上限，超限时整次调用报错（`src/main/agent/model-tool-provider.ts:622-627`）；网关路径同为 256 KB（`src/main/agent/knowledge-mcp-gateway.ts:354-358`）。简单窗口可通过，复杂窗口和全屏截图会失败。
+- 用户自加 stdio MCP 无法设置环境变量，默认会发送遥测。
+- 每次请求携带约 212 KB 工具定义，需按场景裁剪工具集。
+
+清理：测试启动的记事本、计算器进程已结束；测试生成的 `~/.cua-driver` 已删除；含用户桌面内容的截图已删除。spike 临时目录已于 2026-12-15 删除。
+
+### 内置“电脑操作” MCP（2026-12-15）
+
+方案与取舍见 [Cua Driver 集成调研](./cua-driver-research.md)。
+
+已实现：
+
+- 打包：`resources/cua-driver-artifacts.lock.json` 锁定 Cua Driver 0.73.7 六个目标（Windows、macOS、Linux 的 x64 与 arm64）的下载地址、字节数和 SHA-256。`build/cua-driver-resources.cjs` 在 `beforePack` 中下载并校验，只取压缩包顶层的 `cua-driver(.exe)`、`LICENSE`、`THIRD_PARTY_NOTICES.md`，并写入 GoodBuddy 策略 `goodbuddy-policy.rego`。macOS 上游只提供双架构通用二进制，构建脚本按目标架构切出对应的 Mach-O 片段（等同 `lipo -thin`，任何构建主机都可执行）：arm64 为 24.6 MB、x64 为 27.6 MB，原通用二进制为 52.2 MB。产物进入 `resources/runtimes/cua-driver`，许可证另复制为 `licenses/cua-driver-MIT.txt` 与 `licenses/cua-driver-THIRD_PARTY_NOTICES.md`；`build-release.cjs` 校验这些文件。开发环境运行 `node build/cua-driver-resources.cjs` 准备本机产物。
+- 内置 MCP `computer-use`（电脑操作）：默认关闭；未找到驱动时不能开启，设置页显示原因。可分配给直连模型、OpenCode、Continue 和 Pi，DeepSeek Harness 不支持。开启后 `CapabilityService.getResolvedMcpServers` 合成一个 stdio 服务器，复用现有自定义 MCP 的直连与网关两条路径。
+- 启动方式：`cua-driver mcp --direct`，每个连接独占驱动进程，不使用后台守护进程；关闭遥测与更新检查；清除用户环境中可能放宽权限的 `CUA_DRIVER_*` 变量；通过 `CUA_DRIVER_POLICY_FILE` 拒绝 `install_extension`（AGPL 扩展须由用户自行安装）和三个上游已弃用的工具。模型可用 59 个工具。
+- 与内置浏览器并存：两者可同时开启，工具名因服务器前缀不会冲突。电脑操作的 12 个浏览器类工具（`browser_*`、`get_browser_state`、`page`）在发给模型的描述前附加说明，提示普通网页任务优先使用内置浏览器；设置卡片同步说明分工。内置浏览器仍默认开启，电脑操作仍默认关闭。
+- MCP 结果上限：文本仍为 256KB；图片按 base64 单张 5MB、单次合计 20MB（直连与网关一致）；stdio 单条消息上限相应提高到 21MB。
+- 直连模型单次请求工具数上限由 100 调整为 128，超出时报告实际数量并提示关闭部分 MCP。
+
+验证：
+
+- `npx vitest run --project unit`：删除旧实现后 536 个文件、6333 项通过，52 项跳过（真实驱动用例默认跳过）。
+- `npx vitest run --project integration`：63 个文件、928 项通过，46 项跳过。
+- `npx vitest run --project integration`：除随后修复的 `tests/build-release.test.ts` 一项外全部通过；修复后该文件与新增 `tests/cua-driver-resources.test.ts` 均通过。
+- `npm run typecheck`、`npm run lint`：通过。
+- `GOODBUDDY_RUN_CUA_DRIVER_E2E=1 npx vitest run src/main/computer-use/cua-driver.e2e.test.ts`（Windows 11 x64，真实驱动）：直连模型路径列出 59 个工具、取得超过 256KB 的全屏 PNG，并完成记事本启动、输入中文回读确认、清空、结束进程；Agent Runtime 网关路径列出 59 个工具并转发超过 256KB 的全屏截图。运行后无 `~/.cua-driver` 目录、无残留记事本进程。
+- 构建脚本已在本机实际下载并解出 Windows x64、Linux x64、macOS（universal）三种压缩包，校验通过。
+
+未验证：
+
+- 未在真实 GoodBuddy 窗口内通过设置页开启并由模型完成任务；未生成安装包。
+- macOS：嵌入后的签名、公证，以及辅助功能、屏幕录制授权是否归属 GoodBuddy。
+- Linux X11 与 Wayland、Windows arm64 实机。
+- OpenCode、Continue、Pi 对 MCP 图片结果的实际呈现。
+
 ## 下一步顺序
 
 1. 在便携版真实模型流程中继续验证 OpenCode、Continue 的导航、返回、取消和右侧画面刷新。
 2. 再设计命名隔离 Profile 的持久登录态、引用和清理策略。
-3. 分别实现并真机验证 Windows UIA、macOS AX 和 Linux 原生适配器。
+3. 在真实 GoodBuddy 窗口与 macOS、Linux、Windows arm64 实机上验证内置电脑操作，并据实测决定是否需要逐次审批。
 
 ## 最近验证
 

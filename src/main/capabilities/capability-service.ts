@@ -75,6 +75,11 @@ import {
   isComputerCapabilitySupported,
   type ComputerCapabilityImplementationKind
 } from './computer-capability-catalog'
+import {
+  createComputerUseMcpServer,
+  isCuaDriverInstalled,
+  type CuaDriverInstallation
+} from '../computer-use/cua-driver'
 const MAX_SKILL_FILE_BYTES = 2 * 1024 * 1024
 const MAX_SKILL_PACKAGE_BYTES = 10 * 1024 * 1024
 const MAX_SKILL_PACKAGE_FILES = 128
@@ -136,6 +141,11 @@ const builtinMcpServerStatesSchema =
     'story-graph': builtinMcpServerStateSchema.extend({ assignments: capabilityAssignmentsSchema }).default({ enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] }),
     'builtin-browser': builtinMcpServerStateSchema,
     obsidian: builtinMcpServerStateSchema.default({
+      enabled: false,
+      assignments: ['model', 'opencode', 'continue', 'pi']
+    }),
+    // Controls the real desktop, so it starts off until the user enables it.
+    'computer-use': builtinMcpServerStateSchema.default({
       enabled: false,
       assignments: ['model', 'opencode', 'continue', 'pi']
     })
@@ -245,14 +255,37 @@ const storedCapabilitiesV6Schema = storedCapabilitiesV5Schema.extend({
 })
 
 /** Version 7 has the same shape; the bump marks that Pi was added to existing assignments once. */
-const storedCapabilitiesSchema = storedCapabilitiesV6Schema.extend({
+const storedCapabilitiesV7Schema = storedCapabilitiesV6Schema.extend({
   version: z.literal(7)
+})
+
+/**
+ * Version 8 drops the never-enabled Linux desktop preview and stores Computer
+ * Use. The bump keeps older GoodBuddy builds from treating the new file as
+ * corrupt and resetting it.
+ */
+const storedCapabilitiesSchema = storedCapabilitiesV7Schema.extend({
+  version: z.literal(8),
+  computerCapabilities: z
+    .object({ 'host-browser-control': computerCapabilityStateSchema })
+    .strict()
 })
 
 type StoredCapabilitiesV1 = z.infer<typeof storedCapabilitiesV1Schema>
 type StoredCapabilitiesV6 = z.infer<typeof storedCapabilitiesV6Schema>
+type StoredCapabilitiesV7 = z.infer<typeof storedCapabilitiesV7Schema>
 type StoredCapabilities = z.infer<typeof storedCapabilitiesSchema>
 type StoredMcpServer = z.infer<typeof storedMcpServerSchema>
+
+function upgradeToVersion8(state: StoredCapabilitiesV7): StoredCapabilities {
+  return {
+    ...state,
+    version: 8,
+    computerCapabilities: {
+      'host-browser-control': state.computerCapabilities['host-browser-control']
+    }
+  }
+}
 
 /** Agent Runtimes every Skill and custom MCP defaults to (DeepSeek Harness supports fewer). */
 const allAgentRuntimeTargets = ['opencode', 'continue'] as const
@@ -263,7 +296,7 @@ const allAgentRuntimeTargets = ['opencode', 'continue'] as const
  * gain Pi only when they served all Agent Runtimes (both OpenCode and Continue); a choice
  * narrowed to some Runtimes stays narrowed. Runs once (v6 → v7), so a later removal is kept.
  */
-function addPiToSavedAssignments(state: StoredCapabilitiesV6): StoredCapabilities {
+function addPiToSavedAssignments(state: StoredCapabilitiesV6): StoredCapabilitiesV7 {
   const withPi = <T extends readonly string[]>(assignments: T): T =>
     (assignments.includes('pi') ? assignments : [...assignments, 'pi']) as unknown as T
   const forAgents = <T extends readonly string[]>(assignments: T): T =>
@@ -293,6 +326,13 @@ export type CapabilityCipher = SettingsCredentialCipher
 
 export type ResolvedMcpServer = McpServerSummary & {
   secret?: string
+  /**
+   * GoodBuddy-managed stdio servers only: variables layered over the inherited
+   * launch environment. `undefined` removes an inherited variable.
+   */
+  environment?: Readonly<Record<string, string | undefined>>
+  /** GoodBuddy-managed servers only: guidance placed before a tool's own description, keyed by tool name. */
+  toolNotes?: Readonly<Record<string, string>>
 }
 
 export type RuntimeSkillPackage = {
@@ -325,6 +365,8 @@ export type CapabilityServiceOptions = Readonly<{
   browserProfiles?: BrowserProfileService
   diagnostics?: CapabilityDiagnostics
   availableComputerCapabilityImplementations?: readonly ComputerCapabilityImplementationKind[]
+  /** Bundled Cua Driver backing the built-in Computer Use MCP; omitted means unavailable. */
+  computerUse?: CuaDriverInstallation
   settingsFileOperations?: Partial<SettingsFileOperations>
 }>
 
@@ -333,7 +375,14 @@ function defaultComputerCapabilityStates(): StoredCapabilities['computerCapabili
     'host-browser-control': {
       enabled: true,
       browserProfileId: null
-    },
+    }
+  }
+}
+
+/** Shape of versions 2 to 7, which also stored the Linux desktop preview. */
+function legacyComputerCapabilityStates(): StoredCapabilitiesV6['computerCapabilities'] {
+  return {
+    ...defaultComputerCapabilityStates(),
     'linux-desktop-control': {
       enabled: false,
       browserProfileId: null
@@ -354,6 +403,7 @@ function defaultBuiltinMcpServerStates(
     'magic-notes': defaultState(),
     'goodbuddy-config': defaultState(),
     obsidian: { ...defaultState(), enabled: false },
+    'computer-use': { ...defaultState(), enabled: false },
     'builtin-browser': {
       enabled: browserEnabled,
       assignments: ['model', 'opencode', 'continue', 'pi']
@@ -365,7 +415,7 @@ function emptyStoredCapabilities(
   webSearchEnabled = true
 ): StoredCapabilities {
   return {
-    version: 7,
+    version: 8,
     obsidian: { vaultPath: '' },
     skills: {},
     builtinMcpServers: defaultBuiltinMcpServerStates(),
@@ -753,6 +803,7 @@ export class CapabilityService {
   private readonly diagnostics: CapabilityDiagnostics
   private readonly settingsFileOperations?: Partial<SettingsFileOperations>
   private readonly availableComputerCapabilityImplementations: ReadonlySet<ComputerCapabilityImplementationKind>
+  private readonly computerUse?: CuaDriverInstallation
 
   constructor(
     private readonly filePath: string,
@@ -765,6 +816,7 @@ export class CapabilityService {
       options.getSavedModelProfiles ?? (async () => [])
     this.platform = options.platform ?? process.platform
     this.architecture = options.architecture ?? process.arch
+    this.computerUse = options.computerUse
     this.electronTarget =
       options.electronTarget ?? Boolean(process.versions.electron)
     this.availableComputerCapabilityImplementations = new Set(
@@ -830,11 +882,11 @@ export class CapabilityService {
   }
 
   private async loadUncached(): Promise<StoredCapabilities> {
-    let loaded: StoredCapabilities | StoredCapabilitiesV6
+    let loaded: StoredCapabilities | StoredCapabilitiesV7 | StoredCapabilitiesV6
     let shouldPersist = false
     try {
       const raw = JSON.parse(await readFile(this.filePath, 'utf8')) as unknown
-      assertSupportedSettingsVersion(raw, 7, (version) =>
+      assertSupportedSettingsVersion(raw, 8, (version) =>
         `当前 GoodBuddy 不支持能力设置版本 ${version}，请升级应用后重试`
       )
       const version = z
@@ -846,7 +898,8 @@ export class CapabilityService {
             z.literal(4),
             z.literal(5),
             z.literal(6),
-            z.literal(7)
+            z.literal(7),
+            z.literal(8)
           ])
         })
         .passthrough()
@@ -861,7 +914,7 @@ export class CapabilityService {
           builtinMcpServers: defaultBuiltinMcpServerStates(),
           mcpServers: legacy.mcpServers,
           webSearch: { enabled: true },
-          computerCapabilities: defaultComputerCapabilityStates()
+          computerCapabilities: legacyComputerCapabilityStates()
         }
         shouldPersist = true
       } else if (version === 2) {
@@ -907,6 +960,7 @@ export class CapabilityService {
           builtinMcpServers: {
             'story-graph': defaultBuiltinMcpServerStates()['story-graph'],
             obsidian: defaultBuiltinMcpServerStates().obsidian,
+            'computer-use': defaultBuiltinMcpServerStates()['computer-use'],
             ...legacy.builtinMcpServers,
             'builtin-browser': {
               enabled:
@@ -918,11 +972,17 @@ export class CapabilityService {
         shouldPersist = true
       } else if (version === 6) {
         loaded = storedCapabilitiesV6Schema.parse(raw)
+      } else if (version === 7) {
+        loaded = storedCapabilitiesV7Schema.parse(raw)
       } else {
         loaded = storedCapabilitiesSchema.parse(raw)
       }
       if (loaded.version === 6) {
         loaded = addPiToSavedAssignments(storedCapabilitiesV6Schema.parse(loaded))
+        shouldPersist = true
+      }
+      if (loaded.version === 7) {
+        loaded = upgradeToVersion8(storedCapabilitiesV7Schema.parse(loaded))
         shouldPersist = true
       }
     } catch (error) {
@@ -1023,6 +1083,11 @@ export class CapabilityService {
     })
   }
 
+  private async isComputerUseAvailable(): Promise<boolean> {
+    return this.computerUse !== undefined &&
+      await isCuaDriverInstalled(this.computerUse, this.platform)
+  }
+
   async getSnapshot(): Promise<CapabilitySnapshot> {
     const [state, catalog, browserProfileState, savedModelProfiles] = await Promise.all([
       this.load(),
@@ -1056,12 +1121,15 @@ export class CapabilityService {
               ? -1
               : 1
         ),
-      builtinMcpServers: builtinMcpServerIdSchema.options.map((id) =>
+      builtinMcpServers: await Promise.all(builtinMcpServerIdSchema.options.map(async (id) =>
         builtinMcpServerStateSummarySchema.parse({
           id,
-          ...state.builtinMcpServers[id]
+          ...state.builtinMcpServers[id],
+          ...(id === 'computer-use'
+            ? { available: await this.isComputerUseAvailable() }
+            : {})
         })
-      ),
+      )),
       mcpServers: state.mcpServers.map((server) =>
         this.toMcpSummary(server)
       ),
@@ -1075,10 +1143,8 @@ export class CapabilityService {
           id: capability.id,
           name: capability.name,
           description: capability.description,
-          enabled:
-            capability.id === 'host-browser-control'
-              ? state.builtinMcpServers['builtin-browser'].enabled
-              : state.computerCapabilities[capability.id].enabled,
+          // The browser capability's switch is the built-in browser MCP.
+          enabled: state.builtinMcpServers['builtin-browser'].enabled,
           supported: isComputerCapabilitySupported(
             capability,
             this.platform,
@@ -1148,10 +1214,7 @@ export class CapabilityService {
     const capability = getComputerCapability(id)
     const state = await this.load()
     return {
-      enabled:
-        id === 'host-browser-control'
-          ? state.builtinMcpServers['builtin-browser'].enabled
-          : state.computerCapabilities[id].enabled,
+      enabled: state.builtinMcpServers['builtin-browser'].enabled,
       supported: isComputerCapabilitySupported(
         capability,
         this.platform,
@@ -1171,56 +1234,6 @@ export class CapabilityService {
         mode: profile.mode
       })),
       defaultProfileId: state.defaultProfileId
-    })
-  }
-
-  setComputerCapabilityEnabled(
-    capabilityId: ComputerCapabilityId,
-    enabled: boolean
-  ): Promise<CapabilitySnapshot> {
-    return this.queue(async () => {
-      const id = computerCapabilityIdSchema.parse(capabilityId)
-      const capability = getComputerCapability(id)
-      if (
-        enabled &&
-        !isComputerCapabilitySupported(
-          capability,
-          this.platform,
-          this.architecture,
-          this.availableComputerCapabilityImplementations
-        )
-      ) {
-        throw new Error('当前操作系统或处理器架构不支持此能力')
-      }
-      if (enabled) {
-        const report = await this.diagnoseComputerCapabilityState(id, true)
-        if (report.status === 'unavailable') {
-          throw new Error('能力诊断不可用，未启用此能力')
-        }
-      }
-      const state = await this.load()
-      await this.persistUserChange({
-        ...state,
-        ...(id === 'host-browser-control'
-          ? {
-              builtinMcpServers: {
-                ...state.builtinMcpServers,
-                'builtin-browser': {
-                  ...state.builtinMcpServers['builtin-browser'],
-                  enabled
-                }
-              }
-            }
-          : {}),
-        computerCapabilities: {
-          ...state.computerCapabilities,
-          [id]: {
-            ...state.computerCapabilities[id],
-            enabled
-          }
-        }
-      })
-      return this.getSnapshot()
     })
   }
 
@@ -1332,9 +1345,7 @@ export class CapabilityService {
     const state = await this.load()
     return this.diagnoseComputerCapabilityState(
       id,
-      id === 'host-browser-control'
-        ? state.builtinMcpServers['builtin-browser'].enabled
-        : state.computerCapabilities[id].enabled
+      state.builtinMcpServers['builtin-browser'].enabled
     )
   }
 
@@ -1778,6 +1789,13 @@ export class CapabilityService {
     return this.queue(async () => {
       const id = builtinMcpServerIdSchema.parse(serverId)
       const state = await this.load()
+      if (
+        id === 'computer-use' &&
+        update.enabled === true &&
+        !(await this.isComputerUseAvailable())
+      ) {
+        throw new Error('此安装包未包含 Cua Driver，或当前平台不受支持，无法启用电脑操作')
+      }
       if (id === 'builtin-browser' && update.enabled === true) {
         const capability = getComputerCapability('host-browser-control')
         if (
@@ -2058,9 +2076,22 @@ export class CapabilityService {
     const assigned = state.mcpServers.filter(
       (server) => server.enabled && server.assignments.includes(target)
     )
-    return Promise.all(
+    const servers = await Promise.all(
       assigned.map((server) => this.getResolvedMcpServer(server.id))
     )
+    // Computer Use is a built-in, but the driver is a stdio MCP server, so it
+    // reaches every Runtime through the same path as custom servers.
+    const computerUse = state.builtinMcpServers['computer-use']
+    if (
+      this.computerUse &&
+      target !== 'deepseek-harness' &&
+      computerUse.enabled &&
+      computerUse.assignments.includes(target) &&
+      await this.isComputerUseAvailable()
+    ) {
+      servers.push(createComputerUseMcpServer(this.computerUse, [...computerUse.assignments]))
+    }
+    return servers
   }
 
   async getEnabledBuiltinMcpServerIds(
@@ -2068,12 +2099,14 @@ export class CapabilityService {
   ): Promise<BuiltinMcpServerId[]> {
     const runtime = runtimeTargetSchema.parse(target)
     const state = await this.load()
+    const computerUseAvailable = await this.isComputerUseAvailable()
     return builtinMcpServerIdSchema.options.filter((id) => {
       if (runtime === 'deepseek-harness' && id !== 'story-graph') return false
       const server = state.builtinMcpServers[id]
       if (!server.enabled || !server.assignments.includes(runtime)) {
         return false
       }
+      if (id === 'computer-use') return computerUseAvailable
       return (
         id !== 'builtin-browser' ||
         isComputerCapabilitySupported(

@@ -242,19 +242,14 @@
 
 ### FUN-09 首个原生电脑控制适配器
 
-- **优先级 / 状态：** P2 / 待开始
+- **优先级 / 状态：** P2 / 已改为内置 Cua Driver（2026-12-15，真实设备验证未完成）
 - **目标：** 在一个明确的主要部署平台上真实控制桌面应用。
-- **范围：**
-  - 首先从 Windows UIA、macOS AX 或 Linux 原生方案中选择一个平台。
-  - 完成窗口快照、点击、输入、取消和退出清理。
-  - 接入现有 computer-control broker。
-- **验收：**
-  - 在真实桌面应用完成一次可重复的查看、点击和输入任务。
-  - 桌面操作沿用能力开关、资源范围和账号权限，执行路径记录活动。
-  - 取消和关闭后不遗留 GoodBuddy 控制会话。
-- **外部依赖：** 首个平台产品决策及对应真实设备。
-- **起始证据：** `src/main/capabilities/capability-service.ts`、
-  `docs/status/computer-control-implementation-status.md`。
+- **结果：**
+  - 未自研平台适配器，改为随包分发 Cua Driver，以内置“电脑操作” MCP 提供，覆盖 Windows、macOS 和 Linux。
+  - 原 computer-control broker 与 Linux 桌面预览从未接入生产，已删除。
+  - Windows 已用真实驱动完成查看、点击、输入和结束进程的端到端测试；GoodBuddy 窗口内的完整流程与其他平台实机验证仍待完成。
+- **起始证据：** `docs/features/computer-control/cua-driver-research.md`、
+  `docs/features/computer-control/progress.md`。
 
 ## 7. 性能
 

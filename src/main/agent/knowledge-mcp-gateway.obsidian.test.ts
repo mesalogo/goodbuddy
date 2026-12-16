@@ -138,6 +138,18 @@ describe('Obsidian gateway', () => {
     call.mockResolvedValue({ content: [{ type: 'text', text: 'x'.repeat(256 * 1024) }] })
     await expect(gateway.callObsidianTool(token, 'obsidian_read_note', { path: 'large.md' })).rejects.toThrow('256KB')
     await expect(client.callTool({ name: 'obsidian_read_note', arguments: { path: 'large.md' } })).rejects.toThrow('256KB')
+    const screenshot = Buffer.alloc(2 * 1024 * 1024, 7).toString('base64')
+    const withScreenshot: CallToolResult = { content: [
+      { type: 'text', text: 'captured' },
+      { type: 'image', data: screenshot, mimeType: 'image/png' }
+    ] }
+    call.mockResolvedValue(withScreenshot)
+    expect(await gateway.callObsidianTool(token, 'obsidian_read_note', { path: 'image.md' })).toEqual(withScreenshot)
+    call.mockResolvedValue({ content: [{ type: 'image', data: Buffer.alloc(4 * 1024 * 1024).toString('base64'), mimeType: 'image/png' }] })
+    await expect(gateway.callObsidianTool(token, 'obsidian_read_note', { path: 'huge.md' })).rejects.toThrow('5MB')
+    const nearLimit = Buffer.alloc(3 * 1024 * 1024).toString('base64')
+    call.mockResolvedValue({ content: Array.from({ length: 6 }, () => ({ type: 'image' as const, data: nearLimit, mimeType: 'image/png' })) })
+    await expect(gateway.callObsidianTool(token, 'obsidian_read_note', { path: 'many.md' })).rejects.toThrow('20MB')
   })
 
   it('revokes all Obsidian grants while retaining unrelated capabilities and allowing new grants', () => {

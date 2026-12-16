@@ -73,9 +73,11 @@ async function settingsLoaded(): Promise<void> {
   })
 }
 
-// Connector servers (Obsidian) are listed under Connectors, not the MCP tab.
+// Connector servers (Obsidian) are listed under Connectors, and Computer Use under
+// the computer tab, not the built-in MCP tab.
 const mcpTabBuiltinServers = builtinMcpServers.filter(
-  (server) => !connectorBuiltinMcpServerIds.includes(server.id)
+  (server) =>
+    !connectorBuiltinMcpServerIds.includes(server.id) && server.id !== 'computer-use'
 )
 
 // Skills and MCP moved from Settings to the Application Center; these tests keep
@@ -330,15 +332,6 @@ const capabilitySnapshot = {
       browserProfileId: null,
       riskSummary:
         '总开关关闭时不会向任何 Runtime 提供浏览器工具；开启后，已分配的 Runtime 可直接读取网页并操作网站。'
-    },
-    {
-      id: 'linux-desktop-control' as const,
-      name: 'Linux 桌面控制',
-      description: '在受支持的 Linux 桌面会话中执行桌面操作。',
-      enabled: false,
-      supported: false,
-      browserProfileId: null,
-      riskSummary: '可观察并操作桌面应用。'
     }
   ],
   browserProfiles: {
@@ -392,17 +385,6 @@ const setBuiltinMcpServerAssignments = vi.fn(
     builtinMcpServers: capabilitySnapshot.builtinMcpServers.map(
       (server) =>
         server.id === serverId ? { ...server, assignments } : server
-    )
-  })
-)
-const setComputerCapabilityEnabled = vi.fn(
-  async (_capabilityId: string, enabled: boolean) => ({
-    ...capabilitySnapshot,
-    computerCapabilities: capabilitySnapshot.computerCapabilities.map(
-      (capability) =>
-        capability.id === 'host-browser-control'
-          ? { ...capability, enabled }
-          : capability
     )
   })
 )
@@ -999,7 +981,6 @@ describe('SettingsPanel runtime files', () => {
           })),
           testObsidianConnection: vi.fn(async () => ({ vaults: [], toolCount: 0 })),
           selectObsidianVault: vi.fn(async () => null),
-          setComputerCapabilityEnabled,
           setComputerCapabilityBrowserProfile: vi.fn(
             async () => capabilitySnapshot
           ),
@@ -4906,7 +4887,8 @@ describe('SettingsPanel runtime files', () => {
     fireEvent.click(
       within(capabilityTabs).getByRole('tab', { name: 'MCP' })
     )
-    const mcpTabs = screen.getByRole('tablist', {
+    // The MCP section is lazy-loaded; wait for it instead of relying on chunk timing.
+    const mcpTabs = await screen.findByRole('tablist', {
       name: 'MCP 设置分类'
     })
     expect(
@@ -4920,7 +4902,7 @@ describe('SettingsPanel runtime files', () => {
     expect(await screen.findByText('GoodBuddy 内置 MCP')).toBeInTheDocument()
     expect(
       screen.queryByRole('switch', {
-        name: '启用 Linux 桌面控制'
+        name: '启用 电脑操作 内置 MCP'
       })
     ).not.toBeInTheDocument()
     expect(
@@ -5031,21 +5013,14 @@ describe('SettingsPanel runtime files', () => {
       })
     ).not.toBeInTheDocument()
     expect(screen.queryByText('托管浏览器配置')).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('switch', {
-        name: '启用 Linux 桌面控制'
-      })
-    ).toBeDisabled()
-    const desktopCapabilityCard = screen
-      .getByRole('switch', { name: '启用 Linux 桌面控制' })
+    const computerUseCard = screen
+      .getByRole('switch', { name: '启用 电脑操作 内置 MCP' })
       .closest('article')
-    expect(desktopCapabilityCard).not.toBeNull()
+    expect(computerUseCard).not.toBeNull()
     expect(
-      within(desktopCapabilityCard!).queryByText('已停用')
-    ).not.toBeInTheDocument()
-    expect(
-      within(desktopCapabilityCard!).getByText('启用此能力')
+      within(computerUseCard!).getByText(/网页查询与操作请使用内置浏览器/)
     ).toBeInTheDocument()
+    expect(screen.queryByText('Linux 桌面控制')).not.toBeInTheDocument()
     fireEvent.click(
       within(mcpTabs).getByRole('tab', { name: '直连模型' })
     )
@@ -5068,7 +5043,7 @@ describe('SettingsPanel runtime files', () => {
     expect(screen.queryByLabelText('新配置名称')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('switch', {
-        name: '启用 Linux 桌面控制'
+        name: '启用 电脑操作 内置 MCP'
       })
     ).not.toBeInTheDocument()
     expect(
@@ -5209,8 +5184,8 @@ describe('SettingsPanel runtime files', () => {
       screen.getByRole('button', { name: /添加 Server/ })
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/stdio Server 会以不含桌面会话变量的受限环境启动/)
-    ).toHaveTextContent('需要电脑控制时请使用经过诊断的内置能力')
+      screen.getByText(/需要操作本机桌面时，请使用“电脑控制”中的内置电脑操作/)
+    ).toHaveTextContent('仅添加可信服务')
     expect(
       document.querySelectorAll(
         '#mcp-settings-panel-custom > .settings-notice'

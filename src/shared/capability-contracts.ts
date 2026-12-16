@@ -42,7 +42,8 @@ export const builtinMcpServerIdSchema = z.enum([
   'magic-notes',
   'goodbuddy-config',
   'builtin-browser',
-  'obsidian'
+  'obsidian',
+  'computer-use'
 ])
 export type BuiltinMcpServerId = z.infer<
   typeof builtinMcpServerIdSchema
@@ -73,7 +74,9 @@ export const builtinMcpServerStateSummarySchema = z
   .object({
     id: builtinMcpServerIdSchema,
     enabled: z.boolean(),
-    assignments: capabilityAssignmentsSchema
+    assignments: capabilityAssignmentsSchema,
+    /** False when this installation cannot run the server, for example a missing bundled driver. */
+    available: z.boolean().optional()
   })
   .strict()
   .refine(value => value.id === 'story-graph' || !value.assignments.includes('deepseek-harness'), 'DeepSeek Harness only supports the Story Graph built-in MCP')
@@ -132,8 +135,7 @@ export const skillSummarySchema = z
 export type SkillSummary = z.infer<typeof skillSummarySchema>
 
 export const computerCapabilityIdSchema = z.enum([
-  'host-browser-control',
-  'linux-desktop-control'
+  'host-browser-control'
 ])
 export type ComputerCapabilityId = z.infer<
   typeof computerCapabilityIdSchema
@@ -187,13 +189,6 @@ export const browserProfilesSummarySchema = z
 export type BrowserProfilesSummary = z.infer<
   typeof browserProfilesSummarySchema
 >
-
-export const computerCapabilityToggleInputSchema = z
-  .object({
-    capabilityId: computerCapabilityIdSchema,
-    enabled: z.boolean()
-  })
-  .strict()
 
 export const computerCapabilityConfigInputSchema = z
   .object({
@@ -399,14 +394,14 @@ export const capabilitySnapshotSchema = z
       .optional(),
     builtinMcpServers: z
       .array(builtinMcpServerStateSummarySchema)
-      .max(6)
+      .max(7)
       .optional(),
     obsidian: obsidianSettingsSchema.default({ vaultPath: '' }),
     mcpServers: z.array(mcpServerSummarySchema),
     webSearch: webSearchCapabilitySchema.optional(),
     computerCapabilities: z
       .array(computerCapabilityConfigSummarySchema)
-      .max(2)
+      .max(1)
       .optional(),
     browserProfiles: browserProfilesSummarySchema.optional(),
     warnings: settingsWarningsSchema.optional()

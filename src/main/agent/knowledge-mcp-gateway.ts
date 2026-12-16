@@ -87,6 +87,11 @@ import {
   createGatewayMcpToolName,
   isValidMcpToolName,
   listAllMcpTools,
+  MCP_IMAGE_MAX_BASE64_BYTES,
+  MCP_IMAGE_TOO_LARGE_MESSAGE,
+  MCP_RESULT_IMAGES_MAX_BASE64_BYTES,
+  MCP_RESULT_IMAGES_TOO_LARGE_MESSAGE,
+  MCP_TEXT_RESULT_MAX_BYTES,
   normalizeMcpToolSchema
 } from './mcp-tool-utils'
 import type {
@@ -106,7 +111,6 @@ import { safeToolErrorDetail } from './approval-summary'
 
 const MAX_REQUEST_BODY_BYTES = 64 * 1024
 const MAX_RESULT_BYTES = 128 * 1024
-const MAX_CUSTOM_MCP_RESULT_BYTES = 256 * 1024
 const MAX_DOWNSTREAM_MCP_SESSIONS_PER_CAPABILITY = 8
 const CUSTOM_MCP_TIMEOUT_MS = 30_000
 const CUSTOM_MCP_MAX_TOTAL_TIMEOUT_MS = 5 * 60_000
@@ -345,15 +349,34 @@ function ensureBoundedCustomMcpResult(result: unknown): CallToolResult {
         }
       : result
   const parsed = CallToolResultSchema.parse(normalized)
+  // Image payloads have their own budget; everything else, including the
+  // image metadata, stays within the text budget.
+  let imageBytes = 0
+  const withoutImageData = {
+    ...parsed,
+    content: parsed.content.map((block) => {
+      if (block.type !== 'image') {
+        return block
+      }
+      if (block.data.length > MCP_IMAGE_MAX_BASE64_BYTES) {
+        throw new Error(MCP_IMAGE_TOO_LARGE_MESSAGE)
+      }
+      imageBytes += block.data.length
+      return { ...block, data: '' }
+    })
+  }
+  if (imageBytes > MCP_RESULT_IMAGES_MAX_BASE64_BYTES) {
+    throw new Error(MCP_RESULT_IMAGES_TOO_LARGE_MESSAGE)
+  }
   let serialized: string
   try {
-    serialized = JSON.stringify(parsed)
+    serialized = JSON.stringify(withoutImageData)
   } catch (error) {
     throw new Error('MCP 工具结果无法序列化', { cause: error })
   }
   if (
     !serialized ||
-    Buffer.byteLength(serialized) > MAX_CUSTOM_MCP_RESULT_BYTES
+    Buffer.byteLength(serialized) > MCP_TEXT_RESULT_MAX_BYTES
   ) {
     throw new Error('MCP 工具结果超过 256KB 安全限制')
   }
@@ -942,6 +965,7 @@ export class KnowledgeMcpGateway {
           title: `${server.name} / ${tool.name}`.slice(0, 200),
           description: [
             `GoodBuddy 代理的自定义 MCP Server「${server.name}」工具。`,
+            server.toolNotes?.[tool.name],
             tool.description
           ]
             .filter(Boolean)

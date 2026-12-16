@@ -406,8 +406,7 @@ export const integrations = {
       unsupportedDiagnostics: '当前版本不支持电脑控制能力诊断',
       diagnostics: '能力诊断失败',
       test: 'MCP 连接测试失败',
-      unsupportedBuiltinBrowser: '当前版本不支持内置浏览器',
-      unsupportedComputerControl: '当前版本不支持电脑控制能力'
+      unsupportedBuiltinBrowser: '当前版本不支持内置浏览器'
     },
     addServer: '添加 Server',
     sectionAriaLabel: 'MCP 配置',
@@ -419,16 +418,9 @@ export const integrations = {
       custom: '自定义 MCP'
     },
     customNotice:
-      '启用并分配后，该服务提供的工具可供对应 Runtime 使用。自定义 MCP 可分配给直连模型、GoodBuddy 管理的 OpenCode、Continue Agent 或 DeepSeek Harness，新建时默认分配给直连模型。Server 及其工具具有当前用户权限，请仅添加可信服务；服务地址、命令和凭据由 GoodBuddy 主进程保管，远程访问令牌由系统安全存储加密。stdio Server 会以不含桌面会话变量的受限环境启动；需要电脑控制时请使用经过诊断的内置能力。',
+      '启用并分配后，该服务提供的工具可供对应 Runtime 使用。自定义 MCP 可分配给直连模型、GoodBuddy 管理的 OpenCode、Continue Agent 或 DeepSeek Harness，新建时默认分配给直连模型。Server 及其工具具有当前用户权限，请仅添加可信服务；服务地址、命令和凭据由 GoodBuddy 主进程保管，远程访问令牌由系统安全存储加密。需要操作本机桌面时，请使用“电脑控制”中的内置电脑操作。',
     computer: {
       title: '电脑控制能力',
-      supported: '当前设备支持',
-      unsupported: '当前设备不支持',
-      enable: '启用此能力',
-      enabled: '已启用',
-      disabled: '已停用',
-      enableAriaLabel: '启用 {{name}}',
-      diagnoseAriaLabel: '诊断 {{name}}',
       diagnosing: '诊断中…',
       diagnose: '运行诊断',
       result: '诊断结果：{{status}}',
@@ -466,6 +458,11 @@ export const integrations = {
       collapseGroup: '收起工具组 {{name}}',
       expandGroup: '展开工具组 {{name}}',
       summary: 'GoodBuddy 直连模型内置能力'
+    },
+    computerUse: {
+      unavailable: '此安装包未包含 Cua Driver，或当前平台不受支持',
+      risk: '开启后，已分配的 Runtime 可以直接查看和操作这台电脑上的应用、窗口与剪贴板，调用前不会逐次询问。仅在信任当前模型与任务时开启。macOS 需要在系统设置中为 GoodBuddy 授予辅助功能和屏幕录制权限。',
+      browserNote: '网页查询与操作请使用内置浏览器。电脑操作中的浏览器工具会控制这台电脑上的 Chrome、Edge，适合需要本机应用或真实浏览器的任务。两者可以同时开启，模型会被提示优先使用内置浏览器。'
     },
     browser: {
       title: '内置浏览器',

@@ -1,0 +1,43 @@
+{
+  "description": "Pinned Cua Driver (trycua/cua, MIT) release archives bundled for the built-in Computer Use MCP. Size and SHA-256 come from the release SHA256SUMS and release-manifest.json. Regenerate all targets together when the version changes.",
+  "version": "0.73.7",
+  "source": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.7",
+  "targets": {
+    "win32-x64": {
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-windows-x86_64.zip",
+      "size": 33205887,
+      "sha256": "d8a984cfad3207abab60fdf80e14b9aeefb81f7676d6f71941611efa264abf7c",
+      "format": "zip"
+    },
+    "win32-arm64": {
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-windows-arm64.zip",
+      "size": 30935547,
+      "sha256": "7f69ba4c47dfbd23951e7fb568b865aad355e9235172a1557a8b703a0319dfe0",
+      "format": "zip"
+    },
+    "darwin-x64": {
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-darwin-universal.tar.gz",
+      "size": 72058280,
+      "sha256": "fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c",
+      "format": "tar.gz"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-darwin-universal.tar.gz",
+      "size": 72058280,
+      "sha256": "fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c",
+      "format": "tar.gz"
+    },
+    "linux-x64": {
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-linux-x86_64.tar.gz",
+      "size": 30949076,
+      "sha256": "9c230aceef1a27315c631ff93f22dfabf74ba2c063a64df6306bf0d037d35c34",
+      "format": "tar.gz"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-linux-arm64.tar.gz",
+      "size": 28844471,
+      "sha256": "69f97bf0417e0582787928892cdae0ceeda098bf2dd12b77992c04bf12e93c9b",
+      "format": "tar.gz"
+    }
+  }
+}

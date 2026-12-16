@@ -3,6 +3,21 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 
 const MAXIMUM_MCP_TOOL_SCHEMA_BYTES = 32 * 1024
 
+/**
+ * MCP tool result budgets. Text stays at 256KB because it is charged to the
+ * model context by size. Images are charged by pixel dimensions, so their
+ * budget follows provider request limits instead: Anthropic rejects one
+ * base64 image above 5 MiB, and the per-result total stays well below common
+ * request-body limits.
+ */
+export const MCP_TEXT_RESULT_MAX_BYTES = 256 * 1024
+export const MCP_IMAGE_MAX_BASE64_BYTES = 5 * 1024 * 1024
+export const MCP_RESULT_IMAGES_MAX_BASE64_BYTES = 20 * 1024 * 1024
+export const MCP_IMAGE_TOO_LARGE_MESSAGE =
+  'MCP 工具图片超过 5MB 上限，请降低截图尺寸后重试'
+export const MCP_RESULT_IMAGES_TOO_LARGE_MESSAGE =
+  'MCP 工具结果图片合计超过 20MB 上限'
+
 type ListedMcpTool =
   Awaited<ReturnType<Client['listTools']>>['tools'][number]
 

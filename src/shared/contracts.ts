@@ -2467,10 +2467,6 @@ export type DesktopApi = {
       enabled: boolean
     ) => Promise<CapabilitySnapshot>
     testWebSearch?: () => Promise<WebSearchTestResult>
-    setComputerCapabilityEnabled?: (
-      capabilityId: ComputerCapabilityId,
-      enabled: boolean
-    ) => Promise<CapabilitySnapshot>
     setComputerCapabilityBrowserProfile?: (
       capabilityId: ComputerCapabilityId,
       browserProfileId: string | null

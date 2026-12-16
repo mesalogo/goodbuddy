@@ -182,6 +182,40 @@ it('lists the image generation and save tools on the managed image card', async 
   expect(tools).toHaveTextContent(i18n.t('integrations:conversationImages.tools.save_image'))
 })
 
+it('locks Computer Use when the driver is missing and warns once it can run', async () => {
+  const computerUse = { id: 'computer-use', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi'] }
+  const getSnapshot = vi.fn().mockResolvedValue({
+    mcpServers: [], skills: [], builtinMcpServers: [{ ...computerUse, available: false }]
+  })
+  const setBuiltinMcpServerEnabled = vi.fn().mockResolvedValue({
+    mcpServers: [], skills: [], builtinMcpServers: [{ ...computerUse, enabled: true, available: true }]
+  })
+  vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot, setBuiltinMcpServerEnabled } })
+  const switchName = { name: i18n.t('integrations:mcp.builtin.enableAriaLabel', { name: '电脑操作' }) }
+  const computerTab = { name: i18n.t('integrations:mcp.tabs.computer') }
+  const { unmount } = render(<McpSettingsSection onOpenImageModelSettings={vi.fn()} />)
+  await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce())
+  // Computer Use lives on the computer tab, not among the other built-in servers.
+  expect(screen.queryByRole('switch', switchName)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('tab', computerTab))
+  await waitFor(() => expect(screen.getByRole('switch', switchName)).toBeDisabled())
+  expect(screen.getAllByText(i18n.t('integrations:mcp.computerUse.unavailable')).length).toBeGreaterThan(0)
+  expect(screen.queryByText(i18n.t('integrations:mcp.computerUse.risk'))).not.toBeInTheDocument()
+  unmount()
+
+  getSnapshot.mockResolvedValue({ mcpServers: [], skills: [], builtinMcpServers: [{ ...computerUse, available: true }] })
+  render(<McpSettingsSection onOpenImageModelSettings={vi.fn()} />)
+  fireEvent.click(screen.getByRole('tab', computerTab))
+  const toggle = await screen.findByRole('switch', switchName)
+  await waitFor(() => expect(toggle).toBeEnabled())
+  expect(toggle).not.toBeChecked()
+  expect(screen.getByText(i18n.t('integrations:mcp.computerUse.risk'))).toBeVisible()
+  expect(screen.getByText(i18n.t('integrations:mcp.computerUse.browserNote'))).toBeVisible()
+  fireEvent.click(toggle)
+  await waitFor(() => expect(setBuiltinMcpServerEnabled).toHaveBeenCalledWith('computer-use', true))
+  await waitFor(() => expect(toggle).toBeChecked())
+})
+
 it('removes the redundant MCP title and places the custom action in content', async () => {
   const getSnapshot = vi.fn().mockResolvedValue({ mcpServers: [], skills: [] })
   vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot } })

@@ -104,6 +104,7 @@ import { registerFeedbackIpcHandler } from './feedback/feedback-ipc'
 import { registerDeviceSharingIpc } from './device-sharing-ipc'
 import { OfficeService, registerOfficeIpc } from './office-service'
 import { WecomCliService } from './wecom/wecom-cli-service'
+import { resolveCuaDriverInstallation } from './computer-use/cua-driver'
 import { registerWecomIpc } from './wecom/wecom-ipc'
 import { FeishuToolService } from './feishu/feishu-tool-service'
 import { registerFeishuIpc } from './feishu/feishu-ipc'
@@ -893,7 +894,15 @@ if (hasSingleInstanceLock) {
         : join(app.getAppPath(), 'resources', 'skills'),
       join(app.getPath('userData'), 'skills', 'imported'),
       secureCipher,
-      { getSavedModelProfiles: () => settingsStore.getSavedModelProfiles() }
+      {
+        getSavedModelProfiles: () => settingsStore.getSavedModelProfiles(),
+        // Built by build/cua-driver-resources.cjs; run it once in development.
+        computerUse: resolveCuaDriverInstallation({
+          appPath: app.getAppPath(),
+          resourcesPath: process.resourcesPath,
+          packaged: app.isPackaged
+        })
+      }
     )
     const channelSettingsStore = new ChannelSettingsStore(
       join(app.getPath('userData'), 'channel-settings.json'),

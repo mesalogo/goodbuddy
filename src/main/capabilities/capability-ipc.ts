@@ -9,7 +9,6 @@ import {
   builtinMcpServerToggleInputSchema,
   computerCapabilityConfigInputSchema,
   computerCapabilityIdSchema,
-  computerCapabilityToggleInputSchema,
   mcpServerIdSchema,
   mcpServerInputSchema,
   obsidianSettingsSchema,
@@ -293,20 +292,6 @@ export function registerCapabilityIpcHandlers(
     (event): Promise<WebSearchTestResult> => {
       assertTrustedSender(event, window)
       return testWebSearch()
-    }
-  )
-
-  registerHandler(
-    ipcChannels.capabilitiesToggleComputer,
-    (event, input: unknown): Promise<CapabilitySnapshot> => {
-      assertTrustedSender(event, window)
-      const value = computerCapabilityToggleInputSchema.parse(input)
-      return refreshCapabilities(
-        capabilityService.setComputerCapabilityEnabled(
-          value.capabilityId,
-          value.enabled
-        )
-      )
     }
   )
 

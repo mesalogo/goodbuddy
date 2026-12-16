@@ -385,7 +385,6 @@ export const ipcChannels = {
   capabilitiesTestMcp: 'capabilities:mcp:test',
   capabilitiesToggleWebSearch: 'capabilities:web-search:toggle',
   capabilitiesTestWebSearch: 'capabilities:web-search:test',
-  capabilitiesToggleComputer: 'capabilities:computer:toggle',
   capabilitiesConfigureComputer: 'capabilities:computer:configure',
   capabilitiesDiagnoseComputer: 'capabilities:computer:diagnose',
   capabilitiesCreateBrowserProfile: 'capabilities:browser-profile:create',

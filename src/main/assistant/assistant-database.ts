@@ -80,12 +80,6 @@ import type {
   SshHostProjectReference
 } from '../../shared/ssh-host-contracts'
 import {
-  computerControlErrorCodeSchema,
-  computerControlRiskSchema,
-  type ComputerControlErrorCode,
-  type ComputerControlRisk
-} from '../../shared/computer-control-contracts'
-import {
   channelResultMessageSchema,
   type ChannelResultMessage
 } from '../../shared/channel-contracts'
@@ -124,7 +118,6 @@ import {
   agentIdentifierSchema,
   positiveAgentSequenceSchema
 } from '../../shared/agent-protocol/contracts'
-import type { ComputerControlAuditEvent } from '../computer-control/audit'
 import {
   magicNoteChecklistItems,
   magicNoteEmbeddedBytes,
@@ -628,23 +621,6 @@ type TokenUsageRecordRow = {
   cache_input_tokens: number
 }
 
-type ComputerControlActionRow = {
-  command_id: string
-  task_id: string
-  conversation_id: string
-  lease_id: string
-  action: ComputerControlAuditEvent['action']
-  risk: ComputerControlRisk
-  outcome: ComputerControlAuditEvent['outcome']
-  error_code: ComputerControlErrorCode | null
-  occurred_at: number
-  text_length: number | null
-  text_digest: string | null
-}
-
-export type PersistedComputerControlAuditEvent =
-  ComputerControlAuditEvent
-
 export type ClaimedHeartbeatRun = {
   config: AssistantHeartbeatConfig
   run: AssistantHeartbeatRun
@@ -1113,54 +1089,6 @@ function validateTokenCount(value: number, label: string): number {
   return value
 }
 
-const computerControlActions = [
-  'observe',
-  'activate',
-  'replace_text',
-  'select_option',
-  'scroll'
-] as const
-const computerControlOutcomes = [
-  'completed',
-  'denied',
-  'failed',
-  'outcome_unknown'
-] as const
-function validateComputerControlId(
-  value: string,
-  label: string,
-  maximumLength: number,
-  opaque = false
-): string {
-  if (typeof value !== 'string') {
-    throw new TypeError(`${label} must be a string`)
-  }
-  if (
-    value.length < (opaque ? 16 : 1) ||
-    value.length > maximumLength ||
-    (opaque
-      ? !/^[A-Za-z0-9_-]+$/.test(value)
-      : [...value].some((character) => {
-          const code = character.charCodeAt(0)
-          return code <= 31 || code === 127
-        }))
-  ) {
-    throw new RangeError(`Invalid ${label}`)
-  }
-  return value
-}
-
-function validateComputerControlEnum<T extends string>(
-  value: string,
-  label: string,
-  allowed: readonly T[]
-): T {
-  if (!allowed.includes(value as T)) {
-    throw new RangeError(`Invalid ${label}`)
-  }
-  return value as T
-}
-
 type ValidatedRemoteTaskEvent = Omit<
   RemoteTaskEventInput,
   'kind' | 'payload'
@@ -1211,28 +1139,6 @@ function validateRemoteTaskEvent(
     eventIndex: input.eventIndex,
     kind,
     payloadJson
-  }
-}
-
-function toComputerControlAuditEvent(
-  row: ComputerControlActionRow
-): PersistedComputerControlAuditEvent {
-  return {
-    timestamp: row.occurred_at,
-    taskId: row.task_id,
-    conversationId: row.conversation_id,
-    leaseId: row.lease_id,
-    commandId: row.command_id,
-    action: row.action,
-    risk: row.risk,
-    outcome: row.outcome,
-    ...(row.error_code ? { errorCode: row.error_code } : {}),
-    ...(row.text_length === null
-      ? {}
-      : { textLength: row.text_length }),
-    ...(row.text_digest === null
-      ? {}
-      : { textDigest: row.text_digest })
   }
 }
 
@@ -6675,165 +6581,6 @@ export class AssistantDatabase {
     throw new Error(
       'Remote task event provenance conflicts with persisted event'
     )
-  }
-
-  persistComputerControlAudit(
-    event: ComputerControlAuditEvent
-  ): void {
-    if (!event || typeof event !== 'object') {
-      throw new TypeError('Computer control audit event is required')
-    }
-    const taskId = validateComputerControlId(
-      event.taskId,
-      'taskId',
-      128
-    )
-    const conversationId = validateComputerControlId(
-      event.conversationId,
-      'conversationId',
-      128
-    )
-    const leaseId = validateComputerControlId(
-      event.leaseId,
-      'leaseId',
-      160,
-      true
-    )
-    const commandId = validateComputerControlId(
-      event.commandId,
-      'commandId',
-      160,
-      true
-    )
-    const action = validateComputerControlEnum(
-      event.action,
-      'action',
-      computerControlActions
-    )
-    const risk = computerControlRiskSchema.parse(event.risk)
-    const outcome = validateComputerControlEnum(
-      event.outcome,
-      'outcome',
-      computerControlOutcomes
-    )
-    if (
-      !Number.isSafeInteger(event.timestamp) ||
-      event.timestamp < 0
-    ) {
-      throw new RangeError('Invalid timestamp')
-    }
-    const errorCode =
-      event.errorCode === undefined
-        ? undefined
-        : computerControlErrorCodeSchema.parse(event.errorCode)
-    if (
-      (outcome === 'completed' && errorCode !== undefined) ||
-      (outcome !== 'completed' && errorCode === undefined)
-    ) {
-      throw new RangeError('Invalid outcome and errorCode combination')
-    }
-    const hasTextMetadata =
-      event.textLength !== undefined ||
-      event.textDigest !== undefined
-    if (
-      (action === 'replace_text') !== hasTextMetadata ||
-      (hasTextMetadata &&
-        (!Number.isInteger(event.textLength) ||
-          event.textLength! < 0 ||
-          event.textLength! > 4_096 ||
-          typeof event.textDigest !== 'string' ||
-          !/^[0-9a-f]{64}$/.test(event.textDigest)))
-    ) {
-      throw new RangeError('Invalid redacted text metadata')
-    }
-
-    const database = this.requireDatabase()
-    const createdAt = new Date().toISOString()
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const inserted = database
-        .prepare(
-          `INSERT OR IGNORE INTO computer_control_actions
-            (command_id, task_id, conversation_id, lease_id, action, risk,
-             outcome, error_code, occurred_at, text_length, text_digest,
-             created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          commandId,
-          taskId,
-          conversationId,
-          leaseId,
-          action,
-          risk,
-          outcome,
-          errorCode ?? null,
-          event.timestamp,
-          event.textLength ?? null,
-          event.textDigest ?? null,
-          createdAt
-        )
-      if (inserted.changes === 1) {
-        database
-          .prepare(
-            `INSERT INTO task_events
-              (task_id, run_id, kind, payload_json, created_at)
-             VALUES (?, NULL, 'computer_control', ?, ?)`
-          )
-          .run(
-            taskId,
-            JSON.stringify({
-              commandId,
-              action,
-              risk,
-              outcome,
-              ...(errorCode ? { errorCode } : {}),
-              ...(event.textLength === undefined
-                ? {}
-                : { textLength: event.textLength }),
-              ...(event.textDigest === undefined
-                ? {}
-                : { textDigest: event.textDigest })
-            }),
-            createdAt
-          )
-        database
-          .prepare(
-            `DELETE FROM computer_control_actions
-             WHERE command_id IN (
-               SELECT command_id FROM computer_control_actions
-               ORDER BY occurred_at DESC, created_at DESC
-               LIMIT -1 OFFSET 10000
-             )`
-          )
-          .run()
-      }
-      database.exec('COMMIT')
-    } catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
-  listRecentComputerControlAudit(
-    limit = 100
-  ): PersistedComputerControlAuditEvent[] {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-      throw new RangeError(
-        'Computer control audit limit must be between 1 and 500'
-      )
-    }
-    const rows = this.requireDatabase()
-      .prepare(
-        `SELECT command_id, task_id, conversation_id, lease_id, action,
-                risk, outcome, error_code, occurred_at, text_length,
-                text_digest
-         FROM computer_control_actions
-         ORDER BY occurred_at DESC, created_at DESC
-         LIMIT ?`
-      )
-      .all(limit) as ComputerControlActionRow[]
-    return rows.map(toComputerControlAuditEvent)
   }
 
   listArtifacts(projectId?: string, limit = 100): AssistantArtifact[] {

@@ -52,6 +52,7 @@ vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
 }))
 
 import { testMcpServer } from './mcp-tester'
+import { MCP_STDIO_MAX_MESSAGE_BYTES } from './mcp-client-transport'
 
 const common = {
   id: 'd2ef774b-146c-4467-a909-6feb112a9c2c',
@@ -123,7 +124,7 @@ describe('testMcpServer', () => {
       command: 'node',
       args: ['server.js', '--safe'],
       stderr: 'ignore',
-      maxBufferSize: 2 * 1024 * 1024
+      maxBufferSize: MCP_STDIO_MAX_MESSAGE_BYTES
     })
     expect(mocks.client.connect).toHaveBeenCalledOnce()
     expect(mocks.client.listTools).toHaveBeenCalledOnce()

@@ -3,7 +3,6 @@ import { createAssistantStorageOnChanged, createAssistantStoragePort } from './a
 import type { DesktopStorageClient } from './desktop-storage-client'
 import { assistantStorageMethods } from './desktop-storage-contracts'
 import { SqliteChannelDedupStore, SqliteChannelOutbox } from './channels/sqlite-channel-state'
-import { DatabaseComputerControlAuditSink } from './computer-control/database-audit'
 
 describe('Assistant storage facade', () => {
   it('binds only allowlisted operations and preserves arguments, completion and failures', async () => {
@@ -25,8 +24,6 @@ describe('Assistant storage facade', () => {
     call.mockImplementation(() => Promise.reject(new Error('Storage unavailable')))
     await expect(new SqliteChannelDedupStore(port).release('telegram', 'account', 'event')).rejects.toThrow('Storage unavailable')
     await expect(new SqliteChannelOutbox(port).markDelivered('result')).rejects.toThrow('Storage unavailable')
-    await expect(new DatabaseComputerControlAuditSink(port).write({ timestamp: 1, taskId: 'task', conversationId: 'conversation',
-      leaseId: 'lease', commandId: 'command', action: 'observe', risk: 'observe', outcome: 'completed' })).rejects.toThrow('Storage unavailable')
   })
 
   it('maps owner changes to the existing domain callbacks', () => {

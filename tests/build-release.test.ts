@@ -1025,6 +1025,21 @@ describe('release build arguments', () => {
         executableSha256: createHash('sha256').update(wecomBinary).digest('hex')
       }))
 
+      // A Cua Driver bundle already prepared for this lock is reused without downloads.
+      const cuaLock = { version: '0.0.1', targets: { 'win32-x64': {
+        url: 'https://example.invalid/cua-driver.zip', size: 1, sha256: 'bb', format: 'zip'
+      } } }
+      writeFileSync(join(projectRoot, 'resources', 'cua-driver-artifacts.lock.json'), JSON.stringify(cuaLock))
+      const cuaBinary = Buffer.from('cua driver')
+      mkdirSync(join(projectRoot, '.runtime-resources', 'cua-driver-x64'), { recursive: true })
+      writeFileSync(join(projectRoot, '.runtime-resources', 'cua-driver-x64', 'cua-driver.exe'), cuaBinary)
+      writeFileSync(join(projectRoot, '.runtime-resources', 'cua-driver-x64', 'ready.json'), JSON.stringify({
+        identity: (require('../build/cua-driver-resources.cjs') as {
+          readyIdentity: (key: string, lock: unknown, target: unknown) => string
+        }).readyIdentity('win32-x64', cuaLock, cuaLock.targets['win32-x64']),
+        executableSha256: createHash('sha256').update(cuaBinary).digest('hex')
+      }))
+
       // A Pi copy prepared from the same lock and install code is reused without downloads.
       const piSources = createHash('sha256')
       for (const name of ['runtime-package-lock.ts', 'runtime-install-manager.ts', 'tar-gz.ts']) {

@@ -161,7 +161,7 @@ OpenCode 插件注明原生 ACP 仅转发已注册根 Session 的权限；子代
 该持久化需从审计版本 21 升至下一可用版本并删除顶层字段，规则见[数据迁移](./data-migration.md#5-agent协议和设置)。不能保留为独立策略或固定自动允许值。
 直连读取、Web 和委派存在绕过通用 authorizer 的分支，因此现有 policy 也不能直接称为全工具关闭开关。
 [continue-permissions.ts](../../../src/main/agent/continue-permissions.ts) 的 ask 是上游 YAML 权限字段；审计未找到生产导入，需按真实引用判断。
-[computer-control/broker.ts](../../../src/main/computer-control/broker.ts) 与 risk-policy 是另一套机制；搜索未发现生产构造调用，不能据此认定浏览器有同样审批。
+原 `src/main/computer-control/broker.ts` 与 risk-policy 是另一套机制，从未在生产构造，已于 2026-12-15 删除；不能据此认定浏览器或电脑操作有同样审批。
 
 [direct-model-subagent-service.ts](../../../src/main/assistant/direct-model-subagent-service.ts) 与 provider/model-runtime 传播父 mode；应检查能力继承、输出归属和取消。
 [subagent-service.ts](../../../src/main/assistant/subagent-service.ts) 专家/团队继承 mode 和 authorizer；`synthesize` 明确为无工具综合用途。

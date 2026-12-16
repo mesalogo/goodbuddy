@@ -72,7 +72,7 @@ export const app = {
   applications: {
     menuLabel: 'Apps',
     alwaysShown: 'Always shown', optional: 'Optional',
-    manage: 'Manage Apps',
+    manage: 'Manage Apps & Tools',
     title: 'Application Center', description: 'Manage built-in apps, connectors, Skills, MCP, and optional Runtimes.',
     tabs: { ariaLabel: 'Application Center categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtimes' },
     tabDescriptions: {

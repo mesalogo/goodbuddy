@@ -2250,64 +2250,89 @@ describe('ModelToolProvider', () => {
     }
   })
 
-  it('counts encoded and decoded image data against the MCP result budget', async () => {
+  it('places a managed server tool note before the tool description', async () => {
+    const workspace = await createWorkspace()
+    mocks.client.listTools.mockResolvedValue({
+      tools: [
+        { name: 'browser_click', description: 'Click in a page', inputSchema: { type: 'object' } },
+        { name: 'click', description: 'Click in a window', inputSchema: { type: 'object' } }
+      ]
+    })
+    const provider = new ModelToolProvider(workspace, [{
+      ...createMcpServer(),
+      toolNotes: { browser_click: 'Prefer the built-in browser.' }
+    }])
+    const tools = (await provider.listTools(toolContext, new AbortController().signal))
+      .filter((tool) => tool.source === 'mcp')
+    expect(tools.find((tool) => tool.displayName === 'Search MCP / browser_click')?.description)
+      .toBe('MCP Server「Search MCP」提供的工具。 Prefer the built-in browser. Click in a page')
+    expect(tools.find((tool) => tool.displayName === 'Search MCP / click')?.description)
+      .toBe('MCP Server「Search MCP」提供的工具。 Click in a window')
+  })
+
+  it('budgets MCP images separately from text', async () => {
     const workspace = await createWorkspace()
     mocks.client.listTools.mockResolvedValue({
       tools: [{ name: 'capture', inputSchema: { type: 'object' } }]
     })
-    const encodedContextOversizedPng = Buffer.concat([
+    const pngOfSize = (bytes: number) => Buffer.concat([
       Buffer.from([
         0x89, 0x50, 0x4e, 0x47,
         0x0d, 0x0a, 0x1a, 0x0a
       ]),
-      Buffer.alloc(200 * 1024)
+      Buffer.alloc(bytes)
     ]).toString('base64')
-    mocks.client.callTool.mockResolvedValue({
-      content: [
-        {
-          type: 'image',
-          mimeType: 'image/png',
-          data: encodedContextOversizedPng
-        }
-      ]
-    })
     const provider = new ModelToolProvider(workspace, [createMcpServer()])
     const tools = await provider.listTools(toolContext, new AbortController().signal)
     const tool = tools.find((candidate) => candidate.source === 'mcp')
+    const call = () => provider.callTool(
+      tool?.name ?? '',
+      {},
+      new AbortController().signal,
+      toolContext
+    )
 
-    await expect(
-      provider.callTool(
-        tool?.name ?? '',
-        {},
-        new AbortController().signal,
-        toolContext
-      )
-    ).rejects.toThrow('工具结果超过 256KB')
-
-    const decodedOversizedPng = Buffer.concat([
-      Buffer.from([
-        0x89, 0x50, 0x4e, 0x47,
-        0x0d, 0x0a, 0x1a, 0x0a
-      ]),
-      Buffer.alloc(256 * 1024)
-    ]).toString('base64')
+    // A full-screen screenshot is far above the 256KB text budget.
+    const screenshot = pngOfSize(2 * 1024 * 1024)
     mocks.client.callTool.mockResolvedValue({
       content: [
-        {
-          type: 'image',
-          mimeType: 'image/png',
-          data: decodedOversizedPng
-        }
+        { type: 'text', text: 'captured' },
+        { type: 'image', mimeType: 'image/png', data: screenshot }
       ]
     })
-    await expect(
-      provider.callTool(
-        tool?.name ?? '',
-        {},
-        new AbortController().signal,
-        toolContext
-      )
-    ).rejects.toThrow('过大的 base64 图片')
+    const result = await call()
+    expect(result.parts.at(-1)).toMatchObject({
+      type: 'image',
+      data: screenshot
+    })
+    expect(result.contextBytes).toBe(
+      Buffer.byteLength('captured') + Buffer.byteLength(screenshot)
+    )
+
+    mocks.client.callTool.mockResolvedValue({
+      content: [
+        { type: 'image', mimeType: 'image/png', data: pngOfSize(4 * 1024 * 1024) }
+      ]
+    })
+    await expect(call()).rejects.toThrow('5MB 上限')
+
+    const nearLimit = pngOfSize(3 * 1024 * 1024)
+    mocks.client.callTool.mockResolvedValue({
+      content: Array.from({ length: 6 }, () => ({
+        type: 'image',
+        mimeType: 'image/png',
+        data: nearLimit
+      }))
+    })
+    await expect(call()).rejects.toThrow('20MB 上限')
+
+    mocks.client.callTool.mockResolvedValue({
+      content: [
+        { type: 'text', text: 'x'.repeat(256 * 1024 + 1) },
+        { type: 'image', mimeType: 'image/png', data: pngOfSize(16) }
+      ]
+    })
+    await expect(call()).rejects.toThrow('工具结果超过 256KB')
   })
 
   it('bounds MCP content block and image counts', async () => {

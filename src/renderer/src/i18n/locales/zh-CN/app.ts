@@ -69,7 +69,7 @@ export const app = {
   applications: {
     menuLabel: '应用',
     alwaysShown: '始终显示', optional: '可选',
-    manage: '管理应用',
+    manage: '管理应用与工具',
     title: '应用中心', description: '管理内置应用、连接器、Skills、MCP 和可选 Runtime。',
     tabs: { ariaLabel: '应用中心分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtime' },
     tabDescriptions: {

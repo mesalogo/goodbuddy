@@ -176,7 +176,7 @@ describe('sandboxed preload', () => {
       join(process.cwd(), 'src', 'preload', 'index.ts'),
       'utf8'
     )
-    expect(source).toContain('setComputerCapabilityEnabled:')
+    expect(source).not.toContain('setComputerCapabilityEnabled:')
     expect(source).toContain('diagnoseComputerCapability:')
     expect(source).toContain('createBrowserProfile:')
     expect(source).toContain('renameBrowserProfile:')
