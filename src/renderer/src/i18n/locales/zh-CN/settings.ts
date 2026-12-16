@@ -324,7 +324,7 @@ export const settings = {
       recommendation:
         '推荐直接跟随 GoodBuddy 模型。只有需要复用 OpenCode 原生模型、插件或 MCP 配置时，才切换到 Runtime 自有配置。',
       advancedDescription:
-        '普通使用无需修改。这里可以切换模型来源、复用 Runtime 自有配置，或覆盖内置程序与服务。',
+        '普通使用无需修改。这里可以指定自有配置文件，或覆盖内置程序与服务。',
       followDescription:
         '自动生成安全的运行期配置，无需维护 Runtime 配置文件。',
       ownDescription: '适合需要原生模型、插件或 MCP 配置的专业用户。',
@@ -343,7 +343,7 @@ export const settings = {
       recommendation:
         '推荐直接跟随 GoodBuddy 模型。只有需要复用 Continue 原生模型、规则或 MCP 配置时，才切换到 Runtime 自有配置。',
       advancedDescription:
-        '普通使用无需修改。这里可以切换模型来源、复用 Runtime 自有配置，或覆盖内置程序。',
+        '普通使用无需修改。这里可以指定自有配置文件，或覆盖内置程序。',
       followDescription:
         '自动生成安全的临时运行期配置，任务结束后立即删除。',
       ownDescription: '适合需要原生模型、规则或 MCP 配置的专业用户。',
@@ -392,10 +392,11 @@ export const settings = {
         '草稿兼容候选（未保存）：{{name}} · {{model}}。保存后按管理员环境重新解析来源。',
       platformDraftNoFallback:
         '未保存草稿中没有兼容回退连接。',
-      connection: 'Harness 模型连接',
-      connectionPlaceholder: '自动选择兼容模型连接',
-      connectionDescription:
-        '“管理员环境优先”先使用部署环境中完整的模型地址、模型名称和 API Key，否则使用 GoodBuddy 默认兼容连接，再回退首个兼容连接。“跟随全局默认模型”跳过管理员预置；指定连接则保持固定。连接需使用 API Key，协议可以是 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages。此选项不加载 Harness 用户 profile 或配置文件。',
+      followDescription: '使用下方选择的 GoodBuddy 模型连接，不读取管理员预置。',
+      ownDescription:
+        '先使用部署环境中完整的模型地址、模型名称和 API Key；未完整预置时回退 GoodBuddy 默认兼容连接，再回退首个兼容连接。',
+      connectionNote:
+        '连接需使用 API Key，协议可以是 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages；不加载 Harness 用户 profile 或配置文件。',
       advancedDescription:
         '该 Runtime 始终使用 GoodBuddy 内置并固定版本的 Host，不加载用户 profile 或自定义 Host；已启用的市场插件由 GoodBuddy 托管并随 Host 启动。',
       marketplace: {

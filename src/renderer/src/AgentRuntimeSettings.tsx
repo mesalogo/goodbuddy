@@ -22,7 +22,6 @@ import {
 } from '../../shared/runtime-selection-contracts'
 import { DshMarketplaceSection } from './DshMarketplaceSection'
 import { displayErrorMessage } from './error-message'
-import { InlineHelp } from './InlineHelp'
 import { findPreferredCompatibleModelProfile } from './model-profile-selection'
 import type { AppNotificationInput } from './notifications'
 import {
@@ -533,59 +532,72 @@ export function AgentRuntimeSettings({
     </>
   )
 
-  // OpenCode and Continue share the "GoodBuddy connection / own configuration" choice.
-  const followOrOwnSource = (
-    runtime: ConfigRuntime,
-    source: RuntimeModelSource,
+  // Every Runtime picks its model the same way: an optional source choice for
+  // Runtimes with their own configuration, then the GoodBuddy connection select.
+  const modelConnectionSection = (options: {
+    runtime: Exclude<AgentRuntimeProvider, 'model'>
+    source: RuntimeModelSource
     setSource: (source: RuntimeModelSource) => void
-  ): React.JSX.Element => (
-    <>
-      <fieldset className="runtime-source-options">
-        <legend>{t('runtime.sourceLegend')}</legend>
-        <label>
-          <input
-            checked={source.kind !== 'platform'}
-            disabled={!defaultTextModelProfile}
-            name={`${runtime}-model-source`}
-            onChange={() => {
-              if (defaultTextModelProfile) setSource({ kind: 'default' })
-            }}
-            type="radio"
-          />
-          <span>
-            <strong>{t('runtime.goodBuddyModelSource')}</strong>
-            <small>{t(`runtime.${runtime}.followDescription`)}</small>
-          </span>
-        </label>
-        <label>
-          <input
-            checked={source.kind === 'platform'}
-            name={`${runtime}-model-source`}
-            onChange={() => setSource({ kind: 'platform' })}
-            type="radio"
-          />
-          <span>
-            <strong>{t('runtime.ownConfiguration', { runtime: runtimeName })}</strong>
-            <small>{t(`runtime.${runtime}.ownDescription`)}</small>
-          </span>
-        </label>
-      </fieldset>
-      {source.kind !== 'platform' && (
-        <label className="field">
-          <span>{t('runtime.goodBuddyConnection')}</span>
-          <select
-            aria-label={`${runtimeName} ${t('runtime.goodBuddyConnection')}`}
-            value={modelSourceValue(source)}
-            onChange={(event) => setSource(parseModelSource(event.target.value))}
-          >
-            <option value="default">{t('runtime.followRecommended')}</option>
-            {connectionOptions(textCompatible)}
-          </select>
-          <small>{t('runtime.pinConnectionDescription')}</small>
-        </label>
-      )}
-    </>
-  )
+    compatible: (profile: ModelProfile) => boolean
+    defaultProfile: ModelProfile | undefined
+    /** The non-GoodBuddy source (`platform`), when the Runtime has one. */
+    own?: { label: string; description: string; followDescription: string }
+    /** Which connections the Runtime accepts, when narrower than any text model. */
+    note?: string
+  }): React.JSX.Element => {
+    const { runtime, source, setSource, compatible, defaultProfile, own, note } = options
+    return (
+      <>
+        {own && (
+          <fieldset className="runtime-source-options">
+            <legend>{t('runtime.sourceLegend')}</legend>
+            <label>
+              <input
+                checked={source.kind !== 'platform'}
+                disabled={!defaultProfile}
+                name={`${runtime}-model-source`}
+                onChange={() => {
+                  if (defaultProfile) setSource({ kind: 'default' })
+                }}
+                type="radio"
+              />
+              <span>
+                <strong>{t('runtime.goodBuddyModelSource')}</strong>
+                <small>{own.followDescription}</small>
+              </span>
+            </label>
+            <label>
+              <input
+                checked={source.kind === 'platform'}
+                name={`${runtime}-model-source`}
+                onChange={() => setSource({ kind: 'platform' })}
+                type="radio"
+              />
+              <span>
+                <strong>{own.label}</strong>
+                <small>{own.description}</small>
+              </span>
+            </label>
+          </fieldset>
+        )}
+        {source.kind !== 'platform' && (
+          <label className="field">
+            <span>{t('runtime.goodBuddyConnection')}</span>
+            <select
+              aria-label={`${runtimeName} ${t('runtime.goodBuddyConnection')}`}
+              value={modelSourceValue(source)}
+              onChange={(event) => setSource(parseModelSource(event.target.value))}
+            >
+              <option disabled={!defaultProfile} value="default">{t('runtime.followRecommended')}</option>
+              {connectionOptions(compatible)}
+            </select>
+            <small>{note ? `${t('runtime.pinConnectionDescription')} ${note}` : t('runtime.pinConnectionDescription')}</small>
+          </label>
+        )}
+        {manageConnections}
+      </>
+    )
+  }
 
   const piStatus = piItem
     ? [
@@ -669,14 +681,25 @@ export function AgentRuntimeSettings({
             recommendation={t('runtime.opencode.recommendation')}
             runtime={t('runtime.bundledRuntime', { runtime: 'OpenCode' })}
           />
+          {modelConnectionSection({
+            runtime: 'opencode',
+            source: draft.opencodeModelSource,
+            setSource: (source) => {
+              update('opencodeModelSource', source)
+              if (source.kind !== 'platform') update('opencodeBaseUrl', '')
+            },
+            compatible: textCompatible,
+            defaultProfile: defaultTextModelProfile,
+            own: {
+              label: t('runtime.ownConfiguration', { runtime: 'OpenCode' }),
+              description: t('runtime.opencode.ownDescription'),
+              followDescription: t('runtime.opencode.followDescription')
+            }
+          })}
           <div className="runtime-note">{t('runtime.permissions')}</div>
           <details className="settings-section">
             <summary>{t('runtime.advanced')}</summary>
             <p className="settings-panel__description">{t('runtime.opencode.advancedDescription')}</p>
-            {followOrOwnSource('opencode', draft.opencodeModelSource, (source) => {
-              update('opencodeModelSource', source)
-              if (source.kind !== 'platform') update('opencodeBaseUrl', '')
-            })}
             {draft.opencodeModelSource.kind === 'platform' && !draft.opencodeBaseUrl.trim() && (
               <RuntimeConfigCard
                 description={t('runtime.opencode.configDescription')}
@@ -743,13 +766,22 @@ export function AgentRuntimeSettings({
             recommendation={t('runtime.continue.recommendation')}
             runtime={t('runtime.bundledRuntime', { runtime: 'Continue' })}
           />
+          {modelConnectionSection({
+            runtime: 'continue',
+            source: draft.continueModelSource,
+            setSource: (source) => update('continueModelSource', source),
+            compatible: textCompatible,
+            defaultProfile: defaultTextModelProfile,
+            own: {
+              label: t('runtime.ownConfiguration', { runtime: 'Continue' }),
+              description: t('runtime.continue.ownDescription'),
+              followDescription: t('runtime.continue.followDescription')
+            }
+          })}
           <div className="runtime-note">{t('runtime.permissions')}</div>
           <details className="settings-section">
             <summary>{t('runtime.advanced')}</summary>
             <p className="settings-panel__description">{t('runtime.continue.advancedDescription')}</p>
-            {followOrOwnSource('continue', draft.continueModelSource, (source) =>
-              update('continueModelSource', source)
-            )}
             {draft.continueModelSource.kind === 'platform' && (
               <RuntimeConfigCard
                 description={t('runtime.continue.configDescription')}
@@ -800,25 +832,20 @@ export function AgentRuntimeSettings({
             recommendation={t('runtime.deepseekHarness.description')}
             runtime={t('runtime.bundledRuntime', { runtime: 'DeepSeek Harness' })}
           />
-          <div className="field">
-            <span className="inline-help-label">
-              <label htmlFor="deepseek-harness-connection">{t('runtime.deepseekHarness.connection')}</label>
-              <InlineHelp label={t('runtime.deepseekHarness.connection')} id="deepseek-harness-connection-description">
-                {t('runtime.deepseekHarness.connectionDescription')}
-              </InlineHelp>
-            </span>
-            <select
-              id="deepseek-harness-connection"
-              aria-label={`DeepSeek Harness ${t('runtime.deepseekHarness.connection')}`}
-              aria-describedby="deepseek-harness-connection-description"
-              onChange={(event) => update('deepseekHarnessModelSource', parseModelSource(event.target.value))}
-              value={modelSourceValue(draft.deepseekHarnessModelSource)}
-            >
-              <option disabled={!defaultHarnessProfile} value="default">{t('runtime.followRecommended')}</option>
-              <option value="platform">{t('runtime.deepseekHarness.platformSource')}</option>
-              {connectionOptions(harnessCompatible)}
-            </select>
-          </div>
+          {modelConnectionSection({
+            runtime: 'deepseek-harness',
+            source: draft.deepseekHarnessModelSource,
+            setSource: (source) => update('deepseekHarnessModelSource', source),
+            compatible: harnessCompatible,
+            defaultProfile: defaultHarnessProfile,
+            own: {
+              label: t('runtime.deepseekHarness.platformSource'),
+              description: t('runtime.deepseekHarness.ownDescription'),
+              followDescription: t('runtime.deepseekHarness.followDescription')
+            },
+            note: t('runtime.deepseekHarness.connectionNote')
+          })}
+          <div className="runtime-note">{t('runtime.permissions')}</div>
           <details className="settings-section">
             <summary>{t('runtime.advanced')}</summary>
             <p className="settings-panel__description">{t('runtime.deepseekHarness.advancedDescription')}</p>
@@ -848,22 +875,17 @@ export function AgentRuntimeSettings({
               : 'Pi'}
             status={piStatus}
           />
-          <label className="field">
-            <span>{t('runtime.goodBuddyConnection')}</span>
-            <select
-              aria-label={`Pi ${t('runtime.goodBuddyConnection')}`}
-              value={modelSourceValue(draft.piModelSource)}
-              onChange={(event) => update('piModelSource', parseModelSource(event.target.value))}
-            >
-              <option disabled={!defaultPiProfile} value="default">{t('runtime.followRecommended')}</option>
-              {connectionOptions(piCompatible)}
-            </select>
-            <small>{t('runtime.pi.connectionDescription')}</small>
-          </label>
+          {modelConnectionSection({
+            runtime: 'pi',
+            source: draft.piModelSource,
+            setSource: (source) => update('piModelSource', source),
+            compatible: piCompatible,
+            defaultProfile: defaultPiProfile,
+            note: t('runtime.pi.connectionDescription')
+          })}
           <div className="runtime-note">{t('runtime.permissions')}</div>
           <p className="settings-panel__description">{t('runtime.pi.terminalNote')}</p>
           <p className="settings-panel__description">{t('runtime.pi.unsupportedNote')}</p>
-          {manageConnections}
         </div>
       )}
 

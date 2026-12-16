@@ -351,7 +351,7 @@ export const settings = {
       recommendation:
         'Following the GoodBuddy model is recommended. Use OpenCode configuration only when you need its native models, plugins, or MCP configuration.',
       advancedDescription:
-        'Most users do not need to change these options. Use them to switch model sources, reuse Runtime-owned configuration, or override the bundled program and service.',
+        'Most users do not need to change these options. Use them to set a Runtime-owned configuration file or override the bundled program and service.',
       followDescription:
         'Generates a secure runtime configuration automatically, with no Runtime configuration file to maintain.',
       ownDescription:
@@ -371,7 +371,7 @@ export const settings = {
       recommendation:
         'Following the GoodBuddy model is recommended. Use Continue configuration only when you need its native models, rules, or MCP configuration.',
       advancedDescription:
-        'Most users do not need to change these options. Use them to switch model sources, reuse Runtime-owned configuration, or override the bundled program.',
+        'Most users do not need to change these options. Use them to set a Runtime-owned configuration file or override the bundled program.',
       followDescription:
         'Generates a secure temporary runtime configuration and deletes it when the task ends.',
       ownDescription:
@@ -421,11 +421,12 @@ export const settings = {
         'Draft compatible candidate (not saved): {{name}} · {{model}}. Saving resolves the source again against the administrator environment.',
       platformDraftNoFallback:
         'The unsaved draft has no compatible fallback connection.',
-      connection: 'Harness model connection',
-      connectionPlaceholder:
-        'Automatically select a compatible model connection',
-      connectionDescription:
-        'Administrator environment first uses the deployment’s complete model URL, model name, and API key; otherwise it uses the compatible GoodBuddy default, then the first compatible connection. Follow the global default model skips the administrator preset; a named connection stays pinned. Connections must use API-key authentication over OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages. This does not load Harness user profiles or configuration files.',
+      followDescription:
+        'Uses the GoodBuddy model connection selected below and ignores the administrator preset.',
+      ownDescription:
+        'Uses the deployment’s complete model URL, model name, and API key first; without a complete preset it falls back to the compatible GoodBuddy default, then the first compatible connection.',
+      connectionNote:
+        'Connections must use API-key authentication over OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages. Harness user profiles and configuration files are not loaded.',
       advancedDescription:
         'This Runtime always uses GoodBuddy’s bundled, version-pinned Host and does not load user profiles or custom Hosts. GoodBuddy manages enabled marketplace plugins and loads them with the Host.',
       marketplace: {

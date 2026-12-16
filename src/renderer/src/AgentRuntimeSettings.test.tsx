@@ -209,6 +209,48 @@ describe('AgentRuntimeSettings', () => {
     expect(await screen.findByRole('button', { name: '保存设置' })).toBeDisabled()
   })
 
+  it.each([
+    ['opencode', 'OpenCode', true],
+    ['continue', 'Continue', true],
+    ['pi', 'Pi', false]
+  ] as const)(
+    'shows the %s model connection the same way, outside advanced settings',
+    async (provider, name, ownSource) => {
+      const onOpenModelSettings = vi.fn()
+      render(<AgentRuntimeSettings provider={provider} onOpenModelSettings={onOpenModelSettings} />)
+      const select = await screen.findByRole('combobox', { name: `${name} GoodBuddy 模型连接` })
+      expect(select.closest('details')).toBeNull()
+      expect(within(select).getByRole('option', { name: '跟随全局默认模型' })).toBeInTheDocument()
+      expect(screen.getByText(/选择默认项会跟随全局默认模型/u)).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: '模型配置来源' }) !== null).toBe(ownSource)
+      fireEvent.click(screen.getByRole('button', { name: '管理模型连接' }))
+      expect(onOpenModelSettings).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('offers the DeepSeek Harness administrator source as a source choice, not a connection option', async () => {
+    settings = {
+      ...settings,
+      modelProfiles: [{ ...profile(responsesProfile, 'GPT', 'openai-responses'), authentication: 'api-key', apiKeyConfigured: true }],
+      defaultModelProfileId: responsesProfile
+    }
+    render(<AgentRuntimeSettings provider="deepseek-harness" onOpenModelSettings={vi.fn()} />)
+    const sources = await screen.findByRole('group', { name: '模型配置来源' })
+    expect(within(sources).getByRole('radio', { name: /管理员环境优先/u })).toBeChecked()
+    expect(screen.queryByRole('combobox', { name: 'DeepSeek Harness GoodBuddy 模型连接' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(sources).getByRole('radio', { name: /使用 GoodBuddy 模型连接/u }))
+    const select = screen.getByRole('combobox', { name: 'DeepSeek Harness GoodBuddy 模型连接' })
+    expect(within(select).queryByRole('option', { name: /管理员/u })).not.toBeInTheDocument()
+    fireEvent.change(select, { target: { value: responsesProfile } })
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
+    await waitFor(() =>
+      expect(updateAgentRuntimes).toHaveBeenCalledWith({
+        deepseekHarnessModelSource: { kind: 'profile', profileId: responsesProfile }
+      })
+    )
+  })
+
   it('shows the direct model without Runtime save actions and links to model connections', async () => {
     const onOpenModelSettings = vi.fn()
     render(<AgentRuntimeSettings provider="model" onOpenModelSettings={onOpenModelSettings} />)
