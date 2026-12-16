@@ -697,6 +697,16 @@ function ChatMessageRowView({
   const compressionLabel = (
     compression: ConversationContextCompressionMarker
   ): string => {
+    const base = compressionBaseLabel(compression)
+    return compression.nativeRuntime
+      ? `${base}${t('chat.contextCompression.nativeSuffix', {
+          runtime: t(`runtimeSelection.providers.${compression.nativeRuntime}`)
+        })}`
+      : base
+  }
+  const compressionBaseLabel = (
+    compression: ConversationContextCompressionMarker
+  ): string => {
     const agentRun = compression.scope === 'agent-run'
     if (compression.state === 'compressing') {
       return agentRun

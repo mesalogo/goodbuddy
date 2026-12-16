@@ -1020,7 +1020,7 @@ export const settings = {
   contextControl: {
     enabled: '自动压缩较早的对话',
     enabledDescription:
-      '直连文本模型达到阈值后由 GoodBuddy 生成摘要；OpenCode 在同一阈值用自带压缩。原始聊天记录不会被删除。',
+      '直连文本模型达到阈值后由 GoodBuddy 生成摘要；OpenCode 和 Pi 在同一阈值用自带压缩。原始聊天记录不会被删除。',
     usageNotice: '生成摘要会产生额外的模型用量。',
     triggerTokens: '压缩触发阈值',
     triggerTokensDescription:

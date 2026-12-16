@@ -609,7 +609,8 @@ export const Composer = memo(function Composer({
       contextWindowTokens,
       compressionEnabled:
         (resolvedRuntimeSelection.provider === "model" ||
-          resolvedRuntimeSelection.provider === "opencode") &&
+          resolvedRuntimeSelection.provider === "opencode" ||
+          resolvedRuntimeSelection.provider === "pi") &&
         compressionSettings.enabled,
       source: applicableLatest.source,
       basis:

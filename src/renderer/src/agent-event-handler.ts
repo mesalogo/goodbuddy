@@ -8,6 +8,7 @@ import type {
   ConversationMessageBlock,
 } from "../../shared/assistant-contracts";
 import type { RuntimeConversationCompactResult } from "../../shared/runtime-customization-contracts";
+import type { AgentRuntimeProvider } from "../../shared/runtime-selection-contracts";
 import {
   buildConversationSummaryHistory,
   estimatedContextRequestOverheadTokens,
@@ -111,10 +112,16 @@ export const applyManualCompaction = (
     previousState?: ConversationContextCompressionState;
     result: RuntimeConversationCompactResult;
     runtimeSelectionKey: string;
+    /** The Runtime that handled the request; named on the divider for native compaction. */
+    provider?: AgentRuntimeProvider;
   },
 ): Conversation => {
   const { history, previousState, result } = input;
   const state = result.contextCompressionState;
+  const nativeRuntime =
+    !state && input.provider && input.provider !== "model"
+      ? input.provider
+      : undefined;
   const estimate = (
     summary: ConversationContextCompressionState | undefined,
   ): number =>
@@ -152,6 +159,7 @@ export const applyManualCompaction = (
               ...(afterTokens === undefined
                 ? {}
                 : { estimatedAfterTokens: afterTokens }),
+              ...(nativeRuntime ? { nativeRuntime } : {}),
             })
           : message,
       )
@@ -547,6 +555,7 @@ export function handleAgentEvent(event: AgentEvent, deps: AgentEventDependencies
       estimatedBeforeTokens: event.estimatedBeforeTokens,
       estimatedAfterTokens: event.estimatedAfterTokens,
       compressionCount: event.compressionCount,
+      ...(event.nativeRuntime ? { nativeRuntime: event.nativeRuntime } : {}),
     };
     updateMessage(run.conversationId, run.messageId, (message) =>
       withContextCompressionMarker(message, marker),

@@ -953,6 +953,48 @@ describe('ChatTimeline', () => {
     expect(screen.queryByText('较早对话压缩失败')).not.toBeInTheDocument()
   })
 
+  it.each([
+    [
+      { state: 'completed', scope: 'agent-run', estimatedBeforeTokens: 112_000, estimatedAfterTokens: 67_700, compressionCount: 1, nativeRuntime: 'pi' },
+      'Agent 执行期间已压缩上下文 1 次 · ≈112K → ≈67.7K（Pi 自带压缩）'
+    ],
+    [
+      { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 31_000, nativeRuntime: 'opencode' },
+      '已压缩较早对话 · ≈31.0K → 下次调用后更新（OpenCode 自带压缩）'
+    ],
+    [
+      { state: 'completed', scope: 'agent-run', estimatedBeforeTokens: 112_000, estimatedAfterTokens: 67_700, compressionCount: 1 },
+      'Agent 执行期间已压缩上下文 1 次 · ≈112K → ≈67.7K'
+    ]
+  ] as const)('names the Runtime on a native compaction divider (%#)', (compression, label) => {
+    const messages: Message[] = [
+      {
+        id: 'assistant-message',
+        role: 'assistant',
+        content: 'Answer',
+        contextCompressions: [compression],
+        createdAt: 1_775_000_001_000,
+        state: 'complete'
+      }
+    ]
+    render(
+      <ChatTimeline
+        artifactById={new Map()}
+        conversationId="conversation-1"
+        hiddenMessageCount={0}
+        isUnusedConversation={false}
+        locale="zh-CN"
+        messageStartIndex={0}
+        messages={messages}
+        {...callbacks}
+        retryContent=""
+        totalMessageCount={messages.length}
+      />
+    )
+
+    expect(screen.getByText(label)).toBeInTheDocument()
+  })
+
   it('labels scheduled result messages with Task provenance', () => {
     const messages: Message[] = [
       {

@@ -1096,7 +1096,7 @@ export const settings = {
   contextControl: {
     enabled: 'Automatically compress earlier conversation',
     enabledDescription:
-      'At the threshold GoodBuddy summarizes direct text model conversations, and OpenCode runs its own compaction. The original chat history is not deleted.',
+      'At the threshold GoodBuddy summarizes direct text model conversations, and OpenCode and Pi run their own compaction. The original chat history is not deleted.',
     usageNotice: 'Generating a summary uses additional model tokens.',
     triggerTokens: 'Compression threshold',
     triggerTokensDescription:

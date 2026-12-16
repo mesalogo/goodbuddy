@@ -1568,7 +1568,8 @@ function reduceRecoveredAgentEvent(
       scope,
       estimatedBeforeTokens: event.estimatedBeforeTokens,
       estimatedAfterTokens: event.estimatedAfterTokens,
-      compressionCount: event.compressionCount
+      compressionCount: event.compressionCount,
+      ...(event.nativeRuntime ? { nativeRuntime: event.nativeRuntime } : {})
     }
     const current =
       message.contextCompressions ??

@@ -216,9 +216,13 @@ export function createAgentRuntime(
       throw new Error('Pi 模型连接未配置 API Key')
     }
     if (!capabilities.pi) throw new Error('Pi Runtime 启动器不可用')
+    const compactionTriggerTokens = settings?.contextCompression?.enabled
+      ? settings.contextCompression.triggerTokens
+      : undefined
     const options: PiRuntimeOptions = {
       ...capabilities.pi,
       profile,
+      ...(compactionTriggerTokens !== undefined ? { compactionTriggerTokens } : {}),
       defaultWorkspace: capabilities.localRuntimeRegistry ? defaultWorkspace : workspace,
       skillPackages: capabilities.skillPackages,
       mcpServers: capabilities.mcpServers,
@@ -230,6 +234,7 @@ export function createAgentRuntime(
       `pi:${profile.id}`,
       {
         profile,
+        compactionTriggerTokens,
         skillPackages: capabilities.skillPackages,
         mcpServers: capabilities.mcpServers,
         launchEnvironment: capabilities.launchEnvironmentProvider?.()

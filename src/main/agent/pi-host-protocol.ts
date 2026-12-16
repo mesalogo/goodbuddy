@@ -40,6 +40,8 @@ export type PiHostCommand =
       agentDir: string
       model: PiHostModel
       tools: string[]
+      /** Pi compacts when context > contextWindow - reserveTokens; omitted keeps Pi's default. */
+      compactionReserveTokens?: number
     }
   | {
       type: 'prompt'

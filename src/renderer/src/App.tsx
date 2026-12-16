@@ -5593,7 +5593,7 @@ function App(): React.JSX.Element {
         setConversations((current) => current.map((conversation) =>
           conversation.id === activeConversation.id
             ? applyManualCompaction(conversation, {
-                history, result,
+                history, result, provider: activeRuntimeSelection.provider,
                 previousState: activeConversation.contextCompressionState,
                 runtimeSelectionKey: agentRuntimeSelectionKey(activeRuntimeSelection),
               })

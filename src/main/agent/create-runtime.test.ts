@@ -421,23 +421,39 @@ describe('createAgentRuntime model compatibility', () => {
   )
 
   it.each([
-    [true, 150_000],
-    [false, undefined]
+    ['opencode', true, 150_000],
+    ['opencode', false, undefined],
+    ['pi', true, 150_000],
+    ['pi', false, undefined]
   ] as const)(
-    'passes the compression threshold to OpenCode only when automatic compression is %s',
-    (enabled, expected) => {
+    'passes the compression threshold to %s only when automatic compression is %s',
+    (provider, enabled, expected) => {
       const acquire = vi.fn<(...args: unknown[]) => never>(() => ({}) as never)
+      const profile = {
+        id: '00000000-0000-4000-8000-000000000062',
+        name: 'Pi',
+        baseUrl: 'https://gateway.example/v1',
+        modelName: 'model',
+        protocol: 'openai-chat-completions' as const,
+        authentication: 'api-key' as const,
+        imageGenerationQuality: 'auto' as const,
+        apiKey: 'key'
+      }
       createAgentRuntime(
         process.cwd(),
         settings({
-          provider: 'opencode',
+          provider,
+          ...(provider === 'pi' ? { modelProfiles: [profile], defaultModelProfileId: profile.id } : {}),
           contextCompression: {
             ...defaultContextCompressionSettings,
             enabled,
             triggerTokens: 150_000
           }
         }),
-        { localRuntimeRegistry: { acquire } as never }
+        {
+          localRuntimeRegistry: { acquire } as never,
+          ...(provider === 'pi' ? { pi: {} as never } : {})
+        }
       )
       const configuration = acquire.mock.calls[0]?.[1] as { compactionTriggerTokens?: number }
       expect(configuration.compactionTriggerTokens).toBe(expected)

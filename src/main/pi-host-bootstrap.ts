@@ -290,7 +290,10 @@ async function openSession(command: Extract<PiHostCommand, { type: 'prompt' }>):
     const config = startConfig!
     const settingsManager = sdk.SettingsManager.inMemory({
       defaultTools: config.tools,
-      retry: { enabled: true, maxRetries: 2 }
+      retry: { enabled: true, maxRetries: 2 },
+      ...(config.compactionReserveTokens !== undefined
+        ? { compaction: { reserveTokens: config.compactionReserveTokens } }
+        : {})
     })
     const mcp: SessionState['mcp'] = { registered: new Map() }
     const skillRoots = command.skillDirectories

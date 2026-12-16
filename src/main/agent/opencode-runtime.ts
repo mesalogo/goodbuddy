@@ -551,6 +551,7 @@ export class OpenCodeCompactionTracker {
       requestId: this.requestId,
       type: "context-compression",
       scope: "conversation",
+      nativeRuntime: "opencode",
       state,
       estimatedBeforeTokens,
       ...(estimatedAfterTokens === undefined ? {} : { estimatedAfterTokens }),

@@ -240,6 +240,7 @@ import type {
 } from './ssh-host-contracts'
 import {
   optionalAgentRuntimeSelectionSchema,
+  type AgentRuntimeProvider,
   type AgentRuntimeSelection
 } from './runtime-selection-contracts'
 import {
@@ -1460,6 +1461,8 @@ export type AgentEvent =
       compressionCount?: number
       summaryTokens?: number
       conversationState?: ConversationContextCompressionState
+      /** Set when a Runtime compacted with its own mechanism; absent means GoodBuddy did. */
+      nativeRuntime?: AgentRuntimeProvider
     }
   | {
       requestId: string

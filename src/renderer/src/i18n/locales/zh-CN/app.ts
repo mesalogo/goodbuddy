@@ -559,7 +559,8 @@ export const app = {
       agentCompleted:
         'Agent 执行期间已压缩上下文 {{count}} 次 · ≈{{before}} → ≈{{after}}',
       agentCompletedWithoutTokens: 'Agent 执行期间已压缩上下文 {{count}} 次',
-      agentFailed: 'Agent 执行上下文压缩失败'
+      agentFailed: 'Agent 执行上下文压缩失败',
+      nativeSuffix: '（{{runtime}} 自带压缩）'
     },
     sources: '来源：{{sources}}',
     persona: { caption: 'AI 分身', userChip: '由数字分身「{{name}}」直接回答', waiting: '正在等待分身回答…' },

@@ -4,6 +4,7 @@ import type { AgentQuestionAnswer, AgentRuntimeStatus } from '../../shared/contr
 import type { ResolvedMcpServer, RuntimeSkillPackage } from '../capabilities/capability-service'
 import type { RuntimeInstallationLease } from '../marketplace/runtime-install-manager'
 import type { ResolvedModelProfile } from '../runtime-settings-store'
+import { getEffectiveContextTriggerTokens } from '../../shared/context-window'
 import type { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
 import {
   piHostCommand,
@@ -73,6 +74,20 @@ export type PiRuntimeOptions = {
   skillPackages?: RuntimeSkillPackage[]
   mcpServers?: ResolvedMcpServer[]
   knowledgeGateway?: KnowledgeMcpGateway
+  /** GoodBuddy's compression trigger; Pi compacts natively at the same point. */
+  compactionTriggerTokens?: number
+}
+
+/**
+ * Pi compacts once context > contextWindow - reserveTokens, and reserveTokens is
+ * used for nothing else. Turn GoodBuddy's threshold into that reserve.
+ */
+export function piCompactionReserveTokens(
+  contextWindow: number,
+  triggerTokens: number | undefined
+): number | undefined {
+  if (triggerTokens === undefined) return undefined
+  return contextWindow - getEffectiveContextTriggerTokens({ triggerTokens, contextWindowTokens: contextWindow })
 }
 
 type HostState = {
@@ -86,6 +101,8 @@ type ActiveRun = {
   queue: PiHostMessage[]
   wake?: () => void
   questions: Set<string>
+  /** Completed Pi compactions in this run. */
+  compactions?: number
 }
 
 const piTools = PI_NATIVE_TOOLS
@@ -97,6 +114,7 @@ function cancelledError(signal: AbortSignal): unknown {
 type PiHostLaunchOptions = Pick<PiRuntimeOptions, 'hostPath' | 'agentDir' | 'environment' | 'fork' | 'terminate'> & {
   bundlePath: string
   model: PiHostModel
+  compactionReserveTokens?: number
   signal: AbortSignal
 }
 
@@ -145,7 +163,10 @@ export async function launchPiHost(
         bundlePath: options.bundlePath,
         agentDir: options.agentDir,
         tools: piTools,
-        model: options.model
+        model: options.model,
+        ...(options.compactionReserveTokens !== undefined
+          ? { compactionReserveTokens: options.compactionReserveTokens }
+          : {})
       }))
     })
     return { utility: child, piVersion: ready.piVersion, exited }
@@ -249,16 +270,22 @@ export class PiRuntime implements AgentRuntime {
     try {
       const endpoint = await this.#forwarder.endpoint()
       const profile = this.#options.profile
+      const contextWindow = profile.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW
+      const compactionReserveTokens = piCompactionReserveTokens(
+        contextWindow,
+        this.#options.compactionTriggerTokens
+      )
       const launched = await launchPiHost({
         ...this.#options,
         bundlePath: lease.entryPath,
         signal,
+        ...(compactionReserveTokens !== undefined ? { compactionReserveTokens } : {}),
         model: {
           ...endpoint,
           modelId: profile.modelName,
           name: profile.name || profile.modelName,
           supportsImageInput: profile.supportsImageInput === true,
-          contextWindow: profile.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW,
+          contextWindow,
           maxTokens: profile.maximumOutputTokens ?? DEFAULT_MAX_TOKENS
         }
       })
@@ -354,7 +381,7 @@ export class PiRuntime implements AgentRuntime {
     return { servers, tokens }
   }
 
-  #toEvent(requestId: string, event: PiHostEvent): RuntimeEvent {
+  #toEvent(requestId: string, event: PiHostEvent, run?: ActiveRun): RuntimeEvent {
     switch (event.kind) {
       case 'text':
         return { requestId, type: 'text', delta: event.delta }
@@ -388,16 +415,21 @@ export class PiRuntime implements AgentRuntime {
           cacheWriteTokens: event.cacheWrite,
           ...(event.total !== undefined ? { reportedTotalTokens: event.total } : {})
         }
-      case 'compaction':
+      case 'compaction': {
+        if (event.state === 'completed' && run) run.compactions = (run.compactions ?? 0) + 1
+        const compressionCount = run?.compactions
         return {
           requestId,
           type: 'context-compression',
           scope: 'agent-run',
+          nativeRuntime: 'pi',
           state: event.state,
           estimatedBeforeTokens: event.tokensBefore ?? 0,
           ...(event.tokensAfter !== undefined ? { estimatedAfterTokens: event.tokensAfter } : {}),
+          ...(compressionCount ? { compressionCount } : {}),
           contextWindowTokens: this.#options.profile.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW
         }
+      }
     }
   }
 
@@ -499,7 +531,7 @@ export class PiRuntime implements AgentRuntime {
           continue
         }
         if (message.type === 'event') {
-          yield this.#toEvent(requestId, message.event)
+          yield this.#toEvent(requestId, message.event, run)
         } else if (message.type === 'question') {
           run.questions.add(message.questionId)
           this.#questionOwners.set(message.questionId, requestId)

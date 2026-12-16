@@ -576,7 +576,8 @@ export const app = {
       agentCompleted:
         'Agent context compacted {{count}} time(s) · ≈{{before}} → ≈{{after}}',
       agentCompletedWithoutTokens: 'Agent context compacted {{count}} time(s)',
-      agentFailed: 'Agent execution context compression failed'
+      agentFailed: 'Agent execution context compression failed',
+      nativeSuffix: ' ({{runtime}} built-in compaction)'
     },
     sources: 'Sources: {{sources}}',
     persona: { caption: 'AI persona', userChip: 'Answered directly by persona "{{name}}"', waiting: 'Waiting for the persona to answer…' },

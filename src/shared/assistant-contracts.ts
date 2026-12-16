@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { runtimeChecklistSchema } from './runtime-checklist'
 import { externalKnowledgeLocatorSchema } from './external-knowledge-contracts'
 import {
+  agentRuntimeProviderSchema,
   runtimeSelectionLayerSchema,
   type AgentRuntimeSelection
 } from './runtime-selection-contracts'
@@ -481,7 +482,9 @@ export const conversationContextCompressionMarkerSchema = z
     scope: z.enum(['conversation', 'agent-run']).optional(),
     estimatedBeforeTokens: z.number().int().nonnegative(),
     estimatedAfterTokens: z.number().int().nonnegative().optional(),
-    compressionCount: z.number().int().positive().optional()
+    compressionCount: z.number().int().positive().optional(),
+    /** Set when a Runtime compacted with its own mechanism; absent means GoodBuddy did. */
+    nativeRuntime: agentRuntimeProviderSchema.optional()
   })
   .strict()
 
