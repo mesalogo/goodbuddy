@@ -570,6 +570,8 @@ export const app = {
         'Earlier conversation compressed · ≈{{before}} → ≈{{after}}',
       completedBeforeOnly:
         'Earlier conversation compressed · ≈{{before}} → updated after the next call',
+      completedWithSummary:
+        'Earlier conversation compressed · ≈{{before}} → summary ≈{{summary}}',
       completedWithoutTokens: 'Earlier conversation compressed',
       failed: 'Earlier conversation compression failed',
       agentCompressing: 'Compacting Agent execution context…',

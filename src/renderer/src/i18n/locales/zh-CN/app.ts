@@ -553,6 +553,7 @@ export const app = {
       completed:
         '已压缩较早对话 · ≈{{before}} → ≈{{after}}',
       completedBeforeOnly: '已压缩较早对话 · ≈{{before}} → 下次调用后更新',
+      completedWithSummary: '已压缩较早对话 · ≈{{before}} → 摘要 ≈{{summary}}',
       completedWithoutTokens: '已压缩较早对话',
       failed: '较早对话压缩失败',
       agentCompressing: '正在整理 Agent 执行上下文…',

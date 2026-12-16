@@ -89,10 +89,10 @@ export const fillPendingCompressionAfter = (
       return conversation;
     }
     const messages = [...conversation.messages];
-    messages[index] = withContextCompressionMarker(message, {
-      ...marker,
-      estimatedAfterTokens: metrics.contextTokens,
-    });
+    // The full size replaces the summary-only figure.
+    const completed = { ...marker, estimatedAfterTokens: metrics.contextTokens };
+    delete completed.summaryTokens;
+    messages[index] = withContextCompressionMarker(message, completed);
     return { ...conversation, messages };
   }
   return conversation;
@@ -157,7 +157,9 @@ export const applyManualCompaction = (
               scope: "conversation",
               estimatedBeforeTokens: beforeTokens,
               ...(afterTokens === undefined
-                ? {}
+                ? result.summaryTokens === undefined
+                  ? {}
+                  : { summaryTokens: result.summaryTokens }
                 : { estimatedAfterTokens: afterTokens }),
               ...(nativeRuntime ? { nativeRuntime } : {}),
             })
@@ -555,6 +557,9 @@ export function handleAgentEvent(event: AgentEvent, deps: AgentEventDependencies
       estimatedBeforeTokens: event.estimatedBeforeTokens,
       estimatedAfterTokens: event.estimatedAfterTokens,
       compressionCount: event.compressionCount,
+      ...(event.estimatedAfterTokens === undefined && event.summaryTokens !== undefined
+        ? { summaryTokens: event.summaryTokens }
+        : {}),
       ...(event.nativeRuntime ? { nativeRuntime: event.nativeRuntime } : {}),
     };
     updateMessage(run.conversationId, run.messageId, (message) =>

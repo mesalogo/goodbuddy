@@ -1569,6 +1569,9 @@ function reduceRecoveredAgentEvent(
       estimatedBeforeTokens: event.estimatedBeforeTokens,
       estimatedAfterTokens: event.estimatedAfterTokens,
       compressionCount: event.compressionCount,
+      ...(event.estimatedAfterTokens === undefined && event.summaryTokens !== undefined
+        ? { summaryTokens: event.summaryTokens }
+        : {}),
       ...(event.nativeRuntime ? { nativeRuntime: event.nativeRuntime } : {})
     }
     const current =

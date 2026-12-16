@@ -150,10 +150,10 @@ it('measures native manual compaction from the current context and fills the siz
   }
   const compacted = applyManualCompaction(conversation, {
     history: [], runtimeSelectionKey: 'opencode',
-    result: { provider: 'opencode', strategy: 'native', compacted: true, detail: 'Done', contextTokensBefore: 17_500 }
+    result: { provider: 'opencode', strategy: 'native', compacted: true, detail: 'Done', contextTokensBefore: 17_500, summaryTokens: 5_200 }
   })
   expect(compacted.messages[0]!.contextCompressions).toEqual([
-    { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 31_000 }
+    { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 31_000, summaryTokens: 5_200 }
   ])
   // The pre-compaction size is stale until the next call reports the real one.
   expect(compacted.contextMetrics).toBeUndefined()

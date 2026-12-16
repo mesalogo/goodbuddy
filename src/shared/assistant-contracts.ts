@@ -483,6 +483,8 @@ export const conversationContextCompressionMarkerSchema = z
     estimatedBeforeTokens: z.number().int().nonnegative(),
     estimatedAfterTokens: z.number().int().nonnegative().optional(),
     compressionCount: z.number().int().positive().optional(),
+    /** Summary size while the full size after native compaction is not known yet. */
+    summaryTokens: z.number().int().nonnegative().optional(),
     /** Set when a Runtime compacted with its own mechanism; absent means GoodBuddy did. */
     nativeRuntime: agentRuntimeProviderSchema.optional()
   })

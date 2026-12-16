@@ -730,6 +730,13 @@ function ChatMessageRowView({
     if (agentRun) {
       return t('chat.contextCompression.agentCompletedWithoutTokens', { count })
     }
+    if (compression.estimatedBeforeTokens > 0 && compression.summaryTokens !== undefined) {
+      // Native compaction: the summary is known now; the next call reports the full size.
+      return t('chat.contextCompression.completedWithSummary', {
+        before,
+        summary: formatCompactTokens(compression.summaryTokens)
+      })
+    }
     return compression.estimatedBeforeTokens > 0
       ? t('chat.contextCompression.completedBeforeOnly', { before })
       : t('chat.contextCompression.completedWithoutTokens')

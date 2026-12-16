@@ -64,7 +64,7 @@ describe("OpenCodeCompactionTracker", () => {
     ]);
     const completed = tracker.update(message("compact", "compaction", { input: 1_100, read: 0, write: 50 }, 3));
     expect(completed).toEqual([
-      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_010 }),
+      expect.objectContaining({ state: "completed", estimatedBeforeTokens: 1_010, summaryTokens: 10 }),
     ]);
     expect(completed[0]).not.toHaveProperty("estimatedAfterTokens");
     // Repeated updates of a finished compaction are ignored.
@@ -5826,6 +5826,8 @@ describe("OpenCodeRuntime native customization", () => {
         detail: "OpenCode 已完成原生上下文压缩",
         // Compaction prompt = input + cache read + cache write.
         contextTokensBefore: 134,
+        // Its output is the summary.
+        summaryTokens: 20,
       },
       usageEvents: [
         {

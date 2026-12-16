@@ -470,7 +470,9 @@ export const runtimeConversationCompactResultSchema = z
       conversationContextCompressionStateSchema.optional(),
     /** Context size before/after a GoodBuddy summary compaction (≈). */
     contextTokensBefore: z.number().int().nonnegative().optional(),
-    contextTokensAfter: z.number().int().nonnegative().optional()
+    contextTokensAfter: z.number().int().nonnegative().optional(),
+    /** Output tokens of a native compaction summary; the full size after is known from the next call. */
+    summaryTokens: z.number().int().nonnegative().optional()
   })
   .strict()
 

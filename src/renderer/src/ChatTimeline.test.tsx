@@ -963,6 +963,10 @@ describe('ChatTimeline', () => {
       '已压缩较早对话 · ≈31.0K → 下次调用后更新（OpenCode 自带压缩）'
     ],
     [
+      { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 287_000, summaryTokens: 5_200, nativeRuntime: 'opencode' },
+      '已压缩较早对话 · ≈287K → 摘要 ≈5.2K（OpenCode 自带压缩）'
+    ],
+    [
       { state: 'completed', scope: 'agent-run', estimatedBeforeTokens: 112_000, estimatedAfterTokens: 67_700, compressionCount: 1 },
       'Agent 执行期间已压缩上下文 1 次 · ≈112K → ≈67.7K'
     ]
