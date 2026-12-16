@@ -139,9 +139,10 @@ const rendererIpcSubscriptionMessage = 'Components must not subscribe to window.
 // PERF-13 goal: App.tsx shrinks to a layout shell. 11,635 lines on
 // 2026-10-02; 9,567 on 2026-10-03 after moving persistence, refresh and agent
 // events out; 7,904 after moving the composer, route callbacks and the task
-// store out; 7,751 after moving voice input out. Ceiling rounded up to the
-// next 100. Only ever lower this number.
-const appTsxMaxLines = 7800
+// store out; 7,751 after moving voice input out; 7,431 after moving Runtime
+// native controls and manual compaction out. Ceiling rounded up to the next
+// 100. Only ever lower this number.
+const appTsxMaxLines = 7500
 
 export default tseslint.config(
   {

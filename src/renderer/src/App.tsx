@@ -88,8 +88,6 @@ import type {
   ConversationQueueUserInput,
   KnowledgeSearchReference,
   KnowledgeSnapshot,
-  RuntimeCustomizationSettings,
-  RuntimeNativeSnapshot,
   RuntimeControl,
   RuntimeSettings,
 } from "../../shared/contracts";
@@ -172,12 +170,13 @@ import {
   type ExternalReferenceSources,
 } from "./external-references";
 import { dispatchPersonaReply } from "./persona-reply";
-import type { ComposerMenuOption, RuntimeActionChoice } from "./ComposerMenuSelect";
-import { formatAttachmentSize, resizeComposerTextarea } from "./composer-textarea";
+import type { ComposerMenuOption } from "./ComposerMenuSelect";
+import { formatAttachmentSize } from "./composer-textarea";
 import type { ComposerInputElement } from './composer-input-dom';
 import { Composer } from "./Composer";
 import { useComposerActions } from "./use-composer-actions";
 import { useVoiceInput } from "./use-voice-input";
+import { useRuntimeContextCompaction, useRuntimeNativeControls } from "./use-runtime-native-controls";
 import { useKnowledgeWorkspaceActions } from "./use-knowledge-workspace-actions";
 import { createTaskStore } from "./task-store";
 import {
@@ -207,7 +206,6 @@ import { stripLegacyConversationModes } from "./legacy-conversation-import";
 import { startConversationRefresh } from "./conversation-refresh";
 import {
   handleAgentEvent as applyAgentEvent,
-  applyManualCompaction,
   type ActiveRun,
   type AgentEventDependencies,
 } from "./agent-event-handler";
@@ -1230,27 +1228,6 @@ function App(): React.JSX.Element {
   const [runtime, setRuntime] = useState<AgentRuntimeStatus>();
   const [runtimeStatusKey, setRuntimeStatusKey] = useState("");
   const [runtimeSettings, setRuntimeSettings] = useState<RuntimeSettings>();
-  const [runtimeCustomization, setRuntimeCustomization] =
-    useState<RuntimeCustomizationSettings>();
-  const [runtimeNativeSnapshot, setRuntimeNativeSnapshot] =
-    useState<RuntimeNativeSnapshot>();
-  const runtimeNativeCacheRef = useRef(
-    new Map<
-      string,
-      {
-        customization: RuntimeCustomizationSettings;
-        snapshot: RuntimeNativeSnapshot;
-      }
-    >(),
-  );
-  const runtimeNativeRetryScopesRef = useRef(new Set<string>());
-  const [runtimeNativeRetry, setRuntimeNativeRetry] = useState(0);
-  const [selectedRuntimeAgent, setSelectedRuntimeAgent] = useState("");
-  const [selectedRuntimeCommand, setSelectedRuntimeCommand] = useState("");
-  const [selectedContinuePreset, setSelectedContinuePreset] = useState("");
-  const [runtimeContextCompacting, setRuntimeContextCompacting] =
-    useState(false);
-  const runtimeCustomizationRequestRef = useRef(0);
   const runtimeMenuButtonRef = useRef<HTMLButtonElement>(null);
   const [runtimeSwitching, setRuntimeSwitching] = useState(false);
   const [appearanceTheme, setAppearanceTheme] =
@@ -2466,18 +2443,29 @@ function App(): React.JSX.Element {
           t,
         )
       : undefined;
-
-  // Conversation refreshes replace the conversation object, so the runtime
-  // selection identity changes without the selection itself changing. Keying
-  // this effect on the resolved scope keeps the runtime controls mounted
-  // instead of clearing and refetching the snapshot on every refresh.
-  const runtimeNativeScopeKey = [
-    activeConversation?.remote ? "remote" : "local",
-    activeProjectUsesManagedSsh ? "managed-ssh" : "direct",
-    activeProjectId ?? "",
-    activeRuntimeSelectionKey,
-  ].join("\u0000");
-  const runtimeNativeScopeKeyRef = useRef<string | undefined>(undefined);
+  const {
+    runtimeNativeSnapshot,
+    runtimeAgentOptions,
+    runtimePresetOptions,
+    runtimeActionOptions,
+    selectedRuntimeAgent,
+    setSelectedRuntimeAgent,
+    selectedRuntimeCommand,
+    setSelectedRuntimeCommand,
+    selectedContinuePreset,
+    setSelectedContinuePreset,
+    selectRuntimeAction,
+  } = useRuntimeNativeControls({
+    activeId,
+    projectId: activeProjectId,
+    remote: Boolean(activeConversation?.remote),
+    managedSsh: activeProjectUsesManagedSsh,
+    selection: activeRuntimeSelection,
+    selectionKey: activeRuntimeSelectionKey,
+    selectionRef: activeRuntimeSelectionRef,
+    setInput,
+    inputRef,
+  });
 
   useEffect(() => {
     runtimeSwitchGenerationRef.current += 1;
@@ -2488,254 +2476,6 @@ function App(): React.JSX.Element {
       }
     });
   }, [activeId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setSelectedRuntimeAgent("");
-        setSelectedRuntimeCommand("");
-        setSelectedContinuePreset("");
-      }
-    });
-    return () => { cancelled = true; };
-  }, [activeId, runtimeNativeScopeKey]);
-
-  useEffect(() => {
-    if (runtimeNativeScopeKeyRef.current === runtimeNativeScopeKey) {
-      return;
-    }
-    if (
-      runtimeNativeScopeKeyRef.current !== undefined &&
-      runtimeNativeScopeKeyRef.current !== runtimeNativeScopeKey
-    ) {
-      runtimeNativeRetryScopesRef.current.delete(runtimeNativeScopeKey);
-    }
-    runtimeNativeScopeKeyRef.current = runtimeNativeScopeKey;
-    const selection = activeRuntimeSelectionRef.current;
-    const cached = runtimeNativeCacheRef.current.get(runtimeNativeScopeKey);
-    const requestId = runtimeCustomizationRequestRef.current + 1;
-    runtimeCustomizationRequestRef.current = requestId;
-    queueMicrotask(() => {
-      if (runtimeCustomizationRequestRef.current !== requestId) {
-        return;
-      }
-      setRuntimeNativeSnapshot(cached?.snapshot);
-      setRuntimeCustomization(cached?.customization);
-    });
-    if (
-      !selection ||
-      activeConversation?.remote ||
-      activeProjectUsesManagedSsh ||
-      (selection.provider !== "opencode" && selection.provider !== "continue")
-    ) {
-      return;
-    }
-    const provider = selection.provider;
-    void Promise.all([
-      window.goodbuddy.runtimeCustomization.getSettings(),
-      window.goodbuddy.runtimeCustomization.getNativeSnapshot({
-        provider,
-        ...("profileId" in selection && selection.profileId
-          ? { profileId: selection.profileId }
-          : {}),
-        ...(activeProjectId ? { projectId: activeProjectId } : {}),
-      }),
-    ])
-      .then(([customization, snapshot]) => {
-        if (runtimeCustomizationRequestRef.current !== requestId) {
-          return;
-        }
-        if (
-          snapshot.inventoryStatus === "unavailable" ||
-          snapshot.inventoryStatus === "partial"
-        ) {
-          // Keep a healthy cached inventory; otherwise retain usable partial data.
-          runtimeNativeCacheRef.current.set(
-            runtimeNativeScopeKey,
-            cached?.snapshot.available ? cached : { customization, snapshot },
-          );
-          throw new Error(snapshot.detail);
-        }
-        setRuntimeCustomization(customization);
-        setRuntimeNativeSnapshot(snapshot);
-        runtimeNativeCacheRef.current.set(runtimeNativeScopeKey, {
-          customization,
-          snapshot,
-        });
-        runtimeNativeRetryScopesRef.current.delete(runtimeNativeScopeKey);
-      })
-      .catch(() => {
-        if (runtimeCustomizationRequestRef.current === requestId) {
-          const retained = runtimeNativeCacheRef.current.get(runtimeNativeScopeKey);
-          setRuntimeCustomization(retained?.customization);
-          setRuntimeNativeSnapshot(retained?.snapshot);
-          runtimeNativeScopeKeyRef.current = undefined;
-          if (!runtimeNativeRetryScopesRef.current.has(runtimeNativeScopeKey)) {
-            runtimeNativeRetryScopesRef.current.add(runtimeNativeScopeKey);
-            setRuntimeNativeRetry((value) => value + 1);
-          }
-        }
-      });
-  }, [
-    activeConversation?.remote,
-    activeProjectUsesManagedSsh,
-    activeProjectId,
-    runtimeNativeRetry,
-    runtimeNativeScopeKey,
-  ]);
-
-  const runtimeAgentOptions = useMemo<ComposerMenuOption<string>[]>(() => {
-    if (
-      activeRuntimeSelection?.provider !== "opencode" ||
-      !runtimeNativeSnapshot
-    ) {
-      return [];
-    }
-    const configuredDefault = runtimeCustomization?.opencode.defaultAgent;
-    return [
-      {
-        value: "",
-        label: configuredDefault
-          ? t("composer.runtimeControls.configuredAgent", {
-              name: configuredDefault,
-            })
-          : t("composer.runtimeControls.runtimeDefaultAgent"),
-        description: t(
-          "composer.runtimeControls.runtimeDefaultAgentDescription",
-        ),
-      },
-      ...runtimeNativeSnapshot.agents
-        .filter(
-          (agent) =>
-            !agent.hidden && (agent.mode === "primary" || agent.mode === "all"),
-        )
-        .map((agent) => ({
-          value: agent.id,
-          label: agent.name,
-          description:
-            agent.description ?? t("composer.runtimeControls.agentDescription"),
-        })),
-    ];
-  }, [
-    activeRuntimeSelection?.provider,
-    runtimeCustomization?.opencode.defaultAgent,
-    runtimeNativeSnapshot,
-    t,
-  ]);
-
-  const runtimePresetOptions = useMemo<ComposerMenuOption<string>[]>(() => {
-    if (
-      activeRuntimeSelection?.provider !== "continue" ||
-      !runtimeCustomization
-    ) {
-      return [];
-    }
-    return [
-      {
-        value: "",
-        label: t("composer.runtimeControls.noPreset"),
-        description: t("composer.runtimeControls.noPresetDescription"),
-      },
-      ...runtimeCustomization.continue.presets.map((preset) => ({
-        value: preset.id,
-        label: preset.name,
-        description:
-          preset.description ??
-          t("composer.runtimeControls.presetDescription", {
-            rules: preset.rules.filter((rule) => rule.enabled).length,
-            prompts: preset.prompts.length,
-          }),
-      })),
-    ];
-  }, [activeRuntimeSelection?.provider, runtimeCustomization, t]);
-
-  const runtimeActionOptions = useMemo<RuntimeActionChoice[]>(() => {
-    if (!runtimeNativeSnapshot) {
-      return [];
-    }
-    const nativePrompts = runtimeNativeSnapshot.prompts;
-    const selectedPreset =
-      activeRuntimeSelection?.provider === "continue"
-        ? runtimeCustomization?.continue.presets.find(
-            (preset) =>
-              preset.id ===
-              (selectedContinuePreset ||
-                runtimeCustomization.continue.defaultPresetId),
-          )
-        : undefined;
-    return [
-      {
-        value: "",
-        label: t("composer.runtimeControls.noAction"),
-        description: t("composer.runtimeControls.noActionDescription"),
-      },
-      ...(activeRuntimeSelection?.provider === "opencode"
-        ? runtimeNativeSnapshot.commands.map((command) => ({
-            value: JSON.stringify(["command", command.id]),
-            label: `/${command.name}`,
-            description:
-              command.description ??
-              t("composer.runtimeControls.commandDescription"),
-            action: {
-              type: "command" as const,
-              id: command.id,
-            },
-          }))
-        : []),
-      ...nativePrompts.map((prompt) => ({
-        value: JSON.stringify(["native-prompt", prompt.id]),
-        label: prompt.name,
-        description:
-          prompt.description ?? t("composer.runtimeControls.promptDescription"),
-        action: {
-          type: "prompt" as const,
-          prompt: prompt.prompt,
-        },
-      })),
-      ...(selectedPreset?.prompts.map((prompt) => ({
-        value: JSON.stringify(["preset-prompt", selectedPreset.id, prompt.id]),
-        label: prompt.name,
-        description:
-          prompt.description ?? t("composer.runtimeControls.promptDescription"),
-        action: {
-          type: "prompt" as const,
-          prompt: prompt.prompt,
-        },
-      })) ?? []),
-    ];
-  }, [
-    activeRuntimeSelection?.provider,
-    runtimeCustomization,
-    runtimeNativeSnapshot,
-    selectedContinuePreset,
-    t,
-  ]);
-
-  const selectRuntimeAction = useCallback(
-    (value: string): void => {
-      if (!value) {
-        setSelectedRuntimeCommand("");
-        return;
-      }
-      const choice = runtimeActionOptions.find(
-        (candidate) => candidate.value === value,
-      );
-      if (choice?.action?.type === "command") {
-        setSelectedRuntimeCommand(choice.action.id);
-        return;
-      }
-      if (choice?.action?.type === "prompt") {
-        setInput(choice.action.prompt);
-        setSelectedRuntimeCommand("");
-        requestAnimationFrame(() => {
-          resizeComposerTextarea(inputRef.current);
-          inputRef.current?.focus();
-        });
-      }
-    },
-    [runtimeActionOptions, setInput],
-  );
   // The committed active ID, or a just-created conversation until the next
   // commit, so repeated new-conversation requests reuse it.
   const conversationNavigationRef = useRef({ activeId });
@@ -5528,75 +5268,6 @@ function App(): React.JSX.Element {
     };
   });
 
-  const compactRuntimeContext = async (): Promise<void> => {
-    if (
-      !activeConversation ||
-      !activeRuntimeSelection ||
-      !runtimeContextCompactAvailable ||
-      runtimeContextCompacting ||
-      isRunning
-    ) {
-      return;
-    }
-    let completeConversation: Conversation;
-    try { completeConversation = await ensureConversationHistory(activeConversation.id); }
-    catch {
-      notify({ tone: "error", message: t("notices.remoteConversationRefreshFailed") });
-      return;
-    }
-    const history = buildRuntimeHistory(completeConversation.messages);
-    if (history.length < 2) {
-      notify({
-        tone: "info",
-        message: t("composer.context.nothingToCompact"),
-        dedupeKey: "runtime-context-compact",
-      });
-      return;
-    }
-    const requestId = crypto.randomUUID();
-    setRuntimeContextCompacting(true);
-    try {
-      const result = await window.goodbuddy.agent.compactConversation({
-        requestId,
-        conversationId: activeConversation.id,
-        projectId: activeConversation.projectId,
-        runtimeSelection: activeRuntimeSelection,
-        history: history.map((message) => ({
-          role: message.role,
-          content: message.content,
-        })),
-        historyMessageIds: history.map((message) => message.id),
-        contextCompressionState: activeConversation.contextCompressionState,
-      });
-      if (result.contextCompressionState || result.compacted) {
-        setConversations((current) => current.map((conversation) =>
-          conversation.id === activeConversation.id
-            ? applyManualCompaction(conversation, {
-                history, result, provider: activeRuntimeSelection.provider,
-                previousState: activeConversation.contextCompressionState,
-                runtimeSelectionKey: agentRuntimeSelectionKey(activeRuntimeSelection),
-              })
-            : conversation));
-      }
-      notify({
-        tone: result.compacted ? "success" : "info",
-        message: result.detail,
-        dedupeKey: "runtime-context-compact",
-      });
-    } catch (reason) {
-      notify({
-        tone: "error",
-        message:
-          reason instanceof Error
-            ? reason.message
-            : t("composer.context.compactFailed"),
-        dedupeKey: "runtime-context-compact",
-      });
-    } finally {
-      setRuntimeContextCompacting(false);
-    }
-  };
-
   const stop = async (): Promise<void> => {
     const requestId = [...activeRuns.current.entries()].find(
       ([, run]) => run.conversationId === activeId,
@@ -6275,6 +5946,15 @@ function App(): React.JSX.Element {
       : (activeRuntimeSelection?.provider === "opencode" ||
           activeRuntimeSelection?.provider === "continue") &&
         runtimeNativeSnapshot?.context.manualCompact === true;
+  const { runtimeContextCompacting, compactRuntimeContext } = useRuntimeContextCompaction({
+    conversation: activeConversation,
+    selection: activeRuntimeSelection,
+    available: runtimeContextCompactAvailable,
+    running: isRunning,
+    ensureConversationHistory,
+    setConversations,
+    notify,
+  });
 
   const nativeClientAvailable = activeProject?.executionSpace.kind === "local" && (activeRuntimeSelection?.provider === "continue" ||
     activeRuntimeSelection?.provider === "opencode" ||
