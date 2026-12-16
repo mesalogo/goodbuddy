@@ -9,7 +9,7 @@ Runtime 决定请求由哪条执行路径处理。它与模型连接不同：连
 | 直连模型 | 普通问答、知识检索、图片生成和 GoodBuddy 内置能力 | GoodBuddy 模型连接 |
 | OpenCode | 编程 Agent、文件和命令工具、Skills | GoodBuddy 连接或 OpenCode 自有配置 |
 | Continue | 使用 Rules、Prompt 预设和编程工作 | GoodBuddy 连接或 Continue 自有配置 |
-| DeepSeek Harness | 固定 Host 和兼容插件能力 | GoodBuddy 管理的兼容连接 |
+| DeepSeek Harness | 固定 Host 和兼容插件能力 | GoodBuddy 中使用 API Key 的 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 连接 |
 | Pi | 轻量编码 Agent：文件、命令、Skills 和 MCP | GoodBuddy 连接（Chat Completions、Responses 或 Anthropic Messages） |
 | Factory Droid（规划中） | 原生会话、后台任务、本地或内网模型、Airgap 编程工作 | 计划将 GoodBuddy 模型配置映射为 Droid BYOK custom model |
 

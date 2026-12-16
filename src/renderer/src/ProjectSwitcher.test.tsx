@@ -528,7 +528,10 @@ describe('ProjectSwitcher runtime fields', () => {
         project.id,
         expect.objectContaining({
           rootPath: '',
-          runtimeSelection: { provider: 'deepseek-harness' }
+          runtimeSelection: {
+            provider: 'deepseek-harness',
+            model: { kind: 'profile', profileId }
+          }
         })
       )
     )

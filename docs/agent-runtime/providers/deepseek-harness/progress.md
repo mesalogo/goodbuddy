@@ -1,5 +1,50 @@
 # DeepSeek Harness 实现进度
 
+## 2026-12-16: DSH 0.3.0-rc.2 and three model protocols
+
+Upgraded the controlled Host libraries and the official DS Web CLI from `0.2.2-rc.1`
+to `0.3.0-rc.2`, and Cordis from `4.1.0` to `4.2.0`. Upstream is still an RC.
+Transitive updates include pi-ai `1.10.0`. No GoodBuddy code imports those
+transitive packages directly. No installer, push or release was made.
+
+Host composition changes required by 0.3.0:
+
+- `dsh-tool-executor-native` is replaced by `dsh-tool-registry-native`.
+- AgentLoop now requires `dsh-session-store` and the `dsh-session-data` +
+  `dsh-session-data-persisted` provider. The Host mounts it without a persistence
+  backend, so session data stays in memory as before.
+- The declarative AgentLoop `agents` config and System Prompt `persona` were removed
+  upstream. AgentLoop is configured with `maxParallelToolCalls` only.
+- `dsh-working-directory-context` is loaded. Tool inventory uses `tools.getAll()`.
+- The utility smoke scripts read the pinned Harness version from `package.json`.
+
+The Runtime now accepts API-key connections over OpenAI Chat Completions, OpenAI
+Responses and Anthropic Messages, not only Chat Completions. Main derives the DSH
+`api` from the connection protocol, and the control protocol validates it.
+For Anthropic, the Host strips a trailing `/v1` because the SDK appends
+`/v1/messages`. Saved and default connections with these protocols now resolve to
+Harness. Image-generation connections remain incompatible.
+
+Upstream `engines` now asks for Node `^24.22.3 || >=26.13.1`. Electron 44.5.1 ships
+Node 24.21.0, and DS Web runs on managed Node 22.22.0. Neither path enforces the
+field; only `dsh-exec-host` checks it, and that is used for SSH, which GoodBuddy
+does not load. Both paths were exercised below, but this is not upstream support.
+
+Validation on Windows x64:
+
+| Check | Result |
+| --- | --- |
+| `src/shared`, `src/main/agent`, Host, settings store, IPC and Renderer tests | 281 files passed, 5 skipped; 3,972 tests passed, 38 skipped |
+| `npm run typecheck`, lint of changed files, `npm run build` | Passed |
+| Utility smoke, resume smoke (built Host) | Ready; create and resume passed with 0 external model calls |
+| Cancellation suite with real Electron utility | 3 passed |
+| `tests/desktop-runtime-packaging.test.ts`, ACP E2E | Passed |
+| Native DS Web suite on managed Node 22.22.0 | 7 passed |
+| Live Host, in-process, one turn per protocol: `deepseek-flash` (Chat Completions), `gpt-6.3-astra` (Responses), `claude-sonnet-5-5` (Anthropic, `/v1` base) | 3 passed; each read a workspace file with the native tool and returned its marker; 6 upstream requests, all HTTP 200; keys stayed in Electron Main behind a loopback forwarder; user settings unchanged |
+
+Not verified: the packaged installer, macOS and Linux, and image input on the
+Responses and Anthropic paths.
+
 ## 2026-11-08: DSH 0.2.2-rc.1 and packaged Host startup
 
 Upgraded the controlled Host libraries and official DS Web CLI from `0.2.1-rc.2`

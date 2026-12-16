@@ -9,6 +9,9 @@ const {
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 
+// The Host's start message must name the pinned Harness version; follow package.json.
+const harnessVersion = require(resolve('package.json')).dependencies['@deepseek-ai/dsh-llm']
+
 const electronPath = process.env.GOODBUDDY_HARNESS_SMOKE_ELECTRON
   ? resolve(process.env.GOODBUDDY_HARNESS_SMOKE_ELECTRON)
   : require('electron')
@@ -35,7 +38,8 @@ const profilePath = join(
 )
 const environment = {
   ...process.env,
-  GOODBUDDY_HARNESS_SMOKE_RESULT: resultPath
+  GOODBUDDY_HARNESS_SMOKE_RESULT: resultPath,
+  GOODBUDDY_HARNESS_SMOKE_VERSION: harnessVersion
 }
 delete environment.ELECTRON_RUN_AS_NODE
 
@@ -88,7 +92,7 @@ async function main() {
     `${JSON.stringify(
       {
         name: '@deepseek-ai/dsh-llm',
-        version: '0.2.2-rc.1',
+        version: harnessVersion,
         private: true,
         type: 'module'
       },

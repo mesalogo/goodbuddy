@@ -53,6 +53,7 @@ async function fixture() {
       cwd: workspace,
       signal: new AbortController().signal,
       baseUrl: 'http://gateway.example/openai/v1?api-version=1',
+      api: 'openai-completions' as const,
       model: 'qwen-plus',
       supportsImageInput: false,
       requestHeaders: { 'x-tenant-id': 'harness-tenant' },
@@ -107,6 +108,7 @@ describe('DeepSeek Harness utility launcher', () => {
       type: 'start',
       config: {
         baseUrl: 'http://gateway.example/openai/v1?api-version=1',
+        api: 'openai-completions',
         model: 'qwen-plus',
         supportsImageInput: false,
         requestHeaders: {

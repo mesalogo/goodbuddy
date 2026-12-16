@@ -9,19 +9,21 @@ import LocalPwsh from '@deepseek-ai/dsh-pwsh-local'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import * as PiAiLlm from '@deepseek-ai/dsh-llm-pi-ai'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionData from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import LocalSubprocess from './agent/deepseek-harness-subprocess'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 import {
   GoodBuddyHarnessAttachmentStore
 } from './agent/goodbuddy-harness-attachment-store'
@@ -36,7 +38,12 @@ import {
   type ControlledHarnessExtensionPackage
 } from './agent/deepseek-harness-extension-loader'
 import type { Stream } from '@agentclientprotocol/sdk'
-import { isDeepSeekHarnessCompatibleBaseUrl } from '../shared/deepseek-harness-compatibility'
+import {
+  deepSeekHarnessApis,
+  deepSeekHarnessProviderBaseUrl,
+  isDeepSeekHarnessCompatibleBaseUrl,
+  type DeepSeekHarnessApi
+} from '../shared/deepseek-harness-compatibility'
 import type { ModelRequestHeaders } from '../shared/model-request-customization'
 import { DEEPSEEK_HARNESS_MAX_FRAME_BYTES } from './agent/deepseek-harness-control-protocol'
 
@@ -48,7 +55,7 @@ export type ControlledHarnessHostConfig = Omit<
 > & {
   workspace: string
   baseUrl: string
-  api: 'openai-completions'
+  api: DeepSeekHarnessApi
   requestHeaders?: ModelRequestHeaders
   maxFrameBytes?: number
   stream?: Stream
@@ -94,11 +101,11 @@ function validateHostConfig(
   config: ControlledHarnessHostConfig
 ): void {
   if (
-    config.api !== 'openai-completions' ||
+    !deepSeekHarnessApis.includes(config.api) ||
     !isDeepSeekHarnessCompatibleBaseUrl(config.baseUrl)
   ) {
     throw new Error(
-      'Controlled Harness requires an HTTP or HTTPS OpenAI-compatible Chat Completions endpoint'
+      'Controlled Harness requires an HTTP or HTTPS OpenAI Chat Completions, OpenAI Responses or Anthropic Messages endpoint'
     )
   }
   if (!config.credentialRefs.length) {
@@ -228,6 +235,9 @@ export async function startControlledDeepSeekHarnessHost(
   const specs: PluginSpec[] = [
     { plugin: LlmRuntime },
     { plugin: SessionStore },
+    // Session data without a persistence backend: logs stay in this process,
+    // as before. It precedes the projection registry and agent loop, which inject it.
+    { plugin: SessionData },
     { plugin: SessionProjectionRegistry },
     { plugin: AgentRegistry },
     ...(config.supportsImageInput
@@ -237,13 +247,13 @@ export async function startControlledDeepSeekHarnessHost(
     {
       plugin: SystemPrompt,
       config: {
-        persona: '',
         includeHarnessIdentity: false,
         includeRuntimeContext: true
       }
     },
     { plugin: ToolRuntime },
-    { plugin: NativeToolExecutor },
+    // Selects the native root registry that offers registered tools to the model.
+    { plugin: NativeToolRegistry },
     {
       plugin: GoodBuddyCredentialProvider,
       config: new Set(config.credentialRefs)
@@ -255,7 +265,7 @@ export async function startControlledDeepSeekHarnessHost(
           [config.provider]: {
             apiKeyEnv: config.credentialRefs[0],
             api: config.api,
-            baseURL: config.baseUrl,
+            baseURL: deepSeekHarnessProviderBaseUrl(config.baseUrl, config.api),
             headers: config.requestHeaders ?? {},
             models: [
               {
@@ -272,6 +282,8 @@ export async function startControlledDeepSeekHarnessHost(
     { plugin: LocalSubprocess },
     { plugin: LocalFileSystem, config: { cwd: config.workspace } },
     { plugin: WorkingDirectory, config: { defaultDirectory: config.workspace } },
+    // Adds the "Current working directory" line and checks the directory before each request.
+    { plugin: WorkingDirectoryContext },
     { plugin: ShellEnv, config: { dshHome: config.dshHome } },
     {
       plugin:
@@ -292,7 +304,8 @@ export async function startControlledDeepSeekHarnessHost(
     { plugin: TokenMeter, config: {} },
     {
       plugin: AgentLoop,
-      config: { agents: [], maxParallelToolCalls: 10 }
+      // 0.3 removed the declarative `agents` list; the control plane creates agents through ctx.agents.
+      config: { maxParallelToolCalls: 10 }
     }
   ]
   let startupCode: ControlledHarnessHostStartupCode =

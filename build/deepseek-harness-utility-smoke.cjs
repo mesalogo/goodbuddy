@@ -184,7 +184,10 @@ async function run() {
       model: 'qwen-plus',
       supportsImageInput: false,
       requestHeaders: {},
-      harnessVersion: '0.2.2-rc.1',
+      // The runner passes the version pinned in package.json; the Host rejects any other.
+      harnessVersion:
+        process.env.GOODBUDDY_HARNESS_SMOKE_VERSION ??
+        require(resolve('package.json')).dependencies['@deepseek-ai/dsh-llm'],
       credentialRefs: ['GOODBUDDY_HARNESS_MODEL_API_KEY'],
       skillPackages: [],
       extensionPackages: [],

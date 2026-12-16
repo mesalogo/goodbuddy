@@ -6,6 +6,7 @@ import type {
   RuntimeNativeSnapshot,
   RuntimeNativeTool
 } from '../../shared/contracts'
+import type { DeepSeekHarnessApi } from '../../shared/deepseek-harness-compatibility'
 import {
   runtimeNativeSkillSchema,
   runtimeNativeToolSchema
@@ -170,6 +171,8 @@ export type DeepSeekHarnessLaunchOptions = {
   cwd: string
   signal: AbortSignal
   baseUrl: string
+  /** Wire protocol of the selected connection. */
+  api: DeepSeekHarnessApi
   model: string
   supportsImageInput: boolean
   requestHeaders?: ModelRequestHeaders
@@ -181,6 +184,8 @@ export type DeepSeekHarnessLaunchOptions = {
 export type DeepSeekHarnessRuntimeOptions = {
   defaultWorkspace: string
   baseUrl: string
+  /** Wire protocol of the selected connection; defaults to OpenAI Chat Completions. */
+  api?: DeepSeekHarnessApi
   model: string
   supportsImageInput?: boolean
   requestHeaders?: ModelRequestHeaders
@@ -795,6 +800,7 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
           cwd: workspace,
           signal: launchController.signal,
           baseUrl: this.options.baseUrl,
+          api: this.options.api ?? 'openai-completions',
           model: this.options.model,
           supportsImageInput:
             this.options.supportsImageInput === true,

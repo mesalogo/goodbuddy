@@ -49,7 +49,7 @@ describe.skipIf(!entrypoint)(
 
       expect(host.extensionFailures).toEqual([])
       expect(
-        host.context.tools.schemas().map((tool) => tool.name)
+        host.context.tools.getAll().map((tool) => tool.name)
       ).toContain('greet')
       await expect(
         host.context.tools.execute({

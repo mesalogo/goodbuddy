@@ -4,6 +4,49 @@ type DeepSeekHarnessModelProfile = {
   authentication: string
 }
 
+/**
+ * Wire protocols the controlled Harness can call, named as DSH's pi-ai adapter
+ * names them. The adapter also offers `google-generative-ai`, which GoodBuddy
+ * model connections do not have.
+ */
+export const deepSeekHarnessApis = [
+  'openai-completions',
+  'openai-responses',
+  'anthropic-messages'
+] as const
+
+export type DeepSeekHarnessApi = (typeof deepSeekHarnessApis)[number]
+
+const apiForProtocol: Readonly<Record<string, DeepSeekHarnessApi>> = {
+  'openai-chat-completions': 'openai-completions',
+  'openai-responses': 'openai-responses',
+  'anthropic-messages': 'anthropic-messages'
+}
+
+/** The DSH API for a GoodBuddy connection protocol, or undefined when DSH cannot call it. */
+export function deepSeekHarnessApiForProtocol(
+  protocol: string
+): DeepSeekHarnessApi | undefined {
+  return apiForProtocol[protocol]
+}
+
+/**
+ * The base URL pi-ai expects. Its OpenAI providers take the same `/v1` base as
+ * GoodBuddy connections; the Anthropic SDK appends `/v1/messages` itself, while
+ * GoodBuddy accepts an Anthropic base with or without `/v1`, so drop it here.
+ */
+export function deepSeekHarnessProviderBaseUrl(
+  baseUrl: string,
+  api: DeepSeekHarnessApi
+): string {
+  if (api !== 'anthropic-messages') return baseUrl
+  const url = new URL(baseUrl)
+  url.hash = ''
+  url.pathname = url.pathname.replace(/\/+$/u, '').replace(/\/v1$/u, '')
+  // `new URL` renders an empty path as "/"; drop it so the SDK's "/v1/messages" joins cleanly.
+  return url.toString().replace(/\/(?=\?|$)/u, '')
+}
+
 export function isDeepSeekHarnessCompatibleBaseUrl(
   value: string
 ): boolean {
@@ -18,11 +61,12 @@ export function isDeepSeekHarnessCompatibleBaseUrl(
   }
 }
 
+/** API-key connections over OpenAI Chat Completions, OpenAI Responses or Anthropic Messages. */
 export function isDeepSeekHarnessModelProfile(
   profile: DeepSeekHarnessModelProfile
 ): boolean {
   return (
-    profile.protocol === 'openai-chat-completions' &&
+    deepSeekHarnessApiForProtocol(profile.protocol) !== undefined &&
     profile.authentication === 'api-key' &&
     isDeepSeekHarnessCompatibleBaseUrl(profile.baseUrl)
   )

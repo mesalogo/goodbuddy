@@ -97,7 +97,7 @@ export const app = {
         model: 'GoodBuddy 直接调用模型连接，使用平台内置工具。',
         opencode: '随 GoodBuddy 内置的 OpenCode，支持子代理、问答和待办清单。',
         continue: '随 GoodBuddy 内置的 Continue CLI。',
-        'deepseek-harness': '开发者预览，使用 OpenAI 兼容的 Chat Completions 连接。',
+        'deepseek-harness': '开发者预览，可使用 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 连接。',
         pi: '轻量的编码 Agent，在本机运行，使用 GoodBuddy 的模型连接。'
       }
     },
@@ -414,7 +414,7 @@ export const app = {
     directModels: '直连模型',
     defaultDirect: '直连 · 跟随全局默认模型',
     deepseekHarnessGroup:
-      'DeepSeek Harness（开发者预览 · OpenAI 兼容）',
+      'DeepSeek Harness（开发者预览）',
     manage: '管理 Runtime 和模型连接',
     errors: {
       readStatus: 'Agent Runtime 状态读取失败',

@@ -405,7 +405,7 @@ export const settings = {
     deepseekHarness: {
       selectorLabel: 'DeepSeek Harness (Preview)',
       title: 'DeepSeek Harness',
-      previewDescription: 'Developer preview · OpenAI-compatible',
+      previewDescription: 'Developer preview · OpenAI / Anthropic protocols',
       description:
         'GoodBuddy maintains the fixed Host and control protocol internally and uses pinned Harness libraries underneath. The Runtime can use enabled tools and DSH plugin capabilities. Cancellation and workspace boundaries remain in place.',
       platformSource: 'Administrator environment, then GoodBuddy fallback',
@@ -421,11 +421,11 @@ export const settings = {
         'Draft compatible candidate (not saved): {{name}} · {{model}}. Saving resolves the source again against the administrator environment.',
       platformDraftNoFallback:
         'The unsaved draft has no compatible fallback connection.',
-      connection: 'OpenAI-compatible model connection',
+      connection: 'Harness model connection',
       connectionPlaceholder:
         'Automatically select a compatible model connection',
       connectionDescription:
-        'Administrator environment first uses the deployment’s complete model URL, model name, and API key; otherwise it uses the compatible GoodBuddy default, then the first compatible connection. Follow the global default model skips the administrator preset; a named connection stays pinned. Connections must use OpenAI Chat Completions with API-key authentication. This does not load Harness user profiles or configuration files.',
+        'Administrator environment first uses the deployment’s complete model URL, model name, and API key; otherwise it uses the compatible GoodBuddy default, then the first compatible connection. Follow the global default model skips the administrator preset; a named connection stays pinned. Connections must use API-key authentication over OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages. This does not load Harness user profiles or configuration files.',
       advancedDescription:
         'This Runtime always uses GoodBuddy’s bundled, version-pinned Host and does not load user profiles or custom Hosts. GoodBuddy manages enabled marketplace plugins and loads them with the Host.',
       marketplace: {

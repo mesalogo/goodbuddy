@@ -1,6 +1,9 @@
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { isDeepSeekHarnessCompatibleBaseUrl } from '../../shared/deepseek-harness-compatibility'
+import {
+  deepSeekHarnessApis,
+  isDeepSeekHarnessCompatibleBaseUrl
+} from '../../shared/deepseek-harness-compatibility'
 import {
   modelRequestHeadersSchema
 } from '../../shared/model-request-customization'
@@ -83,7 +86,7 @@ export const controlledHarnessHostConfigSchema = z
       .url()
       .max(2_048)
       .refine(isDeepSeekHarnessCompatibleBaseUrl),
-    api: z.literal('openai-completions'),
+    api: z.enum(deepSeekHarnessApis),
     provider: z.literal('goodbuddy'),
     model: z.string().min(1).max(128),
     supportsImageInput: z.boolean(),

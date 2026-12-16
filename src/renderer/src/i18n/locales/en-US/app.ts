@@ -100,7 +100,7 @@ export const app = {
         model: 'GoodBuddy calls the model connection directly and uses the built-in tools.',
         opencode: 'OpenCode, included with GoodBuddy, with subagents, questions, and a todo list.',
         continue: 'Continue CLI, included with GoodBuddy.',
-        'deepseek-harness': 'Developer preview that uses an OpenAI-compatible Chat Completions connection.',
+        'deepseek-harness': 'Developer preview that uses OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages connections.',
         pi: 'A lightweight coding agent that runs on this computer with GoodBuddy model connections.'
       }
     },
@@ -428,7 +428,7 @@ export const app = {
     directModels: 'Direct models',
     defaultDirect: 'Direct · Follow the global default model',
     deepseekHarnessGroup:
-      'DeepSeek Harness (Developer preview · OpenAI-compatible)',
+      'DeepSeek Harness (Developer preview)',
     manage: 'Manage Runtime and model connections',
     errors: {
       readStatus: 'Failed to read Agent Runtime status',

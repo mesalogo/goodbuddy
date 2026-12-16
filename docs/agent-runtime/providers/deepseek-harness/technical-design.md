@@ -7,7 +7,7 @@
 | 文档状态 | 实现与发布验收基线 |
 | 设计目标 | 将 DeepSeek Harness 作为 GoodBuddy 的第三个 Agent Runtime |
 | Runtime 标识 | `deepseek-harness` |
-| 当前依赖基线 | 实际使用的 `@deepseek-ai/dsh-*` 底层库，精确锁定 `0.2.2-rc.1`，Cordis 为 `4.1.0`；Node.js ≥ 24.9 |
+| 当前依赖基线 | 实际使用的 `@deepseek-ai/dsh-*` 底层库，精确锁定 `0.3.0-rc.2`，Cordis 为 `4.2.0`；Desktop 由 Electron 内置 Node 运行 Host |
 | 上游状态 | Developer Preview，允许出现破坏性变更 |
 | 上游许可证 | MIT |
 | GoodBuddy 目标平台 | Windows、macOS、Linux，x64 与 arm64 |
@@ -86,7 +86,7 @@ GoodBuddy 自己的 Runtime 和控制面不包装成标准 DSH 插件，也不�
 - 支持多会话、同会话串行、跨会话并行。
 - 支持按请求取消、超时、会话释放和应用退出时完整回收。
 - 输出文本、推理、工具参数、工具结果、stderr 和协议队列全部有界。
-- 使用真实 OpenAI 兼容 Chat Completions 模型验证调用，而不在日志、测试产物或提交中暴露凭据。
+- 使用真实 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 模型验证调用，而不在日志、测试产物或提交中暴露凭据。
 - 保留 Windows、macOS、Linux 的 x64 和 arm64 发布能力。
 
 ### 4.2 首版非目标
@@ -144,13 +144,18 @@ Harness 子进程内控制面不能取代 Main 控制面，Main 控制面也不�
 - GoodBuddy 在 Runtime 重启后可以用现有会话历史创建新 Harness Session。
 
 Harness Session 只在当前 Runtime 进程生命周期内存在。释放 GoodBuddy 会话时必须同步释放对应 Harness Agent。
-固定 Host 显式加载 `dsh-session-projection` 的内存 SessionProjectionRegistry，这是
-`0.2.2-rc.1` AgentLoop 的必需依赖；不加载 Session persistence，也不新增磁盘会话副本。
-Host 按依赖顺序等待核心插件完成初始化，先完成 Session Projection 与 Agent Registry，
-再加载工具注册表、`dsh-tool-executor-native` 和 AgentLoop。旧 `tools.mode` 配置已移除；
+固定 Host 显式加载 `dsh-session-projection` 的内存 SessionProjectionRegistry，以及
+`dsh-session-store` 和 `dsh-session-data` / `dsh-session-data-persisted`，这些是
+`0.3.0-rc.2` AgentLoop 的必需依赖。Session Data 不挂载持久化后端，只保存在内存，
+不新增磁盘会话副本。
+Host 按依赖顺序等待核心插件完成初始化，先完成 Session Store、Session Data、Session
+Projection 与 Agent Registry，再加载 Tool Runtime、`dsh-tool-registry-native` 和
+AgentLoop。AgentLoop 只配置 `maxParallelToolCalls`，`0.3.0` 已移除声明式 `agents`
+与 System Prompt `persona` 配置；
 ready 握手发生在 Agent 工厂可用之后，避免异步投影尚未注册就接收新会话。
-Host 同时加载 `dsh-working-directory`，文件、Shell 和 Skill 工具依赖该服务读取各 Session
-的有效工作目录。缺少该服务时，Host 可以完成握手，但这些工具不会注册。
+Host 同时加载 `dsh-working-directory` 和 `dsh-working-directory-context`，文件、Shell
+和 Skill 工具依赖前者读取各 Session 的有效工作目录。缺少该服务时，Host 可以完成握手，
+但这些工具不会注册。
 该依赖与其余 DSH 依赖一起由 Vite 打入 Host，不能从 `app.asar.unpacked` 外部导入
 仅存在于 `app.asar` 的 npm 包。最终打包检查及 Windows CI 的真实 UtilityProcess
 启动探针见 [Runtime 资源与打包](../../../../BUILD.md#runtime-资源)。
@@ -180,7 +185,7 @@ Electron utilityProcess
        └─ Main 明确启用的第三方 Cordis 插件
              │ HTTP/HTTPS
              ▼
-        用户选择的 OpenAI 兼容模型连接
+        用户选择的 Chat Completions / Responses / Anthropic Messages 模型连接
 ```
 
 ### 6.1 信任边界
@@ -383,7 +388,7 @@ inflight。直接进程退出后，继承输出句柄的后代可能继续存活
 
 ### 9.5 跨项目复用
 
-锁定 0.2.2-rc.1 的文件和 Bash/PowerShell 工具通过 `workingDirectory` 服务读取 Session
+锁定 0.3.0-rc.2 的文件和 Bash/PowerShell 工具通过 `workingDirectory` 服务读取 Session
 工作目录，初始值来自原生 Session header.cwd；Host workspace 作为默认目录。
 不为每工作区复制本地 Provider；
 Main 的 Web/MCP ToolProvider 按工作区保存，最后一个对应 Session 释放时 dispose。
@@ -452,7 +457,7 @@ Host 只接受 Main 注册的具体工具对象。Main 逐次检查监督者启�
 
 - Agent、Session、LLM 和 Tool Registry 基础服务。
 - GoodBuddy Harness Control Plane。
-- OpenAI 兼容 Chat Completions LLM 适配器。
+- DSH pi-ai LLM 适配器，按所选连接协议使用 `openai-completions`、`openai-responses` 或 `anthropic-messages`。Anthropic 连接的地址会去掉末尾 `/v1`，因为 SDK 会自行追加 `/v1/messages`；OpenAI 地址原样传入。适配器的 `google-generative-ai` 不对应 GoodBuddy 连接协议，不开放。
 - 仅在所选模型声明图片能力时挂载的进程内 Attachment Store；它完整解码图片、校验格式/尺寸/摘要，以内容寻址引用保存，并随 Session 或 Host 释放。
 - DSH 本地 Subprocess、Filesystem 和平台 Shell Provider。
 - Token Meter 和必要的上下文压缩。
@@ -478,12 +483,12 @@ Host 只接受 Main 注册的具体工具对象。Main 逐次检查监督者启�
 
 ### 12.1 配置来源
 
-DeepSeek Harness 首版只使用符合下列边界的 GoodBuddy 模型连接：
+DeepSeek Harness 只使用符合下列边界的 GoodBuddy 模型连接：
 
-- 协议必须是 `openai-chat-completions`。
+- 协议必须是 `openai-chat-completions`、`openai-responses` 或 `anthropic-messages`，分别映射为 DSH pi-ai 的 `openai-completions`、`openai-responses` 和 `anthropic-messages`。图像生成连接不可用。
 - 认证必须是 API Key。
 - 服务地址支持 HTTP 和 HTTPS，不根据主机位置、端口、凭据、查询参数或片段增加额外限制。
-- 模型名称不限制为 DeepSeek 品牌，由所选 OpenAI 兼容服务决定。
+- 模型名称不限制为 DeepSeek 品牌，由所选服务决定。
 - 模型名称和服务地址由 Main 传入受控 Host。
 - 图片能力只读取所选 GoodBuddy 模型连接的 `supportsImageInput`；Main、Utility 启动配置、ACP 能力和 Pi-AI 模型输入模态必须使用同一个布尔值。
 - 模型连接的自定义 Header 通过 Utility 启动配置交给 Pi-AI Provider；Pi-AI 没有受支持的
@@ -566,7 +571,7 @@ Runtime：       GoodBuddy 内置 DeepSeek Harness
 模型配置：      跟随 GoodBuddy · 企业网关（qwen-plus）
 状态：          已就绪
 路径：          <受控 Host 路径>
-版本：          0.2.2-rc.1
+版本：          0.3.0-rc.2
 执行权限：      当前用户权限
 
 Host 始终由当前 GoodBuddy 版本提供，不存在自定义 Host 入口。
@@ -799,7 +804,7 @@ npm run build
 - 发布包携带可执行的锁定 npm CLI，安装插件不依赖系统 Node.js/npm。
 - API Key 不进入 Renderer、配置文件、日志、错误文本或测试产物。
 - 全量测试、类型检查、Lint 和生产构建通过。
-- 真实 OpenAI 兼容 Chat Completions 请求成功。
+- 真实 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 请求均成功。
 - 真实请求调用已分配 Skill 和 MCP，并生成、启动和实际游玩一个可用的 3D 游戏项目。
 - 新增第三方许可证和发布校验完整。
 

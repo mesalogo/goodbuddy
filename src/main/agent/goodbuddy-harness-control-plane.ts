@@ -918,14 +918,15 @@ export class GoodBuddyHarnessControlPlane {
         description?: string
       }> = []
       try {
+        // The unscoped view of the selected root: Host tools, without per-session proxy tools.
         tools = this.ctx.tools
-          .schemas()
+          .getAll()
           .flatMap((tool) => {
             const name = tool.name.trim().slice(0, 128)
             if (!name) {
               return []
             }
-            const description = tool.description.trim().slice(0, 2_000)
+            const description = (tool.description ?? '').trim().slice(0, 2_000)
             return [
               {
                 id: name,

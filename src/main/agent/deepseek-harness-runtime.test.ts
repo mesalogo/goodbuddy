@@ -686,6 +686,7 @@ describe('DeepSeekHarnessRuntime', () => {
       cwd: await realpath(process.cwd()),
       signal: expect.any(AbortSignal),
       baseUrl: 'https://api.deepseek.com',
+      api: 'openai-completions',
       model: 'deepseek-test',
       supportsImageInput: false,
       requestHeaders: { 'x-tenant-id': 'harness-tenant' },

@@ -39,7 +39,9 @@ describe('controlled DeepSeek Harness host', () => {
         dshHome: 'C:\\controlled-dsh-home',
         skillPackages: []
       })
-    ).rejects.toThrow('HTTP or HTTPS OpenAI-compatible')
+    ).rejects.toThrow(
+      'HTTP or HTTPS OpenAI Chat Completions, OpenAI Responses or Anthropic Messages endpoint'
+    )
   })
 
   it('suppresses console payloads instead of contaminating stdout', () => {
@@ -263,11 +265,13 @@ describe('controlled DeepSeek Harness host', () => {
           isolate: ['skills', 'tools']
         })
         createdContext = agentContext
+        // DSH 0.3 builds Sessions from Session data instead of `sessions.create`.
+        const data = await host.context.sessionData.create(options.sessionId, {
+          cwd: options.meta?.cwd ?? root
+        })
         const agent = {
           options: options.agentOptions ?? {},
-          session: host.context.sessions.create(options.sessionId, {
-            meta: { cwd: options.meta?.cwd ?? root }
-          }),
+          session: host.context.sessions.prepare(data, { mode: 'create' }),
           ctx: agentContext,
           cancel: vi.fn()
         }
@@ -307,7 +311,7 @@ describe('controlled DeepSeek Harness host', () => {
     ).toEqual(['web-3d-game'])
     expect(
       createdContext!.tools
-        .schemas(createdAgent)
+        .getAll(createdAgent)
         .map((tool) => tool.name)
     ).toContain('skill')
     const loadedSkill = await createdContext!.tools.execute({

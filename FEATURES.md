@@ -1151,8 +1151,10 @@ records are listed separately and do not introduce another feature status.
   that does not move Latest or the mirror `releases/latest.json`) and Agent
   `0.15.17` are the current candidates, not yet published. Schema 67; remote
   execution requires runtime/acp 7, so the Agent needs `0.15.17` and Desktop
-  `0.18.5-rc.0` or later. OpenCode `1.19.3`, Continue `1.5.47`, Desktop
-  DeepSeek Harness `0.2.2-rc.1`, Agent Node `24.19.0` and protocol `2.0` are
+  `0.18.5-rc.0` or later. Desktop DeepSeek Harness moves to `0.3.0-rc.2`
+  (Cordis `4.2.0`, still an upstream RC) and accepts OpenAI Chat Completions,
+  OpenAI Responses and Anthropic Messages connections. OpenCode `1.19.3`,
+  Continue `1.5.47`, Agent Node `24.19.0` and protocol `2.0` are
   unchanged. Six standard Desktop targets, no LoongArch. Mirror downloads,
   managed Python and Agent packages come from the `goodbuddy-releases` OSS
   Bucket. Candidate CI, tagged builds and public verification remain pending.

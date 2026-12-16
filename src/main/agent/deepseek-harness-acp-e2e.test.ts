@@ -425,7 +425,7 @@ function createInProcessLaunch(
         workspace: options.cwd,
         dshHome,
         baseUrl: options.baseUrl,
-        api: 'openai-completions',
+        api: options.api ?? 'openai-completions',
         provider: 'goodbuddy',
         model: options.model,
         supportsImageInput: options.supportsImageInput,

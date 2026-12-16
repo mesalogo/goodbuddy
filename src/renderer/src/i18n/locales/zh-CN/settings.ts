@@ -376,7 +376,7 @@ export const settings = {
     deepseekHarness: {
       selectorLabel: 'DeepSeek Harness（预览）',
       title: 'DeepSeek Harness',
-      previewDescription: '开发者预览 · OpenAI 兼容',
+      previewDescription: '开发者预览 · OpenAI / Anthropic 协议',
       description:
         '由 GoodBuddy 内部维护固定 Host 与控制协议，复用锁定的 Harness 底层库；可调用已启用工具及 DSH 插件能力，并保留取消和工作区边界。',
       platformSource: '管理员环境优先，回退 GoodBuddy 兼容连接',
@@ -392,10 +392,10 @@ export const settings = {
         '草稿兼容候选（未保存）：{{name}} · {{model}}。保存后按管理员环境重新解析来源。',
       platformDraftNoFallback:
         '未保存草稿中没有兼容回退连接。',
-      connection: 'OpenAI 兼容模型连接',
+      connection: 'Harness 模型连接',
       connectionPlaceholder: '自动选择兼容模型连接',
       connectionDescription:
-        '“管理员环境优先”先使用部署环境中完整的模型地址、模型名称和 API Key，否则使用 GoodBuddy 默认兼容连接，再回退首个兼容连接。“跟随全局默认模型”跳过管理员预置；指定连接则保持固定。连接必须使用 OpenAI Chat Completions 和 API Key。此选项不加载 Harness 用户 profile 或配置文件。',
+        '“管理员环境优先”先使用部署环境中完整的模型地址、模型名称和 API Key，否则使用 GoodBuddy 默认兼容连接，再回退首个兼容连接。“跟随全局默认模型”跳过管理员预置；指定连接则保持固定。连接需使用 API Key，协议可以是 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages。此选项不加载 Harness 用户 profile 或配置文件。',
       advancedDescription:
         '该 Runtime 始终使用 GoodBuddy 内置并固定版本的 Host，不加载用户 profile 或自定义 Host；已启用的市场插件由 GoodBuddy 托管并随 Host 启动。',
       marketplace: {

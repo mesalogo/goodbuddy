@@ -9,7 +9,7 @@ A Runtime selects the execution path for a request. A connection answers which m
 | Direct models | Chat, retrieval, image generation, and GoodBuddy capabilities | GoodBuddy model connections |
 | OpenCode | Coding agents, files, commands, and Skills | GoodBuddy connection or OpenCode config |
 | Continue | Rules, prompt presets, and coding work | GoodBuddy connection or Continue config |
-| DeepSeek Harness | A fixed host and compatible plugin capabilities | GoodBuddy-managed compatible connection |
+| DeepSeek Harness | A fixed host and compatible plugin capabilities | A GoodBuddy API-key connection using OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages |
 | Pi | A lightweight coding agent with files, commands, Skills, and MCP | GoodBuddy connection (Chat Completions, Responses, or Anthropic Messages) |
 | Factory Droid (planned) | Native sessions, background tasks, local or in-network models, and airgapped coding | Planned mapping from GoodBuddy model profiles to Droid BYOK custom models |
 

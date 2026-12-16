@@ -484,7 +484,7 @@ describe('RuntimeSettingsStore', () => {
     await expect(store.getResolvedSettings()).resolves.toMatchObject({
       opencodeModelProfile: { id: anthropicId },
       continueModelProfile: { id: anthropicId },
-      deepseekHarnessModelProfile: { id: textId }
+      deepseekHarnessModelProfile: { id: anthropicId }
     })
   })
 
@@ -990,13 +990,13 @@ describe('RuntimeSettingsStore', () => {
         modelProfiles: [
           {
             id: defaultId,
-            name: 'Anthropic model',
-            baseUrl: 'https://anthropic.example',
-            modelName: 'claude',
-            protocol: 'anthropic-messages',
+            name: 'Image model',
+            baseUrl: 'https://images.example/v1',
+            modelName: 'image',
+            protocol: 'openai-images-generations',
             authentication: 'api-key',
             imageGenerationQuality: 'auto',
-            apiKey: { action: 'replace', value: 'anthropic-secret' }
+            apiKey: { action: 'replace', value: 'image-secret' }
           },
           {
             id: harnessId,
@@ -1080,11 +1080,12 @@ describe('RuntimeSettingsStore', () => {
       GOODBUDDY_MODEL_BASE_URL: 'https://administrator.example/v1',
       GOODBUDDY_MODEL_NAME: 'administrator-model'
     }, compatibleDefault: false, expected: 'first' },
+    // The legacy variables turn the default into an Anthropic Messages connection, which Harness accepts.
     { name: 'legacy environment credentials', environment: {
       GOODBUDDY_BIGTOKEN_API_KEY: 'legacy-secret',
       GOODBUDDY_BIGTOKEN_BASE_URL: 'https://legacy.example/v1',
       GOODBUDDY_BIGTOKEN_MODEL: 'legacy-model'
-    }, compatibleDefault: false, expected: 'first' },
+    }, compatibleDefault: false, expected: 'default' },
     { name: 'compatible saved default', environment: {},
       compatibleDefault: true, expected: 'default' },
     { name: 'first compatible saved connection', environment: {},
@@ -1110,7 +1111,7 @@ describe('RuntimeSettingsStore', () => {
         ...(expected === 'unavailable' ? [] : [{ ...profile, id: firstId }]),
         {
           ...profile, id: defaultId, name: 'Preferred connection',
-          protocol: compatibleDefault ? 'openai-chat-completions' : 'anthropic-messages'
+          protocol: compatibleDefault ? 'openai-chat-completions' : 'openai-images-generations'
         }
       ],
       defaultModelProfileId: defaultId

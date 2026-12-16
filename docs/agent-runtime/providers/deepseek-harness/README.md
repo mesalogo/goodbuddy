@@ -19,9 +19,10 @@
 统一维护；本 Runtime 的生命周期见[技术设计 §9](./technical-design.md#9-runtime-生命周期)，
 未发布实现的验收状态见[工作栏进度](../../../features/assistant-workbar/progress.md#2026-09-14-runtime-进程复用实施中)。
 
-The controlled Host and separate official Web client are pinned to `0.2.2-rc.1`
-(Cordis `4.1.0`). Upgrade and startup regression evidence is recorded in
-[implementation progress](./progress.md#2026-11-08-dsh-022-rc1-and-packaged-host-startup).
+The controlled Host and separate official Web client are pinned to `0.3.0-rc.2`
+(Cordis `4.2.0`). The Host accepts API-key OpenAI Chat Completions, OpenAI Responses
+and Anthropic Messages connections. Upgrade and live-model evidence is recorded in
+[implementation progress](./progress.md#2026-12-16-dsh-030-rc2-and-three-model-protocols).
 Its Main service API, unified execution rules, capability adapters, packaged resource
 layout, and Windows validation are documented in
 [Native Client Proposal, section 9.1](../../design/native-client.md#91-ds-web-backend-2026-09-26).

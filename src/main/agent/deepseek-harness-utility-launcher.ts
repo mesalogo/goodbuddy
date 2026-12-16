@@ -284,7 +284,7 @@ export function createDeepSeekHarnessUtilityLauncher(
           workspace: canonicalWorkspace,
           dshHome: canonicalDshHome,
           baseUrl: options.baseUrl,
-          api: 'openai-completions',
+          api: options.api,
           provider: 'goodbuddy',
           model: options.model,
           supportsImageInput: options.supportsImageInput,
