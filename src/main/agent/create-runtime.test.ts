@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ResolvedRuntimeSettings } from '../runtime-settings-store'
 import type { BrowserToolService } from '../browser/browser-model-tools'
-import { defaultRuntimeCustomizationSettings } from '../../shared/contracts'
+import { defaultContextCompressionSettings, defaultRuntimeCustomizationSettings } from '../../shared/contracts'
 import {
   createAgentRuntime,
   createModelProfileRuntime
@@ -417,6 +417,30 @@ describe('createAgentRuntime model compatibility', () => {
 
       expect(runtime.requiresToolApproval).toBe(false)
       await runtime.dispose()
+    }
+  )
+
+  it.each([
+    [true, 150_000],
+    [false, undefined]
+  ] as const)(
+    'passes the compression threshold to OpenCode only when automatic compression is %s',
+    (enabled, expected) => {
+      const acquire = vi.fn<(...args: unknown[]) => never>(() => ({}) as never)
+      createAgentRuntime(
+        process.cwd(),
+        settings({
+          provider: 'opencode',
+          contextCompression: {
+            ...defaultContextCompressionSettings,
+            enabled,
+            triggerTokens: 150_000
+          }
+        }),
+        { localRuntimeRegistry: { acquire } as never }
+      )
+      const configuration = acquire.mock.calls[0]?.[1] as { compactionTriggerTokens?: number }
+      expect(configuration.compactionTriggerTokens).toBe(expected)
     }
   )
 

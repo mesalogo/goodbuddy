@@ -1039,13 +1039,19 @@ describe("OpenCodeRuntime embedded launcher", () => {
   });
 
   it.each([
-    [{ contextWindowTokens: 200_000, maximumOutputTokens: 16_000 }, { context: 200_000, output: 16_000 }],
-    [{ contextWindowTokens: 64_000 }, { context: 64_000, output: 16_000 }],
-    [{ contextWindowTokens: 400_000 }, { context: 400_000, output: 32_000 }],
-  ])("passes the context window %j to OpenCode so it can compact automatically", async (window, limit) => {
+    [{ contextWindowTokens: 200_000, maximumOutputTokens: 16_000 }, undefined, { context: 200_000, input: 184_000, output: 16_000 }],
+    [{ contextWindowTokens: 64_000 }, undefined, { context: 64_000, input: 48_000, output: 16_000 }],
+    [{ contextWindowTokens: 400_000 }, undefined, { context: 400_000, input: 368_000, output: 32_000 }],
+    // GoodBuddy's compression threshold becomes OpenCode's trigger.
+    [{ contextWindowTokens: 1_000_000 }, 200_000, { context: 1_000_000, input: 200_000, output: 32_000 }],
+    [{}, 200_000, { context: 232_000, input: 200_000, output: 32_000 }],
+    // A threshold above the window is capped below it.
+    [{ contextWindowTokens: 128_000 }, 200_000, { context: 128_000, input: 116_000, output: 32_000 }],
+  ])("passes the context window %j with trigger %s to OpenCode so it can compact automatically", async (window, trigger, limit) => {
     const { deps, spawnMock } = dependencies(fakeChild());
     const runtime = new OpenCodeRuntime(
       options({
+        ...(trigger === undefined ? {} : { compactionTriggerTokens: trigger }),
         modelProfile: {
           id: "00000000-0000-4000-8000-000000000012",
           name: "Window",
@@ -1061,9 +1067,13 @@ describe("OpenCodeRuntime embedded launcher", () => {
     await runtime.testConnection();
     const config = JSON.parse(
       (spawnMock.mock.calls[0]?.[2] as { env?: NodeJS.ProcessEnv }).env?.OPENCODE_CONFIG_CONTENT ?? "{}",
-    ) as { provider: Record<string, { models: Record<string, { limit?: unknown }> }> };
+    ) as {
+      provider: Record<string, { models: Record<string, { limit?: unknown }> }>;
+      compaction?: unknown;
+    };
     const model = Object.values(config.provider)[0]!.models["window-model"]!;
     expect(model.limit).toEqual(limit);
+    expect(config.compaction).toEqual({ reserved: 0 });
     await runtime.dispose();
   });
 

@@ -364,6 +364,9 @@ export function createAgentRuntime(
         process.env.GOODBUDDY_OPENCODE_CONFIG?.trim() ??
         '',
       modelProfile: settings?.opencodeModelProfile,
+      ...(settings?.contextCompression?.enabled
+        ? { compactionTriggerTokens: settings.contextCompression.triggerTokens }
+        : {}),
       skillInstructions: capabilities.skillInstructions,
       skillPackages: capabilities.skillPackages,
       sharedCacheRoot: capabilities.opencodeSharedCacheRoot,

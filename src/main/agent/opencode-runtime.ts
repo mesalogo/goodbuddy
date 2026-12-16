@@ -25,6 +25,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { openCodeDynamicToolsPlugin } from "./opencode-dynamic-tools-plugin";
+import { getEffectiveContextTriggerTokens } from "../../shared/context-window";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type {
   AgentQuestionAnswer,
@@ -159,10 +160,12 @@ type OpenCodeProviderConfig = {
           provider: {
             npm: string;
           };
+          limit?: { context: number; input: number; output: number };
         }
       >;
     }
   >;
+  compaction?: { reserved: number };
 };
 
 type OpenCodeProviderDescriptor = {
@@ -215,8 +218,10 @@ function resolveOpenCodeProvider(
 
 function createOpenCodeProviderConfig(
   profile: ResolvedModelProfile,
+  compactionTriggerTokens?: number,
 ): OpenCodeProviderConfig {
   const provider = resolveOpenCodeProvider(profile);
+  const limit = openCodeModelLimit(profile, compactionTriggerTokens);
   const options: {
     apiKey?: string;
     baseURL: string;
@@ -251,22 +256,37 @@ function createOpenCodeProviderConfig(
             provider: {
               npm: provider.npm,
             },
-            // Without a context limit OpenCode never compacts automatically.
-            ...(profile.contextWindowTokens
-              ? {
-                  limit: {
-                    context: profile.contextWindowTokens,
-                    output:
-                      profile.maximumOutputTokens ??
-                      Math.min(32_000, Math.floor(profile.contextWindowTokens / 4)),
-                  },
-                }
-              : {}),
+            ...(limit ? { limit } : {}),
           },
         },
       },
     },
+    // OpenCode compacts once the last call's tokens reach limit.input - reserved;
+    // reserved 0 makes limit.input the exact trigger.
+    ...(limit ? { compaction: { reserved: 0 } } : {}),
   };
+}
+
+/**
+ * OpenCode never compacts without a context limit, and with the model's full
+ * window it compacts only near that window (1M models overflow first). Align
+ * its trigger with GoodBuddy's compression setting instead.
+ */
+function openCodeModelLimit(
+  profile: ResolvedModelProfile,
+  triggerTokens: number | undefined,
+): { context: number; input: number; output: number } | undefined {
+  const window = profile.contextWindowTokens;
+  if (!window && triggerTokens === undefined) return undefined;
+  const trigger =
+    triggerTokens === undefined
+      ? undefined
+      : getEffectiveContextTriggerTokens({ triggerTokens, contextWindowTokens: window });
+  const output =
+    profile.maximumOutputTokens ??
+    Math.min(32_000, Math.floor((window ?? trigger!) / 4));
+  const context = window ?? trigger! + output;
+  return { context, input: trigger ?? Math.max(0, context - output), output };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -601,6 +621,8 @@ export type OpenCodeRuntimeOptions = {
   configPath: string;
   defaultWorkspace: string;
   modelProfile?: ResolvedModelProfile;
+  /** GoodBuddy's compression trigger; OpenCode compacts natively at the same point. */
+  compactionTriggerTokens?: number;
   skillInstructions?: string;
   skillPackages?: RuntimeSkillPackage[];
   sharedCacheRoot?: string;
@@ -1307,7 +1329,9 @@ export class OpenCodeRuntime implements AgentRuntime {
       if (dynamicToolsPluginPath) await writeFile(dynamicToolsPluginPath, openCodeDynamicToolsPlugin, "utf8");
       // GoodBuddy does not use native Git snapshots or their synchronous diffs.
       env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-        ...(profile ? createOpenCodeProviderConfig(profile) : {}),
+        ...(profile
+          ? createOpenCodeProviderConfig(profile, this.options.compactionTriggerTokens)
+          : {}),
         ...skillConfig,
         ...(dynamicToolsPluginPath ? { plugin: [pathToFileURL(dynamicToolsPluginPath).href] } : {}),
         snapshot: false,
