@@ -1,14 +1,7 @@
 $ErrorActionPreference = 'Stop'
 # Exercise native messages against an isolated synthetic form, never SimplySign.
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class SyntheticWindowMessages {
-    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-    public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint flags, uint ms, out IntPtr result);
-}
-"@
+. (Join-Path $PSScriptRoot "Hosted-CertumWindowMessages.ps1")
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Synthetic signing test only'
 $plain = New-Object Windows.Forms.TextBox
@@ -26,11 +19,11 @@ try {
     [Windows.Forms.Application]::DoEvents()
     foreach ($pair in @(@($plain,'public-test-user'),@($masked,'123456'))) {
         $result = [IntPtr]::Zero
-        $sent = [SyntheticWindowMessages]::SendMessageTimeout($pair[0].Handle,0x000C,[IntPtr]::Zero,$pair[1],2,2000,[ref]$result)
+        $sent = [CertumWindowMessages]::SendMessageTimeout($pair[0].Handle,0x000C,[IntPtr]::Zero,$pair[1],2,2000,[ref]$result)
         if ($sent -eq [IntPtr]::Zero -or $result -eq [IntPtr]::Zero -or $pair[0].Text -cne $pair[1]) { throw 'Synthetic text write failed' }
     }
     $result = [IntPtr]::Zero
-    $sent = [SyntheticWindowMessages]::SendMessageTimeout($button.Handle,0x00F5,[IntPtr]::Zero,$null,2,2000,[ref]$result)
+    $sent = [CertumWindowMessages]::SendMessageTimeout($button.Handle,0x00F5,[IntPtr]::Zero,$null,2,2000,[ref]$result)
     if ($sent -eq [IntPtr]::Zero -or $script:clicked -ne 1) { throw 'Synthetic button click failed' }
     Write-Host 'PASS: synthetic plain and masked input, single button click'
 } finally {
@@ -59,7 +52,7 @@ $f.Text = 'Synthetic timeout fixture'
     Start-Sleep -Milliseconds 500
     $result = [IntPtr]::Zero
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $sent = [SyntheticWindowMessages]::SendMessageTimeout($child.MainWindowHandle,0,[IntPtr]::Zero,$null,2,1000,[ref]$result)
+    $sent = [CertumWindowMessages]::SendMessageTimeout($child.MainWindowHandle,0,[IntPtr]::Zero,$null,2,1000,[ref]$result)
     $lastError = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
     $watch.Stop()
     Write-Host ("Timeout probe: returned={0}; elapsedMs={1}; win32Error={2}" -f ($sent -ne [IntPtr]::Zero),$watch.ElapsedMilliseconds,$lastError)
