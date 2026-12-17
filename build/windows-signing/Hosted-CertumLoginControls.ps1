@@ -47,3 +47,58 @@ function Get-SimplySignLogin([Diagnostics.Process]$Process) {
     }
     throw 'Could not identify an unambiguous SimplySign login dialog. No credentials submitted.'
 }
+
+# Native structural probe only. Never reads edit text or sends window messages.
+function Get-SimplySignNativeLayout([Diagnostics.Process]$Process) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class CertumNativeLayout {
+    private delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder b, int n);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr h, StringBuilder b, int n);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int n);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr h);
+    public class Control {
+        public string Kind, Caption;
+        public bool Masked;
+        public int Style;
+    }
+    public static Control[] Inspect(IntPtr root, uint pid) {
+        uint owner; GetWindowThreadProcessId(root,out owner);
+        if(root==IntPtr.Zero || owner!=pid) throw new InvalidOperationException("Unexpected window owner");
+        var result=new List<Control>();
+        EnumChildWindows(root,delegate(IntPtr h,IntPtr l) {
+            uint p; GetWindowThreadProcessId(h,out p);
+            if(p!=pid || !IsWindowVisible(h) || !IsWindowEnabled(h)) return true;
+            var b=new StringBuilder(256); GetClassName(h,b,b.Capacity);
+            string c=b.ToString();
+            bool edit=c.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase);
+            bool button=c.StartsWith("WindowsForms10.BUTTON.",StringComparison.OrdinalIgnoreCase);
+            if(!edit && !button) return true;
+            int style=GetWindowLong(h,-16);
+            b.Clear(); if(button) GetWindowText(h,b,b.Capacity);
+            result.Add(new Control {Kind=edit?"Edit":"Button",Caption=button?b.ToString():"",Masked=edit && (style&0x20)!=0,Style=style});
+            return true;
+        },IntPtr.Zero);
+        return result.ToArray();
+    }
+}
+"@
+    $Process.Refresh()
+    if ($Process.HasExited -or $Process.MainWindowTitle -ne 'SimplySign Desktop') { throw 'Unexpected native login window.' }
+    $layout = @([CertumNativeLayout]::Inspect($Process.MainWindowHandle,[uint32]$Process.Id))
+    foreach ($item in $layout) {
+        Write-Host ("Native control: kind={0}; caption={1}; masked={2}; style=0x{3:X8}" -f $item.Kind,$item.Caption,$item.Masked,$item.Style)
+    }
+    $edits = @($layout | Where-Object Kind -eq 'Edit')
+    $masked = @($edits | Where-Object Masked)
+    $buttons = @($layout | Where-Object Kind -eq 'Button')
+    if ($edits.Count -ne 2 -or $masked.Count -ne 1 -or $buttons.Count -ne 2) { throw 'Native login layout is ambiguous.' }
+    Write-Host 'Native login layout identified; no input or submission performed.'
+}

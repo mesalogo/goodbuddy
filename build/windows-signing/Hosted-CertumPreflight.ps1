@@ -48,8 +48,14 @@ if (Get-Process SimplySignDesktop -ErrorAction SilentlyContinue) { throw 'Unexpe
 Write-Host 'Phase: probe login controls'
 $probe = Start-Process -FilePath $client -PassThru
 try {
-    $null = Get-SimplySignLogin $probe
-    Write-Host 'SimplySign login controls identified, no credentials used.'
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        Start-Sleep -Seconds 1
+        $probe.Refresh()
+        if ($probe.HasExited) { throw 'SimplySign exited.' }
+    } until ($probe.MainWindowHandle -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
+    Get-SimplySignNativeLayout $probe
+    Write-Host 'SimplySign native layout inspected, no credentials used.'
 } finally {
     if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -ErrorAction SilentlyContinue }
 }
