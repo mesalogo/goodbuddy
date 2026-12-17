@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { McpSettingsSection } from './McpSettingsSection'
 import i18n from './i18n'
@@ -214,6 +214,53 @@ it('locks Computer Use when the driver is missing and warns once it can run', as
   fireEvent.click(toggle)
   await waitFor(() => expect(setBuiltinMcpServerEnabled).toHaveBeenCalledWith('computer-use', true))
   await waitFor(() => expect(toggle).toBeChecked())
+})
+
+it('labels where each built-in, direct-model and custom tool source runs', async () => {
+  const common = { description: '', enabled: true, allowDynamicTools: false, assignments: ['model'], secretConfigured: false }
+  const getSnapshot = vi.fn().mockResolvedValue({
+    skills: [],
+    mcpServers: [
+      { ...common, id: 'files', name: 'Files', transport: 'stdio', command: 'npx', args: [] },
+      { ...common, id: 'cloud', name: 'Cloud', transport: 'http', url: 'https://mcp.example.com/mcp' },
+      { ...common, id: 'loopback', name: 'Loopback', transport: 'sse', url: 'http://127.0.0.1:9000/sse' }
+    ]
+  })
+  vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot } })
+  render(<McpSettingsSection onOpenImageModelSettings={vi.fn()} />)
+  await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce())
+  const local = i18n.t('integrations:mcp.location.local.label')
+  const anywhere = i18n.t('integrations:mcp.location.anywhere.label')
+  const project = i18n.t('integrations:mcp.location.project.label')
+  const titleOf = (name: string): HTMLElement =>
+    screen.getAllByText(name, { selector: 'strong' })[0]!.closest('.tool-location-title') as HTMLElement
+  const badgeOf = (name: string): string | null =>
+    within(titleOf(name)).getByText((_, element) => element?.classList.contains('tool-location-badge') ?? false).textContent
+
+  expect(badgeOf('知识库')).toBe(anywhere)
+  expect(badgeOf('内置浏览器')).toBe(local)
+  expect(badgeOf(i18n.t('integrations:conversationImages.title'))).toBe(anywhere)
+  const badge = within(titleOf('知识库')).getByText(anywhere)
+  expect(badge).toHaveAttribute('title', i18n.t('integrations:mcp.location.anywhere.description'))
+
+  fireEvent.click(screen.getByRole('tab', { name: i18n.t('integrations:mcp.tabs.computer') }))
+  expect(badgeOf('电脑操作')).toBe(local)
+
+  fireEvent.click(screen.getByRole('tab', { name: i18n.t('integrations:mcp.tabs.modelTools') }))
+  expect(badgeOf(i18n.t('integrations:mcp.webSearch.title'))).toBe(anywhere)
+  expect(badgeOf('工作区文件')).toBe(project)
+  expect(badgeOf('开发工具')).toBe(project)
+
+  fireEvent.click(screen.getByRole('tab', { name: i18n.t('integrations:mcp.tabs.custom') }))
+  expect(badgeOf('Files')).toBe(local)
+  expect(badgeOf('Cloud')).toBe(anywhere)
+  expect(badgeOf('Loopback')).toBe(local)
+  const help = screen.getByRole('button', { name: i18n.t('integrations:mcp.location.helpLabel') })
+  fireEvent.click(help)
+  const tooltip = await screen.findByRole('tooltip')
+  expect(tooltip).toHaveTextContent(i18n.t('integrations:mcp.location.local.description'))
+  expect(tooltip).toHaveTextContent(i18n.t('integrations:mcp.location.project.description'))
+  expect(tooltip).toHaveTextContent(i18n.t('integrations:mcp.location.customRule'))
 })
 
 it('removes the redundant MCP title and places the custom action in content', async () => {

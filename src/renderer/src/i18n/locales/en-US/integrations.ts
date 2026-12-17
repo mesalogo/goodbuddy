@@ -443,6 +443,23 @@ export const integrations = {
     profiles: {
       count: '{{count}}'
     },
+    location: {
+      helpLabel: 'About run locations',
+      intro: 'The label next to each name shows which machine the tool runs on.',
+      local: {
+        label: 'This computer',
+        description: 'Runs on this computer and uses its apps, browser, desktop or files.'
+      },
+      anywhere: {
+        label: 'Remote-ready',
+        description: 'Runs in GoodBuddy Desktop and only touches GoodBuddy data or cloud services, whichever host holds the project.'
+      },
+      project: {
+        label: 'Project host',
+        description: 'Runs on the host that holds the project; for a remote project, that is the remote host.'
+      },
+      customRule: 'Custom MCP is classified by transport: stdio counts as this computer; HTTP/SSE counts as remote-ready unless its address points to localhost or 127.0.0.1.'
+    },
     builtin: {
       title: 'Built-in GoodBuddy MCP',
       enabled: 'Enabled',

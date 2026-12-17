@@ -3472,6 +3472,45 @@
   white-space: nowrap;
 }
 
+/* Name plus run-location label; the label wraps under long names. */
+.tool-location-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tool-location-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  font-weight: 400;
+  gap: 4px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.tool-location-help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.tool-location-help dt {
+  font-weight: 600;
+}
+
+.tool-location-help dd {
+  margin: 0 0 var(--space-1);
+}
+
 .capability-card {
   display: flex;
   flex-direction: column;

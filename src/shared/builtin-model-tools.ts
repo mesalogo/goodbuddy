@@ -1,3 +1,5 @@
+import type { ToolLocation } from './tool-location'
+
 export type BuiltinModelToolSummary = {
   name: string
   displayName: string
@@ -154,20 +156,29 @@ export const builtinModelToolGroups = [
     name: '工作区文件',
     description:
       '搜索和分页读取工作区文件，通过补丁新增、修改或删除文件。',
-    tools: builtinModelTools.filter((tool) => tool.group === 'filesystem')
+    tools: builtinModelTools.filter((tool) => tool.group === 'filesystem'),
+    location: 'project'
   },
   {
     id: 'web',
     name: '联网搜索',
     description:
       '启用后，直连模型可搜索并读取公开网页。',
-    tools: builtinModelTools.filter((tool) => tool.group === 'web')
+    tools: builtinModelTools.filter((tool) => tool.group === 'web'),
+    location: 'anywhere'
   },
   {
     id: 'programming',
     name: '开发工具',
     description:
       '直连模型可运行项目命令，或将聚焦的开发任务委派给使用相同工作区和可用能力的 Subagent。',
-    tools: builtinModelTools.filter((tool) => tool.group === 'programming')
+    tools: builtinModelTools.filter((tool) => tool.group === 'programming'),
+    location: 'project'
   }
-] as const
+] as const satisfies readonly {
+  id: string
+  name: string
+  description: string
+  tools: readonly BuiltinModelToolSummary[]
+  location: ToolLocation
+}[]

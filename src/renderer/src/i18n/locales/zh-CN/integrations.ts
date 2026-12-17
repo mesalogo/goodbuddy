@@ -429,6 +429,23 @@ export const integrations = {
     profiles: {
       count: '{{count}} 个'
     },
+    location: {
+      helpLabel: '运行位置说明',
+      intro: '名称旁的标签表示工具在哪台机器上运行。',
+      local: {
+        label: '本机',
+        description: '在这台电脑上运行，使用本机的应用、浏览器、桌面或文件。'
+      },
+      anywhere: {
+        label: '可远程',
+        description: '在 GoodBuddy 桌面端运行，只访问 GoodBuddy 数据或云端服务，与项目在哪台主机无关。'
+      },
+      project: {
+        label: '跟随项目',
+        description: '在项目所在的主机上运行；远程项目中即远程主机。'
+      },
+      customRule: '自定义 MCP 按连接方式判定：stdio 视为本机；HTTP/SSE 视为可远程，地址指向 localhost 或 127.0.0.1 时视为本机。'
+    },
     builtin: {
       title: 'GoodBuddy 内置 MCP',
       enabled: '已启用',

@@ -1,9 +1,12 @@
 import {
   ChevronDown,
   CircleAlert,
+  Cloud,
   Database,
   FlaskConical,
+  FolderOpen,
   Gem,
+  Laptop,
   MonitorCog,
   Network,
   Pencil,
@@ -14,7 +17,7 @@ import {
   Wrench,
   X
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import {
@@ -39,7 +42,13 @@ import type {
   RuntimeTarget,
   WebSearchTestResult
 } from '../../shared/capability-contracts'
+import {
+  customMcpServerLocation,
+  toolLocations,
+  type ToolLocation
+} from '../../shared/tool-location'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
+import { InlineHelp } from './InlineHelp'
 import { PageTabs } from './WorkspacePrimitives'
 
 const configurableMcpTargets: RuntimeTarget[] = [
@@ -101,6 +110,53 @@ function editorFromServer(server: McpServerSummary): McpEditor {
     token: '',
     clearToken: false
   }
+}
+
+const toolLocationIcons = {
+  local: Laptop,
+  anywhere: Cloud,
+  project: FolderOpen
+} as const satisfies Record<ToolLocation, unknown>
+
+/** Neutral label naming where a tool runs; icon plus text, never colour alone. */
+function ToolLocationBadge({
+  location
+}: {
+  location: ToolLocation
+}): React.JSX.Element {
+  const { t } = useTranslation('integrations')
+  const Icon = toolLocationIcons[location]
+  return (
+    <span
+      className={`tool-location-badge tool-location-badge--${location}`}
+      title={t(`mcp.location.${location}.description`)}
+    >
+      <Icon aria-hidden="true" size={12} />
+      {t(`mcp.location.${location}.label`)}
+    </span>
+  )
+}
+
+function ToolLocationHelp({
+  custom = false
+}: {
+  custom?: boolean
+}): React.JSX.Element {
+  const { t } = useTranslation('integrations')
+  return (
+    <InlineHelp label={t('mcp.location.helpLabel')}>
+      <p>{t('mcp.location.intro')}</p>
+      <dl className="tool-location-help">
+        {toolLocations.map((location) => (
+          <Fragment key={location}>
+            <dt>{t(`mcp.location.${location}.label`)}</dt>
+            <dd>{t(`mcp.location.${location}.description`)}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {custom && <p>{t('mcp.location.customRule')}</p>}
+    </InlineHelp>
+  )
 }
 
 export function McpSettingsSection({
@@ -496,7 +552,10 @@ export function McpSettingsSection({
       >
         <div className="capability-card__header">
           <div>
-            <strong>{server.name}</strong>
+            <span className="tool-location-title">
+              <strong>{server.name}</strong>
+              <ToolLocationBadge location={server.location} />
+            </span>
             <small>
               {!installed
                 ? t('mcp.computerUse.unavailable')
@@ -804,7 +863,10 @@ export function McpSettingsSection({
                 <div className="application-card__body">
                   <span className="application-card__icon"><Gem size={20} aria-hidden="true" /></span>
                   <div className="application-card__copy">
-                    <strong>{server.name}</strong>
+                    <span className="tool-location-title">
+                      <strong>{server.name}</strong>
+                      <ToolLocationBadge location={server.location} />
+                    </span>
                     <p>{t(`applications.descriptions.${server.id}`, { ns: 'app' })}</p>
                   </div>
                 </div>
@@ -920,6 +982,7 @@ export function McpSettingsSection({
             <strong id="computer-capabilities-heading">
               {t('mcp.computer.title')}
             </strong>
+            <ToolLocationHelp />
           </div>
         </div>
         <div className="mcp-server-list">
@@ -940,6 +1003,7 @@ export function McpSettingsSection({
             <strong id="builtin-mcp-heading">
               {t('mcp.builtin.title')}
             </strong>
+            <ToolLocationHelp />
           </div>
           <small>
             {t('mcp.profiles.count', {
@@ -956,7 +1020,10 @@ export function McpSettingsSection({
           >
             <div className="capability-card__header">
               <div>
-                <strong>{t('conversationImages.title')}</strong>
+                <span className="tool-location-title">
+                  <strong>{t('conversationImages.title')}</strong>
+                  <ToolLocationBadge location="anywhere" />
+                </span>
                 <small>{t('conversationImages.managed')}</small>
               </div>
             </div>
@@ -1059,6 +1126,7 @@ export function McpSettingsSection({
           <div>
             <Wrench size={15} />
             <strong>{t('mcp.modelTools.title')}</strong>
+            <ToolLocationHelp />
           </div>
           <small>
             {t('mcp.modelTools.groupCount', {
@@ -1089,7 +1157,10 @@ export function McpSettingsSection({
                     type="button"
                   >
                     <div>
-                      <strong>{t('mcp.webSearch.title')}</strong>
+                      <span className="tool-location-title">
+                        <strong>{t('mcp.webSearch.title')}</strong>
+                        <ToolLocationBadge location={group.location} />
+                      </span>
                       <small>{t('mcp.webSearch.subtitle')}</small>
                     </div>
                     <span className="mcp-server-card__summary">
@@ -1227,7 +1298,10 @@ export function McpSettingsSection({
                   type="button"
                 >
                   <div>
-                    <strong>{groupName}</strong>
+                    <span className="tool-location-title">
+                      <strong>{groupName}</strong>
+                      <ToolLocationBadge location={group.location} />
+                    </span>
                     <small>
                       {t('mcp.modelTools.summary')}
                     </small>
@@ -1530,6 +1604,7 @@ export function McpSettingsSection({
         <div>
           <Network size={15} />
           <strong>{t('mcp.custom.title')}</strong>
+          <ToolLocationHelp custom />
         </div>
         <small>
           {t('mcp.custom.count', {
@@ -1563,7 +1638,12 @@ export function McpSettingsSection({
                   type="button"
                 >
                   <div>
-                    <strong>{server.name}</strong>
+                    <span className="tool-location-title">
+                      <strong>{server.name}</strong>
+                      <ToolLocationBadge
+                        location={customMcpServerLocation(server)}
+                      />
+                    </span>
                     <small>
                       {server.transport.toUpperCase()} MCP Server ·{' '}
                       {server.enabled
