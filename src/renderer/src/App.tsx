@@ -107,11 +107,6 @@ import type {
   AssistantArtifact,
   AssistantMemory,
   AssistantSchedule,
-  AssistantHeartbeatConfig,
-  AssistantHeartbeatEntry,
-  AssistantHeartbeatRun,
-  HeartbeatCreateInput,
-  HeartbeatUpdateInput,
   AssistantExpert,
   AssistantTask,
   TokenUsageSummary,
@@ -170,6 +165,7 @@ import type { ComposerInputElement } from './composer-input-dom';
 import { Composer } from "./Composer";
 import { useComposerActions } from "./use-composer-actions";
 import { useVoiceInput } from "./use-voice-input";
+import { useHeartbeatCenter } from "./use-heartbeat-center";
 import { useConversationMediaDialogs } from "./use-conversation-media-dialogs";
 import { useRuntimeContextCompaction, useRuntimeNativeControls } from "./use-runtime-native-controls";
 import { useKnowledgeWorkspaceActions } from "./use-knowledge-workspace-actions";
@@ -1143,20 +1139,6 @@ function App(): React.JSX.Element {
   const [customTaskDialog, setCustomTaskDialog] = useState<{
     defaultDestination: CustomTaskDestination;
   }>();
-  const [assistantHeartbeats, setAssistantHeartbeats] = useState<
-    AssistantHeartbeatConfig[]
-  >([]);
-  const [heartbeatEntries, setHeartbeatEntries] = useState<
-    AssistantHeartbeatEntry[]
-  >([]);
-  const [heartbeatRuns, setHeartbeatRuns] = useState<AssistantHeartbeatRun[]>(
-    [],
-  );
-  const [heartbeatMemories, setHeartbeatMemories] = useState<AssistantMemory[]>(
-    [],
-  );
-  const [heartbeatLoading, setHeartbeatLoading] = useState(true);
-  const [heartbeatLoadError, setHeartbeatLoadError] = useState<string>();
   const [supervisionGraphNavigation, setSupervisionGraphNavigation] = useState<
     import('./SupervisorWorkspace').SupervisionGraphNavigation
   >();
@@ -1179,7 +1161,6 @@ function App(): React.JSX.Element {
     | undefined
   >(undefined);
   const viewRef = useRef<WorkspaceView>("chat");
-  const heartbeatLoadRequestRef = useRef(0);
   // Drafts live outside App state: typing re-renders only the composer input.
   const [composerDrafts] = useState(createComposerDraftStore);
   const setConversationInput = useCallback(
@@ -1308,6 +1289,11 @@ function App(): React.JSX.Element {
     Record<string, Record<string, BrowserLiveState>>
   >({});
   const [view, setViewState] = useState<WorkspaceView>("chat");
+  const heartbeatCenter = useHeartbeatCenter({
+    enabled: projects.length > 0,
+    visible: view === "heartbeat",
+  });
+  const pendingHeartbeatSuggestionCount = heartbeatCenter.pendingSuggestionCount;
   // In the workbench layout the conversation column belongs to the chat page:
   // other pages bring their own object list (notes, libraries, ...). The column
   // stays mounted and the preference is kept for the return to chat.
@@ -2634,8 +2620,6 @@ function App(): React.JSX.Element {
     busyConversationIdsRef.current = new Set([...activityByConversationId.keys(), ...queuedConversationIds]);
   }, [activityByConversationId, queuedConversationIds]);
   const pendingSidebarApprovals = usePendingSidebarApprovals(conversationStore);
-  // Pending supervisor suggestions; earlier report proposals are migrated into them.
-  const [pendingHeartbeatSuggestionCount, setPendingHeartbeatSuggestionCount] = useState(0);
 
   const updateMessage = useCallback(
     (
@@ -3619,182 +3603,6 @@ function App(): React.JSX.Element {
       );
   }, [activeProjectId]);
 
-  const loadHeartbeats = useCallback(async () => {
-    const [configs, memories] = await Promise.all([
-      window.goodbuddy.heartbeats.list(),
-      window.goodbuddy.memory.list(),
-    ]);
-    const history = await window.goodbuddy.heartbeats.history();
-    // Main returns no suggestions while the supervisor is disabled.
-    const suggestions = await window.goodbuddy.supervision?.suggestions?.({ status: "pending", limit: 100 })
-      .catch(() => []) ?? [];
-    return {
-      configs,
-      memories,
-      runs: history.runs,
-      entries: history.entries,
-      pendingSuggestions: suggestions.length,
-    };
-  }, []);
-
-  const refreshHeartbeats = useCallback(async (): Promise<void> => {
-    const requestId = ++heartbeatLoadRequestRef.current;
-    const result = await loadHeartbeats();
-    if (requestId !== heartbeatLoadRequestRef.current) {
-      return;
-    }
-    setAssistantHeartbeats(result.configs);
-    setHeartbeatMemories(result.memories);
-    setHeartbeatRuns(result.runs);
-    setHeartbeatEntries(result.entries);
-    setPendingHeartbeatSuggestionCount(result.pendingSuggestions);
-  }, [loadHeartbeats]);
-
-  useEffect(() => {
-    if (projects.length === 0) {
-      return;
-    }
-    const requestId = ++heartbeatLoadRequestRef.current;
-    const timeout = setTimeout(() => {
-      if (requestId !== heartbeatLoadRequestRef.current) {
-        return;
-      }
-      setHeartbeatLoading(true);
-      setHeartbeatLoadError(undefined);
-      setAssistantHeartbeats([]);
-      setHeartbeatRuns([]);
-      setHeartbeatEntries([]);
-      void loadHeartbeats()
-        .then((result) => {
-          if (requestId !== heartbeatLoadRequestRef.current) {
-            return;
-          }
-          setAssistantHeartbeats(result.configs);
-          setHeartbeatMemories(result.memories);
-          setHeartbeatRuns(result.runs);
-          setHeartbeatEntries(result.entries);
-          setPendingHeartbeatSuggestionCount(result.pendingSuggestions);
-          setHeartbeatLoadError(undefined);
-        })
-        .catch((reason: unknown) => {
-          if (requestId !== heartbeatLoadRequestRef.current) {
-            return;
-          }
-          setHeartbeatLoadError(
-            displayErrorMessage(
-              reason,
-              tRef.current("notices.heartbeatReadFailed"),
-            ),
-          );
-        })
-        .finally(() => {
-          if (requestId === heartbeatLoadRequestRef.current) {
-            setHeartbeatLoading(false);
-          }
-        });
-    }, 0);
-    return () => {
-      clearTimeout(timeout);
-      if (requestId === heartbeatLoadRequestRef.current) {
-        heartbeatLoadRequestRef.current += 1;
-      }
-    };
-  }, [loadHeartbeats, projects.length]);
-
-  const refreshHeartbeatCenter = useCallback(async (): Promise<void> => {
-    await refreshHeartbeats();
-  }, [refreshHeartbeats]);
-
-  const retryHeartbeatLoad = useCallback(async (): Promise<void> => {
-    setHeartbeatLoading(true);
-    setHeartbeatLoadError(undefined);
-    try {
-      await refreshHeartbeatCenter();
-      setHeartbeatLoadError(undefined);
-    } catch (reason) {
-      setHeartbeatLoadError(
-        displayErrorMessage(
-          reason,
-          tRef.current("notices.heartbeatReadFailed"),
-        ),
-      );
-    } finally {
-      setHeartbeatLoading(false);
-    }
-  }, [refreshHeartbeatCenter]);
-
-  const createHeartbeat = useCallback(
-    async (input: HeartbeatCreateInput): Promise<void> => {
-      await window.goodbuddy.heartbeats.create(input);
-      await refreshHeartbeats();
-    },
-    [refreshHeartbeats],
-  );
-
-  const updateHeartbeat = useCallback(
-    async (heartbeatId: string, input: HeartbeatUpdateInput): Promise<void> => {
-      await window.goodbuddy.heartbeats.update(heartbeatId, input);
-      await refreshHeartbeats();
-    },
-    [refreshHeartbeats],
-  );
-
-  const removeHeartbeat = useCallback(
-    async (heartbeatId: string): Promise<void> => {
-      await window.goodbuddy.heartbeats.remove(heartbeatId);
-      await refreshHeartbeats();
-    },
-    [refreshHeartbeats],
-  );
-
-  const runHeartbeat = useCallback(
-    async (heartbeatId: string): Promise<void> => {
-      await window.goodbuddy.heartbeats.runNow(heartbeatId);
-      await refreshHeartbeatCenter();
-    },
-    [refreshHeartbeatCenter],
-  );
-
-  const setHeartbeatPaused = useCallback(
-    async (heartbeatId: string, paused: boolean): Promise<void> => {
-      await window.goodbuddy.heartbeats.setPaused(heartbeatId, paused);
-      await refreshHeartbeats();
-    },
-    [refreshHeartbeats],
-  );
-
-  useEffect(() => {
-    if (view !== "heartbeat") {
-      return;
-    }
-    let refreshing = false;
-    const refresh = (): void => {
-      if (refreshing) {
-        return;
-      }
-      refreshing = true;
-      void refreshHeartbeatCenter()
-        .then(() => setHeartbeatLoadError(undefined))
-        .catch((reason: unknown) =>
-          setHeartbeatLoadError(
-            displayErrorMessage(
-              reason,
-              tRef.current("notices.heartbeatRefreshFailed"),
-            ),
-          ),
-        )
-        .finally(() => {
-          refreshing = false;
-        });
-    };
-    const timeout = setTimeout(refresh, 0);
-    const interval = setInterval(refresh, 30_000);
-    return () => {
-      clearTimeout(timeout);
-      clearInterval(interval);
-    };
-  }, [refreshHeartbeatCenter, view]);
-
   useEffect(() => {
     void window.goodbuddy.tasks
       .list()
@@ -4196,19 +4004,7 @@ function App(): React.JSX.Element {
         (schedule) => !referencesDeletedProject(schedule.projectId),
       ),
     );
-    setAssistantHeartbeats((current) =>
-      current.flatMap((heartbeat) => {
-        if (heartbeat.scope.kind === "global") {
-          return heartbeat;
-        }
-        const projectIds = heartbeat.scope.projectIds.filter(
-          (id) => !deletedProjectIds.has(id),
-        );
-        return projectIds.length > 0
-          ? [{ ...heartbeat, scope: { kind: "projects", projectIds } }]
-          : [];
-      }),
-    );
+    heartbeatCenter.pruneProjects(deletedProjectIds);
     if (!deletedProjectIds.has(activeProjectIdRef.current)) {
       return;
     }
@@ -4246,13 +4042,7 @@ function App(): React.JSX.Element {
             memory.id === memoryId ? { ...memory, status } : memory,
           ),
     );
-    setHeartbeatMemories((current) =>
-      status === "rejected"
-        ? current.filter((memory) => memory.id !== memoryId)
-        : current.map((memory) =>
-            memory.id === memoryId ? { ...memory, status } : memory,
-          ),
-    );
+    heartbeatCenter.patchMemoryStatus(memoryId, status);
   };
 
   const useHeartbeatTask = (task: AssistantTask): void => {
@@ -5727,10 +5517,7 @@ function App(): React.JSX.Element {
       setAssistantArtifacts([]);
       setAssistantMemories([]);
       setAssistantSchedules([]);
-      setAssistantHeartbeats([]);
-      setHeartbeatEntries([]);
-      setHeartbeatRuns([]);
-      setHeartbeatMemories([]);
+      heartbeatCenter.reset();
       setKnowledgeSnapshot({
         libraries: [],
         sources: [],
@@ -6881,23 +6668,23 @@ function App(): React.JSX.Element {
                         active={view === 'heartbeat'}
                         graphNavigation={supervisionGraphNavigation}
                         onOpenConversation={openActivityConversation}
-                        configs={assistantHeartbeats}
-                        entries={heartbeatEntries}
-                        loadError={heartbeatLoadError}
-                        loading={heartbeatLoading}
-                        memories={heartbeatMemories}
-                        onCreate={createHeartbeat}
-                        onRefresh={retryHeartbeatLoad}
-                        onRetryLoad={retryHeartbeatLoad}
-                        onRemove={removeHeartbeat}
-                        onRunNow={runHeartbeat}
+                        configs={heartbeatCenter.configs}
+                        entries={heartbeatCenter.entries}
+                        loadError={heartbeatCenter.loadError}
+                        loading={heartbeatCenter.loading}
+                        memories={heartbeatCenter.memories}
+                        onCreate={heartbeatCenter.create}
+                        onRefresh={heartbeatCenter.retryLoad}
+                        onRetryLoad={heartbeatCenter.retryLoad}
+                        onRemove={heartbeatCenter.remove}
+                        onRunNow={heartbeatCenter.runNow}
                         onSetMemoryStatus={heartbeatActions.onSetMemoryStatus}
-                        onSetPaused={setHeartbeatPaused}
+                        onSetPaused={heartbeatCenter.setPaused}
                         onSetTaskStatus={heartbeatActions.onSetTaskStatus}
-                        onUpdate={updateHeartbeat}
+                        onUpdate={heartbeatCenter.update}
                         onUseFollowUpTask={heartbeatActions.onUseFollowUpTask}
                         projects={projects}
-                        runs={heartbeatRuns}
+                        runs={heartbeatCenter.runs}
                         tasks={heartbeatTasks}
                       /> : <EmptyState level="page" icon={<HeartPulse size={28} />} title={t('applications.disabledPage')} description={t('applications.disabledPageDescription')} />}
                     </LazyRoute>
