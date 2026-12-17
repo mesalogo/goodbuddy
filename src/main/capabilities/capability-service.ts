@@ -46,6 +46,11 @@ import {
   type SkillSummary
 } from '../../shared/capability-contracts'
 import type { SettingsWarning } from '../../shared/settings-warning-contracts'
+import { builtinMcpServers } from '../../shared/builtin-mcp-servers'
+import {
+  customMcpServerLocation,
+  type ToolLocation
+} from '../../shared/tool-location'
 import {
   assertSupportedSettingsVersion,
   isolateCorruptSettingsFile,
@@ -323,6 +328,16 @@ const secretPayloadSchema = z
   .strict()
 
 export type CapabilityCipher = SettingsCredentialCipher
+
+/**
+ * Where the requesting conversation executes. Remote projects run on another
+ * host, so servers that operate this desktop are left out for them.
+ */
+export type McpPlacementOptions = { remoteProject?: boolean }
+
+const builtinMcpServerLocations = new Map<BuiltinMcpServerId, ToolLocation>(
+  builtinMcpServers.map((server) => [server.id, server.location])
+)
 
 export type ResolvedMcpServer = McpServerSummary & {
   secret?: string
@@ -2070,20 +2085,27 @@ export class CapabilityService {
   }
 
   async getResolvedMcpServers(
-    target: RuntimeTarget
+    target: RuntimeTarget,
+    options: McpPlacementOptions = {}
   ): Promise<ResolvedMcpServer[]> {
     const state = await this.load()
     const assigned = state.mcpServers.filter(
-      (server) => server.enabled && server.assignments.includes(target)
+      (server) =>
+        server.enabled &&
+        server.assignments.includes(target) &&
+        (!options.remoteProject ||
+          customMcpServerLocation(server) !== 'local')
     )
     const servers = await Promise.all(
       assigned.map((server) => this.getResolvedMcpServer(server.id))
     )
     // Computer Use is a built-in, but the driver is a stdio MCP server, so it
-    // reaches every Runtime through the same path as custom servers.
+    // reaches every Runtime through the same path as custom servers. It drives
+    // this desktop, so remote projects never receive it.
     const computerUse = state.builtinMcpServers['computer-use']
     if (
       this.computerUse &&
+      !options.remoteProject &&
       target !== 'deepseek-harness' &&
       computerUse.enabled &&
       computerUse.assignments.includes(target) &&
@@ -2095,13 +2117,17 @@ export class CapabilityService {
   }
 
   async getEnabledBuiltinMcpServerIds(
-    target: RuntimeTarget
+    target: RuntimeTarget,
+    options: McpPlacementOptions = {}
   ): Promise<BuiltinMcpServerId[]> {
     const runtime = runtimeTargetSchema.parse(target)
     const state = await this.load()
     const computerUseAvailable = await this.isComputerUseAvailable()
     return builtinMcpServerIdSchema.options.filter((id) => {
       if (runtime === 'deepseek-harness' && id !== 'story-graph') return false
+      if (options.remoteProject && builtinMcpServerLocations.get(id) === 'local') {
+        return false
+      }
       const server = state.builtinMcpServers[id]
       if (!server.enabled || !server.assignments.includes(runtime)) {
         return false

@@ -1244,6 +1244,8 @@ if (hasSingleInstanceLock) {
     ): Promise<AgentRuntime> => {
       await localToolEnvironmentReady
       if (localToolEnvironmentFailed) throw localToolEnvironmentError
+      // Tools that operate this desktop stay out of remote projects.
+      const placement = { remoteProject: executionSpace?.kind === 'ssh' }
       const [
         skillContext,
         mcpServers,
@@ -1253,10 +1255,10 @@ if (hasSingleInstanceLock) {
       ] =
         await Promise.all([
           capabilityService.getRuntimeSkillContext(target),
-          capabilityService.getResolvedMcpServers(target),
+          capabilityService.getResolvedMcpServers(target, placement),
           target === 'model'
             ? capabilityService
-                .getEnabledBuiltinMcpServerIds(target)
+                .getEnabledBuiltinMcpServerIds(target, placement)
                 .then((enabledServers) =>
                   enabledServers.includes('builtin-browser')
                     ? capabilityService.getComputerCapabilityStatus(

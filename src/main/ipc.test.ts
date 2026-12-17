@@ -10750,8 +10750,45 @@ describe('registerIpcHandlers agent terminal state', () => {
       )
     )
 
-    expect(getEnabledBuiltinMcpServerIds).toHaveBeenCalledWith('model')
+    expect(getEnabledBuiltinMcpServerIds).toHaveBeenCalledWith('model', { remoteProject: false })
     expect(knowledgeGateway.grant).not.toHaveBeenCalled()
+    await harness.dispose()
+  })
+
+  it('asks for built-in MCP without desktop-bound servers in remote projects', async () => {
+    const runtime = {
+      runtimeId: 'model',
+      capability: 'chat',
+      supportsToolExecution: true,
+      supportsScopedDataTools: true,
+      async *run(request: { requestId: string }) {
+        yield { type: 'done' as const, requestId: request.requestId }
+      }
+    }
+    const getEnabledBuiltinMcpServerIds = vi.fn(async () => [])
+    const harness = createHarness(
+      runtime, undefined, undefined, false, { getRuntime: vi.fn(async () => runtime) }, undefined,
+      undefined, true, undefined, { getEnabledBuiltinMcpServerIds }
+    )
+    const projectId = '00000000-0000-4000-8000-000000000026'
+    harness.assistantDatabase.getProject.mockReturnValue({
+      id: projectId,
+      rootPath: '/srv/project',
+      executionSpace: { kind: 'ssh', hostId: '00000000-0000-4000-8000-000000000027', remoteRootPath: '/srv/project' }
+    })
+    const requestId = '00000000-0000-4000-8000-000000000028'
+
+    await harness.handler?.(trustedEvent(harness.webContents), {
+      requestId,
+      conversationId: 'remote-model',
+      projectId,
+      runtimeSelection: { provider: 'model' },
+      prompt: '读取笔记',
+      knowledgeLibraryIds: []
+    })
+    await vi.waitFor(() =>
+      expect(getEnabledBuiltinMcpServerIds).toHaveBeenCalledWith('model', { remoteProject: true })
+    )
     await harness.dispose()
   })
 

@@ -448,7 +448,7 @@ export const integrations = {
       intro: 'The label next to each name shows which machine the tool runs on.',
       local: {
         label: 'This computer',
-        description: 'Runs on this computer and uses its apps, browser, desktop or files.'
+        description: 'Runs on this computer and uses its apps, browser, desktop or files. Not provided in remote projects, so a remote conversation cannot operate this computer.'
       },
       anywhere: {
         label: 'Remote-ready',

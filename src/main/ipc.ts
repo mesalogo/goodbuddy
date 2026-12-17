@@ -2414,10 +2414,17 @@ export function registerIpcHandlers(
       const magicNotesToolEnabled =
         applicationSettings?.magicNotesEnabled ?? false
       const requestRuntimeTarget = runtimeTargetFor(requestRuntime)
+      const scheduleProject = schedule.projectId
+        ? await assistantDatabase.getProject(schedule.projectId)
+        : undefined
+      const scheduleExecutionSpace = scheduleProject
+        ? spaceResolver.resolveProject(scheduleProject)
+        : undefined
       const enabledBuiltinMcpServers = requestRuntimeTarget
         ? capabilityService.getEnabledBuiltinMcpServerIds
           ? await capabilityService.getEnabledBuiltinMcpServerIds(
-              requestRuntimeTarget
+              requestRuntimeTarget,
+              { remoteProject: scheduleExecutionSpace?.kind === 'ssh' }
             )
           : builtinMcpServerIdSchema.options.filter(
               (id): boolean => id !== 'builtin-browser' && id !== 'obsidian'
@@ -2426,8 +2433,8 @@ export function registerIpcHandlers(
       const configAccess = goodbuddyConfigService &&
         requestRuntime.capability !== 'image-generation' &&
         enabledBuiltinMcpServers.includes('goodbuddy-config') ? 'write' : 'none'
-      const configExecutionSpace = configAccess !== 'none' && schedule.projectId
-        ? spaceResolver.resolveProject(await assistantDatabase.getProject(schedule.projectId))
+      const configExecutionSpace = configAccess !== 'none'
+        ? scheduleExecutionSpace
         : undefined
       const configWorkspacePath = configAccess === 'none'
         ? undefined
@@ -3811,6 +3818,12 @@ export function registerIpcHandlers(
         ? 'write'
         : 'none'
     const selectedRuntimeTarget = runtimeTargetFor(selectedRuntime)
+    const configProject = enrichedRequest.projectId
+      ? await assistantDatabase.getProject(enrichedRequest.projectId)
+      : undefined
+    const configExecutionSpace = configProject
+      ? spaceResolver.resolveProject(configProject)
+      : undefined
     const [
       applicationSettings,
       webSearchCapability,
@@ -3827,7 +3840,8 @@ export function registerIpcHandlers(
       selectedRuntimeTarget
         ? capabilityService.getEnabledBuiltinMcpServerIds
           ? capabilityService.getEnabledBuiltinMcpServerIds(
-              selectedRuntimeTarget
+              selectedRuntimeTarget,
+              { remoteProject: configExecutionSpace?.kind === 'ssh' }
             )
           : builtinMcpServerIdSchema.options.filter(
               (id): boolean => id !== 'builtin-browser' && id !== 'obsidian'
@@ -3838,12 +3852,6 @@ export function registerIpcHandlers(
       applicationSettings?.magicNotesEnabled ?? false
     const webSearchEnabled =
       webSearchCapability?.enabled === true
-    const configProject = enrichedRequest.projectId
-      ? await assistantDatabase.getProject(enrichedRequest.projectId)
-      : undefined
-    const configExecutionSpace = configProject
-      ? spaceResolver.resolveProject(configProject)
-      : undefined
     // Remote events key their context metrics by the selection actually used.
     const remoteEventSelection =
       enrichedRequest.runtimeSelection ??

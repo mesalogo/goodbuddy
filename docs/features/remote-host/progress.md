@@ -48,7 +48,22 @@
 
 代码核查结果（2026-12-17，只读）：
 
-- 远程项目中的直连模型仍会获得本机工具：电脑操作、内置浏览器、Obsidian、自定义 stdio MCP 都在桌面启动。`getResolvedMcpServers` 与 `getEnabledBuiltinMcpServerIds`（`src/main/capabilities/capability-service.ts`）不感知执行空间。
+- ~~远程项目中的直连模型仍会获得本机工具~~（已于同日修复，见下节）：电脑操作、内置浏览器、Obsidian、自定义 stdio MCP 都在桌面启动。`getResolvedMcpServers` 与 `getEnabledBuiltinMcpServerIds`（`src/main/capabilities/capability-service.ts`）不感知执行空间。
 - 远程项目中直连模型的 `save_image` 写入桌面，而工具说明承诺写入远程主机；远程 OpenCode/Continue 已正确写入远程主机。
 - 远程 OpenCode/Continue 只获得生图工具：`ManagedRemoteAcpRuntime.supportsScopedDataTools = false` 使 `grantScopedDataCapability`（`src/main/ipc.ts`）不授予任何内置数据工具，Story Graph 的远程转发因此也无法生效；创建远程 Runtime 时不传自定义 MCP。
 - 计划：远程项目按位置过滤本机工具；修正 `save_image` 写入位置；经远程 Agent 已有的 MCP 回传通道向远程 OpenCode/Continue 提供可远程工具。远程主机上的电脑操作不在本轮范围。
+
+## 2026-12-17 远程项目不再提供本机工具
+
+### 已完成
+
+- `CapabilityService.getResolvedMcpServers` 与 `getEnabledBuiltinMcpServerIds` 接受 `{ remoteProject }`：远程项目排除位置为本机的内置 MCP（电脑操作、内置浏览器、Obsidian）与自定义 MCP（stdio、回环地址的 HTTP/SSE）。
+- 直连模型 Runtime 创建（`src/main/index.ts`）按执行空间传入；SSH 项目因此不再启动本机 stdio MCP 和电脑操作，也不再挂载内置浏览器。
+- 对话请求与任务执行的请求级授权（`src/main/ipc.ts`）按项目执行空间传入，SSH 项目不再授予 Obsidian 与内置浏览器。
+- “本机”标签说明补充“远程项目中不提供”。
+
+### 验证
+
+- `capability-service.test.ts`：自定义 stdio、HTTP、回环 SSE 在远程项目中只保留 HTTP；内置项在远程项目中只去掉 Obsidian、内置浏览器和电脑操作；电脑操作不进入远程项目。
+- `ipc.test.ts`：本地请求以 `remoteProject: false`、SSH 项目的直连模型请求以 `remoteProject: true` 查询内置 MCP。
+- 未在真实 SSH 主机上运行。

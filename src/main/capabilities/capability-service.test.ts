@@ -359,6 +359,10 @@ describe('CapabilityService', () => {
     await expect(service.getResolvedMcpServers('continue')).resolves.toEqual([])
     await expect(service.getResolvedMcpServers('deepseek-harness')).resolves.toEqual([])
     await expect(service.getEnabledBuiltinMcpServerIds('model')).resolves.toContain('computer-use')
+    // Remote projects run elsewhere, so they never drive this desktop.
+    await expect(service.getResolvedMcpServers('opencode', { remoteProject: true })).resolves.toEqual([])
+    await expect(service.getEnabledBuiltinMcpServerIds('model', { remoteProject: true }))
+      .resolves.not.toContain('computer-use')
     // The synthesized server never appears among user-configured servers.
     expect((await service.getSnapshot()).mcpServers).toEqual([])
 
@@ -989,6 +993,34 @@ describe('CapabilityService', () => {
     await expect(
       service.getResolvedMcpServers('continue')
     ).resolves.toHaveLength(1)
+  })
+
+  it('leaves tools that operate this desktop out of remote projects', async () => {
+    const { service } = await createService()
+    const base = {
+      description: '',
+      enabled: true,
+      allowDynamicTools: false,
+      assignments: ['model'] as ['model'],
+      secret: { action: 'keep' as const }
+    }
+    await service.saveMcpServer(undefined, { ...base, name: 'Files', transport: 'stdio', command: 'node', args: ['server.js'] })
+    await service.saveMcpServer(undefined, { ...base, name: 'Cloud', transport: 'http', url: 'https://mcp.example.com/mcp' })
+    await service.saveMcpServer(undefined, { ...base, name: 'Loopback', transport: 'sse', url: 'http://127.0.0.1:9000/sse' })
+    const names = async (remoteProject?: boolean): Promise<string[]> =>
+      (await service.getResolvedMcpServers('model', { remoteProject })).map((server) => server.name)
+    expect(await names()).toEqual(['Files', 'Cloud', 'Loopback'])
+    expect(await names(false)).toEqual(['Files', 'Cloud', 'Loopback'])
+    expect(await names(true)).toEqual(['Cloud'])
+
+    await service.setBuiltinMcpServerEnabled('obsidian', true)
+    const local = await service.getEnabledBuiltinMcpServerIds('model')
+    const remote = await service.getEnabledBuiltinMcpServerIds('model', { remoteProject: true })
+    expect(local).toContain('obsidian')
+    expect(remote).toEqual(
+      local.filter((id) => !['obsidian', 'builtin-browser', 'computer-use'].includes(id))
+    )
+    expect(remote).toEqual(expect.arrayContaining(['story-graph', 'knowledge-base', 'magic-notes', 'goodbuddy-config']))
   })
 
   it('preserves stored OpenCode MCP assignments', async () => {

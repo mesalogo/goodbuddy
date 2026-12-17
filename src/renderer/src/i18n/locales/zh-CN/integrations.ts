@@ -434,7 +434,7 @@ export const integrations = {
       intro: '名称旁的标签表示工具在哪台机器上运行。',
       local: {
         label: '本机',
-        description: '在这台电脑上运行，使用本机的应用、浏览器、桌面或文件。'
+        description: '在这台电脑上运行，使用本机的应用、浏览器、桌面或文件。远程项目中不提供，避免远程会话操作这台电脑。'
       },
       anywhere: {
         label: '可远程',
