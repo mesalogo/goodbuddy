@@ -142,8 +142,9 @@ const rendererIpcSubscriptionMessage = 'Components must not subscribe to window.
 // store out; 7,751 after moving voice input out; 7,431 after moving Runtime
 // native controls and manual compaction out; 7,197 after moving the image
 // viewer and citation dialog out; 6,984 after moving the heartbeat center
-// out. Ceiling rounded up to the next 100. Only ever lower this number.
-const appTsxMaxLines = 7000
+// out; 6,899 after moving workspace changes out. Ceiling rounded up to the
+// next 100. Only ever lower this number.
+const appTsxMaxLines = 6900
 
 export default tseslint.config(
   {

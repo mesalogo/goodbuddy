@@ -114,7 +114,6 @@ import type {
   ConversationAttachment,
   ProjectCreateInput,
   ProjectChannel,
-  WorkspaceChanges,
 } from "../../shared/assistant-contracts";
 import {
   assistantIdSchema,
@@ -166,6 +165,7 @@ import { Composer } from "./Composer";
 import { useComposerActions } from "./use-composer-actions";
 import { useVoiceInput } from "./use-voice-input";
 import { useHeartbeatCenter } from "./use-heartbeat-center";
+import { useWorkspaceChanges } from "./use-workspace-changes";
 import { useConversationMediaDialogs } from "./use-conversation-media-dialogs";
 import { useRuntimeContextCompaction, useRuntimeNativeControls } from "./use-runtime-native-controls";
 import { useKnowledgeWorkspaceActions } from "./use-knowledge-workspace-actions";
@@ -1115,10 +1115,6 @@ function App(): React.JSX.Element {
   const setAssistantArtifacts = taskStore.setArtifacts;
   const [tokenUsage, setTokenUsage] =
     useState<TokenUsageSummary>(emptyTokenUsage);
-  const [workspaceChanges, setWorkspaceChanges] = useState<{
-    projectId: string;
-    changes: WorkspaceChanges;
-  }>();
   const [assistantMemories, setAssistantMemories] = useState<AssistantMemory[]>(
     [],
   );
@@ -1149,7 +1145,6 @@ function App(): React.JSX.Element {
   // "all": the sidebar lists every project's conversations (remembered).
   const [allProjectsView, setAllProjectsView] = useAllProjectsView();
   const activeProjectIdRef = useRef(activeProjectId);
-  const workspaceChangesRequestRef = useRef(0);
   const runtimeStatusRequestRef = useRef(0);
   const runtimeSwitchGenerationRef = useRef(0);
   const runtimeSetupPromptedRef = useRef(false);
@@ -1641,6 +1636,15 @@ function App(): React.JSX.Element {
     openCitationSource,
     dialogs: mediaDialogs,
   } = useConversationMediaDialogs(notify);
+  const {
+    activeWorkspaceChanges,
+    loadWorkspaceChanges,
+    refreshWorkspaceChanges,
+    listWorkspaceDirectory,
+    loadWorkspaceFile,
+    loadWorkspaceDiff,
+    openWorkspaceEntry,
+  } = useWorkspaceChanges({ activeProjectId, activeProjectIdRef, notify });
   const handleWindowControlError = useCallback(
     (message: string): void => {
       notify({ tone: "error", message });
@@ -2880,29 +2884,6 @@ function App(): React.JSX.Element {
     setTokenUsage(await window.goodbuddy.usage.getTokenSummary());
   }, []);
 
-  const loadWorkspaceChanges = useCallback(
-    async (projectId: string): Promise<void> => {
-      const requestId = workspaceChangesRequestRef.current + 1;
-      workspaceChangesRequestRef.current = requestId;
-      const changes = await window.goodbuddy.workspace.getChanges(projectId);
-      if (
-        workspaceChangesRequestRef.current === requestId &&
-        activeProjectIdRef.current === projectId
-      ) {
-        setWorkspaceChanges((current) => ({
-          projectId,
-          changes:
-            changes.error &&
-            current?.projectId === projectId &&
-            current.changes.available
-              ? { ...current.changes, error: changes.error }
-              : changes,
-        }));
-      }
-    },
-    [],
-  );
-
   const releaseConversationQueueAfterRun = useCallback(
     (run: Pick<ActiveRun, "conversationId" | "projectId">): void => {
       requestAnimationFrame(() => {
@@ -3513,68 +3494,6 @@ function App(): React.JSX.Element {
         }),
       );
   }, [activeProjectId]);
-
-  const refreshWorkspaceChanges = useCallback(async (): Promise<void> => {
-    if (!activeProjectId) {
-      workspaceChangesRequestRef.current += 1;
-      setWorkspaceChanges(undefined);
-      return;
-    }
-    await loadWorkspaceChanges(activeProjectId);
-  }, [activeProjectId, loadWorkspaceChanges]);
-
-  const listWorkspaceDirectory = useCallback(
-    async (path: string) => {
-      if (!activeProjectId) {
-        throw new Error(tRef.current("notices.selectProject"));
-      }
-      return window.goodbuddy.workspace.listDirectory(activeProjectId, path);
-    },
-    [activeProjectId],
-  );
-
-  const loadWorkspaceFile = useCallback(
-    async (path: string, offsetBytes = 0) => {
-      if (!activeProjectId) {
-        throw new Error(tRef.current("notices.selectProject"));
-      }
-      return window.goodbuddy.workspace.readFile(
-        activeProjectId,
-        path,
-        offsetBytes,
-      );
-    },
-    [activeProjectId],
-  );
-  const loadWorkspaceDiff = useCallback(
-    async (path: string) => {
-      if (!activeProjectId)
-        throw new Error(tRef.current("notices.selectProject"));
-      return window.goodbuddy.workspace.getFileDiff(activeProjectId, path);
-    },
-    [activeProjectId],
-  );
-  const openWorkspaceEntry = useCallback(
-    async (path: string, type: "file" | "directory"): Promise<void> => {
-      if (!activeProjectId) {
-        throw new Error(tRef.current("notices.selectProject"));
-      }
-      await window.goodbuddy.workspace.openPath(activeProjectId, path, type);
-    },
-    [activeProjectId],
-  );
-
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      void refreshWorkspaceChanges().catch(() => {
-        notify({
-          tone: "error",
-          message: tRef.current("notices.workspaceChangesReadFailed"),
-        });
-      });
-    }, 0);
-    return () => clearTimeout(timeout);
-  }, [refreshWorkspaceChanges]);
 
   useEffect(() => {
     void window.goodbuddy.experts
@@ -5922,10 +5841,6 @@ function App(): React.JSX.Element {
         : undefined,
     [statsConversationId, statsDurationMs, statsIncomplete, statsMessageCount],
   );
-  const activeWorkspaceChanges =
-    workspaceChanges?.projectId === activeProjectId
-      ? workspaceChanges.changes
-      : undefined;
   const roleSelectionModelLabel = !runtimeSettings?.subagentSmartRoutingEnabled
     ? undefined
     : runtimeSettings.roleSelectionModelProfileId
