@@ -29,5 +29,21 @@ function Get-SimplySignLogin([Diagnostics.Process]$Process) {
             return [pscustomobject]@{User=$userValue;Password=$passwordValue;Submit=$submit}
         } catch { throw 'SimplySign login controls lack the required UI Automation patterns.' }
     }
+    # No credentials have been supplied in this preflight. Report only structural UI metadata.
+    $Process.Refresh()
+    Write-Host ("Login probe: process={0}; session={1}; mainWindow={2}" -f $Process.ProcessName,$Process.SessionId,$Process.MainWindowHandle)
+    $desktop = [Windows.Automation.AutomationElement]::RootElement
+    $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$Process.Id)
+    $windows = $desktop.FindAll([Windows.Automation.TreeScope]::Children,$owner)
+    foreach ($window in $windows) {
+        Write-Host ("Owned window: title={0}; class={1}" -f $window.Current.Name,$window.Current.ClassName)
+        $children = $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+        foreach ($child in ($children | Select-Object -First 80)) {
+            $c = $child.Current
+            # Do not read ValuePattern values, text contents, or edit control names.
+            $name = if ($c.ControlType -eq [Windows.Automation.ControlType]::Button) { $c.Name } else { '' }
+            Write-Host ("Control: type={0}; class={1}; id={2}; button={3}; enabled={4}; offscreen={5}; password={6}" -f $c.ControlType.ProgrammaticName,$c.ClassName,$c.AutomationId,$name,$c.IsEnabled,$c.IsOffscreen,$c.IsPassword)
+        }
+    }
     throw 'Could not identify an unambiguous SimplySign login dialog. No credentials submitted.'
 }

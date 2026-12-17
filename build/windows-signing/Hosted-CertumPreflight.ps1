@@ -10,12 +10,18 @@ if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { throw 'Interac
 $dir = Join-Path $env:RUNNER_TEMP 'goodbuddy-certum-smoke'
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $msi = Join-Path $dir 'SimplySignDesktop.msi'
-Invoke-WebRequest -Uri 'https://files.certum.eu/software/SimplySignDesktop/Windows/9.4.4.92/SimplySignDesktop-9.4.4.92-64-bit-en.msi' -OutFile $msi
+Write-Host 'Phase: download pinned MSI'
+$ProgressPreference = 'SilentlyContinue'
+Invoke-WebRequest -TimeoutSec 300 -UseBasicParsing -Uri 'https://files.certum.eu/software/SimplySignDesktop/Windows/9.4.4.92/SimplySignDesktop-9.4.4.92-64-bit-en.msi' -OutFile $msi
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne '8EC420FC27798B86078B7BD02FE7152097E1B3005BAB51820EACA8E57DF84DA3') { throw 'Certum installer hash mismatch.' }
+Write-Host 'Phase: verify downloaded MSI'
 $sig = Get-AuthenticodeSignature -LiteralPath $msi
 if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Asseco Data Systems') { throw 'Certum installer publisher verification failed.' }
-$p = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/quiet', '/norestart', 'ALLUSERS=1', 'REBOOT=ReallySuppress') -PassThru -Wait
+Write-Host 'Phase: install verified MSI'
+$p = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/quiet', '/norestart', 'ALLUSERS=1', 'REBOOT=ReallySuppress') -PassThru
+if (-not $p.WaitForExit(240000)) { throw 'MSI installation exceeded 240 seconds; ephemeral runner will be discarded.' }
 if ($p.ExitCode -ne 0) { throw "Installer failed or requires reboot: $($p.ExitCode)" }
+Write-Host 'Phase: verify installed client and SDK'
 $client = Join-Path $env:ProgramFiles 'Certum\SimplySign Desktop\SimplySignDesktop.exe'
 if (-not (Test-Path -LiteralPath $client)) { throw 'SimplySign Desktop missing.' }
 $sig = Get-AuthenticodeSignature -LiteralPath $client
@@ -39,6 +45,7 @@ New-Item -Path $registry -Force | Out-Null
 # Verify the actual login controls without supplying credentials.
 . (Join-Path $PSScriptRoot 'Hosted-CertumLoginControls.ps1')
 if (Get-Process SimplySignDesktop -ErrorAction SilentlyContinue) { throw 'Unexpected existing SimplySign process.' }
+Write-Host 'Phase: probe login controls'
 $probe = Start-Process -FilePath $client -PassThru
 try {
     $null = Get-SimplySignLogin $probe
