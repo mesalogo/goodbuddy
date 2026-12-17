@@ -64,6 +64,15 @@ public static class CertumNativeLayout {
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int n);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
+    public static bool IsOwnedChild(IntPtr root, IntPtr child, uint pid) {
+        uint rootOwner, childOwner;
+        if(root==IntPtr.Zero || child==IntPtr.Zero || root==child || !IsWindow(root) || !IsWindow(child)) return false;
+        GetWindowThreadProcessId(root,out rootOwner);
+        GetWindowThreadProcessId(child,out childOwner);
+        return rootOwner==pid && childOwner==pid && IsChild(root,child) && IsWindowVisible(child) && IsWindowEnabled(child);
+    }
     public class Control {
         public string Kind, Caption;
         public bool Masked;
@@ -75,7 +84,7 @@ public static class CertumNativeLayout {
         var result=new List<Control>();
         EnumChildWindows(root,delegate(IntPtr h,IntPtr l) {
             uint p; GetWindowThreadProcessId(h,out p);
-            if(p!=pid || !IsWindowVisible(h) || !IsWindowEnabled(h)) return true;
+            if(p!=pid || !IsOwnedChild(root,h,pid)) return true;
             var b=new StringBuilder(256); GetClassName(h,b,b.Capacity);
             string c=b.ToString();
             bool edit=c.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase);
