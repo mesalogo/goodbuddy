@@ -45,7 +45,7 @@ try {
 Add-Type -AssemblyName System.Windows.Forms
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Synthetic timeout fixture'
-$f.Add_Shown({ Start-Sleep -Seconds 20; $f.Close() })
+ $f.Add_Shown({ [Threading.Thread]::Sleep(20000); $f.Close() })
 [Windows.Forms.Application]::Run($f)
 '@ | Set-Content -LiteralPath $childScript -Encoding UTF8
     $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-STA','-File',('"' + $childScript + '"')) -PassThru
@@ -60,7 +60,9 @@ $f.Add_Shown({ Start-Sleep -Seconds 20; $f.Close() })
     $result = [IntPtr]::Zero
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $sent = [SyntheticWindowMessages]::SendMessageTimeout($child.MainWindowHandle,0,[IntPtr]::Zero,$null,2,1000,[ref]$result)
+    $lastError = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
     $watch.Stop()
+    Write-Host ("Timeout probe: returned={0}; elapsedMs={1}; win32Error={2}" -f ($sent -ne [IntPtr]::Zero),$watch.ElapsedMilliseconds,$lastError)
     if ($sent -ne [IntPtr]::Zero -or $watch.ElapsedMilliseconds -gt 5000) { throw 'Synthetic timeout assertion failed' }
     Write-Host 'PASS: blocked external window message returned within bound'
 } finally {
