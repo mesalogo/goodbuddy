@@ -77,6 +77,7 @@ public static class CertumNativeLayout {
         public string Kind, Caption;
         public bool Masked;
         public int Style;
+        public IntPtr Handle;
     }
     public static Control[] Inspect(IntPtr root, uint pid) {
         uint owner; GetWindowThreadProcessId(root,out owner);
@@ -92,7 +93,7 @@ public static class CertumNativeLayout {
             if(!edit && !button) return true;
             int style=GetWindowLong(h,-16);
             b.Clear(); if(button) GetWindowText(h,b,b.Capacity);
-            result.Add(new Control {Kind=edit?"Edit":"Button",Caption=button?b.ToString():"",Masked=edit && (style&0x20)!=0,Style=style});
+            result.Add(new Control {Kind=edit?"Edit":"Button",Caption=button?b.ToString():"",Masked=edit && (style&0x20)!=0,Style=style,Handle=h});
             return true;
         },IntPtr.Zero);
         return result.ToArray();
@@ -101,14 +102,26 @@ public static class CertumNativeLayout {
 "@
     $Process.Refresh()
     if ($Process.HasExited -or $Process.MainWindowTitle -ne 'SimplySign Desktop') { throw 'Unexpected native login window.' }
-    $layout = @([CertumNativeLayout]::Inspect($Process.MainWindowHandle,[uint32]$Process.Id))
+    $root = $Process.MainWindowHandle
+    $layout = @([CertumNativeLayout]::Inspect($root,[uint32]$Process.Id))
     foreach ($item in $layout) {
         Write-Host ("Native control: kind={0}; caption={1}; masked={2}; style=0x{3:X8}" -f $item.Kind,$item.Caption,$item.Masked,$item.Style)
     }
-    $edits = @($layout | Where-Object Kind -eq 'Edit')
-    $masked = @($edits | Where-Object Masked)
-    $buttons = @($layout | Where-Object Kind -eq 'Button')
     Assert-SimplySignNativeLayout $layout
+    $Process.Refresh()
+    if ($Process.HasExited -or $Process.MainWindowHandle -ne $root -or $Process.MainWindowTitle -cne 'SimplySign Desktop') { throw 'Native login window changed.' }
+    if (@($layout | ForEach-Object { $_.Handle } | Select-Object -Unique).Count -ne 4) { throw 'Native control handles are not distinct.' }
+    foreach ($item in $layout) {
+        if (-not [CertumNativeLayout]::IsOwnedChild($root,$item.Handle,[uint32]$Process.Id)) { throw 'Native control ownership changed.' }
+    }
+    $confirmed = @([CertumNativeLayout]::Inspect($root,[uint32]$Process.Id))
+    Assert-SimplySignNativeLayout $confirmed
+    foreach ($item in $layout) {
+        $same = @($confirmed | Where-Object { $_.Handle -eq $item.Handle -and $_.Kind -ceq $item.Kind -and $_.Caption -ceq $item.Caption -and $_.Style -eq $item.Style -and $_.Masked -eq $item.Masked })
+        if ($same.Count -ne 1) { throw 'Native login control layout changed.' }
+    }
+    $Process.Refresh()
+    if ($Process.HasExited -or $Process.MainWindowHandle -ne $root -or $Process.MainWindowTitle -cne 'SimplySign Desktop') { throw 'Native login window changed.' }
     Write-Host 'Native login layout identified; no input or submission performed.'
 }
 
