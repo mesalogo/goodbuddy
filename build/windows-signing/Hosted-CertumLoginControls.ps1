@@ -99,6 +99,19 @@ public static class CertumNativeLayout {
     $edits = @($layout | Where-Object Kind -eq 'Edit')
     $masked = @($edits | Where-Object Masked)
     $buttons = @($layout | Where-Object Kind -eq 'Button')
-    if ($edits.Count -ne 2 -or $masked.Count -ne 1 -or $buttons.Count -ne 2) { throw 'Native login layout is ambiguous.' }
+    Assert-SimplySignNativeLayout $layout
     Write-Host 'Native login layout identified; no input or submission performed.'
+}
+
+# Pure structural validation, shared by the native probe and synthetic tests.
+function Assert-SimplySignNativeLayout($Layout) {
+    $edits = @($Layout | Where-Object Kind -eq 'Edit')
+    $buttons = @($Layout | Where-Object Kind -eq 'Button')
+    $masked = @($edits | Where-Object { $_.Masked -and $_.Style -eq 0x560100E0 })
+    $plain = @($edits | Where-Object { -not $_.Masked -and $_.Style -eq 0x560100C0 })
+    $ok = @($buttons | Where-Object { $_.Caption -ceq '&Ok' -and $_.Style -eq 0x5601000B })
+    $cancel = @($buttons | Where-Object { $_.Caption -ceq '&Cancel' -and $_.Style -eq 0x5601000B })
+    if ($Layout.Count -ne 4 -or $edits.Count -ne 2 -or $buttons.Count -ne 2 -or $masked.Count -ne 1 -or $plain.Count -ne 1 -or $ok.Count -ne 1 -or $cancel.Count -ne 1) {
+        throw 'Native login layout is ambiguous or differs from verified client.'
+    }
 }

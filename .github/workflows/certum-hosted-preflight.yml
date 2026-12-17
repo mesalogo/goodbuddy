@@ -24,6 +24,11 @@ jobs:
       - name: Test OTP algorithm with public RFC vectors
         shell: pwsh
         run: node --test build/windows-signing/hosted-totp.test.cjs
+      - name: Test exact native layout and synthetic window operations
+        shell: powershell
+        run: |
+          & ./build/windows-signing/Hosted-CertumLayout.test.ps1
+          & ./build/windows-signing/Hosted-CertumWindow.test.ps1
       - name: Verify pinned Certum installer, SDK and login controls without credentials
         shell: powershell
         run: '& ./build/windows-signing/Hosted-CertumPreflight.ps1'
