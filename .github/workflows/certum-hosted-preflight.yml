@@ -29,6 +29,33 @@ jobs:
         run: |
           & ./build/windows-signing/Hosted-CertumLayout.test.ps1
           & ./build/windows-signing/Hosted-CertumWindow.test.ps1
+      - name: Test smoke script syntax and execution guards without credentials
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem build/windows-signing/*.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw 'PowerShell syntax validation failed.' }
+          }
+          Remove-Item Env:CERTUM_USERNAME,Env:CERTUM_OTP_URI -ErrorAction SilentlyContinue
+          try {
+            & ./build/windows-signing/Hosted-CertumSmoke.ps1
+            throw 'Unexpected execution'
+          } catch {
+            if ($_.Exception.Message -cne 'Expected approved main on a hosted x64 runner.') { throw }
+          }
+          $env:GITHUB_REF = 'refs/heads/main'
+          try {
+            & ./build/windows-signing/Hosted-CertumSmoke.ps1
+            throw 'Unexpected execution'
+          } catch {
+            if ($_.Exception.Message -cne 'Protected environment credentials missing.') { throw }
+          } finally {
+            $env:GITHUB_REF = 'refs/heads/ci/certum-hosted-preflight'
+          }
+          Write-Host 'PASS: smoke syntax and both execution guards; no credentials supplied.'
       - name: Verify pinned Certum installer, SDK and login controls without credentials
         shell: powershell
         run: '& ./build/windows-signing/Hosted-CertumPreflight.ps1'
