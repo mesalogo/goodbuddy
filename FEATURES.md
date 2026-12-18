@@ -246,10 +246,14 @@ records are listed separately and do not introduce another feature status.
 
 ### Agent Runtimes and model connections
 
-- [x] **Default Runtime**: Choose a default under Settings → Agent Runtime
-  and click Save settings. Fresh or restored settings use OpenCode. Explicit
+- [x] **Default Runtime**: Choose a default under Application Center → Runtime;
+  the choice is saved immediately, and system settings no longer have an Agent
+  Runtime category. Fresh or restored settings use OpenCode. Explicit
   project and conversation selections take priority. Configure credentials
-  in the model connection settings.
+  in the model connection settings. Each Runtime has its own settings page in
+  the Application Center that shows its version and source and selects its
+  model source and GoodBuddy connection, and the composer's Runtime picker
+  shows each Runtime's official icon and the GoodBuddy mark.
 - [x] **System One role selection**: Configure a System One decision-model
   connection, assign it to role selection, and enable automatic role routing.
   Manual roles keep priority; uncertain, failed, or timed-out decisions fall back
@@ -313,7 +317,9 @@ records are listed separately and do not introduce another feature status.
   searches, patches and commands in the remote workspace, including inherited subagent work.
   This requires the matching updated Agent; Linux x64 source validation and a three-request
   real-model read/history check passed. Desktop exit cancels this path rather than continuing
-  an autonomous ACP prompt. See [validation](./docs/agent-runtime/providers/direct-model/progress.md#2026-10-25-远端直连模型).
+  an autonomous ACP prompt. Remote `save_image` uploads into the remote project folder
+  (inside the project root, existing files kept by default) and needs no further Agent
+  update. See [validation](./docs/agent-runtime/providers/direct-model/progress.md#2026-10-25-远端直连模型).
 - [x] **OpenCode and Continue**: Use isolated child processes, an environment
   variable allowlist, unified configuration, cancellation, startup and control-request
   deadlines, bounded streaming output, and activity records. Shared process
@@ -349,6 +355,20 @@ records are listed separately and do not introduce another feature status.
   first; invalid paths fail at actual launch. On managed Linux ARM Hosts,
   Runtime activation reuses the registry and manifest verified during setup
   instead of rehashing or rechecking the complete OpenCode binary.
+- [x] **Pi (bundled, local projects)**: Pi `1.7.0` ships with the installer and
+  appears in the composer's Runtime picker for local projects only. It runs in a
+  controlled Electron UtilityProcess with GoodBuddy model connections (real
+  credentials stay in Main), Skills, and official MCP, never reads the user's
+  own `~/.pi` configuration, and compacts at GoodBuddy's compression threshold;
+  compaction dividers name the Runtime. The Application Center can reinstall it
+  or import and export an offline package; a manual installation takes
+  priority over the bundled version, and removing it falls back to the bundled
+  one. The composer can open Pi in a workbar terminal as an independent local
+  session. Pi has no native structured questions, todo list, or subagents, and
+  background tasks across replies, background commands, and remote execution
+  are unsupported. On upgrade, every built-in MCP and the Skills and custom MCP
+  assigned to both OpenCode and Continue gain Pi once. Validation evidence and
+  unverified scope are in the [Pi Runtime documents](./docs/agent-runtime/providers/pi/README.md).
 - [x] **Managed SSH OpenCode and Continue**: Controlled by the
   Enable remote capability switch in the Hosts application settings
   and disabled by default. Disabling it does not affect local
@@ -419,7 +439,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.17`, paired with the current Desktop release candidate `0.18.5-rc.0`; formal
+  `0.15.18`, paired with the current Desktop release candidate `0.19.0-rc.0`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -469,8 +489,9 @@ records are listed separately and do not introduce another feature status.
   Linux x64/arm64, cancellation, and offline GoodBuddy transfer remains.
   Candidate CI/native packaging and system sleep/wake are not yet verified;
   this partial development evidence does not imply publication.
-- [x] **DeepSeek Harness (preview)**: Uses the fixed GoodBuddy Host and an
-  OpenAI-compatible model connection. It prefers an administrator-provided
+- [x] **DeepSeek Harness (preview)**: Uses the fixed GoodBuddy Host (`0.3.0-rc.2`,
+  Cordis `4.2.0`, still an upstream RC) and an OpenAI Chat Completions, OpenAI
+  Responses, or Anthropic Messages model connection. It prefers an administrator-provided
   connection, otherwise follows the compatible default model or first
   compatible connection without requiring a duplicate selection. Settings
   displays the actual administrator or fallback model source. Registered
@@ -498,12 +519,12 @@ records are listed separately and do not introduce another feature status.
   do not provide uniform per-tool switches. Targeted Electron and real Linux
   Host checks are recorded in [progress](./docs/features/unified-execution/progress.md);
   full-suite and coordinated release-package validation remain pending.
-- **Local native Runtime clients (preview)**: The composer opens Continue or
-  OpenCode in a workbar terminal, or the official DS Web client in the system
+- **Local native Runtime clients (preview)**: The composer opens Continue,
+  OpenCode, or Pi in a workbar terminal, or the official DS Web client in the system
   browser, using the current local project and model. These are independent
   sessions, without imported GoodBuddy conversation history. Closing a DS page
   does not stop its service; use GoodBuddy's stop action. Remote shortcuts are
-  not connected. Continue/OpenCode use assigned Main-bound tools without a
+  not connected. Continue/OpenCode/Pi use assigned Main-bound tools without a
   product work mode. Managed standard Node delivery and full cross-platform
   package acceptance remain incomplete;
   existing Windows real-model evidence does not establish full capability parity.
@@ -685,7 +706,7 @@ records are listed separately and do not introduce another feature status.
 
 ### Skills, MCP, and knowledge
 
-- [x] **On-demand Skills**: Assignable to direct models, OpenCode, Continue,
+- [x] **On-demand Skills**: Assignable to direct models, OpenCode, Continue, Pi,
   and DeepSeek Harness with bounded resources and controlled Runtime boundaries.
 - [x] **Local tool-execution environment source path**: Under Settings /
   Tool Environment, users can select GoodBuddy-managed Node.js,
@@ -714,7 +735,7 @@ records are listed separately and do not introduce another feature status.
   the applicable checks pass.
 - [x] **On-demand built-in MCP**: Knowledge, Magic Notes, GoodBuddy
   configuration, and built-in browser MCP can be enabled independently and assigned to direct
-  models, GoodBuddy-managed OpenCode, and Continue. DeepSeek Harness remains
+  models, GoodBuddy-managed OpenCode, Continue, and Pi. DeepSeek Harness remains
   unsupported for these servers; Story Graph supports it through the Main proxy.
   Built-in MCP uses short-lived local authority
   for the current request, and user configuration cannot bypass resource
@@ -730,8 +751,18 @@ records are listed separately and do not introduce another feature status.
   Harness and remote execution remain unavailable. See the
   [feature docs and validation record](./docs/features/obsidian/README.md);
   this is not a release claim.
+- [x] **Tool run locations**: MCP and connector cards in the Application Center
+  label each source This computer, Remote-ready, or Project host, with an
+  explanation beside every MCP section heading. This computer uses the desktop's
+  apps, browser, desktop, or files and is not provided in remote projects;
+  Remote-ready only reaches GoodBuddy data or cloud services; Project host runs
+  on the project's host. Custom MCP is classified by connection type: stdio is
+  This computer, HTTP/SSE is Remote-ready, and a localhost or 127.0.0.1 address
+  is This computer. In remote projects the direct model no longer starts local
+  stdio MCP servers or Computer Use, mounts the built-in browser, or receives
+  Obsidian. See the [remote Host progress record](./docs/features/remote-host/progress.md).
 - [x] **MCP Tools**: Explicitly enabled custom MCP can be assigned to direct
-  models, GoodBuddy-managed OpenCode, Continue Agent, and DeepSeek
+  models, GoodBuddy-managed OpenCode, Continue Agent, Pi, and DeepSeek
   Harness. Agent child processes receive only
   per-request local-loopback authority; MCP addresses, commands, and
   credentials remain in Main. Dynamic tools pass through discovery and the
@@ -858,7 +889,11 @@ records are listed separately and do not introduce another feature status.
   Import PDFs as page backgrounds
   with native text extraction, then export a PDF that keeps imported pages and
   their text layer, with searchable flow and floating text. Stylus pens draw
-  pressure-sensitive strokes. Manual saves store entry
+  pressure-sensitive strokes. Line, arrow, rectangle, and ellipse tools draw
+  shapes (Shift snaps to 45° or squares, and closed shapes take an optional
+  translucent fill); holding a stylus still for 450 ms before lifting turns the
+  stroke into a line, rectangle, ellipse, or 3–6 corner polygon, and undo
+  restores the original ink. Manual saves store entry
   bodies and binary assets in local note files; SQLite retains metadata, indexes,
   revisions, todos and comments. Backups must coordinate SQLite and the notes
   directory; there is no one-click backup action. Undo/redo
@@ -1055,6 +1090,16 @@ records are listed separately and do not introduce another feature status.
   action errors.
 - [x] **Client-computer control tools**: Managed separately from the built-in
   browser with scope, cancellation, timeout, output, and activity boundaries.
+  The built-in Computer Use MCP runs the bundled Cua Driver `0.73.7` (Windows,
+  macOS, and Linux on x64 and arm64), is off by default, and is enabled under
+  Application Center → MCP → Computer control. It can be assigned to direct
+  models, OpenCode, Continue, and Pi, but not to DeepSeek Harness or remote
+  projects. Policy blocks `install_extension`, `get_accessibility_tree`,
+  `replay_trajectory`, and `install_ffmpeg`, and MCP image results are limited
+  to 5 MB per image and 20 MB per result. Real-driver checks have passed on
+  Windows 11 x64 only; the GoodBuddy window flow, installers, macOS permissions
+  and signing, Linux X11/Wayland, and Windows arm64 remain unverified. See the
+  [progress record](./docs/features/computer-control/progress.md).
 - [x] **Remote messaging-channel projects**: WeChat ClawBot, WeCom (Preview),
   Feishu (Preview), DingTalk, and Telegram each have a system-managed project, independent remote
   conversations, working directory, processing backend, and
@@ -1147,24 +1192,35 @@ records are listed separately and do not introduce another feature status.
   Segmented controls follow the system motion preference, and the custom task
   dialog puts help beside a single compact title. The [Pi evaluation](./docs/agent-runtime/providers/pi/README.md)
   records SDK probe results and proposed integration work.
-- Desktop `0.18.5-rc.0` (a release candidate published as a GitHub prerelease
+- Desktop `0.19.0-rc.0` (a release candidate published as a GitHub prerelease
   that does not move Latest or the mirror `releases/latest.json`) and Agent
-  `0.15.17` are the current candidates, not yet published. Schema 67; remote
-  execution requires runtime/acp 7, so the Agent needs `0.15.17` and Desktop
-  `0.18.5-rc.0` or later. Desktop DeepSeek Harness moves to `0.3.0-rc.2`
+  `0.15.18` are the current candidates, not yet published. `0.19.0` carries
+  forward the `0.18.5` scope, which was never released as a stable version
+  (only `0.18.5-rc.0` was published, as a prerelease). Schema 67; remote
+  execution requires runtime/acp 7, so the Agent needs `0.15.17` or later, and
+  Agent `0.15.18` needs Desktop `0.19.0-rc.0` or later. It adds a limited retry
+  when a provider response body is reset before any byte reaches the Runtime.
+  Desktop DeepSeek Harness moves to `0.3.0-rc.2`
   (Cordis `4.2.0`, still an upstream RC) and accepts OpenAI Chat Completions,
   OpenAI Responses and Anthropic Messages connections. OpenCode `1.19.3`,
   Continue `1.5.47`, Agent Node `24.19.0` and protocol `2.0` are
   unchanged. Six standard Desktop targets, no LoongArch. Mirror downloads,
   managed Python and Agent packages come from the `goodbuddy-releases` OSS
   Bucket. Candidate CI, tagged builds and public verification remain pending.
-  New in this candidate: @ ShareServer personas in the composer; an All
+  New since `0.18.5-rc.0`: bundled Pi `1.7.0` for local projects; Runtime
+  settings in the Application Center; the built-in Computer Use MCP (Cua Driver
+  `0.73.7`, off by default); canvas shape tools with held-pen shape recognition;
+  run-location labels for MCP and connectors; remembered collapsed projects and
+  dot-only status in the sidebar; OpenCode and Pi compaction at GoodBuddy's
+  threshold; and remote-project fixes that keep desktop-only tools out and save
+  direct-model images into the remote project. Carried forward from `0.18.5`:
+  @ ShareServer personas in the composer; an All
   projects sidebar that groups every project's conversations and reopens the
   last project; Ctrl/Cmd+K, Ctrl/Cmd+B, Ctrl/Cmd+, and recordable in-app
   shortcuts; Magic Notes drafts kept automatically, workbar note editing, one
   pinned entry per note, checklist toggles in read mode, streamed question
   answers, canvas pen pressure and searchable PDF export; the current context
-  meter with dividers for manual and OpenCode native compaction; streamed
+  meter with dividers for manual, OpenCode, and Pi native compaction; streamed
   model tests with a timing log and direct token limits; and device sharing
   of read-only model configurations and persona knowledge files.
 - Desktop `0.18.2` carries forward the unpublished `0.18.0` scope. It defaults to
