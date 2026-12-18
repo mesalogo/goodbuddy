@@ -62,6 +62,22 @@ try {
         if (-not [CertumNativeLayout]::IsOwnedChild($binding.Root,$handle,[uint32]$binding.ProcessId)) { throw 'Native binding target rejected.' }
     }
     Write-Host 'PASS: structured native binding identity and four distinct owned controls; no input performed.'
+    Assert-SimplySignCurrentBinding $probe $binding
+    foreach ($field in @('ProcessId','SessionId','Root','Plain','Masked','Submit','Cancel')) {
+        foreach ($replacement in @($null, ([long]1 + [long]$binding.$field))) {
+            $changed = $binding.PSObject.Copy()
+            $changed.$field = $replacement
+            $rejected = $false
+            try { Assert-SimplySignCurrentBinding $probe $changed }
+            catch {
+                if ($_.Exception.Message -cne 'Native binding identity or layout changed.') { throw }
+                $rejected = $true
+            }
+            if (-not $rejected) { throw 'Changed binding accepted.' }
+        }
+    }
+    Write-Host 'PASS: fresh complete binding and fourteen changed binding rejections; no input performed.'
+
     Write-Host 'SimplySign native layout inspected, no credentials used.'
 } finally {
     if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -ErrorAction SilentlyContinue }

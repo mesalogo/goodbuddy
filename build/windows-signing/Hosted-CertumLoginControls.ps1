@@ -148,3 +148,16 @@ function Assert-SimplySignNativeLayout($Layout) {
         throw 'Native login layout is ambiguous or differs from verified client.'
     }
 }
+
+# Revalidate the complete binding without reading or changing edit contents.
+function Assert-SimplySignCurrentBinding([Diagnostics.Process]$Process, $Binding) {
+    $current = Get-SimplySignNativeLayout $Process -ReturnBinding
+    if ($current.SessionId -eq 0 -or $current.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
+        throw 'Native binding session mismatch.'
+    }
+    foreach ($field in @('ProcessId','SessionId','Root','Plain','Masked','Submit','Cancel')) {
+        if ($null -eq $Binding.$field -or $Binding.$field -ne $current.$field) {
+            throw 'Native binding identity or layout changed.'
+        }
+    }
+}
