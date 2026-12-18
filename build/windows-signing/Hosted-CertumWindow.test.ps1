@@ -129,16 +129,19 @@ exit 1
     $b = @($layout | Where-Object { $_.Kind -eq 'Edit' -and $_.Masked })
     $c = @($layout | Where-Object { $_.Kind -eq 'Button' -and $_.Caption -ceq '&Ok' })
     if ($layout.Count -ne 3 -or $a.Count -ne 1 -or $b.Count -ne 1 -or $c.Count -ne 1) { throw 'Responsive fixture layout mismatch' }
-    foreach ($pair in @(@($a[0].Handle,'public-test-user'),@($b[0].Handle,'123456'))) {
-        if (-not [CertumNativeLayout]::IsOwnedChild($root,$pair[0],[uint32]$child.Id)) { throw 'Responsive fixture ownership changed' }
-        $result = [IntPtr]::Zero
-        $sent = [CertumWindowMessages]::SendMessageTimeout($pair[0],0x000C,[IntPtr]::Zero,$pair[1],2,2000,[ref]$result)
-        if ($sent -eq [IntPtr]::Zero -or $result -eq [IntPtr]::Zero) { throw 'Responsive fixture text write failed' }
+    $rejected = $false
+    try {
+        Invoke-CertumBoundedWindowMessage -Root $root -Target $c[0].Handle -OwnerId 0 -Operation Submit
+    } catch {
+        if ($_.Exception.Message -cne 'Window message target ownership check failed.') { throw }
+        $rejected = $true
     }
-    if (-not [CertumNativeLayout]::IsOwnedChild($root,$c[0].Handle,[uint32]$child.Id)) { throw 'Responsive fixture button ownership changed' }
-    $result = [IntPtr]::Zero
-    $sent = [CertumWindowMessages]::SendMessageTimeout($c[0].Handle,0x00F5,[IntPtr]::Zero,$null,2,2000,[ref]$result)
-    if ($sent -eq [IntPtr]::Zero) { throw 'Responsive fixture submit failed' }
+    if (-not $rejected -or $child.HasExited) { throw 'Wrong owner submit was not safely rejected' }
+    Write-Host 'PASS: shared operation rejected wrong owner before submission'
+    foreach ($pair in @(@($a[0].Handle,'public-test-user'),@($b[0].Handle,'123456'))) {
+        Invoke-CertumBoundedWindowMessage -Root $root -Target $pair[0] -OwnerId $child.Id -Operation Text -Text $pair[1]
+    }
+    Invoke-CertumBoundedWindowMessage -Root $root -Target $c[0].Handle -OwnerId $child.Id -Operation Submit
     if (-not $child.WaitForExit(10000) -or $child.ExitCode -ne 0) { throw 'Responsive fixture result failed' }
     Write-Host 'PASS: independent responsive fixture validated both public inputs and single submit'
 } finally {

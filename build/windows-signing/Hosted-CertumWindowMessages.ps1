@@ -7,3 +7,26 @@ public static class CertumWindowMessages {
     public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint flags, uint ms, out IntPtr result);
 }
 "@
+
+# Shared bounded operation for synthetic tests; callers must supply a fresh
+# structural ownership check. Never retry an uncertain message delivery.
+function Invoke-CertumBoundedWindowMessage {
+    param(
+        [Parameter(Mandatory)][IntPtr]$Root,
+        [Parameter(Mandatory)][IntPtr]$Target,
+        [Parameter(Mandatory)][uint32]$OwnerId,
+        [Parameter(Mandatory)][ValidateSet('Text','Submit')][string]$Operation,
+        [string]$Text
+    )
+    if (-not [CertumNativeLayout]::IsOwnedChild($Root,$Target,$OwnerId)) {
+        throw 'Window message target ownership check failed.'
+    }
+    $result = [IntPtr]::Zero
+    if ($Operation -eq 'Text') {
+        $sent = [CertumWindowMessages]::SendMessageTimeout($Target,0x000C,[IntPtr]::Zero,$Text,2,2000,[ref]$result)
+        if ($sent -eq [IntPtr]::Zero -or $result -eq [IntPtr]::Zero) { throw 'Bounded text operation failed.' }
+    } else {
+        $sent = [CertumWindowMessages]::SendMessageTimeout($Target,0x00F5,[IntPtr]::Zero,$null,2,2000,[ref]$result)
+        if ($sent -eq [IntPtr]::Zero) { throw 'Bounded submit operation failed.' }
+    }
+}
