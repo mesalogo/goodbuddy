@@ -30,3 +30,18 @@ function Invoke-CertumBoundedWindowMessage {
         if ($sent -eq [IntPtr]::Zero) { throw 'Bounded submit operation failed.' }
     }
 }
+
+# Sequence shared with the isolated public fixture. The caller supplies
+# a complete binding assertion, executed before each individual operation.
+function Invoke-CertumBoundedSequence {
+    param($Binding, [scriptblock]$AssertCurrent, [string]$First, [string]$Second)
+    if ($null -eq $AssertCurrent -or [string]::IsNullOrEmpty($First) -or [string]::IsNullOrEmpty($Second)) {
+        throw 'Incomplete operation sequence.'
+    }
+    & $AssertCurrent
+    Invoke-CertumBoundedWindowMessage -Root $Binding.Root -Target $Binding.Plain -OwnerId $Binding.ProcessId -Operation Text -Text $First
+    & $AssertCurrent
+    Invoke-CertumBoundedWindowMessage -Root $Binding.Root -Target $Binding.Masked -OwnerId $Binding.ProcessId -Operation Text -Text $Second
+    & $AssertCurrent
+    Invoke-CertumBoundedWindowMessage -Root $Binding.Root -Target $Binding.Submit -OwnerId $Binding.ProcessId -Operation Submit
+}

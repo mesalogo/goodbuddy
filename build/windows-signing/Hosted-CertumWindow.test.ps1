@@ -138,10 +138,37 @@ exit 1
     }
     if (-not $rejected -or $child.HasExited) { throw 'Wrong owner submit was not safely rejected' }
     Write-Host 'PASS: shared operation rejected wrong owner before submission'
-    foreach ($pair in @(@($a[0].Handle,'public-test-user'),@($b[0].Handle,'123456'))) {
-        Invoke-CertumBoundedWindowMessage -Root $root -Target $pair[0] -OwnerId $child.Id -Operation Text -Text $pair[1]
+    $binding = [pscustomobject]@{Root=$root; ProcessId=$child.Id; Plain=$a[0].Handle; Masked=$b[0].Handle; Submit=$c[0].Handle}
+    $checks = [pscustomobject]@{Count=0}
+    $assertCurrent = {
+        $child.Refresh()
+        if ($child.HasExited -or $child.MainWindowHandle -ne $root -or $child.MainWindowTitle -cne 'Synthetic responsive fixture') { throw 'Fixture identity changed' }
+        $fresh = @([CertumNativeLayout]::Inspect($root,[uint32]$child.Id))
+        if ($fresh.Count -ne $layout.Count) { throw 'Fixture layout changed' }
+        foreach ($item in $layout) {
+            if (@($fresh | Where-Object { $_.Handle -eq $item.Handle -and $_.Kind -ceq $item.Kind -and $_.Caption -ceq $item.Caption -and $_.Style -eq $item.Style -and $_.Masked -eq $item.Masked }).Count -ne 1) { throw 'Fixture binding changed' }
+        }
+        $checks.Count++
     }
-    Invoke-CertumBoundedWindowMessage -Root $root -Target $c[0].Handle -OwnerId $child.Id -Operation Submit
+    foreach ($failAt in 1..3) {
+        $checks.Count = 0
+        $rejectCurrent = {
+            & $assertCurrent
+            if ($checks.Count -eq $failAt) { throw 'Synthetic binding rejection' }
+        }
+        $rejected = $false
+        try {
+            Invoke-CertumBoundedSequence -Binding $binding -AssertCurrent $rejectCurrent -First 'public-test-user' -Second '123456'
+        } catch {
+            if ($_.Exception.Message -cne 'Synthetic binding rejection') { throw }
+            $rejected = $true
+        }
+        if (-not $rejected -or $checks.Count -ne $failAt -or $child.HasExited) { throw 'Sequence failed to stop at binding rejection' }
+    }
+    Write-Host 'PASS: sequence stopped at each of three binding rejection points'
+    $checks.Count = 0
+    Invoke-CertumBoundedSequence -Binding $binding -AssertCurrent $assertCurrent -First 'public-test-user' -Second '123456'
+    if ($checks.Count -ne 3) { throw 'Expected three binding assertions' }
     if (-not $child.WaitForExit(10000) -or $child.ExitCode -ne 0) { throw 'Responsive fixture result failed' }
     Write-Host 'PASS: independent responsive fixture validated both public inputs and single submit'
 } finally {
