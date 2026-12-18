@@ -49,7 +49,7 @@ function Get-SimplySignLogin([Diagnostics.Process]$Process) {
 }
 
 # Native structural probe only. Never reads edit text or sends window messages.
-function Get-SimplySignNativeLayout([Diagnostics.Process]$Process) {
+function Get-SimplySignNativeLayout([Diagnostics.Process]$Process, [switch]$ReturnBinding) {
     Add-Type -TypeDefinition @"
 using System;
 using System.Text;
@@ -123,6 +123,17 @@ public static class CertumNativeLayout {
     $Process.Refresh()
     if ($Process.HasExited -or $Process.MainWindowHandle -ne $root -or $Process.MainWindowTitle -cne 'SimplySign Desktop') { throw 'Native login window changed.' }
     Write-Host 'Native login layout identified; no input or submission performed.'
+    if ($ReturnBinding) {
+        return [pscustomobject]@{
+            ProcessId = $Process.Id
+            SessionId = $Process.SessionId
+            Root = $root
+            Plain = @($confirmed | Where-Object { $_.Kind -eq 'Edit' -and -not $_.Masked })[0].Handle
+            Masked = @($confirmed | Where-Object { $_.Kind -eq 'Edit' -and $_.Masked })[0].Handle
+            Submit = @($confirmed | Where-Object { $_.Kind -eq 'Button' -and $_.Caption -ceq '&Ok' })[0].Handle
+            Cancel = @($confirmed | Where-Object { $_.Kind -eq 'Button' -and $_.Caption -ceq '&Cancel' })[0].Handle
+        }
+    }
 }
 
 # Pure structural validation, shared by the native probe and synthetic tests.

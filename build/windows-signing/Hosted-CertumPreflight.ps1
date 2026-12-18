@@ -54,7 +54,14 @@ try {
         $probe.Refresh()
         if ($probe.HasExited) { throw 'SimplySign exited.' }
     } until ($probe.MainWindowHandle -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
-    Get-SimplySignNativeLayout $probe
+    $binding = Get-SimplySignNativeLayout $probe -ReturnBinding
+    if ($binding.ProcessId -ne $probe.Id -or $binding.SessionId -ne $probe.SessionId -or $binding.SessionId -eq 0 -or $binding.Root -ne $probe.MainWindowHandle) { throw 'Unexpected native binding identity.' }
+    $handles = @($binding.Plain,$binding.Masked,$binding.Submit,$binding.Cancel)
+    if ($handles.Count -ne 4 -or @($handles | Select-Object -Unique).Count -ne 4) { throw 'Unexpected native binding handles.' }
+    foreach ($handle in $handles) {
+        if (-not [CertumNativeLayout]::IsOwnedChild($binding.Root,$handle,[uint32]$binding.ProcessId)) { throw 'Native binding target rejected.' }
+    }
+    Write-Host 'PASS: structured native binding identity and four distinct owned controls; no input performed.'
     Write-Host 'SimplySign native layout inspected, no credentials used.'
 } finally {
     if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -ErrorAction SilentlyContinue }
