@@ -140,7 +140,7 @@ exit 1
     Write-Host 'PASS: shared operation rejected wrong owner before submission'
     $binding = [pscustomobject]@{Root=$root; ProcessId=$child.Id; Plain=$a[0].Handle; Masked=$b[0].Handle; Submit=$c[0].Handle}
     $checks = [pscustomobject]@{Count=0}
-    $assertCurrent = {
+    $fixtureBindingCheck = {
         $child.Refresh()
         if ($child.HasExited -or $child.MainWindowHandle -ne $root -or $child.MainWindowTitle -cne 'Synthetic responsive fixture') { throw 'Fixture identity changed' }
         $fresh = @([CertumNativeLayout]::Inspect($root,[uint32]$child.Id))
@@ -153,7 +153,7 @@ exit 1
     foreach ($failAt in 1..3) {
         $checks.Count = 0
         $rejectCurrent = {
-            & $assertCurrent
+            & $fixtureBindingCheck
             if ($checks.Count -eq $failAt) { throw 'Synthetic binding rejection' }
         }
         $rejected = $false
@@ -167,7 +167,7 @@ exit 1
     }
     Write-Host 'PASS: sequence stopped at each of three binding rejection points'
     $checks.Count = 0
-    Invoke-CertumBoundedSequence -Binding $binding -AssertCurrent $assertCurrent -First 'public-test-user' -Second '123456'
+    Invoke-CertumBoundedSequence -Binding $binding -AssertCurrent $fixtureBindingCheck -First 'public-test-user' -Second '123456'
     if ($checks.Count -ne 3) { throw 'Expected three binding assertions' }
     if (-not $child.WaitForExit(10000) -or $child.ExitCode -ne 0) { throw 'Responsive fixture result failed' }
     Write-Host 'PASS: independent responsive fixture validated both public inputs and single submit'
