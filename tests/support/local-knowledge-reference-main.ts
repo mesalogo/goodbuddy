@@ -151,12 +151,21 @@ void app.whenReady().then(async () => {
     await wait(() => run(`document.querySelectorAll('.composer-inline-reference').length === 0`), 'redo deletion')
     key('z', ['control'])
     await wait(() => run(`document.querySelectorAll('.composer-inline-reference').length === 1`), 'second undo')
+    // Key events and insertText reach the renderer through different input paths, so wait for the caret to move before typing.
+    const caretSide = (side: 'before' | 'after') => `(() => {
+      const chip = document.querySelector('.composer-inline-input .composer-inline-reference'), selection = getSelection();
+      if (!chip || !selection || selection.rangeCount === 0) return false;
+      const edge = document.createRange(); edge.selectNode(chip); edge.collapse(${side === 'before'});
+      return selection.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, edge) ${side === 'before' ? '<= 0' : '>= 0'};
+    })()`
     key('Left')
+    await wait(() => run(caretSide('before')), 'caret before the inline reference')
     await win.webContents.insertText('before ')
-    assert(await run(`document.querySelector('.composer-inline-input').firstChild.textContent.endsWith('before ')`))
+    await wait(() => run(`document.querySelector('.composer-inline-input').firstChild.textContent.endsWith('before ')`), 'text before the inline reference')
     key('Right')
+    await wait(() => run(caretSide('after')), 'caret after the inline reference')
     await win.webContents.insertText(' after')
-    assert(await run(`document.querySelector('.composer-inline-input').textContent.endsWith(' after')`))
+    await wait(() => run(`document.querySelector('.composer-inline-input').textContent.endsWith(' after')`), 'text after the inline reference')
     key('Enter', ['shift'])
     await wait(() => run(`!!document.querySelector('.composer-inline-input br')`), 'Shift+Enter line break')
     assert.equal(payloads.length, 0)
