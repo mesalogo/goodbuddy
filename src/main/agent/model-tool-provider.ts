@@ -1242,7 +1242,13 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ? await this.knowledgeGateway.isStoryGraphAvailable(context.knowledgeCapabilityToken) : false
     const scopedTools = grantedTools.filter(tool => !tool.name.startsWith('story_graph_') || storyGraphAvailable)
     const imageTool = await imageToolDefinition(context.imageToolBinding)
-    const imageSaveTool = await imageSaveToolDefinition(context.imageToolBinding)
+    const localImageSaveTool = await imageSaveToolDefinition(context.imageToolBinding)
+    // Remote projects save into the remote workspace, which needs Desktop to read the bytes.
+    const imageSaveTool = localImageSaveTool && this.programming.remoteTools
+      ? context.imageToolBinding?.readForSave
+        ? { ...localImageSaveTool, description: this.programming.remoteTools.describeImageSave(localImageSaveTool.description) }
+        : undefined
+      : localImageSaveTool
     const webTools = this.webSearchEnabled
       ? this.getWebSearchDefinitions()
       : []
@@ -1487,8 +1493,17 @@ export class ModelToolProvider implements ModelToolProviderLike {
       return createTextToolResult(JSON.stringify(await context.imageToolBinding.call(argumentsValue, context.toolCallId, signal)))
     }
     if (name === 'save_image') {
-      if (!context.imageToolBinding?.save) throw new Error('Image save capability is unavailable')
-      return createTextToolResult(JSON.stringify(await context.imageToolBinding.save(argumentsValue, signal)))
+      const binding = context.imageToolBinding
+      if (this.programming.remoteTools) {
+        const readForSave = binding?.readForSave
+        if (!readForSave) throw new Error('Image save capability is unavailable')
+        const artifactId = imageSaveToolInputSchema.parse(argumentsValue).artifactId
+        return createTextToolResult(JSON.stringify(await this.programming.remoteTools.saveImage(
+          argumentsValue, (mimeType) => readForSave(artifactId, mimeType), signal
+        )))
+      }
+      if (!binding?.save) throw new Error('Image save capability is unavailable')
+      return createTextToolResult(JSON.stringify(await binding.save(argumentsValue, signal)))
     }
     if (name === 'knowledge_read') {
       if (!this.knowledgeGateway || !context.knowledgeCapabilityToken) throw new Error('知识库读取授权不可用')
@@ -2121,5 +2136,6 @@ function emitDirectModelSubagentUsage(
   })
 }
 import { imageSaveToolDefinition, imageToolDefinition, type ImageToolBinding } from './image-tool-binding'
+import { imageSaveToolInputSchema } from '../../shared/image-generation-contracts'
 import { isWecomTool } from '../../shared/wecom-tools'
 import { isFeishuTool } from '../../shared/feishu-tools'

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   REMOTE_WORKSPACE_READ_CAPABILITIES,
   REMOTE_WORKSPACE_LIMITS,
@@ -283,6 +284,63 @@ export class RemoteWorkspaceAccess implements WorkspaceAccess {
       for (let offset = 0; offset < data.length; offset += IMPORT_CHUNK_BYTES) {
         signal?.throwIfAborted()
         await manage({ kind: 'importFile', path, offset, data: data.subarray(offset, offset + IMPORT_CHUNK_BYTES).toString('base64') })
+      }
+    })
+  }
+
+  /** Canonical project root on the remote host. */
+  get remoteRootPath(): string {
+    return this.binding.remoteRootPath
+  }
+
+  /**
+   * Writes bytes to a workspace-relative file under one write grant, creating
+   * missing parent folders. The bytes land in a staging file first, so an
+   * existing file is replaced only after the upload completes.
+   */
+  async writeFile(
+    path: string,
+    data: Buffer,
+    options: { overwrite: boolean },
+    signal?: AbortSignal
+  ): Promise<void> {
+    const segments = path.split('/')
+    const name = segments.pop()
+    if (!name || segments.some((segment) => !segment || segment === '.')) {
+      throw new Error('Invalid workspace file path')
+    }
+    const staging = [...segments, `.${name}.goodbuddy-save-${randomUUID()}`].join('/')
+    await this.withWritableHandle(signal, async (manage) => {
+      let parent = ''
+      for (const segment of segments) {
+        parent = parent ? `${parent}/${segment}` : segment
+        try {
+          await manage({ kind: 'createDirectory', path: parent })
+        } catch (error) {
+          const entry = await manage({ kind: 'properties', path: parent }).catch(() => undefined)
+          if (entry?.kind !== 'properties' || entry.type !== 'directory') throw error
+        }
+      }
+      signal?.throwIfAborted()
+      const existing = await manage({ kind: 'properties', path }).catch(() => undefined)
+      if (existing?.kind === 'properties') {
+        if (existing.type !== 'file') throw new Error('Destination is not a regular file')
+        if (!options.overwrite) {
+          throw new Error('File already exists; choose another path or set overwrite=true')
+        }
+      }
+      await manage({ kind: 'createFile', path: staging })
+      try {
+        for (let offset = 0; offset < data.length; offset += IMPORT_CHUNK_BYTES) {
+          signal?.throwIfAborted()
+          await manage({ kind: 'importFile', path: staging, offset, data: data.subarray(offset, offset + IMPORT_CHUNK_BYTES).toString('base64') })
+        }
+        signal?.throwIfAborted()
+        if (existing) await manage({ kind: 'delete', path })
+        await manage({ kind: 'move', path: staging, destination: path })
+      } catch (error) {
+        await manage({ kind: 'delete', path: staging }).catch(() => undefined)
+        throw error
       }
     })
   }

@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   RemoteWorkspaceHandle,
@@ -9,6 +12,7 @@ import {
   type RemoteWorkspaceTransport,
   type RemoteWorkspaceTransportLease
 } from './remote-workspace-access'
+import { manageWorkspace as manageWorkspaceOnHost } from './workspace-management'
 
 const digest = `sha256:${'a'.repeat(64)}`
 const binding: RemoteWorkspaceProjectBinding = {
@@ -587,5 +591,42 @@ describe('RemoteWorkspaceAccess', () => {
     )).toEqual([[0, 262144], [262144, 262144], [524288, 90112]])
     expect(manageWorkspace).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'workspace-write', generation: 9 }), undefined)
     expect(lease.closeWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-write', generation: 9 })
+  })
+
+  it('writes a file through the Host workspace actions without leaving staging files', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'goodbuddy-remote-write-'))
+    try {
+      const writable = { ...handle, workspaceId: 'workspace-write', access: 'read-write' as const, generation: 9 }
+      // The Agent runs the same workspace management code against its root.
+      const manageWorkspace = vi.fn<RemoteWorkspaceTransportLease['manageWorkspace']>(
+        async ({ action }, signal) => await manageWorkspaceOnHost(root, action, signal)
+      )
+      const lease = createLease({
+        manageWorkspace,
+        validateWorkspace: vi.fn(async (request: { requestedAccess: string }) => ({
+          handle: request.requestedAccess === 'read-write' ? writable : handle,
+          validatedAt: '2026-12-17T00:00:00.000Z'
+        }))
+      })
+      const { access } = createAccess(lease)
+      const first = Buffer.alloc(300 * 1024, 1)
+
+      await access.writeFile('images/out/pic.png', first, { overwrite: false })
+      expect(await readFile(join(root, 'images/out/pic.png'))).toEqual(first)
+      await expect(access.writeFile('images/out/pic.png', Buffer.from('second'), { overwrite: false }))
+        .rejects.toThrow('File already exists')
+      expect(await readFile(join(root, 'images/out/pic.png'))).toEqual(first)
+
+      await access.writeFile('images/out/pic.png', Buffer.from('second'), { overwrite: true })
+      expect(await readFile(join(root, 'images/out/pic.png'), 'utf8')).toBe('second')
+      await writeFile(join(root, 'images/file-not-folder'), '')
+      await expect(access.writeFile('images/file-not-folder/pic.png', Buffer.from('x'), { overwrite: false }))
+        .rejects.toThrow()
+      expect((await readdir(join(root, 'images/out'))).sort()).toEqual(['pic.png'])
+      expect(lease.closeWorkspace).toHaveBeenCalledTimes(4)
+      expect(access.remoteRootPath).toBe('/srv/project')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

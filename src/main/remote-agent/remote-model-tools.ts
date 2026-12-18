@@ -1,4 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { posix } from 'node:path'
+import {
+  imageSaveMimeTypeForPath,
+  imageSaveToolInputSchema,
+  type ImageSaveResult
+} from '../../shared/image-generation-contracts'
 import { remoteModelToolNames, remoteModelToolsActionSchema } from '../../shared/remote-model-tools-contracts'
 import { RecoverableModelToolError, type ModelToolCallContext, type ModelToolDefinition, type ModelToolProviderProgrammingOptions, type ModelToolResult } from '../agent/model-tool-provider'
 import { PagedOutputStore } from '../agent/paged-output-store'
@@ -117,6 +123,32 @@ export class RemoteModelTools {
 
   async releaseConversation(id: string): Promise<void> { await this.outputs.releaseOwner(id) }
   async dispose(): Promise<void> { await this.outputs.dispose() }
+
+  /** Tells the model where save_image may write in this remote project. */
+  describeImageSave(description: string): string {
+    return `${description}\nThis is a remote project: path must be an absolute path inside ${this.workspace.remoteRootPath} on the remote host.`
+  }
+
+  /** Writes a conversation image into the remote project, mirroring the local save_image contract. */
+  async saveImage(
+    argumentsValue: unknown,
+    read: (mimeType: ImageSaveResult['mimeType']) => Promise<Buffer>,
+    signal: AbortSignal
+  ): Promise<ImageSaveResult> {
+    const input = imageSaveToolInputSchema.parse(argumentsValue)
+    const root = this.workspace.remoteRootPath
+    if (!posix.isAbsolute(input.path)) throw new Error(`path must be an absolute path inside ${root}`)
+    const relativePath = posix.relative(root, posix.normalize(input.path))
+    if (!relativePath || relativePath === '..' || relativePath.startsWith('../') || posix.isAbsolute(relativePath)) {
+      throw new Error(`path must be inside the remote project ${root}`)
+    }
+    const mimeType = imageSaveMimeTypeForPath(input.path)
+    if (!mimeType) throw new Error('path must end with .png, .jpg, .jpeg or .webp')
+    const bytes = await read(mimeType)
+    signal.throwIfAborted()
+    await this.workspace.writeFile(relativePath, bytes, { overwrite: input.overwrite }, signal)
+    return { artifactId: input.artifactId, path: posix.join(root, relativePath), mimeType, byteSize: bytes.byteLength }
+  }
 }
 
 function shellPath(value: string): string {

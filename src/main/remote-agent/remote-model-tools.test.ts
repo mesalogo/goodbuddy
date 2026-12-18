@@ -184,4 +184,25 @@ describe('RemoteModelTools', () => {
       expect(test.importFile).toHaveBeenCalledExactlyOnceWith(paths[file.path], Buffer.alloc(700_000, 7), expect.any(AbortSignal))
     } finally { await tools.dispose() }
   })
+
+  it('saves images only inside the remote project and reports the remote path', async () => {
+    const writeFile = vi.fn(async () => undefined)
+    const workspace = { remoteRootPath: '/srv/project', writeFile } as unknown as RemoteWorkspaceAccess
+    const tools = new RemoteModelTools(workspace, {})
+    const artifactId = '00000000-0000-4000-8000-000000000001'
+    const read = vi.fn(async () => Buffer.from('jpeg-bytes'))
+    const signal = new AbortController().signal
+    try {
+      expect(tools.describeImageSave('Save image.')).toContain('inside /srv/project on the remote host')
+      await expect(tools.saveImage({ artifactId, path: '/srv/project/out/../art/pic.jpg', overwrite: true }, read, signal))
+        .resolves.toEqual({ artifactId, path: '/srv/project/art/pic.jpg', mimeType: 'image/jpeg', byteSize: 10 })
+      expect(read).toHaveBeenCalledWith('image/jpeg')
+      expect(writeFile).toHaveBeenCalledExactlyOnceWith('art/pic.jpg', Buffer.from('jpeg-bytes'), { overwrite: true }, signal)
+      for (const path of ['/srv/other/pic.png', '/srv/project/../pic.png', '/srv/project', 'pic.png', 'C:\\pic.png']) {
+        await expect(tools.saveImage({ artifactId, path }, read, signal)).rejects.toThrow('/srv/project')
+      }
+      await expect(tools.saveImage({ artifactId, path: '/srv/project/pic.gif' }, read, signal)).rejects.toThrow('.png')
+      expect(writeFile).toHaveBeenCalledOnce()
+    } finally { await tools.dispose() }
+  })
 })

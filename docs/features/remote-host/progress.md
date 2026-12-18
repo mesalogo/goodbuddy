@@ -49,9 +49,9 @@
 代码核查结果（2026-12-17，只读）：
 
 - ~~远程项目中的直连模型仍会获得本机工具~~（已于同日修复，见下节）：电脑操作、内置浏览器、Obsidian、自定义 stdio MCP 都在桌面启动。`getResolvedMcpServers` 与 `getEnabledBuiltinMcpServerIds`（`src/main/capabilities/capability-service.ts`）不感知执行空间。
-- 远程项目中直连模型的 `save_image` 写入桌面，而工具说明承诺写入远程主机；远程 OpenCode/Continue 已正确写入远程主机。
-- 远程 OpenCode/Continue 只获得生图工具：`ManagedRemoteAcpRuntime.supportsScopedDataTools = false` 使 `grantScopedDataCapability`（`src/main/ipc.ts`）不授予任何内置数据工具，Story Graph 的远程转发因此也无法生效；创建远程 Runtime 时不传自定义 MCP。
-- 计划：远程项目按位置过滤本机工具；修正 `save_image` 写入位置；经远程 Agent 已有的 MCP 回传通道向远程 OpenCode/Continue 提供可远程工具。远程主机上的电脑操作不在本轮范围。
+- ~~远程项目中直连模型的 `save_image` 写入桌面~~（已于同日修复，见下文）：工具说明承诺写入远程主机；远程 OpenCode/Continue 已正确写入远程主机。
+- 远程 OpenCode/Continue 只获得生图工具：`ManagedRemoteAcpRuntime.supportsScopedDataTools = false` 使 `grantScopedDataCapability`（`src/main/ipc.ts`）不授予任何内置数据工具，Story Graph 的远程转发因此也无法生效；创建远程 Runtime 时不传自定义 MCP。**2026-12-17 决定暂不处理**：知识库、笔记、Story Graph、企业微信、飞书、GoodBuddy 配置和自定义 MCP 目前只在本地项目及远程项目的直连模型中提供。
+- 远程主机上的电脑操作不在范围内。
 
 ## 2026-12-17 远程项目不再提供本机工具
 
@@ -66,4 +66,18 @@
 
 - `capability-service.test.ts`：自定义 stdio、HTTP、回环 SSE 在远程项目中只保留 HTTP；内置项在远程项目中只去掉 Obsidian、内置浏览器和电脑操作；电脑操作不进入远程项目。
 - `ipc.test.ts`：本地请求以 `remoteProject: false`、SSH 项目的直连模型请求以 `remoteProject: true` 查询内置 MCP。
+- 未在真实 SSH 主机上运行。
+
+## 2026-12-17 远程项目中直连模型的 save_image 写入远程工作区
+
+### 已完成
+
+- 远程项目中，直连模型的 `save_image` 改由 `RemoteModelTools.saveImage` 处理：Desktop 读出图片字节，经已有的工作区管理动作（创建目录、创建文件、分块导入、删除、移动）写入远程项目。远程 Agent 已具备这些动作，无需更新 Agent 包或协议。
+- 写入范围限定为远程项目根目录内的绝对路径；工具说明会附上项目根目录。缺失的上级目录自动创建。字节先写入同目录的暂存文件，完整上传后再移到目标位置；`overwrite=false` 时已有文件保留。
+- 远程 OpenCode/Continue 仍可写入远程主机任意绝对路径（由远程 Agent 自身写入），两条路径的写入范围因此不同。
+
+### 验证
+
+- `remote-workspace-access.test.ts` 用 Agent 实际执行的 `manageWorkspace` 对临时目录验证：创建多级目录、已存在时拒绝、覆盖写入、上级不是目录时失败，且不残留暂存文件。
+- `remote-model-tools.test.ts` 覆盖路径限定、格式校验与返回的远程路径；`model-tool-provider.test.ts` 覆盖远程项目中 `save_image` 的说明、改道与无字节读取能力时不提供该工具。
 - 未在真实 SSH 主机上运行。

@@ -294,6 +294,50 @@ describe('ModelToolProvider', () => {
     }
   })
 
+  it('saves images into the remote workspace for remote projects', async () => {
+    const artifactId = '00000000-0000-4000-8000-000000000001'
+    const binding = {
+      context: { conversationId: toolContext.conversationId, messageId: 'message', requestId: 'request' },
+      describe: vi.fn(async () => undefined),
+      call: vi.fn(),
+      describeSave: vi.fn(async () => 'Save image.'),
+      save: vi.fn(async () => { throw new Error('must not write on the desktop') }),
+      readForSave: vi.fn(async () => Buffer.from('png'))
+    }
+    const saved = { artifactId, path: '/srv/project/pic.png', mimeType: 'image/png', byteSize: 3 }
+    const remoteTools = {
+      listTools: vi.fn(async () => []),
+      owns: vi.fn(() => false),
+      describeImageSave: vi.fn((description: string) => `${description} Remote root.`),
+      saveImage: vi.fn(async (_input: unknown, read: (mimeType: 'image/png') => Promise<Buffer>) => {
+        await read('image/png')
+        return saved
+      }),
+      dispose: vi.fn(async () => undefined)
+    }
+    const provider = new ModelToolProvider(await createWorkspace(), [], undefined, undefined, false, {
+      remoteTools: remoteTools as unknown as NonNullable<ConstructorParameters<typeof ModelToolProvider>[5]>['remoteTools']
+    })
+    const context = { ...toolContext, imageToolBinding: binding as never }
+    try {
+      const tools = await provider.listTools(context, new AbortController().signal)
+      expect(tools.find((tool) => tool.name === 'save_image')?.description).toBe('Save image. Remote root.')
+      const input = { artifactId, path: '/srv/project/pic.png' }
+      const result = await provider.callTool('save_image', input, new AbortController().signal, context)
+      expect(result.parts).toEqual([{ type: 'text', text: JSON.stringify(saved) }])
+      expect(remoteTools.saveImage).toHaveBeenCalledWith(input, expect.any(Function), expect.any(AbortSignal))
+      expect(binding.readForSave).toHaveBeenCalledWith(artifactId, 'image/png')
+      expect(binding.save).not.toHaveBeenCalled()
+
+      // Without byte access the remote project has no save_image at all.
+      const withoutRead = { ...context, imageToolBinding: { ...binding, readForSave: undefined } as never }
+      expect((await provider.listTools(withoutRead, new AbortController().signal)).map((tool) => tool.name))
+        .not.toContain('save_image')
+    } finally {
+      await provider.dispose()
+    }
+  })
+
   it('loads tools from more than sixteen MCP servers', async () => {
     mocks.client.listTools.mockResolvedValue({
       tools: [{ name: 'search', inputSchema: { type: 'object' } }]
