@@ -87,3 +87,61 @@ $f.Text = 'Synthetic timeout fixture'
     if ($child -and -not $child.HasExited) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $childScript -Force -ErrorAction SilentlyContinue
 }
+
+# Responsive independent process: verify public fixture values and one submit.
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ("certum-responsive-" + [guid]::NewGuid() + ".ps1")
+$child = $null
+try {
+    @'
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form
+$f.Text = 'Synthetic responsive fixture'
+$a = New-Object Windows.Forms.TextBox
+$b = New-Object Windows.Forms.TextBox
+$b.UseSystemPasswordChar = $true
+$b.Top = 35
+$c = New-Object Windows.Forms.Button
+$c.Text = '&Ok'
+$c.Top = 70
+$f.Controls.AddRange(@($a,$b,$c))
+$script:count = 0
+$script:valid = $false
+$c.Add_Click({
+    $script:count++
+    $script:valid = ($a.Text -ceq 'public-test-user' -and $b.Text -ceq '123456')
+    $f.Close()
+})
+[Windows.Forms.Application]::Run($f)
+if ($script:count -eq 1 -and $script:valid) { exit 0 }
+exit 1
+'@ | Set-Content -LiteralPath $fixture -Encoding UTF8
+    $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-STA','-File',('"' + $fixture + '"')) -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        Start-Sleep -Milliseconds 100
+        $child.Refresh()
+        if ($child.HasExited) { throw 'Responsive fixture exited early' }
+    } until ($child.MainWindowHandle -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
+    $root = $child.MainWindowHandle
+    if ($root -eq [IntPtr]::Zero -or $child.MainWindowTitle -cne 'Synthetic responsive fixture') { throw 'Responsive fixture unavailable' }
+    $layout = @([CertumNativeLayout]::Inspect($root,[uint32]$child.Id))
+    $a = @($layout | Where-Object { $_.Kind -eq 'Edit' -and -not $_.Masked })
+    $b = @($layout | Where-Object { $_.Kind -eq 'Edit' -and $_.Masked })
+    $c = @($layout | Where-Object { $_.Kind -eq 'Button' -and $_.Caption -ceq '&Ok' })
+    if ($layout.Count -ne 3 -or $a.Count -ne 1 -or $b.Count -ne 1 -or $c.Count -ne 1) { throw 'Responsive fixture layout mismatch' }
+    foreach ($pair in @(@($a[0].Handle,'public-test-user'),@($b[0].Handle,'123456'))) {
+        if (-not [CertumNativeLayout]::IsOwnedChild($root,$pair[0],[uint32]$child.Id)) { throw 'Responsive fixture ownership changed' }
+        $result = [IntPtr]::Zero
+        $sent = [CertumWindowMessages]::SendMessageTimeout($pair[0],0x000C,[IntPtr]::Zero,$pair[1],2,2000,[ref]$result)
+        if ($sent -eq [IntPtr]::Zero -or $result -eq [IntPtr]::Zero) { throw 'Responsive fixture text write failed' }
+    }
+    if (-not [CertumNativeLayout]::IsOwnedChild($root,$c[0].Handle,[uint32]$child.Id)) { throw 'Responsive fixture button ownership changed' }
+    $result = [IntPtr]::Zero
+    $sent = [CertumWindowMessages]::SendMessageTimeout($c[0].Handle,0x00F5,[IntPtr]::Zero,$null,2,2000,[ref]$result)
+    if ($sent -eq [IntPtr]::Zero) { throw 'Responsive fixture submit failed' }
+    if (-not $child.WaitForExit(10000) -or $child.ExitCode -ne 0) { throw 'Responsive fixture result failed' }
+    Write-Host 'PASS: independent responsive fixture validated both public inputs and single submit'
+} finally {
+    if ($child -and -not $child.HasExited) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $fixture -Force -ErrorAction SilentlyContinue
+}
