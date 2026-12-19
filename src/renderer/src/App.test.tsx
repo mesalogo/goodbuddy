@@ -263,6 +263,7 @@ const terminalSnapshot: TerminalSnapshot = {
 };
 
 const api: DesktopApi & RuntimeNativeClientApi = {
+  platform: "win32",
   sharing: {
     getPersonas: vi.fn(async () => ({ personas: [], canCreate: true, models: [], sources: [], subjects: { members: [], groups: [] } })),
     savePersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
@@ -1326,6 +1327,7 @@ describe("App", () => {
   beforeEach(() => {
     magicNoteDraftStore.dispose();
     localStorage.clear();
+    api.platform = "win32";
     // Most tests describe the single-project sidebar; the all-projects default has its own tests.
     localStorage.setItem("goodbuddy.sidebar-scope.v1", "project");
     delete document.documentElement.dataset.theme;
@@ -2322,6 +2324,47 @@ describe("App", () => {
 
     unmount();
     expect(removeMaximizedChangedListener).toHaveBeenCalledOnce();
+  });
+
+  it.each(["classic", "workbench"] as const)(
+    "leaves window controls to the macOS native title bar in the %s layout",
+    async (layout) => {
+      api.platform = "darwin";
+      if (layout === "workbench") {
+        localStorage.setItem("goodbuddy.interface-layout", "workbench");
+      }
+      try {
+        const { container } = render(<App />);
+        await screen.findByLabelText("向 GoodBuddy 提问");
+        expect(container.querySelector(".app-shell")).toHaveAttribute(
+          "data-platform",
+          "darwin",
+        );
+        expect(container.querySelector(".window-controls")).toBeNull();
+        expect(screen.queryByLabelText("最小化窗口")).not.toBeInTheDocument();
+        expect(screen.queryByLabelText("最大化窗口")).not.toBeInTheDocument();
+        expect(screen.queryByLabelText("关闭窗口")).not.toBeInTheDocument();
+        expect(Boolean(container.querySelector(".app-titlebar"))).toBe(
+          layout === "workbench",
+        );
+      } finally {
+        localStorage.removeItem("goodbuddy.interface-layout");
+      }
+    },
+  );
+
+  it("keeps the custom window controls in the workbench layout on Windows", async () => {
+    localStorage.setItem("goodbuddy.interface-layout", "workbench");
+    try {
+      const { container } = render(<App />);
+      await screen.findByLabelText("向 GoodBuddy 提问");
+      expect(container.querySelector(".window-controls")).not.toBeNull();
+      expect(screen.getByLabelText("最小化窗口")).toBeInTheDocument();
+      expect(screen.getByLabelText("最大化窗口")).toBeInTheDocument();
+      expect(screen.getByLabelText("关闭窗口")).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem("goodbuddy.interface-layout");
+    }
   });
 
   it("renders the core app shell in English", async () => {

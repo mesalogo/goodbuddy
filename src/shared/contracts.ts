@@ -1923,6 +1923,8 @@ export type KnowledgeSearchReference = {
 }
 
 export type DesktopApi = {
+  /** Host platform from the main process, available before the async app info request. */
+  platform: string
   office?: import('./office-contracts').OfficeApi
   sharing: import('./device-sharing-contracts').DeviceSharingApi
   wecom?: import('./wecom-contracts').WecomApi
