@@ -250,9 +250,10 @@ records are listed separately and do not introduce another feature status.
   the choice is saved immediately, and system settings no longer have an Agent
   Runtime category. Fresh or restored settings use OpenCode. Explicit
   project and conversation selections take priority. Configure credentials
-  in the model connection settings. Each Runtime has its own settings page in
-  the Application Center that shows its version and source and selects its
-  model source and GoodBuddy connection, and the composer's Runtime picker
+  in the model connection settings. OpenCode, Continue, DeepSeek Harness, and Pi each have a settings
+  page in the Application Center that selects the model connection they use
+  (the first three also show their version and source), and the composer's
+  Runtime picker
   shows each Runtime's official icon and the GoodBuddy mark.
 - [x] **System One role selection**: Configure a System One decision-model
   connection, assign it to role selection, and enable automatic role routing.
@@ -359,7 +360,8 @@ records are listed separately and do not introduce another feature status.
   appears in the composer's Runtime picker for local projects only. It runs in a
   controlled Electron UtilityProcess with GoodBuddy model connections (real
   credentials stay in Main), Skills, and official MCP, never reads the user's
-  own `~/.pi` configuration, and compacts at GoodBuddy's compression threshold;
+  own `~/.pi` configuration, and, with automatic compression on, compacts at
+  GoodBuddy's compression threshold;
   compaction dividers name the Runtime. The Application Center can reinstall it
   or import and export an offline package; a manual installation takes
   priority over the bundled version, and removing it falls back to the bundled
@@ -890,10 +892,11 @@ records are listed separately and do not introduce another feature status.
   with native text extraction, then export a PDF that keeps imported pages and
   their text layer, with searchable flow and floating text. Stylus pens draw
   pressure-sensitive strokes. Line, arrow, rectangle, and ellipse tools draw
-  shapes (Shift snaps to 45° or squares, and closed shapes take an optional
-  translucent fill); holding a stylus still for 450 ms before lifting turns the
+  shapes (Shift snaps lines to 45° and makes rectangles and ellipses square or
+  circular, and closed shapes take an optional
+  translucent fill); holding the pen tool still for 450 ms before lifting turns the
   stroke into a line, rectangle, ellipse, or 3–6 corner polygon, and undo
-  restores the original ink. Manual saves store entry
+  restores the original ink; the highlighter is not recognized. Manual saves store entry
   bodies and binary assets in local note files; SQLite retains metadata, indexes,
   revisions, todos and comments. Backups must coordinate SQLite and the notes
   directory; there is no one-click backup action. Undo/redo
