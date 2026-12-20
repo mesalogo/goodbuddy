@@ -361,7 +361,10 @@ records are listed separately and do not introduce another feature status.
   controlled Electron UtilityProcess with GoodBuddy model connections (real
   credentials stay in Main), Skills, and official MCP, never reads the user's
   own `~/.pi` configuration, and, with automatic compression on, compacts at
-  GoodBuddy's compression threshold;
+  GoodBuddy's compression threshold. Without a configured context window it
+  sizes Pi's window from that threshold plus the output budget, so replies in
+  long conversations keep full output room, and a reply cut off at the output
+  limit is reported as failed rather than completed;
   compaction dividers name the Runtime. The Application Center can reinstall it
   or import and export an offline package; a manual installation takes
   priority over the bundled version, and removing it falls back to the bundled
@@ -441,7 +444,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, paired with the current Desktop release candidate `0.19.0-rc.0`; formal
+  `0.15.18`, paired with the current Desktop release candidate `0.19.0-rc.1`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -1195,9 +1198,13 @@ records are listed separately and do not introduce another feature status.
   Segmented controls follow the system motion preference, and the custom task
   dialog puts help beside a single compact title. The [Pi evaluation](./docs/agent-runtime/providers/pi/README.md)
   records SDK probe results and proposed integration work.
-- Desktop `0.19.0-rc.0` (a release candidate published as a GitHub prerelease
-  that does not move Latest or the mirror `releases/latest.json`) and Agent
-  `0.15.18` are the current candidates, not yet published. `0.19.0` carries
+- Desktop `0.19.0-rc.1` (a release candidate published as a GitHub prerelease
+  that does not move Latest or the mirror `releases/latest.json`) is the current
+  candidate, not yet published. `0.19.0-rc.0` was published the same way, and
+  `0.19.0-rc.1` adds two Pi fixes: replies in long conversations no longer fall
+  to 128 tokens, and a reply cut off at the output limit is reported as failed.
+  Agent `0.15.18` is already public on GitHub and OSS as a non-Latest release
+  and is unchanged by `rc.1`. `0.19.0` carries
   forward the `0.18.5` scope, which was never released as a stable version
   (only `0.18.5-rc.0` was published, as a prerelease). Schema 67; remote
   execution requires runtime/acp 7, so the Agent needs `0.15.17` or later, and
