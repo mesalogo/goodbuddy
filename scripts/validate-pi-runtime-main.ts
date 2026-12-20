@@ -61,7 +61,7 @@ async function stage(name: string, action: () => Promise<unknown>): Promise<void
 }
 
 // Deterministic OpenAI Chat Completions model; the scenario is a marker in the latest user turn.
-type Plan = { text?: string; reasoning?: string; tool?: { name: string; args: unknown }; error?: boolean; status?: number }
+type Plan = { text?: string; reasoning?: string; tool?: { name: string; args: unknown }; error?: boolean; status?: number; finish?: string }
 const attempts = new Map<string, number>()
 const text = (content: unknown): string => (typeof content === 'string' ? content : JSON.stringify(content ?? ''))
 function plan(body: { messages?: Array<{ role: string; content: unknown }> }): Plan {
@@ -108,6 +108,7 @@ function plan(body: { messages?: Array<{ role: string; content: unknown }> }): P
     })
   }
   if (marker === 'error') return { error: true }
+  if (marker === 'truncated') return { text: 'PARTIAL-41', finish: 'length' }
   if (marker === 'reasoning') return { reasoning: 'THINK-41 considered', text: 'REASONED-41' }
   if (marker === 'stream-output') {
     // Prints one line every 400 ms for about 2.4 s so running output can be observed before completion.
@@ -164,7 +165,7 @@ async function modelHandler(req: IncomingMessage, res: ServerResponse): Promise<
       chunk(res, { content: part })
       await delay(5)
     }
-    chunk(res, {}, 'stop')
+    chunk(res, {}, next.finish ?? 'stop')
   }
   res.write(`data: ${JSON.stringify({ id: 'mock', object: 'chat.completion.chunk', created: 0, model: 'pi-script', choices: [], usage: { prompt_tokens: 11, completion_tokens: 3, total_tokens: 14 } })}\n\n`)
   res.end('data: [DONE]\n\n')
@@ -451,6 +452,14 @@ async function main(): Promise<void> {
         assert.equal(recovered.reply, 'PI-HELLO-41')
         return { error: failed.error.slice(0, 160), recovered: recovered.reply }
       })
+      await stage('output-limit-is-reported', async () => {
+        const result = await collect(runtime!, 'c-truncated', 'SCENARIO:truncated')
+        // The partial text stays visible, but the turn is not reported as completed.
+        assert.equal(result.reply, 'PARTIAL-41')
+        assert.match(result.error ?? '', /max_tokens/u)
+        assert.equal(result.done, false)
+        return { reply: result.reply, error: result.error }
+      })
       await stage('reasoning-output', async () => {
         const result = await collect(runtime!, 'c-reasoning', 'SCENARIO:reasoning')
         const reasoning = result.events.flatMap((event) => (event.type === 'reasoning' ? [event.delta] : [])).join('')
@@ -624,6 +633,18 @@ async function main(): Promise<void> {
         assert.match(result.reply, /END-LONG/u)
         const usage = result.events.flatMap((event) => (event.type === 'model-usage' ? [event] : []))
         return { ...brief(result), reply: `${result.reply.slice(0, 30)}…${result.reply.slice(-30)}`, maxTokens, usage: usage.map((event) => ({ input: event.inputTokens, cacheRead: event.cacheReadTokens, cacheWrite: event.cacheWriteTokens, output: event.outputTokens })) }
+      })
+      // A reply cut at the output limit is reported, not shown as a completed (possibly empty) turn.
+      await stage('live-output-limit', async () => {
+        const limited = create({ profile: { ...profile, maximumOutputTokens: 16 } })
+        try {
+          const result = await collect(limited, 'live-8', 'Count from 1 to 200, separated by spaces.')
+          assert.match(result.error ?? '', /max_tokens/u, `reply=${JSON.stringify(result.reply)} done=${result.done}`)
+          assert.equal(result.done, false)
+          return { reply: result.reply.slice(0, 60), error: result.error }
+        } finally {
+          await limited.dispose()
+        }
       })
       // "Open in terminal": the launch the terminal would run, in print mode so no PTY is needed here.
       await stage('live-terminal', async () => {

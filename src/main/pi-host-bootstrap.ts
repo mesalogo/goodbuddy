@@ -53,6 +53,8 @@ type SessionState = {
   requestId?: string
   usageCount: number
   lastError?: string
+  /** Stop reason of the latest assistant message in the current request. */
+  lastStopReason?: string
   /** Running tool calls: arguments (repeated on every event, the UI replaces the whole card) and throttled output. */
   tools: Map<string, ToolProgress>
 }
@@ -232,6 +234,7 @@ function mapEvent(state: SessionState, event: PiSessionEvent): void {
         usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; totalTokens?: number }
       }
       if (message?.role !== 'assistant') return
+      state.lastStopReason = message.stopReason
       if (message.stopReason === 'error' && message.errorMessage) state.lastError = message.errorMessage.slice(0, 2_000)
       const usage = message.usage
       if (usage && requestId) {
@@ -384,6 +387,7 @@ async function prompt(command: Extract<PiHostCommand, { type: 'prompt' }>): Prom
     state = await openSession(command)
     state.requestId = command.requestId
     state.lastError = undefined
+    state.lastStopReason = undefined
     await syncMcp(state, command.mcpServers)
     if (pendingAborts.delete(command.sessionKey)) {
       post({ type: 'settled', requestId: command.requestId, stopReason: 'aborted' })
@@ -394,12 +398,22 @@ async function prompt(command: Extract<PiHostCommand, { type: 'prompt' }>): Prom
     })
     await state.session.waitForIdle()
     const last = [...state.session.messages].reverse().find((message) => message.role === 'assistant')
-    const stopReason = last?.stopReason === 'aborted' ? 'aborted' : last?.stopReason === 'error' ? 'error' : 'stop'
+    // A reply cut at the output limit ends Pi's loop like a normal stop and is not
+    // kept in session.messages, so it is read from this request's message_end.
+    // Report it instead of a silent, possibly empty "completed" turn (as direct model calls do).
+    const truncated = state.lastStopReason === 'length'
+    const stopReason = last?.stopReason === 'aborted' ? 'aborted' : last?.stopReason === 'error' || truncated ? 'error' : 'stop'
     post({
       type: 'settled',
       requestId: command.requestId,
       stopReason,
-      ...(stopReason === 'error' ? { error: (state.lastError ?? last?.errorMessage ?? 'Pi 模型请求失败').slice(0, 2_000) } : {})
+      ...(stopReason === 'error'
+        ? {
+            error: truncated
+              ? '模型输出达到 max_tokens 上限，回复被截断'
+              : (state.lastError ?? last?.errorMessage ?? 'Pi 模型请求失败').slice(0, 2_000)
+          }
+        : {})
     })
   } catch (error) {
     post({
