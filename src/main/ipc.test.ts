@@ -5146,11 +5146,11 @@ describe('registerIpcHandlers local conversation persistence', () => {
     ).toBe(false)
   })
 
-  it.each(['saved', 'save-failed', 'not-ready', 'busy'] as const)('requires successful renderer persistence before update restart: %s', async mode => {
+  it.each(['ready', 'not-ready'] as const)('uses ordinary quit persistence without task or renderer preflight on update: %s', async mode => {
     const assistantDatabase = {
       queueDueSchedules: vi.fn(() => []), listConversationQueueItems: vi.fn(() => []),
       listPendingConversationQueueIds: vi.fn(() => []),
-      listTasks: vi.fn(async () => mode === 'busy' ? [{ status: 'running' }] : [])
+      listTasks: vi.fn(async () => [{ status: 'running' }, { status: 'queued' }, { status: 'waiting_approval' }])
     }
     const webContents = { on: vi.fn(), removeListener: vi.fn(),
       mainFrame: { url: 'file:///goodbuddy/index.html' },
@@ -5163,26 +5163,20 @@ describe('registerIpcHandlers local conversation persistence', () => {
     args[49] = { setRestartPreparation }
     const dispose = registerIpcHandlers(...args as Parameters<typeof registerProductionIpcHandlers>)
     const prepare = setRestartPreparation.mock.calls[0]![0] as () => Promise<() => void>
-    webContents.send.mockImplementation((channel, requestId, reason) => {
+    webContents.send.mockImplementation((channel, requestId) => {
       if (channel === ipcChannels.appRendererPersistenceRequest) {
-        queueMicrotask(() => {
-          const acknowledge = electronMocks.handlers.get(ipcChannels.appRendererPersistenceComplete)
-          if (acknowledge) Reflect.apply(acknowledge, undefined, [event, requestId, reason === 'update' && mode === 'save-failed' ? 'disk full' : undefined])
-        })
+        electronMocks.handlers.get(ipcChannels.appRendererPersistenceComplete)?.(event, requestId)
       }
     })
-    if (mode !== 'not-ready') electronMocks.handlers.get(ipcChannels.appRendererPersistenceReady)?.(event)
+    if (mode === 'ready') electronMocks.handlers.get(ipcChannels.appRendererPersistenceReady)?.(event)
+    assistantDatabase.listTasks.mockClear()
+    const saves = () => webContents.send.mock.calls.filter(([channel]) => channel === ipcChannels.appRendererPersistenceRequest)
     try {
-      if (mode === 'saved') {
-        const resume = await prepare()
-        expect(window.setEnabled).toHaveBeenLastCalledWith(false)
-        expect(webContents.send).toHaveBeenCalledWith(ipcChannels.appRendererPersistenceRequest, expect.any(String), 'update')
-        resume()
-      } else {
-        await expect(prepare()).rejects.toThrow(mode === 'save-failed' ? 'disk full' : mode === 'busy' ? '任务' : '尚未准备')
-      }
-      expect(window.setEnabled).toHaveBeenLastCalledWith(true)
+      await prepare()
+      expect(assistantDatabase.listTasks).not.toHaveBeenCalled()
+      expect(saves()).toHaveLength(0)
     } finally { await dispose() }
+    expect(saves()).toEqual(mode === 'ready' ? [[ipcChannels.appRendererPersistenceRequest, expect.any(String)]] : [])
   })
 })
 

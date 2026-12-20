@@ -1157,8 +1157,8 @@ records are listed separately and do not introduce another feature status.
   (default) or the mirror. Manual checks, startup checks, and the download page
   use the same choice. Source now supports package downloads, size/SHA-256
   verification, cancellation and retry. Installed Windows NSIS builds offer a
-  user-initiated Restart and update action that checks active work and unsaved
-  edits, confirms persistence, then drains resources and starts the installer.
+  user-initiated Restart and update action that exits normally without a task
+  or draft preflight, then starts the installer after successful cleanup.
   Installation progress stays visible, including updates requested by older
   clients with silent arguments, and the new version starts after installation.
   A single existing installation retains its scope; first-time installation

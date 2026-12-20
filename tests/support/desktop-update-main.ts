@@ -23,7 +23,6 @@ void app.whenReady().then(async () => {
   await writeFile(join(downloadDirectory, 'personal.txt'), 'keep this file')
   let opened = 0
   let restartRequests = 0
-  let saveAttempts = 0
   const service = new DesktopUpdateService({
     directory: downloadDirectory, portable: false,
     cleanup: (mode, keepFileName) => runUpdateWorker(join(directory, 'worker.cjs'), {
@@ -35,10 +34,7 @@ void app.whenReady().then(async () => {
     showItemInFolder: () => { throw new Error('Unexpected archive reveal') },
     requestRestart: path => { assert.equal(path, join(downloadDirectory, file.name)); restartRequests++ }
   })
-  service.setRestartPreparation(async () => {
-    if (++saveAttempts === 1) throw new Error('Persistence failed in controlled fixture')
-    return () => undefined
-  })
+  service.setRestartPreparation(async () => () => undefined)
   const settings = applicationSettingsSchema.parse({ checkUpdatesOnStartup: false, updateSource: 'github', modelDownloadSource: 'modelscope',
     localToolEnvironment: defaultLocalToolEnvironmentSettings, conversationHtmlRenderingEnabled: true, remoteProjectsEnabled: false })
   ipcMain.handle(ipcChannels.appInfo, () => ({ name: 'GoodBuddy', version: '1.0.0', platform: 'win32', arch: 'x64' }))
@@ -96,15 +92,11 @@ void app.whenReady().then(async () => {
     await wait('window.goodbuddy.desktopUpdates.getSnapshot().then(s => s.status === "ready")')
     assert.equal(opened, 0)
     await click('Restart and update')
-    await wait(`document.body.textContent.includes('Persistence failed in controlled fixture')`)
-    assert.equal(restartRequests, 0)
-    assert.equal(service.getSnapshot().status, 'ready')
-    await click('Restart and update')
     for (let count = 0; restartRequests === 0 && count < 200; count++) await setTimeout(25)
     assert.equal(restartRequests, 1)
     assert.equal(service.getSnapshot().status, 'restarting')
     assert.deepEqual(await readFile(join(downloadDirectory, file.name)), bytes)
     assert.equal(errors.length, 0, errors.join('\n'))
-    console.log('DESKTOP_UPDATE_ELECTRON_OK: startup stale/partial cleanup -> real settings -> preload -> IPC -> worker -> HTTP stream -> cancel/retry -> remount -> clear cache preserves unknown files -> re-download -> persistence failure blocks restart -> retry requests restart; controlled release/network, persistence and installer boundaries')
+    console.log('DESKTOP_UPDATE_ELECTRON_OK: startup stale/partial cleanup -> real settings -> preload -> IPC -> worker -> HTTP stream -> cancel/retry -> remount -> clear cache preserves unknown files -> re-download -> one click requests restart; controlled release/network, quit and installer boundaries')
   } finally { dispose(); await service.dispose(); win.destroy() }
 }).then(() => app.exit(0), error => { console.error(error); app.exit(1) })

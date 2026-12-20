@@ -48,11 +48,11 @@ Renderer 的 `desktop-update-store.ts` 和 `desktop-update-sync.ts` 以修订号
 
 ## Windows 重启更新
 
-`DesktopUpdateService.restart` 再次在 Worker 中校验，进入 restarting 并冻结下载目标。Main 复用 `ipc.ts` 的运行请求状态和 Renderer 保存协议：先处理 Office 未保存文档，再暂停新任务，检查运行/排队任务与导入，禁用窗口交互，请求严格保存确认，最后等待在途 IPC 操作结束。
+`DesktopUpdateService.restart` 在 Worker 中复核安装包。Main 在退出或维护期间拒绝重复请求；若有 Office 文档，沿用 `closeAll` 的回写选择。随后暂停新任务，记录待安装路径并调用 `app.quit()`，不查询任务列表、扫描草稿或模拟 `beforeunload`。
 
-保存请求附带 update 原因；Renderer 检查所有会话输入草稿、运行任务、知识库操作和共享未保存编辑标记，并沿用 beforeunload 检查。设置、快速笔记及工作区编辑器使用 `useWorkspaceUnsavedChanges` 报告未保存内容。通过后等待活动记录、会话及附件保存完成，并再次检查。Preload 将失败文本随请求编号传回，Main 在更新请求中拒绝失败或超时确认；普通退出保持既有行为。
+普通退出流程向已就绪的 Renderer 请求一次保存，等待确认最多 1.5 秒，再等待在途操作结束。活动记录、会话和附件沿用原保存路径，没有额外的更新保存确认。Runtime detach、资源清理和存储关闭顺序不变。
 
-准备阶段失败恢复窗口交互和任务接收，保留校验完成的包供重试。准备成功后记录待安装路径并正常调用 app.quit，沿用原有 Runtime detach、资源清理与存储关闭顺序。清理失败或超时不启动安装器，显示原生错误提示并退出旧进程；原版本文件保留，可重新打开。安装器创建失败也显示错误，不将其当作安装完成。
+准备阶段失败保留已校验的包供重试。清理失败或超时不启动安装器，显示原生错误提示并退出旧进程；原版本文件保留，可重新打开。安装器创建失败也显示错误，不将其当作安装完成。
 
 ## 缓存回收实现
 

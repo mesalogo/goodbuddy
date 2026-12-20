@@ -577,7 +577,7 @@ npm run release:package -- --platform macos --arch <x64|arm64> --unsigned
 桌面设置的“下载更新”使用此清单的大小和 SHA-256，并在打开安装包前重新校验。
 下载 Worker 通过 `electron.vite.config.ts` 的 `desktop-update-worker` 入口打包，
 随现有 `out/main/**/*` 规则分发。当前客户端提供下载、取消、重试与安装包打开，
-Windows NSIS 安装版已接入保存确认、关闭清理后交接现有安装器的重启更新；
+Windows NSIS 安装版点击“重启并更新”后自动退出，正常清理完成后交接现有安装器；
 新版本首屏加载后回收已安装版本的缓存包和遗留半包，未安装候选重新校验后可复用；
 手动清理、文件占用重试及旧缓存位置的处理遵循桌面更新功能文档。
 其他格式自动安装、自动下载设置和 macOS 更新 ZIP 尚未交付；状态与验收见

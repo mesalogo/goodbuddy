@@ -280,8 +280,7 @@ const desktopApi: DesktopApi = {
     onBeforeQuit: (listener) => {
       const handler = (
         _event: Electron.IpcRendererEvent,
-        requestId: string,
-        reason?: 'update'
+        requestId: string
       ): void => {
         const acknowledge = (failure?: string): void => {
           void ipcRenderer.invoke(
@@ -290,7 +289,7 @@ const desktopApi: DesktopApi = {
             failure
           )
         }
-        void Promise.resolve().then(() => listener(reason)).then(
+        void Promise.resolve().then(() => listener()).then(
           () => acknowledge(),
           error => acknowledge((error instanceof Error ? error.message : String(error)).slice(0, 2048))
         )

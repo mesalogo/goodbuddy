@@ -1945,7 +1945,7 @@ export type DesktopApi = {
     isMaximized: () => Promise<boolean>
     onMaximizedChanged: (listener: (maximized: boolean) => void) => () => void
     onPreviewEscape: (listener: () => void) => () => void
-    onBeforeQuit: (listener: (reason?: 'update') => Promise<void>) => () => void
+    onBeforeQuit: (listener: () => Promise<void>) => () => void
     clearLocalData: () => Promise<void>
     onNewConversation: (listener: () => void) => () => void
     onOpenSettings: (listener: (category?: 'model' | 'document-parsing') => void) => () => void
