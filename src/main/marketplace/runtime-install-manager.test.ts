@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { gzipSync, zstdCompressSync } from 'node:zlib'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RuntimeInstallManager, type InstalledRuntime } from './runtime-install-manager'
@@ -256,5 +256,81 @@ describe('RuntimeInstallManager', () => {
     await updated.manager.install('pi')
     expect((await updated.manager.getInventory()).runtimes[0]).toMatchObject({ state: 'installed', installedVersion: '1.1.0' })
     await expect(lstat(join(root, 'runtimes', 'pi', 'versions', '1.0.0'))).rejects.toThrow()
+  })
+})
+
+describe('RuntimeInstallManager archive Runtimes', () => {
+  const entry = 'node_modules/@deepseek-ai/dsh/lib/bin.js'
+
+  async function shipArchive(bundled: string, version: string, entries: Buffer[]): Promise<void> {
+    const directory = join(bundled, 'dsh')
+    await mkdir(directory, { recursive: true })
+    const tar = Buffer.concat([...entries, Buffer.alloc(1024)])
+    const archive = zstdCompressSync(tar)
+    await writeFile(join(directory, 'dsh.tar.zst'), archive)
+    await writeFile(join(directory, 'runtime-archive.json'), JSON.stringify({
+      runtimeId: 'dsh', version, archive: 'dsh.tar.zst', sha512: integrity(archive), bytes: archive.length,
+      expandedBytes: entries.reduce((total, item) => total + item.length, 0), files: entries.length
+    }))
+  }
+
+  async function archiveManager(bundled: string, root?: string) {
+    const created = await createManager(fixture().lock, new Map(), { bundledRuntimesPath: bundled, root })
+    return created
+  }
+
+  it('extracts the shipped archive on first use and reuses it until the archive changes', async () => {
+    const { root } = await createManager(fixture().lock, new Map())
+    const bundled = join(root, 'resources')
+    await shipArchive(bundled, '1.0.0', [tarEntry(entry, Buffer.from('first'))])
+    const { manager } = await archiveManager(bundled, root)
+    const first = await manager.acquire('dsh')
+    expect(first.version).toBe('1.0.0')
+    expect(first.entryPath).toBe(join(root, 'runtimes', 'dsh', 'versions', '1.0.0', ...entry.split('/')))
+    expect(await readFile(first.entryPath, 'utf8')).toBe('first')
+    first.release()
+
+    // A later GoodBuddy with the same archive reuses the extraction even if the archive is gone.
+    await rm(join(bundled, 'dsh', 'dsh.tar.zst'))
+    const later = (await archiveManager(bundled, root)).manager
+    const reused = await later.acquire('dsh')
+    expect(reused.rootDirectory).toBe(first.rootDirectory)
+    reused.release()
+
+    // Same DSH version with changed archive content (for example, updated dependencies) is re-extracted.
+    await shipArchive(bundled, '1.0.0', [tarEntry(entry, Buffer.from('rebuilt'))])
+    const rebuiltManager = (await archiveManager(bundled, root)).manager
+    const rebuilt = await rebuiltManager.acquire('dsh')
+    expect(await readFile(rebuilt.entryPath, 'utf8')).toBe('rebuilt')
+
+    // A new version is extracted beside the leased copy, which stays until released.
+    await shipArchive(bundled, '1.1.0', [tarEntry(entry, Buffer.from('second'))])
+    const upgraded = rebuiltManager
+    const second = await upgraded.acquire('dsh')
+    expect(await readFile(second.entryPath, 'utf8')).toBe('second')
+    expect(await readFile(rebuilt.entryPath, 'utf8')).toBe('rebuilt')
+    rebuilt.release()
+    second.release()
+    // Pi's marketplace inventory is unaffected by the internal archive Runtime.
+    expect((await upgraded.getInventory()).runtimes.map((item) => item.runtimeId)).toEqual(['pi'])
+  })
+
+  it('rejects a modified archive or an escaping entry and publishes nothing', async () => {
+    const { root } = await createManager(fixture().lock, new Map())
+    const bundled = join(root, 'resources')
+    await shipArchive(bundled, '1.0.0', [tarEntry(entry, Buffer.from('ok'))])
+    await writeFile(join(bundled, 'dsh', 'dsh.tar.zst'), zstdCompressSync(Buffer.concat([tarEntry(entry, Buffer.from('changed')), Buffer.alloc(1024)])))
+    const { manager } = await archiveManager(bundled, root)
+    await expect(manager.acquire('dsh')).rejects.toThrow('完整性')
+
+    await shipArchive(bundled, '1.0.1', [tarEntry('../escape.js', Buffer.from('x')), tarEntry(entry, Buffer.from('ok'))])
+    await expect((await archiveManager(bundled, root)).manager.acquire('dsh')).rejects.toThrow()
+    await expect(lstat(join(root, 'runtimes', 'escape.js'))).rejects.toThrow()
+    await expect(lstat(join(root, 'runtimes', 'dsh', 'versions', '1.0.1'))).rejects.toThrow()
+  })
+
+  it('explains a missing shipped archive', async () => {
+    const { manager } = await createManager(fixture().lock, new Map())
+    await expect(manager.acquire('dsh')).rejects.toThrow('重新安装 GoodBuddy')
   })
 })

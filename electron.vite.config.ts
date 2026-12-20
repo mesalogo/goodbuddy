@@ -145,6 +145,7 @@ export default defineConfig({
           'document-parse-worker': resolve('src/main/document-parse-worker.ts'),
           'office-file-worker': resolve('src/main/office-file-worker.ts'),
           'desktop-update-worker': resolve('src/main/desktop-update-worker.ts'),
+          'runtime-archive-worker': resolve('src/main/runtime-archive-worker.ts'),
           'wechat-sidecar': resolve(
             'src/main/channels/wechat-sidecar.ts'
           ),

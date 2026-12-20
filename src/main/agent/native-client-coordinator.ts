@@ -33,7 +33,8 @@ type Options = {
   managedNodeDirectory: string
   npmCliPath: string
   openModelCallLedger: NativeDshWebClientOptions['openModelCallLedger']
-  resourcesPath?: string
+  /** Packaged DS Web copy extracted from the shipped archive; omitted in development. */
+  acquireDshInstallation?: () => Promise<RuntimeInstallationLease>
   createGateway: () => KnowledgeMcpGateway
   openExternal: (url: string) => Promise<void>
   /** Installed Pi copy for the Pi terminal; held until the terminal exits. */
@@ -52,7 +53,7 @@ export class NativeClientCoordinator {
     this.browser = new NativeDshWebClientService({
       rootDirectory: join(options.rootDirectory, 'dsh'),
       temporaryRoot: options.temporaryRoot,
-      resourcesPath: options.resourcesPath,
+      acquireCli: options.acquireDshInstallation,
       openModelCallLedger: options.openModelCallLedger,
       resolveLaunchEnvironment: async () => ({
         nodeExecutablePath: await this.prepareNode(),

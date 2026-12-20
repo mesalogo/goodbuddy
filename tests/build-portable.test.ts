@@ -98,7 +98,7 @@ describe('Portable package resources', () => {
     ).toThrow(missingPath)
     mkdirSync(dirname(missingPath!), { recursive: true })
     writeFileSync(missingPath!, 'required')
-    const dshEntry = join(directory, 'resources', 'runtimes', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+    const dshEntry = join(directory, 'resources', 'runtimes', 'dsh', 'runtime-archive.json')
     expect(() => portableBuilder.assertPortableOutput(directory)).toThrow(dshEntry)
     mkdirSync(dirname(dshEntry), { recursive: true })
     writeFileSync(dshEntry, 'required')

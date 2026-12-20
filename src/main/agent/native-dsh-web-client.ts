@@ -39,8 +39,11 @@ export type NativeDshWebClientOptions = {
     nodeExecutablePath: string
     environment: Readonly<NodeJS.ProcessEnv>
   }>
-  /** Packaged: process.resourcesPath. Omit in development. */
-  resourcesPath?: string
+  /**
+   * Packaged: extracts or reuses the DSH archive shipped with GoodBuddy and keeps
+   * that copy on disk until released. Omit in development to use node_modules.
+   */
+  acquireCli?: () => Promise<{ entryPath: string; release: () => void }>
   cliPath?: string
   startupTimeoutMs?: number
   /** Existing gateway supports injecting fetch for focused protocol tests. */
@@ -58,12 +61,12 @@ type Instance = {
   cleanup?: Promise<void>
   home: string
   temporary?: string
+  releaseCli?: () => void
 }
 
-export function resolveNativeDshCli(resourcesPath?: string): string {
-  return resourcesPath
-    ? join(resourcesPath, 'runtimes', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
-    : join(dirname(createRequire(import.meta.url).resolve('@deepseek-ai/dsh/package.json')), 'lib', 'bin.js')
+/** Development copy; packaged builds acquire the extracted archive instead. */
+export function resolveNativeDshCli(): string {
+  return join(dirname(createRequire(import.meta.url).resolve('@deepseek-ai/dsh/package.json')), 'lib', 'bin.js')
 }
 
 export class NativeDshWebClientService {
@@ -134,6 +137,7 @@ export class NativeDshWebClientService {
       if (instance.child?.pid && instance.child.exitCode === null && instance.child.signalCode === null) {
         throw new Error('DS Web child exit is unconfirmed')
       }
+      instance.releaseCli?.()
       await instance.proxy?.close()
       await instance.ledger?.close()
       // Native history and profile settings are persistent; only launch material is disposable.
@@ -147,6 +151,16 @@ export class NativeDshWebClientService {
   }
 
   private async launch(instance: Instance, request: NativeDshWebRequest): Promise<NativeDshWebHandle> {
+    // The first start after an install or upgrade extracts the DSH archive (tens of
+    // seconds); the startup timeout covers only the launch that follows.
+    let cli = this.options.cliPath
+    if (!cli && this.options.acquireCli) {
+      const lease = await this.options.acquireCli()
+      instance.releaseCli = lease.release
+      cli = lease.entryPath
+    }
+    cli ??= resolveNativeDshCli()
+    instance.controller.signal.throwIfAborted()
     const signal = AbortSignal.any([instance.controller.signal, AbortSignal.timeout(this.options.startupTimeoutMs ?? 60_000)])
     const launch = await this.options.resolveLaunchEnvironment()
     signal.throwIfAborted()
@@ -157,7 +171,6 @@ export class NativeDshWebClientService {
       { env: { ...environment, ELECTRON_RUN_AS_NODE: '1' }, signal, timeout: 5_000, windowsHide: true })
     const runtime = JSON.parse(stdout.trim()) as { node?: string; electron?: string }
     if (!runtime.node || runtime.electron) throw new Error('DS Web requires standard Node, not Electron')
-    const cli = this.options.cliPath ?? resolveNativeDshCli(this.options.resourcesPath)
     await stat(cli)
     await mkdir(instance.home, { recursive: true, mode: 0o700 })
     instance.temporary = await createRuntimeTemporaryDirectory(

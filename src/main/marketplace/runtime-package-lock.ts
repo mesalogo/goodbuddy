@@ -23,6 +23,32 @@ export type MarketplaceRuntimeLock = {
   packages: readonly LockedNpmPackage[]
 }
 
+/**
+ * Runtimes that are prepared on the build machine (nested npm layout,
+ * target-platform native modules) and shipped as one `tar.zst` archive. They are
+ * not listed in the Application Center; GoodBuddy extracts the shipped archive
+ * on first use and reuses the extraction across upgrades until the archive
+ * changes. See build/native-dsh-resources.cjs.
+ */
+export const archiveRuntimeIds = ['dsh'] as const
+export type ArchiveRuntimeId = (typeof archiveRuntimeIds)[number]
+export type ManagedRuntimeId = MarketplaceRuntimeId | ArchiveRuntimeId
+
+export function isArchiveRuntime(runtimeId: ManagedRuntimeId): runtimeId is ArchiveRuntimeId {
+  return (archiveRuntimeIds as readonly string[]).includes(runtimeId)
+}
+
+/** Entry relative to the extracted directory. Version and sha512 come from the shipped manifest. */
+export const archiveRuntimeEntries: Record<ArchiveRuntimeId, string> = {
+  dsh: 'node_modules/@deepseek-ai/dsh/lib/bin.js'
+}
+
+/**
+ * Shipped next to the archive as `<bundledRuntimesPath>/<runtimeId>/runtime-archive.json`:
+ * `{ runtimeId, version, archive, sha512, bytes, expandedBytes, files }`.
+ */
+export const RUNTIME_ARCHIVE_MANIFEST = 'runtime-archive.json'
+
 export const marketplaceRuntimeLocks: Record<MarketplaceRuntimeId, MarketplaceRuntimeLock> = {
   pi: {
     runtimeId: 'pi',

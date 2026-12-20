@@ -120,16 +120,8 @@
         "to": "licenses/material-icon-theme-MIT.txt"
       },
       {
-        "from": ".runtime-resources/dsh-${arch}/node_modules",
-        "to": "runtimes/dsh/node_modules",
-        "filter": [
-          "**/*",
-          "!**/*.{js,mjs,cjs,ts,mts,cts}.map",
-          "!**/*.d.{ts,mts,cts}",
-          "!**/*.pdb",
-          "!{,**/node_modules/}{openai,@anthropic-ai/sdk,effect}/src/**/*.{ts,tsx,mts,cts}",
-          "!{,**/node_modules/}@mixmark-io/domino/{test,.yarn}{,/**/*}"
-        ]
+        "from": ".runtime-resources/dsh-${arch}/package",
+        "to": "runtimes/dsh"
       },
       {
         "from": "resources/skills",

@@ -202,9 +202,18 @@ Renderer 仅提交当前会话或项目标识及选择标识。Main 重新解析
 共享接口应返回可供界面使用的启动状态、终端标识或 DS 服务标识。外部 URL 由 Main 打开，
 不允许 Renderer 提交任意程序、命令行、凭据或任意服务地址。错误保留组件、阶段和脱敏原因。
 
-DS Web 随包依赖通过 `build/native-dsh-resources.cjs` 保留 npm 的嵌套布局。
-复制时原样保留相对符号链接，不能将 CLI 链接改写成构建机的绝对路径；
-经过 electron-builder 资源复制后，即使移除原始安装和暂存目录，链接仍须能解析到包内文件。
+DS Web 随包依赖通过 `build/native-dsh-resources.cjs` 保留 npm 的嵌套布局，
+并打成单个 `resources/runtimes/dsh/dsh.tar.zst`，同目录放 `runtime-archive.json` 清单
+（版本即 DSH 版本，如 `0.3.0-rc.2`，另有 sha512、大小、文件数）。
+这样安装和升级只需写入两个文件，不再写入约 2.4 万个小文件。
+首次打开 DS Web 时，`RuntimeInstallManager.acquire('dsh')` 在 worker 线程中做两件事：
+先校验摘要，再解压到 `userData/runtimes/dsh/versions/<version>`。
+之后的启动以及归档不变的 GoodBuddy 升级都直接复用这份解压结果；安装记录保存归档 sha512，
+同一 DSH 版本但归档内容变化（如依赖更新）时会重新解压；
+只有不再被 DS Web 进程租用的旧版本才会被删除。
+DSH 是 DS Web 的内部组件，不出现在应用中心，也没有在线安装或导入导出。
+打包和解压时原样保留相对符号链接，不能将 CLI 链接改写成构建机的绝对路径；
+解压后即使移除原始安装和暂存目录，链接仍须能解析到解压目录内的文件。
 这一交付约束覆盖 FR-9；不改变 Agent 的独立 Runtime 打包路径。
 
 ### 6.2 Continue 与 OpenCode
@@ -362,7 +371,12 @@ caller-owned MCP adapter and are not automatically exposed by this service.
 
 `@deepseek-ai/dsh@0.3.0-rc.2` is a pinned build dependency. The existing packaging
 hook copies its installed dependency tree, including frontend assets and nested
-dependency versions, to `resources/runtimes/dsh` outside ASAR. Target Sharp and
+dependency versions, and packs it into one `resources/runtimes/dsh/dsh.tar.zst`
+archive (zstd level 12) outside ASAR. First use extracts it into user data; see
+section 6.1. Measured on Windows x64 with 0.3.0-rc.2, the archive packs
+23,816 files (493.8 MiB) into 128.0 MiB in about 20 s. The first acquire
+verifies and extracts it in 31.7 s, a later acquire takes 3 ms, and the
+extracted CLI runs. Target Sharp and
 Koffi packages come from exact lockfile entries through the existing artifact
 preparation code. The Web package itself needs no click-time npm install. The
 coordinator now honors the current custom Node selection from the local tool

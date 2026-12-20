@@ -133,6 +133,7 @@ import {
   applyLaunchEnvironmentPath
 } from './agent/process-environment'
 import { RuntimeInstallManager } from './marketplace/runtime-install-manager'
+import { extractRuntimeArchiveInWorker } from './marketplace/runtime-archive'
 import { registerMarketplaceRuntimeIpc } from './marketplace/marketplace-runtime-ipc'
 import { checkPiInstallation, type PiRuntimeOptions } from './agent/pi-runtime'
 import {
@@ -1141,9 +1142,11 @@ if (hasSingleInstanceLock) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ipcChannels.marketplaceRuntimeChanged, inventory)
       },
       // Pi ships with the installer (build/pi-resources.cjs); run that script once in development.
+      // DS Web ships as one archive (build/native-dsh-resources.cjs) extracted on first use.
       bundledRuntimesPath: app.isPackaged
         ? join(process.resourcesPath, 'runtimes')
-        : join(app.getAppPath(), '.runtime-resources', 'marketplace')
+        : join(app.getAppPath(), '.runtime-resources', 'marketplace'),
+      extractArchive: (job) => extractRuntimeArchiveInWorker(join(mainModuleDirectory, 'runtime-archive-worker.js'), job)
     })
     const piCapability: NonNullable<Parameters<typeof createAgentRuntime>[2]>['pi'] = {
       ...piHostLaunch,
@@ -1641,7 +1644,7 @@ if (hasSingleInstanceLock) {
       temporaryRoot: runtimeLaunchRoot,
       managedNodeDirectory: join(toolEnvironmentRoot, 'native-node-22.22.0'),
       npmCliPath: npmCliPaths.npmCliPath,
-      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+      acquireDshInstallation: app.isPackaged ? () => runtimeInstallManager.acquire('dsh') : undefined,
       openExternal: (url) => shell.openExternal(url),
       acquirePiInstallation: () => runtimeInstallManager.acquire('pi'),
       createGateway: () => new KnowledgeMcpGateway(startupKnowledgeService, {

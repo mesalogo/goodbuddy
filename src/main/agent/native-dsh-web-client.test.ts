@@ -39,8 +39,8 @@ describe('native DS Web configuration', () => {
     expect(JSON.stringify(patch)).not.toContain('goodbuddy-native-mode')
     expect(JSON.stringify(patch)).toContain('@deepseek-ai/dsh-mcp-client')
   })
-  it('resolves the packaged CLI outside ASAR', () => {
-    expect(resolveNativeDshCli('/resources')).toBe(join('/resources', 'runtimes/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js'))
+  it('uses the development CLI from node_modules when no packaged copy is supplied', () => {
+    expect(resolveNativeDshCli()).toMatch(/@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js$/u)
   })
 })
 
@@ -238,18 +238,21 @@ describe.skipIf(!standardNode)('official DS Web process', () => {
     }
   }, 60_000)
 
-  it('cleans failed launches and permits retry', async () => {
+  it('cleans failed launches, releases the packaged copy and permits retry', async () => {
     const root = await temporary()
     const cliPath = join(root, 'failed.mjs')
     await writeFile(cliPath, 'process.exit(1)')
     const scratch = runtimeTemporaryRoot(root, 'test', 'failure')
-    const service = new NativeDshWebClientService({ openModelCallLedger, rootDirectory: join(root, 'homes'), cliPath, temporaryRoot: scratch,
+    const leases = { acquired: 0, released: 0 }
+    const service = new NativeDshWebClientService({ openModelCallLedger, rootDirectory: join(root, 'homes'), temporaryRoot: scratch,
+      acquireCli: async () => { leases.acquired += 1; return { entryPath: cliPath, release: () => { leases.released += 1 } } },
       resolveLaunchEnvironment: async () => ({ nodeExecutablePath: standardNode!, environment: process.env }) })
     services.push(service)
     const request: NativeDshWebRequest = { projectId: 'one', workspace: root, profile }
     await expect(service.start(request)).rejects.toThrow()
     await expect(service.start(request)).rejects.toThrow()
     expect(await readdir(scratch)).toEqual([])
+    expect(leases).toEqual({ acquired: 2, released: 2 })
   })
 
   it('cancels an in-progress launch when disposed', async () => {
