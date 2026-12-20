@@ -444,7 +444,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, paired with the current Desktop release candidate `0.19.0-rc.1`; formal
+  `0.15.18`, paired with the current Desktop release candidate `0.19.0-rc.2`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -637,9 +637,9 @@ records are listed separately and do not introduce another feature status.
   Image connections and read-only messaging-channel conversations are excluded.
   Direct models update usage
   from each successful provider call. Images and tool rounds use the same
-  accounting, with estimation only when the provider omits usage. The UI
-  distinguishes This Model Call from Post-Compaction Conversation Estimate,
-  and the compaction line is recalculated from current settings and the
+  accounting, with estimation only when the provider omits usage. The composer
+  shows Current context, including an estimate for messages added since the
+  last model call. The compaction threshold is recalculated from current settings and the
   selected model window rather than storing old configuration per
   conversation. Before/after compaction markers use one estimation method,
   while activity history retains provider usage for each call. Conversations
@@ -648,7 +648,10 @@ records are listed separately and do not introduce another feature status.
   definitions, and summaries. One response separately preserves compaction
   markers for Agent tool context and conversation history, and summaries remain
   reusable after app restart or when older messages leave the local history
-  window.
+  window. Local OpenCode omits internal compaction summaries from streamed
+  replies. The divider stays where compaction began, including when the desktop
+  restores a remote reply from events. Manual compaction and older replies
+  without a recorded position show the divider at the end.
 - [x] **Persistent credential protection**: Main encrypts API keys with secure
   system storage and never exposes them to the Renderer. A managed SSH accepted
   Prompt places the current profile and key in Agent memory only, never in SSH
@@ -1198,13 +1201,14 @@ records are listed separately and do not introduce another feature status.
   Segmented controls follow the system motion preference, and the custom task
   dialog puts help beside a single compact title. The [Pi evaluation](./docs/agent-runtime/providers/pi/README.md)
   records SDK probe results and proposed integration work.
-- Desktop `0.19.0-rc.1` (a release candidate published as a GitHub prerelease
-  that does not move Latest or the mirror `releases/latest.json`) is the current
-  candidate, not yet published. `0.19.0-rc.0` was published the same way, and
-  `0.19.0-rc.1` adds two Pi fixes: replies in long conversations no longer fall
+- Desktop `0.19.0-rc.2` is the current candidate. It keeps local OpenCode
+  compaction summaries out of replies and places the divider where compaction
+  began. `0.19.0-rc.0` and `0.19.0-rc.1` were published as GitHub prereleases
+  without changing Latest or the mirror `releases/latest.json`.
+  `0.19.0-rc.1` added two Pi fixes: replies in long conversations no longer fall
   to 128 tokens, and a reply cut off at the output limit is reported as failed.
   Agent `0.15.18` is already public on GitHub and OSS as a non-Latest release
-  and is unchanged by `rc.1`. `0.19.0` carries
+  and is unchanged by `rc.2`. `0.19.0` carries
   forward the `0.18.5` scope, which was never released as a stable version
   (only `0.18.5-rc.0` was published, as a prerelease). Schema 67; remote
   execution requires runtime/acp 7, so the Agent needs `0.15.17` or later, and

@@ -28,6 +28,7 @@
             "**远程项目响应更快**：远端模型的输出边生成边显示；同一对话的下一轮无需重新启动 OpenCode，在测试主机上耗时从约 2 秒降到约 0.1 秒。约 4 MB 以上的图片附件不再发送失败。需要配套 Agent 0.15.17 或更高版本。"
           ],
           "fixes": [
+            "**压缩摘要不再混入回复**：本地 OpenCode 在长对话中压缩上下文时，内部摘要不再作为回复文字逐字显示。压缩发生在回复中途时，分隔线现在显示在压缩前后的内容之间；没有记录压缩位置的旧回复仍在末尾显示分隔线。",
             "**长上下文模型会按设置的阈值压缩**：OpenCode 以前只在接近模型完整上下文窗口时才压缩，窗口为 1M 的模型可能先超出服务商的限制。现在开启自动压缩后，OpenCode 会在设置的压缩阈值处压缩，压缩完成后分隔线立即显示摘要的大小。",
             "**远程项目不再启动本机专用工具**：在远程项目中，直连模型以前可能在这台电脑上启动 stdio MCP、电脑操作和内置浏览器，也会获得 Obsidian。现在这些都不再提供，HTTP 和 SSE 的 MCP 仍然可用，指向本机回环地址的除外。",
             "**远程项目中直连模型保存的图片放进远程项目**：以前在远程项目中保存图片，会写到这台电脑上而不是远程主机。现在图片会上传到远程项目目录，需要时创建上级文件夹，路径必须位于项目根目录内，默认不覆盖已有文件。不需要更新 Agent。",
@@ -74,6 +75,7 @@
             "**Faster remote projects**: Remote model output appears as it is generated, and the next turn in the same conversation no longer restarts OpenCode, dropping from about 2 seconds to about 0.1 seconds on the test host. Image attachments of about 4 MB or more no longer fail to send. Requires Agent 0.15.17 or later."
           ],
           "fixes": [
+            "**Compaction summaries stay out of replies**: When local OpenCode compacts a long conversation, its internal summary no longer streams into the reply. If compaction happens mid-reply, the divider now appears between the text before and after it. Older replies without a recorded position still show the divider at the end.",
             "**Long-context models compact at your threshold**: OpenCode used to compact only near the model’s full context window, so a model with a 1M window could exceed the provider’s limit first. With automatic compression on, OpenCode now compacts at the threshold you set, and the compression divider shows the summary size as soon as compaction finishes.",
             "**Remote projects no longer start desktop-only tools**: In a remote project, the direct model no longer starts local stdio MCP servers, Computer Use, or the built-in browser, and no longer receives Obsidian. HTTP and SSE MCP servers stay available unless they point to a loopback address.",
             "**Images saved by the direct model go into the remote project**: Saving an image in a remote project used to write it to this computer instead of the remote host. It is now uploaded into the remote project folder, creating parent folders as needed; the path must stay inside the project root, and existing files are not overwritten by default. No Agent update is needed.",
