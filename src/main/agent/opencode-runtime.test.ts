@@ -5934,6 +5934,52 @@ describe("OpenCodeRuntime native customization", () => {
 });
 
 describe("OpenCodeRuntime model usage", () => {
+  it("does not stream OpenCode's compaction summary into the reply", async () => {
+    const message = (id: string, mode: string) => ({
+      id,
+      sessionID: "session-1",
+      role: "assistant",
+      time: { created: 1 },
+      parentID: "message-user-1",
+      modelID: "model",
+      providerID: "openai",
+      mode,
+      agent: mode,
+      ...(mode === "compaction" ? { summary: true } : {}),
+      path: { cwd: process.cwd(), root: process.cwd() },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    });
+    const delta = (id: string, messageID: string, field: string, text: string) => ({
+      id,
+      type: "message.part.delta",
+      properties: { sessionID: "session-1", messageID, partID: `${messageID}-${field}`, field, delta: text },
+    });
+    const updated = (id: string, info: ReturnType<typeof message>) => ({
+      id,
+      type: "message.updated",
+      properties: { sessionID: "session-1", info },
+    });
+    const { client } = runClient([
+      updated("reply-created", message("reply-1", "build")),
+      delta("reply-text", "reply-1", "text", "Before. "),
+      updated("compaction-created", message("compaction-1", "compaction")),
+      delta("summary-reasoning", "compaction-1", "reasoning", "summarizing"),
+      delta("summary-text", "compaction-1", "text", "## Goal\nSummary of history"),
+      updated("continued-created", message("reply-2", "build")),
+      delta("continued-text", "reply-2", "text", "After."),
+      { id: "idle", type: "session.idle", properties: { sessionID: "session-1" } },
+    ]);
+    const runtime = embeddedRuntime(client);
+
+    const events = await collectRun(runtime);
+
+    expect(events.flatMap((event) => event.type === "text" ? [event.delta] : []).join(""))
+      .toBe("Before. After.");
+    expect(events.some((event) => event.type === "reasoning")).toBe(false);
+    await runtime.dispose();
+  });
+
   it("emits one provider-reported usage event for each terminal assistant message", async () => {
     const assistantMessage = {
       id: "message-assistant-1",

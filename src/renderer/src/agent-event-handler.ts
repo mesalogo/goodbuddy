@@ -17,6 +17,7 @@ import {
 } from "../../shared/context-window";
 import type { Conversation } from "./chat-conversation";
 import { appendConversationQuestionBlock } from "../../shared/conversation-question-blocks";
+import { placeConversationCompressionBlock } from "../../shared/conversation-compression-blocks";
 import { knowledgeReferenceKey } from "../../shared/knowledge-reference";
 import type { ActivityRecord, ActivityStore } from "./activity-store";
 import type { Message, SubagentActivity, ToolActivity } from "./ChatTimeline";
@@ -152,17 +153,21 @@ export const applyManualCompaction = (
   const messages = result.compacted
     ? conversation.messages.map((message) =>
         message.id === markerMessageId
-          ? withContextCompressionMarker(message, {
-              state: "completed",
-              scope: "conversation",
-              estimatedBeforeTokens: beforeTokens,
-              ...(afterTokens === undefined
-                ? result.summaryTokens === undefined
-                  ? {}
-                  : { summaryTokens: result.summaryTokens }
-                : { estimatedAfterTokens: afterTokens }),
-              ...(nativeRuntime ? { nativeRuntime } : {}),
-            })
+          ? {
+              ...withContextCompressionMarker(message, {
+                state: "completed",
+                scope: "conversation",
+                estimatedBeforeTokens: beforeTokens,
+                ...(afterTokens === undefined
+                  ? result.summaryTokens === undefined
+                    ? {}
+                    : { summaryTokens: result.summaryTokens }
+                  : { estimatedAfterTokens: afterTokens }),
+                ...(nativeRuntime ? { nativeRuntime } : {}),
+              }),
+              // Compacted after the whole reply.
+              blocks: placeConversationCompressionBlock(message.blocks, "conversation", "start"),
+            }
           : message,
       )
     : conversation.messages;
@@ -562,9 +567,14 @@ export function handleAgentEvent(event: AgentEvent, deps: AgentEventDependencies
         : {}),
       ...(event.nativeRuntime ? { nativeRuntime: event.nativeRuntime } : {}),
     };
-    updateMessage(run.conversationId, run.messageId, (message) =>
-      withContextCompressionMarker(message, marker),
-    );
+    updateMessage(run.conversationId, run.messageId, (message) => ({
+      ...withContextCompressionMarker(message, marker),
+      blocks: placeConversationCompressionBlock(
+        message.blocks,
+        scope,
+        event.state === "started" ? "start" : "settle",
+      ),
+    }));
     if (
       conversationScoped &&
       event.state === "completed" &&

@@ -2806,6 +2806,10 @@ export class OpenCodeRuntime implements AgentRuntime {
         };
         const reportedMessageIds = new Set<string>();
         const compactionTracker = new OpenCodeCompactionTracker(request.requestId);
+        // OpenCode streams its compaction summary like a reply. It is context
+        // for the model, not output: OpenCode publishes the message before
+        // streaming it, so its deltas can be dropped by message ID.
+        const compactionMessageIds = new Set<string>();
         const childTaskIdsBySession = new Map<string, string>();
         let waitingForRetry = false;
         for await (const event of consumeEventSubscription(
@@ -2893,6 +2897,9 @@ export class OpenCodeRuntime implements AgentRuntime {
             event.properties.info.sessionID === sessionId &&
             event.properties.info.role === "assistant"
           ) {
+            if (isOpenCodeCompactionMessage(event.properties.info)) {
+              compactionMessageIds.add(event.properties.info.id);
+            }
             yield* compactionTracker.update(event.properties.info);
           }
           if (
@@ -2915,7 +2922,8 @@ export class OpenCodeRuntime implements AgentRuntime {
           if (
             event.type === "message.part.delta" &&
             event.properties.sessionID === sessionId &&
-            event.properties.delta
+            event.properties.delta &&
+            !compactionMessageIds.has(event.properties.messageID)
           ) {
             const reasoning =
               reasoningPartIds.has(event.properties.partID) ||

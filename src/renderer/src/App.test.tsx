@@ -6377,13 +6377,15 @@ describe("App", () => {
     expect(
       screen.getByText("当前上下文 ≈8.5K / 32.0K · 27%"),
     ).toBeInTheDocument();
+    // Each divider stays where its compression started: the conversation
+    // compression began before the reply, the Agent one during it.
     expect(
       Array.from(
         document.querySelectorAll(".context-compression-event__label"),
       ).map((element) => element.textContent),
     ).toEqual([
-      "Agent 执行期间已压缩上下文 2 次 · ≈24.0K → ≈11.0K",
       "已压缩较早对话 · ≈24.0K → ≈8.5K",
+      "Agent 执行期间已压缩上下文 2 次 · ≈24.0K → ≈11.0K",
     ]);
     act(() => {
       agentListener?.({

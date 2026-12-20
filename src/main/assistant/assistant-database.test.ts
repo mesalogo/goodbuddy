@@ -5133,6 +5133,39 @@ describe('AssistantDatabase', () => {
     } finally { database.close() }
   })
 
+  it('recovers a compression divider between the output before and after it', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-compression-order-'))
+    temporaryDirectories.push(directory)
+    const database = new AssistantDatabase(join(directory, 'assistant.sqlite'))
+    database.initialize('C:\\Workspace')
+    try {
+      const project = database.createSshProject(validatedSshProjectWrite())
+      const conversationId = randomUUID(), taskId = randomUUID(), assistantMessageId = randomUUID()
+      database.saveLocalConversations([{
+        header: { id: conversationId, projectId: project.id, title: 'Compression order', updatedAt: Date.now() },
+        messages: []
+      }])
+      database.createTask({
+        id: taskId, projectId: project.id, conversationId, title: 'Compression order', instructions: 'Work',
+        remoteRecovery: { recoverable: true, currentUserMessageId: randomUUID(), currentAssistantMessageId: assistantMessageId }
+      })
+      const append = (sequence: string, event: Parameters<AssistantDatabase['appendRemoteConversationTaskEventOnce']>[0]['event']) =>
+        database.appendRemoteConversationTaskEventOnce({
+          taskId, conversationId, assistantMessageId, bindingId: 'compression-binding',
+          operationId: 'compression-operation', semanticSequence: sequence, eventIndex: 0, event
+        })
+      const compression = { requestId: taskId, type: 'context-compression' as const, scope: 'agent-run' as const,
+        estimatedBeforeTokens: 24_000, effectiveTriggerTokens: 20_000, recentRawTokens: 4_000 }
+      expect(append('1', { requestId: taskId, type: 'text', delta: 'Before. ' })).toBe(true)
+      expect(append('2', { ...compression, state: 'started' })).toBe(true)
+      expect(append('3', { requestId: taskId, type: 'text', delta: 'After.' })).toBe(true)
+      expect(append('4', { ...compression, state: 'completed', estimatedAfterTokens: 11_000 })).toBe(true)
+      const message = database.getConversation(conversationId).messages[1]!
+      expect(message.blocks?.map(block => block.type)).toEqual(['text', 'compression', 'text'])
+      expect(message.contextCompressions).toEqual([expect.objectContaining({ scope: 'agent-run', state: 'completed' })])
+    } finally { database.close() }
+  })
+
   it.each(['failed', 'cancelled'] as const)('rolls back and durably recovers a %s event without creating reply text', async (terminalStatus) => {
     const directory = await mkdtemp(
       join(tmpdir(), 'goodbuddy-remote-event-atomic-')

@@ -918,6 +918,54 @@ describe('ChatTimeline', () => {
     ).toBeInTheDocument()
   })
 
+  it('places a compression divider between the output before and after it', () => {
+    const messages: Message[] = [
+      {
+        id: 'assistant-message',
+        role: 'assistant',
+        content: 'Before. After.',
+        blocks: [
+          { id: 'text-before', type: 'text', content: 'Before.' },
+          { id: 'compression-agent', type: 'compression', scope: 'agent-run' },
+          { id: 'text-after', type: 'text', content: 'After.' }
+        ],
+        contextCompressions: [
+          { state: 'compressing', scope: 'agent-run', estimatedBeforeTokens: 24_000 },
+          // No block: an older reply, still shown under the message.
+          { state: 'completed', scope: 'conversation', estimatedBeforeTokens: 22_000, estimatedAfterTokens: 9_000 }
+        ],
+        createdAt: 1_775_000_001_000,
+        state: 'streaming'
+      }
+    ]
+    const { container } = render(
+      <ChatTimeline
+        artifactById={new Map()}
+        conversationId="conversation-1"
+        hiddenMessageCount={0}
+        isUnusedConversation={false}
+        locale="zh-CN"
+        messageStartIndex={0}
+        messages={messages}
+        {...callbacks}
+        retryContent=""
+        totalMessageCount={messages.length}
+      />
+    )
+
+    expect(Array.from(container.querySelector('.message-blocks')?.children ?? [])
+      .map((element) => element.className.split(' ')[0])).toEqual([
+      'markdown-content',
+      'context-compression-event',
+      'markdown-content'
+    ])
+    expect(Array.from(container.querySelector('.message-list')?.children ?? [])
+      .map((element) => element.className)).toEqual([
+      'message message--assistant',
+      'context-compression-event context-compression-event--completed'
+    ])
+  })
+
   it.each([
     [12_000, '已压缩较早对话 · ≈12.0K → 下次调用后更新'],
     [0, '已压缩较早对话']

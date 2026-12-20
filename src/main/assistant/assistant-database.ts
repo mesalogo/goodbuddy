@@ -4,6 +4,7 @@ import { reviewScope, type ReviewBatch } from './review-checkpoint'
 import { magicNoteCanvasAnalysisText } from '../../shared/magic-note-canvas-text'
 import { knowledgeReferenceKey } from '../../shared/knowledge-reference'
 import { appendConversationQuestionBlock } from '../../shared/conversation-question-blocks'
+import { placeConversationCompressionBlock } from '../../shared/conversation-compression-blocks'
 import { DatabaseSync } from 'node:sqlite'
 import { ActivityHistoryRepository, migrateActivityHistoryOrder } from './activity-history-repository'
 import { statSync } from 'node:fs'
@@ -1586,7 +1587,12 @@ function reduceRecoveredAgentEvent(
             (compression.scope ?? 'conversation') !== scope
         ),
         marker
-      ].slice(-2)
+      ].slice(-2),
+      blocks: placeConversationCompressionBlock(
+        message.blocks,
+        scope,
+        event.state === 'started' ? 'start' : 'settle'
+      )
     }
   } else if (event.type === 'tool') {
     const callId = event.callId.slice(0, 256)

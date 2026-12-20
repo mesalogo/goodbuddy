@@ -411,6 +411,15 @@ export const conversationMessageBlockSchema = z.discriminatedUnion('type', [
       type: z.literal('question'),
       questionId: z.string().min(1)
     })
+    .strict(),
+  // Where in the reply a context compression of this scope happened; the
+  // divider itself is the message's marker of the same scope.
+  z
+    .object({
+      id: assistantIdSchema,
+      type: z.literal('compression'),
+      scope: z.enum(['conversation', 'agent-run'])
+    })
     .strict()
 ])
 

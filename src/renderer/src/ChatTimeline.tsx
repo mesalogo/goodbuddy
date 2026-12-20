@@ -135,6 +135,11 @@ type MessageBlockRenderItem =
       id: string
       questionId: string
     }
+  | {
+      kind: 'compression'
+      id: string
+      scope: 'conversation' | 'agent-run'
+    }
 
 function groupMessageBlocks(
   blocks: ConversationMessageBlock[]
@@ -143,6 +148,10 @@ function groupMessageBlocks(
   for (const block of blocks) {
     if (block.type === 'question') {
       items.push({ kind: 'question', id: block.id, questionId: block.questionId })
+      continue
+    }
+    if (block.type === 'compression') {
+      items.push({ kind: 'compression', id: block.id, scope: block.scope })
       continue
     }
     if (block.type === 'subagent') {
@@ -513,7 +522,7 @@ const SubagentStatusCard = memo(function SubagentStatusCard({
                         ? { ...tool, state: subagent.state === 'cancelled' ? 'cancelled' : 'interrupted' }
                         : tool
                     )} />
-                  ) : item.kind === 'subagents' || item.kind === 'question' ? null
+                  ) : item.kind === 'subagents' || item.kind === 'question' || item.kind === 'compression' ? null
                     : item.block.type === 'reasoning' ? (
                       <MessageReasoning
                         key={item.block.id}
@@ -741,6 +750,42 @@ function ChatMessageRowView({
       ? t('chat.contextCompression.completedBeforeOnly', { before })
       : t('chat.contextCompression.completedWithoutTokens')
   }
+  // A compression block places its divider where the compaction happened;
+  // markers without one (older replies) keep the divider under the reply.
+  const inlineCompressionScopes = new Set(
+    message.role === 'assistant' && message.blocks?.length && !presentation.references.length
+      ? message.blocks.flatMap((block) =>
+          block.type === 'compression' &&
+          compressionMarkers.some((marker) => (marker.scope ?? 'conversation') === block.scope)
+            ? [block.scope]
+            : [])
+      : []
+  )
+  const renderCompression = (
+    compression: ConversationContextCompressionMarker | undefined,
+    key: string
+  ): React.JSX.Element | null => compression ? (
+    <div
+      aria-live={compression.state === 'failed' ? 'assertive' : 'polite'}
+      className={`context-compression-event context-compression-event--${compression.state}`}
+      key={key}
+      role={compression.state === 'failed' ? 'alert' : 'status'}
+    >
+      <span className="context-compression-event__line" />
+      <span className="context-compression-event__label">
+        <span
+          aria-hidden="true"
+          className={
+            compression.state === 'compressing'
+              ? 'message__status-dot message__status-dot--active'
+              : 'message__status-dot'
+          }
+        />
+        {compressionLabel(compression)}
+      </span>
+      <span className="context-compression-event__line" />
+    </div>
+  ) : null
 
   const question = message.pendingQuestions?.[0]
   const questionTask = question?.childTaskId ? subagentsById.get(question.childTaskId) : undefined
@@ -895,6 +940,10 @@ function ChatMessageRowView({
           <div className="message-blocks">
             {groupMessageBlocks(message.blocks).map((item) =>
               item.kind === 'question' ? renderQuestion(item.questionId)
+              : item.kind === 'compression' ? renderCompression(
+                compressionMarkers.find((marker) => (marker.scope ?? 'conversation') === item.scope),
+                item.id
+              )
               : item.kind === 'tools' ? (
                 <ToolExecutionList conversationId={conversationId} key={item.id} tools={item.tools} onCopy={onCopyMessage} />
               ) : item.kind === 'subagents' ? (
@@ -1406,30 +1455,9 @@ function ChatMessageRowView({
       </div>
     </article>
       {message.role === 'assistant' &&
-        compressionMarkers.map((compression, index) => (
-          <div
-            aria-live={
-              compression.state === 'failed' ? 'assertive' : 'polite'
-            }
-            className={`context-compression-event context-compression-event--${compression.state}`}
-            key={`${compression.scope ?? 'conversation'}:${index}`}
-            role={compression.state === 'failed' ? 'alert' : 'status'}
-          >
-            <span className="context-compression-event__line" />
-            <span className="context-compression-event__label">
-              <span
-                aria-hidden="true"
-                className={
-                  compression.state === 'compressing'
-                    ? 'message__status-dot message__status-dot--active'
-                    : 'message__status-dot'
-                }
-              />
-              {compressionLabel(compression)}
-            </span>
-            <span className="context-compression-event__line" />
-          </div>
-        ))}
+        compressionMarkers
+          .filter((compression) => !inlineCompressionScopes.has(compression.scope ?? 'conversation'))
+          .map((compression) => renderCompression(compression, compression.scope ?? 'conversation'))}
     </>
   )
 }
