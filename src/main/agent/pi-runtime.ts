@@ -1,10 +1,17 @@
 import { mkdir, realpath } from 'node:fs/promises'
 import type { UtilityProcess } from 'electron'
-import type { AgentQuestionAnswer, AgentRuntimeStatus } from '../../shared/contracts'
+import {
+  defaultContextCompressionSettings,
+  type AgentQuestionAnswer,
+  type AgentRuntimeStatus
+} from '../../shared/contracts'
 import type { ResolvedMcpServer, RuntimeSkillPackage } from '../capabilities/capability-service'
 import type { RuntimeInstallationLease } from '../marketplace/runtime-install-manager'
 import type { ResolvedModelProfile } from '../runtime-settings-store'
-import { getEffectiveContextTriggerTokens } from '../../shared/context-window'
+import {
+  contextOutputAndSafetyTokens,
+  getEffectiveContextTriggerTokens
+} from '../../shared/context-window'
 import type { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
 import {
   piHostCommand,
@@ -88,6 +95,23 @@ export function piCompactionReserveTokens(
 ): number | undefined {
   if (triggerTokens === undefined) return undefined
   return contextWindow - getEffectiveContextTriggerTokens({ triggerTokens, contextWindowTokens: contextWindow })
+}
+
+/**
+ * Context window Pi is told about. Pi caps each request's max_tokens at the room
+ * left in this window, so a guessed window smaller than the real one cuts every
+ * reply short once the conversation outgrows it. Without a configured window
+ * GoodBuddy treats its compression threshold as the limit; Pi gets that plus
+ * the output budget, so it compacts at the threshold with full output room.
+ */
+export function piContextWindow(
+  profile: Pick<ResolvedModelProfile, 'contextWindowTokens'>,
+  maxTokens: number,
+  triggerTokens: number | undefined
+): number {
+  if (profile.contextWindowTokens !== undefined) return profile.contextWindowTokens
+  const threshold = triggerTokens ?? defaultContextCompressionSettings.triggerTokens
+  return threshold + maxTokens + contextOutputAndSafetyTokens
 }
 
 type HostState = {
@@ -270,7 +294,8 @@ export class PiRuntime implements AgentRuntime {
     try {
       const endpoint = await this.#forwarder.endpoint()
       const profile = this.#options.profile
-      const contextWindow = profile.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW
+      const maxTokens = profile.maximumOutputTokens ?? DEFAULT_MAX_TOKENS
+      const contextWindow = piContextWindow(profile, maxTokens, this.#options.compactionTriggerTokens)
       const compactionReserveTokens = piCompactionReserveTokens(
         contextWindow,
         this.#options.compactionTriggerTokens
@@ -286,7 +311,7 @@ export class PiRuntime implements AgentRuntime {
           name: profile.name || profile.modelName,
           supportsImageInput: profile.supportsImageInput === true,
           contextWindow,
-          maxTokens: profile.maximumOutputTokens ?? DEFAULT_MAX_TOKENS
+          maxTokens
         }
       })
       const state: HostState = { ...launched, lease }
@@ -427,7 +452,9 @@ export class PiRuntime implements AgentRuntime {
           estimatedBeforeTokens: event.tokensBefore ?? 0,
           ...(event.tokensAfter !== undefined ? { estimatedAfterTokens: event.tokensAfter } : {}),
           ...(compressionCount ? { compressionCount } : {}),
-          contextWindowTokens: this.#options.profile.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW
+          ...(this.#options.profile.contextWindowTokens !== undefined
+            ? { contextWindowTokens: this.#options.profile.contextWindowTokens }
+            : {})
         }
       }
     }

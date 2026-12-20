@@ -1,5 +1,21 @@
 # Pi Runtime 验证进度
 
+## 2026-12-20：长会话回复被截到 128 tokens
+
+- **现象**：会话“各种runtime集成”从 OpenCode 切到 Pi（`claude-opus-5-5`，Anthropic）后，
+  历史重建进 Pi 约 15.3 万 tokens。之后每次模型调用的输出都停在 128 tokens：工具参数被截断
+  （“response hit the output token limit”），“continue”“?”两轮直接空回复（`model_usage_calls` 中
+  `output_tokens` 连续为 128）。
+- **原因**：模型连接没有配置上下文窗口时，Pi 被告知固定的 128k 窗口。Pi 按
+  `窗口 − 输入 − max(4096, 15% 输入)` 限制每次请求的 `max_tokens`，输入超过窗口后降到下限 128。
+  当前所有模型连接都没有配置窗口，任何 Pi 会话超过约 10 万 tokens 都会出现。
+- **修复**：未配置窗口时沿用 GoodBuddy 的规则，以压缩阈值（默认 200k）为上限，给 Pi 的窗口为
+  `阈值 + 最大输出 + 12000`。Pi 恰在阈值处原生压缩，在此之前输出不再被截。已配置窗口的连接不变；
+  压缩标记只在连接配置了窗口时上报窗口大小。
+- **真实模型复测**（`claude-sonnet-5-5`，Anthropic，1 次调用）：约 54 万字符历史重建进新 Pi 会话
+  （实际输入 185,440 tokens），请求 `max_tokens = 32000`，回复完整输出 1 到 150 与 `END-LONG`
+  （307 tokens）。确定性端到端 17 项全部通过。
+
 ## 2026-12-15：Runtime 设置移到应用中心，新增 Pi 设置
 
 - **系统设置不再有 Agent Runtime 分类。** 默认 Runtime 和各 Runtime 的设置移到“管理应用 → Runtime”：

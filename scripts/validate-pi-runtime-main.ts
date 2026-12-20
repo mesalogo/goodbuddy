@@ -604,6 +604,27 @@ async function main(): Promise<void> {
         assert.match(next.reply, /NEXT-OK/u)
         return { cancelled: cancelled.slice(0, 80), ...brief(next) }
       })
+      // A conversation rebuilt from GoodBuddy history past the 128k window Pi used to assume:
+      // Pi clamped max_tokens to its floor (128), cutting every reply and tool call short.
+      await stage('live-long-history', async () => {
+        // About 540k characters (~135k tokens): past the old 128k guess, below the 200k threshold.
+        const filler = Array.from({ length: 1_080 }, (_, index) =>
+          `Archive entry ${index}: routine maintenance log for the storage cluster, nothing notable to report today, all checks passed.`
+        ).join('\n')
+        const history: CollectOptions['history'] = []
+        for (let part = 0; part < 4; part++) {
+          history.push({ role: 'user', content: `Background notes, part ${part + 1}. Just acknowledge.\n${filler}` })
+          history.push({ role: 'assistant', content: 'Acknowledged.' })
+        }
+        const result = await collect(runtime!, 'live-7', 'Write the integers from 1 to 150 separated by single spaces, then the word END-LONG. Nothing else.', { history })
+        const sent = JSON.parse(lastLiveBody || '{}') as { max_tokens?: number; max_output_tokens?: number; max_completion_tokens?: number }
+        const maxTokens = sent.max_tokens ?? sent.max_output_tokens ?? sent.max_completion_tokens
+        assert.ok(maxTokens !== undefined && maxTokens >= 4_000, `max output tokens sent: ${maxTokens}`)
+        assert.match(result.reply, /\b150\b/u, `reply=${JSON.stringify(result.reply.slice(-200))} error=${result.error ?? ''}`)
+        assert.match(result.reply, /END-LONG/u)
+        const usage = result.events.flatMap((event) => (event.type === 'model-usage' ? [event] : []))
+        return { ...brief(result), reply: `${result.reply.slice(0, 30)}…${result.reply.slice(-30)}`, maxTokens, usage: usage.map((event) => ({ input: event.inputTokens, cacheRead: event.cacheReadTokens, cacheWrite: event.cacheWriteTokens, output: event.outputTokens })) }
+      })
       // "Open in terminal": the launch the terminal would run, in print mode so no PTY is needed here.
       await stage('live-terminal', async () => {
         const node = process.env.GB_PI_NATIVE_NODE

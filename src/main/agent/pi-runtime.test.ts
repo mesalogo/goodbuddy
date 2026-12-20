@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { UtilityProcess } from 'electron'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PI_HOST_PROTOCOL, PI_HOST_PROTOCOL_VERSION, type PiHostCommand, type PiHostEvent } from './pi-host-protocol'
-import { PiRuntime, piCompactionReserveTokens, type PiRuntimeOptions } from './pi-runtime'
+import { PiRuntime, piCompactionReserveTokens, piContextWindow, type PiRuntimeOptions } from './pi-runtime'
 import type { RuntimeEvent } from './runtime'
 
 const envelope = { protocol: PI_HOST_PROTOCOL, version: PI_HOST_PROTOCOL_VERSION }
@@ -97,6 +97,20 @@ describe('piCompactionReserveTokens', () => {
   })
 })
 
+describe('piContextWindow', () => {
+  it('uses the configured window as is', () => {
+    expect(piContextWindow({ contextWindowTokens: 1_000_000 }, 32_000, 200_000)).toBe(1_000_000)
+  })
+
+  it('without a configured window, leaves full output room up to the compression threshold', () => {
+    // A guessed 128k window made Pi clamp max_tokens to its floor once history passed it.
+    const window = piContextWindow({}, 32_000, 200_000)
+    expect(window).toBe(200_000 + 32_000 + 12_000)
+    expect(window - piCompactionReserveTokens(window, 200_000)!).toBe(200_000)
+    expect(piContextWindow({}, 16_384, undefined)).toBe(200_000 + 16_384 + 12_000)
+  })
+})
+
 describe('PiRuntime compaction', () => {
   it('passes the compaction reserve to the Host only when a threshold is set', async () => {
     const withThreshold = fakeHost([])
@@ -124,6 +138,7 @@ describe('PiRuntime compaction', () => {
     const start = withoutThreshold.commands.find((command) => command.type === 'start')
     expect(start).toBeDefined()
     expect(start).not.toHaveProperty('compactionReserveTokens')
+    expect(start).toMatchObject({ model: { contextWindow: 200_000 + 16_384 + 12_000, maxTokens: 16_384 } })
   })
 
   it('marks compaction as Pi native and counts compactions in the run', async () => {
