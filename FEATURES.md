@@ -444,7 +444,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, paired with the current Desktop release candidate `0.19.0-rc.2`; formal
+  `0.15.18`, paired with Desktop `0.19.0`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -459,8 +459,10 @@ records are listed separately and do not introduce another feature status.
   The gateway preserves the failure phase and allowlisted transport code,
   not request bodies or credentials. Agent `0.15.16` also retries `ECONNRESET`
   before response headers, up to twice under the original cancellation and
-  deadline. The provider may process or bill repeated attempts. A body interrupted
-  after headers is not resent. Requires Desktop `0.18.3`; see
+  deadline. The provider may process or bill repeated attempts. Agent `0.15.16`
+  requires Desktop `0.18.3` and does not retry after headers. Agent `0.15.18`
+  also retries a response body reset before the first byte reaches the Runtime.
+  See
   [development evidence](./docs/features/unified-execution/progress.md).
 - [x] **Manual SSH Host environment provisioning source path**: After Host Key,
   authentication, and system probes succeed, GoodBuddy saves the Host and
@@ -1201,26 +1203,24 @@ records are listed separately and do not introduce another feature status.
   Segmented controls follow the system motion preference, and the custom task
   dialog puts help beside a single compact title. The [Pi evaluation](./docs/agent-runtime/providers/pi/README.md)
   records SDK probe results and proposed integration work.
-- Desktop `0.19.0-rc.2` is the current candidate. It keeps local OpenCode
-  compaction summaries out of replies and places the divider where compaction
-  began. `0.19.0-rc.0` and `0.19.0-rc.1` were published as GitHub prereleases
-  without changing Latest or the mirror `releases/latest.json`.
-  `0.19.0-rc.1` added two Pi fixes: replies in long conversations no longer fall
-  to 128 tokens, and a reply cut off at the output limit is reported as failed.
-  Agent `0.15.18` is already public on GitHub and OSS as a non-Latest release
-  and is unchanged by `rc.2`. `0.19.0` carries
+- Desktop `0.19.0` uses the same product code as `0.19.0-rc.2`. Local OpenCode
+  keeps compaction summaries out of replies, and the divider marks where
+  compaction began. Pi no longer limits replies to 128 tokens in long
+  conversations because of an assumed context window, and reports replies
+  cut off at the output limit as failed. Agent `0.15.18` is already public
+  on GitHub and OSS as a non-Latest release and is unchanged. `0.19.0` carries
   forward the `0.18.5` scope, which was never released as a stable version
   (only `0.18.5-rc.0` was published, as a prerelease). Schema 67; remote
   execution requires runtime/acp 7, so the Agent needs `0.15.17` or later, and
-  Agent `0.15.18` needs Desktop `0.19.0-rc.0` or later. It adds a limited retry
-  when a provider response body is reset before any byte reaches the Runtime.
+  Agent `0.15.18` needs Desktop `0.19.0-rc.0` or later.
   Desktop DeepSeek Harness moves to `0.3.0-rc.2`
   (Cordis `4.2.0`, still an upstream RC) and accepts OpenAI Chat Completions,
   OpenAI Responses and Anthropic Messages connections. OpenCode `1.19.3`,
   Continue `1.5.47`, Agent Node `24.19.0` and protocol `2.0` are
   unchanged. Six standard Desktop targets, no LoongArch. Mirror downloads,
   managed Python and Agent packages come from the `goodbuddy-releases` OSS
-  Bucket. Candidate CI, tagged builds and public verification remain pending.
+  Bucket. Stable release checks include main CI, tagged builds, GitHub Latest
+  and the website's `releases/latest.json` pointer.
   New since `0.18.5-rc.0`: bundled Pi `1.7.0` for local projects; Runtime
   settings in the Application Center; the built-in Computer Use MCP (Cua Driver
   `0.73.7`, off by default); canvas shape tools with held-pen shape recognition;
