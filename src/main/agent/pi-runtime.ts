@@ -534,6 +534,7 @@ export class PiRuntime implements AgentRuntime {
         } else if (message.type === 'question') {
           run.questions.add(message.questionId)
           this.#questionOwners.set(message.questionId, requestId)
+          const options = message.kind === 'confirm' ? ['yes', 'no'] : message.options
           yield {
             requestId,
             type: 'question',
@@ -542,9 +543,10 @@ export class PiRuntime implements AgentRuntime {
               {
                 header: 'Pi',
                 question: message.title,
-                options: message.options.map((label) => ({ label, description: '' })),
+                ...(message.kind ? { kind: message.kind } : {}),
+                options: options.map((label) => ({ label, description: '' })),
                 multiple: false,
-                custom: message.allowText || message.options.length === 0
+                custom: message.allowText || options.length === 0
               }
             ]
           }

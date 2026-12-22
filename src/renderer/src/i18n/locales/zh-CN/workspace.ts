@@ -582,7 +582,9 @@ export const workspace = {
     skip: '跳过',
     submitting: '提交中…',
     submit: '提交回答',
-    error: '回答提交失败，请重试'
+    error: '回答提交失败，请重试',
+    confirmYes: '是',
+    confirmNo: '否'
   },
   primitives: {
     scope: {

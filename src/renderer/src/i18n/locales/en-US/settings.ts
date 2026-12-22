@@ -859,6 +859,10 @@ export const settings = {
       cancelled: 'Local OCR parsing was cancelled',
       closed: 'The local OCR service was closed'
     },
+    ocrWarnings: {
+      pageNoText: 'No text detected on page {{pageNumber}}',
+      imageNoText: 'No text detected in the image'
+    },
     httpOcr: {
       title: 'HTTP PaddleOCR-VL',
       help:

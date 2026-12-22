@@ -513,6 +513,7 @@ export const conversationAnsweredQuestionSchema = z
           .object({
             header: z.string(),
             question: z.string(),
+            kind: z.literal('confirm').optional(),
             options: z
               .array(
                 z
@@ -775,6 +776,7 @@ export const liveAgentQuestionSchema = z.object({
   questions: z.array(z.object({
     header: z.string(),
     question: z.string(),
+    kind: z.literal('confirm').optional(),
     options: z.array(z.object({ label: z.string(), description: z.string() })),
     multiple: z.boolean(),
     custom: z.boolean()

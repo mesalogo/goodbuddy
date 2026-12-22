@@ -595,7 +595,9 @@ export const workspace = {
     skip: 'Skip',
     submitting: 'Submitting…',
     submit: 'Submit answers',
-    error: 'Could not submit answers. Try again.'
+    error: 'Could not submit answers. Try again.',
+    confirmYes: 'Yes',
+    confirmNo: 'No'
   },
   primitives: {
     scope: {
