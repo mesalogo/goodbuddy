@@ -9,6 +9,7 @@ export const defaultGlobalShortcutSettings = {
 export const inAppShortcutActions = [
   'newConversation',
   'searchConversations',
+  'commandPalette',
   'toggleSidebar',
   'openSettings'
 ] as const
@@ -20,6 +21,7 @@ export type InAppShortcutSettings = Record<InAppShortcutAction, string>
 export const defaultInAppShortcutSettings: Readonly<InAppShortcutSettings> = {
   newConversation: 'CommandOrControl+N',
   searchConversations: 'CommandOrControl+K',
+  commandPalette: 'CommandOrControl+P',
   toggleSidebar: 'CommandOrControl+B',
   openSettings: 'CommandOrControl+,'
 }

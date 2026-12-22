@@ -13,6 +13,7 @@ type GlobalShortcutActions = {
   shortcuts?: InAppShortcutSettings
   newConversation: () => void
   openConversationSearch: () => void
+  toggleCommandPalette: () => void
   toggleSidebar: () => void
   openSettings: () => void
   // In the workbench layout the conversation column exists only on the chat page.
@@ -50,6 +51,7 @@ export function useGlobalShortcuts(actions: GlobalShortcutActions): {
       event.preventDefault()
       if (action === 'newConversation') current.newConversation()
       else if (action === 'searchConversations') current.openConversationSearch()
+      else if (action === 'commandPalette') current.toggleCommandPalette()
       else if (action === 'toggleSidebar') current.toggleSidebar()
       else current.openSettings()
     }

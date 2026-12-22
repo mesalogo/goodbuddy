@@ -1016,5 +1016,24 @@ export const app = {
     htmlViewerTitle: 'HTML 全屏预览',
     htmlViewerFrame: 'Agent 回复 HTML 全屏预览',
     htmlCloseViewer: '关闭全屏预览'
+  },
+  commandPalette: {
+    title: '命令面板',
+    placeholder: '搜索对话、项目、页面、应用中心或设置…',
+    empty: '没有匹配的结果',
+    groups: {
+      actions: '快捷操作',
+      conversations: '最近对话',
+      projects: '项目',
+      navigation: '页面与应用',
+      applicationCenter: '应用中心',
+      settings: '设置'
+    },
+    currentTag: '当前',
+    hints: {
+      navigate: '↑↓ 选择',
+      select: '↵ 打开',
+      close: 'Esc 关闭'
+    }
   }
 } as const
