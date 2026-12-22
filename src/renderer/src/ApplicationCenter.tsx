@@ -527,12 +527,16 @@ export function ApplicationCenter({
         id="application-center"
         ref={dialog}
         onKeyDown={(event) => {
-          event.stopPropagation()
           if (event.key === 'Escape') {
             event.preventDefault()
+            event.stopPropagation()
             onClose()
+            return
           }
-          trapTabFocus(event, dialog.current)
+          if (event.key === 'Tab') {
+            event.stopPropagation()
+            trapTabFocus(event, dialog.current)
+          }
         }}
       >
         <div className="settings-panel__header">

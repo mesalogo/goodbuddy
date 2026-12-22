@@ -1623,13 +1623,17 @@ function SettingsPanelView({
             event.defaultPrevented ||
             (event.target as HTMLElement).closest('[role="dialog"]') !== dialogRef.current
           ) return
-          event.stopPropagation()
           if (event.key === 'Escape') {
             event.preventDefault()
+            event.stopPropagation()
             if (pendingLeave) keepEditing()
             else close()
+            return
           }
-          trapTabFocus(event, dialogRef.current)
+          if (event.key === 'Tab') {
+            event.stopPropagation()
+            trapTabFocus(event, dialogRef.current)
+          }
         }}
         role={presentation === 'modal' ? 'dialog' : 'region'}
       >
