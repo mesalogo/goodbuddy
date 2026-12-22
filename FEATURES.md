@@ -444,7 +444,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, paired with Desktop `0.19.0`; formal
+  `0.15.18`, unchanged for Desktop `0.19.1-rc.0`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -529,7 +529,11 @@ records are listed separately and do not introduce another feature status.
 - **Local native Runtime clients (preview)**: The composer opens Continue,
   OpenCode, or Pi in a workbar terminal, or the official DS Web client in the system
   browser, using the current local project and model. These are independent
-  sessions, without imported GoodBuddy conversation history. Closing a DS page
+  sessions, without imported GoodBuddy conversation history. On first use,
+  GoodBuddy verifies and extracts the bundled DS Web archive into user data.
+  Later launches and upgrades reuse those files until the archive changes.
+  On Windows x64, initial preparation took about 30–40 seconds and the files
+  occupied about 494 MiB. Closing a DS page
   does not stop its service; use GoodBuddy's stop action. Remote shortcuts are
   not connected. Continue/OpenCode/Pi use assigned Main-bound tools without a
   product work mode. Managed standard Node delivery and full cross-platform
@@ -1197,6 +1201,12 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
+- Desktop `0.19.1-rc.0` is a test release based on stable `0.19.0`. It ships
+  DS Web as an archive and a manifest instead of about 24,000 individual files.
+  Agent `0.15.18`, Pi, DeepSeek Harness and schema 67 are unchanged. The RC
+  does not replace GitHub Latest or the website's stable download index.
+  Installer and upgrade timings and macOS startup with extracted native modules
+  remain unverified. See the [DS Web packaging notes](./docs/agent-runtime/design/native-client.md).
 - Desktop `0.18.3` and Agent `0.15.16` are published. See [release preparation](./docs/development/release-preparation-0.18.3.md).
   The Windows installer trims duplicated runtime libraries and development
   files and ships the Simplified Chinese and US English Electron locales.
@@ -1219,8 +1229,8 @@ records are listed separately and do not introduce another feature status.
   Continue `1.5.47`, Agent Node `24.19.0` and protocol `2.0` are
   unchanged. Six standard Desktop targets, no LoongArch. Mirror downloads,
   managed Python and Agent packages come from the `goodbuddy-releases` OSS
-  Bucket. Stable release checks include main CI, tagged builds, GitHub Latest
-  and the website's `releases/latest.json` pointer.
+  Bucket. `0.19.0` was published as GitHub Latest and verified against the
+  website's `releases/latest.json` index.
   New since `0.18.5-rc.0`: bundled Pi `1.7.0` for local projects; Runtime
   settings in the Application Center; the built-in Computer Use MCP (Cua Driver
   `0.73.7`, off by default); canvas shape tools with held-pen shape recognition;

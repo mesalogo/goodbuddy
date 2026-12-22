@@ -2,6 +2,32 @@
   "formatVersion": 1,
   "releases": [
     {
+      "version": "0.19.1",
+      "releasedAt": "2026-12-20",
+      "notes": {
+        "zh-CN": {
+          "highlights": [
+            "**安装和升级时减少文件写入**：GoodBuddy 现在将 DS Web 的约 2.4 万个小文件打包为一个压缩包，安装和升级时不再逐个写入。首次打开 DS Web 时，GoodBuddy 会自动校验并解压；只要压缩包内容不变，后续打开或升级 GoodBuddy 都会复用已解压的文件。"
+          ],
+          "features": [],
+          "fixes": [],
+          "notices": [
+            "在 Windows x64 测试机上，首次准备 DS Web 约需 30 至 40 秒，解压后的文件在用户数据目录中约占 494 MiB。升级后如果压缩包内容发生变化，下次打开 DS Web 时会重新准备。"
+          ]
+        },
+        "en-US": {
+          "highlights": [
+            "**Fewer files to write during installation and upgrades**: GoodBuddy now ships about 24,000 small DS Web files in a single archive instead of writing them individually during installation and upgrades. GoodBuddy verifies and extracts the archive the first time you open DS Web, then reuses the extracted files across launches and GoodBuddy upgrades as long as the archive stays the same."
+          ],
+          "features": [],
+          "fixes": [],
+          "notices": [
+            "On the Windows x64 test machine, preparing DS Web for the first time took about 30 to 40 seconds, and the extracted files occupied about 494 MiB in the user data folder. If an upgrade changes the archive, GoodBuddy will prepare DS Web again the next time you open it."
+          ]
+        }
+      }
+    },
+    {
       "version": "0.19.0",
       "releasedAt": "2026-12-20",
       "notes": {
