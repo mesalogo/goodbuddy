@@ -3532,6 +3532,42 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
     await restarted.dispose()
   })
 
+  it.each([true, false])('retires a stale Agent prompt only when its attach is definitively rejected (rejected: %s)', async rejected => {
+    const fixture = ownedChannel({ waitForCancellation: true })
+    const first = fixture.instance.run(request, new AbortController().signal)
+    await first.next()
+    await first.return()
+    const stale = await fixture.store.getByConversation(request.conversationId)
+    fixture.attachOwnedPrompt.mockImplementationOnce(async () => {
+      throw rejected
+        ? Object.assign(new Error('Remote Runtime runtime/attachPrompt rejected RPC -32602'), {
+          remoteRequestOutcome: 'rejected', remoteMethod: 'runtime/attachPrompt'
+        })
+        : new Error('transient channel failure')
+    })
+    const restarted = factoryRuntime(async () => fixture.channel, fixture.store, {
+      modelBridgePolicy, modelProfile: ownedModelProfile
+    })
+    try {
+      const next = restarted.run(
+        { ...request, requestId: '4a1f1bbf-8f4d-4f6b-9d0e-2f3c0b9f7a11' }, new AbortController().signal
+      )
+      if (rejected) {
+        await next.next()
+        await next.return()
+        expect(fixture.startOwnedPrompt).toHaveBeenCalledTimes(2)
+        expect((await fixture.store.getByConversation(request.conversationId))?.bindingId).not.toBe(stale!.bindingId)
+      } else {
+        await expect(collect(next)).rejects.toThrow(/必须先恢复或取消原请求/u)
+        expect(fixture.startOwnedPrompt).toHaveBeenCalledOnce()
+        expect(await fixture.store.getByConversation(request.conversationId)).toEqual(stale)
+      }
+      expect(fixture.attachOwnedPrompt).toHaveBeenCalledOnce()
+    } finally {
+      await restarted.dispose()
+    }
+  })
+
   it('replaces an unrecoverable prompt binding after Agent identity changes', async () => {
     const fixture = ownedChannel({ waitForCancellation: true })
     const first = fixture.instance.run(

@@ -1212,6 +1212,50 @@ export class AcpRemoteRuntime implements AgentRuntime {
     }
   }
 
+  /**
+   * True only when the Agent definitively rejects attaching the binding's
+   * active request, so the binding can never finish and must not block the
+   * conversation. Any other outcome, including transient errors, keeps it.
+   */
+  private async isOwnedPromptGone(
+    conversationId: string,
+    binding: RuntimeSessionBinding,
+    signal: AbortSignal
+  ): Promise<boolean> {
+    const operationId = binding.activePromptOperationId
+    if (operationId === undefined || !this.options.channelFactory) return false
+    let context: ChannelContext | undefined
+    try {
+      context = await this.createConversationContext(
+        conversationId,
+        binding.bindingId,
+        signal,
+        { channelEpoch: binding.channelEpoch }
+      )
+      this.assertUsable(context)
+      this.assertOwnedPromptChannel(context)
+      await this.awaitOperation(
+        context,
+        '核对远端 Agent 原请求',
+        context.channel.attachOwnedPrompt!({
+          bindingId: binding.bindingId,
+          operationId,
+          requestId: operationId
+        }),
+        signal,
+        false
+      )
+      return false
+    } catch (error) {
+      return isDefinitiveRemoteRuntimeRequestRejection(error, 'runtime/attachPrompt')
+    } finally {
+      if (context && this.contexts.get(conversationId) === context) {
+        this.contexts.delete(conversationId)
+        await this.closeContext(context).catch(() => undefined)
+      }
+    }
+  }
+
   private newBinding(
     conversationId: string,
     bindingId: string,
@@ -1273,7 +1317,10 @@ export class AcpRemoteRuntime implements AgentRuntime {
       binding?.state === 'prompt-running' &&
       binding.activePromptOperationId !== request.requestId
     ) {
-      if (this.bindingIdentityMatches(binding)) {
+      if (
+        this.bindingIdentityMatches(binding) &&
+        !(await this.isOwnedPromptGone(conversationId, binding, signal))
+      ) {
         throw new Error(
           '当前对话仍有 Agent 托管请求，必须先恢复或取消原请求'
         )
