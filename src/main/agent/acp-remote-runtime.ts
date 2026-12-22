@@ -1382,6 +1382,9 @@ export class AcpRemoteRuntime implements AgentRuntime {
               'runtime/attachPrompt'
             )
           ) {
+            // The Agent has no attachable task for this operation. Keeping the
+            // binding prompt-running would block every later request forever.
+            await this.persistClosedBinding(binding).catch(() => undefined)
             throw new RemotePromptRecoveryUnavailableError(
               '远端 Agent 已明确拒绝附加原请求，恢复不会重放任务',
               { cause: error }

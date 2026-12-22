@@ -3119,12 +3119,22 @@ describe('AcpRemoteRuntime Agent-owned prompts', () => {
       } else {
         await expect(recovery).rejects.toBeInstanceOf(RemotePromptRecoveryUnavailableError)
       }
-      expect(await fixture.store.getByConversation(request.conversationId)).toMatchObject({
-        bindingId: pending.bindingId, state: available ? 'ready' : 'prompt-running', promptSequence: pending.promptSequence
-      })
+      const after = await fixture.store.getByConversation(request.conversationId)
+      if (available) {
+        expect(after).toMatchObject({ bindingId: pending.bindingId, state: 'ready', promptSequence: pending.promptSequence })
+      } else {
+        // The rejected binding is closed, so the conversation no longer resolves to it.
+        expect(after).toBeUndefined()
+      }
       expect(fixture.preparePrompt).toHaveBeenCalledOnce()
       expect(fixture.startOwnedPrompt).toHaveBeenCalledOnce()
       expect(fixture.attachOwnedPrompt).toHaveBeenCalledOnce()
+      if (!available) {
+        // A rejected attach must not leave the conversation permanently blocked.
+        const next = await collect(fixture.instance.run({ ...request, requestId: 'after-rejected-attach' }, new AbortController().signal))
+        expect(next.some(event => event.type === 'done')).toBe(true)
+        expect(fixture.startOwnedPrompt).toHaveBeenCalledTimes(2)
+      }
     } finally {
       await fixture.instance.dispose()
     }
