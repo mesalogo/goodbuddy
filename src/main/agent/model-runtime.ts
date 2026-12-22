@@ -4495,6 +4495,67 @@ export class ModelAgentRuntime implements AgentRuntime {
     }
   }
 
+  /**
+   * Summarizes older history for another Runtime before it sends the
+   * request, at the same shared line the direct model compacts at. Yields the
+   * compression and summary usage events and returns the request carrying
+   * the new persisted coverage state.
+   */
+  async *compactBeforeSend(
+    request: AgentExecutionRequest,
+    signal: AbortSignal
+  ): AsyncGenerator<RuntimeEvent, AgentExecutionRequest, void> {
+    if (
+      !this.options.contextCompression?.settings.enabled ||
+      this.options.protocol === 'openai-images-generations' ||
+      !this.isConfigured() ||
+      !request.history?.length
+    ) {
+      return request
+    }
+    if (request.contextCompressionState) {
+      this.conversationSummaries.set(request.conversationId, {
+        ...request.contextCompressionState
+      })
+    } else {
+      this.conversationSummaries.delete(request.conversationId)
+    }
+    let conversationState = request.contextCompressionState
+    try {
+      const preparation = this.prepareCompressedRequest(
+        {
+          ...request,
+          history: request.history.map((message, index) => ({
+            ...message,
+            id: request.historyMessageIds?.[index]
+          }))
+        },
+        signal
+      )
+      while (true) {
+        const step = await preparation.next()
+        if (step.done) {
+          break
+        }
+        const event = step.value
+        if (
+          event.type === 'context-compression' &&
+          event.state === 'completed' &&
+          event.conversationState
+        ) {
+          conversationState = event.conversationState
+        }
+        yield event
+      }
+    } finally {
+      // The caller persists the state; keep no per-conversation copy here.
+      this.conversationSummaries.delete(request.conversationId)
+    }
+    return conversationState === request.contextCompressionState
+      ? request
+      : { ...request, contextCompressionState: conversationState }
+  }
+
   async releaseConversation(conversationId: string): Promise<void> {
     this.conversations.delete(conversationId)
     this.conversationSummaries.delete(conversationId)

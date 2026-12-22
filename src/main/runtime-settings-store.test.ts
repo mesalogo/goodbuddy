@@ -242,7 +242,7 @@ describe('RuntimeSettingsStore', () => {
     await expect(migrated.getPolicySettings()).resolves.toEqual({ subagentSmartRoutingEnabled: false })
     expect(write).toHaveBeenCalledTimes(2)
     const saved = JSON.parse(await readFile(filePath, 'utf8'))
-    expect(saved.version).toBe(22)
+    expect(saved.version).toBe(23)
     expect(saved).not.toHaveProperty('toolApproval')
   })
 
@@ -268,7 +268,15 @@ describe('RuntimeSettingsStore', () => {
     const savedText = await readFile(filePath, 'utf8')
     const { toolApproval: obsolete, ...expected } = previous
     void obsolete
-    expect(JSON.parse(savedText)).toEqual({ ...expected, version: 22 })
+    expect(JSON.parse(savedText)).toEqual({
+      ...expected,
+      version: 23,
+      contextCompression: {
+        ...expected.contextCompression,
+        enabled: true,
+        triggerTokens: 200_000
+      }
+    })
     expect(await migrated.getPublicSettings()).not.toHaveProperty('toolApproval')
     expect(await migrated.getResolvedSettings()).not.toHaveProperty('toolApproval')
     await new RuntimeSettingsStore(filePath, cipher, {}).getPolicySettings()
@@ -626,7 +634,7 @@ describe('RuntimeSettingsStore', () => {
       version: number
       modelProfiles: Array<Record<string, unknown>>
     }
-    expect(persisted.version).toBe(22)
+    expect(persisted.version).toBe(23)
     expect(persisted.modelProfiles[0]).toMatchObject({
       requestHeaders: { 'x-tenant-id': 'tenant-a' },
       requestBody: { temperature: 0.2 }
@@ -786,7 +794,7 @@ describe('RuntimeSettingsStore', () => {
     )
   })
 
-  it('migrates version 16 to disabled default context compression', async () => {
+  it('migrates version 16 to enabled default context compression', async () => {
     const { filePath, store } = await createStore()
     await store.update(settings())
     const previous = JSON.parse(
@@ -800,12 +808,50 @@ describe('RuntimeSettingsStore', () => {
     const migrated = new RuntimeSettingsStore(filePath, cipher, {})
     await expect(migrated.getPublicSettings()).resolves.toMatchObject({
       contextCompression: {
-        enabled: false,
+        enabled: true,
         triggerTokens: 200_000,
         recentRawTokens: 32_000,
         modelSource: { kind: 'current' }
       }
     })
+  })
+
+  it.each([
+    [
+      'turns disabled compression on at 200K and keeps custom fields',
+      { enabled: false, triggerTokens: 120_000, recentRawTokens: 24_000 },
+      { enabled: true, triggerTokens: 200_000, recentRawTokens: 24_000 }
+    ],
+    [
+      'resets a recent-raw budget that would reach the new trigger',
+      { enabled: true, triggerTokens: 400_000, recentRawTokens: 250_000 },
+      { enabled: true, triggerTokens: 200_000, recentRawTokens: 32_000 }
+    ]
+  ])('migrates version 22: %s', async (_name, stored, expected) => {
+    const { filePath, store } = await createStore()
+    await store.update(settings())
+    const previous = JSON.parse(await readFile(filePath, 'utf8')) as {
+      version: number
+      contextCompression: Record<string, unknown>
+    }
+    previous.version = 22
+    previous.contextCompression = {
+      ...previous.contextCompression,
+      ...stored,
+      summaryPrompt: 'Keep decisions.'
+    }
+    await writeFile(filePath, JSON.stringify(previous), 'utf8')
+
+    const migrated = new RuntimeSettingsStore(filePath, cipher, {})
+    await expect(migrated.getPublicSettings()).resolves.toMatchObject({
+      contextCompression: { ...expected, summaryPrompt: 'Keep decisions.' }
+    })
+    const persisted = JSON.parse(await readFile(filePath, 'utf8')) as {
+      version: number
+      contextCompression: Record<string, unknown>
+    }
+    expect(persisted.version).toBe(23)
+    expect(persisted.contextCompression).toMatchObject(expected)
   })
 
   it('persists context compression and optional model context windows', async () => {
@@ -1252,7 +1298,7 @@ describe('RuntimeSettingsStore', () => {
     const persisted = JSON.parse(
       await readFile(filePath, 'utf8')
     ) as Record<string, unknown>
-    expect(persisted.version).toBe(22)
+    expect(persisted.version).toBe(23)
     expect(persisted).not.toHaveProperty(
       'deepseekHarnessBinaryPath'
     )
@@ -1535,7 +1581,7 @@ describe('RuntimeSettingsStore', () => {
     const persisted = JSON.parse(await readFile(filePath, 'utf8')) as {
       version: number
     }
-    expect(persisted.version).toBe(22)
+    expect(persisted.version).toBe(23)
   })
 
   it('migrates version 11 and removes the obsolete intranet toggle', async () => {
@@ -1556,7 +1602,7 @@ describe('RuntimeSettingsStore', () => {
       version: number
       intranetCompatibilityEnabled?: boolean
     }
-    expect(persisted.version).toBe(22)
+    expect(persisted.version).toBe(23)
     expect(persisted).not.toHaveProperty('intranetCompatibilityEnabled')
   })
 
@@ -1837,7 +1883,7 @@ describe('RuntimeSettingsStore', () => {
       (JSON.parse(await readFile(filePath, 'utf8')) as {
         version: number
       }).version
-    ).toBe(22)
+    ).toBe(23)
   })
 
   it('changes the active embedding connection without changing model profiles', async () => {
@@ -2538,7 +2584,7 @@ describe('RuntimeSettingsStore', () => {
       version: number
       modelProfiles: Array<Record<string, unknown>>
     }
-    expect(persisted.version).toBe(22)
+    expect(persisted.version).toBe(23)
     expect(persisted.modelProfiles).toContainEqual(
       expect.objectContaining({
         id: imageId,
@@ -2840,7 +2886,7 @@ describe('RuntimeSettingsStore', () => {
       unknown
     >
     expect(saved).toMatchObject({
-      version: 22,
+      version: 23,
       provider: 'model',
       continueBinaryPath: '',
       continueMode: 'chat',
@@ -3119,7 +3165,7 @@ describe('RuntimeSettingsStore', () => {
       version: number
       modelProfiles: Array<Record<string, unknown>>
     }
-    expect(persisted.version).toBe(22)
+    expect(persisted.version).toBe(23)
     expect(persisted.modelProfiles[0]).not.toHaveProperty('credential')
   })
 

@@ -52,7 +52,7 @@ import {
 } from './settings-credential-cipher'
 
 const credentialSchema = encryptedSettingsCredentialSchema.optional()
-const CURRENT_SETTINGS_VERSION = 22
+const CURRENT_SETTINGS_VERSION = 23
 // Released settings versions only; not a current execution policy.
 const legacyToolApprovalPolicySchema = z.enum(['always', 'session', 'workspace', 'policy'])
 const legacyRuntimeSandboxModeSchema = z.enum([
@@ -303,13 +303,21 @@ const version21StoredSettingsSchema = version20StoredSettingsSchema
     roleSelectionModelProfileId: z.string().uuid().nullable().optional()
   })
 
-const storedSettingsSchema = version21StoredSettingsSchema
+const version22StoredSettingsSchema = version21StoredSettingsSchema
   .omit({ version: true, toolApproval: true })
   .extend({
-    version: z.literal(CURRENT_SETTINGS_VERSION),
+    version: z.literal(22),
     // Added without a version bump: older builds strip the unknown key and Pi then
     // follows the default connection, which is the same as leaving it unset.
     piModelSource: runtimeModelSourceSchema.optional()
+  })
+
+// Version 23 turns context compression on at the 200K default for every
+// existing installation; the stored shape is unchanged.
+const storedSettingsSchema = version22StoredSettingsSchema
+  .omit({ version: true })
+  .extend({
+    version: z.literal(CURRENT_SETTINGS_VERSION)
   })
 
 type StoredSettings = z.infer<typeof storedSettingsSchema>
@@ -791,7 +799,28 @@ function migrateVersion21(
 ): StoredSettings {
   const { toolApproval: obsolete, ...current } = settings
   void obsolete
-  return { ...current, version: CURRENT_SETTINGS_VERSION }
+  return migrateVersion22({ ...current, version: 22 })
+}
+
+function migrateVersion22(
+  settings: z.infer<typeof version22StoredSettingsSchema>
+): StoredSettings {
+  const { triggerTokens, recentRawTokens } =
+    defaultContextCompressionSettings
+  return {
+    ...settings,
+    version: CURRENT_SETTINGS_VERSION,
+    contextCompression: {
+      ...settings.contextCompression,
+      enabled: true,
+      triggerTokens,
+      // The recent-raw budget must stay below the trigger.
+      recentRawTokens:
+        settings.contextCompression.recentRawTokens < triggerTokens
+          ? settings.contextCompression.recentRawTokens
+          : recentRawTokens
+    }
+  }
 }
 
 function migrateVersion10(
@@ -1152,6 +1181,8 @@ function parseStoredSettings(value: unknown): StoredSettings {
   switch (version) {
     case CURRENT_SETTINGS_VERSION:
       return storedSettingsSchema.parse(value)
+    case 22:
+      return migrateVersion22(version22StoredSettingsSchema.parse(value))
     case 21:
       return migrateVersion21(version21StoredSettingsSchema.parse(value))
     case 20:

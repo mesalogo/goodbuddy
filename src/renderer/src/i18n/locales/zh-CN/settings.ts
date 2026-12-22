@@ -41,9 +41,9 @@ export const settings = {
     },
     contextControl: {
       label: '上下文控制',
-      navigationDescription: '直连模型的历史压缩与原文保留',
+      navigationDescription: '所有 Runtime 共用的上下文压缩线',
       description:
-        '管理直连模型的上下文压缩阈值、最近原文预算和摘要模型'
+        '管理所有 Runtime 共用的压缩触发阈值，以及直连模型和 Continue 的原文预算与摘要模型'
     },
     documentParsing: {
       label: '文档解析',
@@ -1021,22 +1021,22 @@ export const settings = {
   contextControl: {
     enabled: '自动压缩较早的对话',
     enabledDescription:
-      '直连文本模型达到阈值后由 GoodBuddy 生成摘要；OpenCode 和 Pi 在同一阈值用自带压缩。原始聊天记录不会被删除。',
+      '默认开启。所有 Runtime 在同一阈值压缩：直连模型和 Continue 由 GoodBuddy 生成摘要，OpenCode、Pi 和 DeepSeek Harness 使用自带压缩。原始聊天记录不会被删除。',
     usageNotice: '生成摘要会产生额外的模型用量。',
     triggerTokens: '压缩触发阈值',
     triggerTokensDescription:
-      '达到约 {{tokens}} tokens 时开始整理直连模型的对话上下文。',
+      '上下文达到约 {{tokens}} tokens 时开始压缩，适用于所有 Runtime；输入框旁的圆环按此阈值显示占用比例。',
     recentRawTokens: '最近原文预算',
     recentRawTokensDescription:
-      '压缩后尽量保留最近 {{tokens}} tokens 的完整问答原文。',
+      '压缩后尽量保留最近 {{tokens}} tokens 的完整问答原文。仅用于直连模型和 Continue；DeepSeek Harness 最多保留阈值的一半。',
     summaryModel: '摘要模型',
-    currentModel: '当前对话使用的直连模型（推荐）',
+    currentModel: '当前对话使用的模型（推荐）',
     summaryModelDescription:
-      '图像生成连接不能用于摘要。指定连接不可用时，本次压缩会停止并保留原始输入。',
+      '仅用于直连模型和 Continue。图像生成连接不能用于摘要。指定连接不可用时，本次压缩会停止并保留原始输入。',
     fixedTarget:
       '较早的对话将压缩为约 8K tokens 的摘要；当前问题始终完整保留。',
     modelLimits:
-      '各直连模型的可选上下文上限在“模型连接”中配置。已填写时，GoodBuddy 会在模型上限前提前触发压缩。',
+      '各模型连接的可选上下文上限在“模型连接”中配置。已填写时，所有 Runtime 都会在模型上限前提前触发压缩。',
     manageModelLimits: '管理模型上下文上限',
     advanced: '高级设置',
     summaryPrompt: '摘要提示词',

@@ -1578,10 +1578,6 @@ export const Composer = memo(function Composer({
                 ? composerContextMetrics.effectiveTriggerTokens
                 : undefined
             }
-            warning={
-              composerContextMetrics.percentage !== undefined &&
-              composerContextMetrics.percentage >= 90
-            }
             windowTokens={composerContextMetrics.denominatorTokens}
           />
         )}

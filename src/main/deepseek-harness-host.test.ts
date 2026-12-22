@@ -15,6 +15,7 @@ import { GoodBuddyHarnessAttachmentStore } from './agent/goodbuddy-harness-attac
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import BasicCompaction from '@deepseek-ai/dsh-compaction-basic'
 
 async function readAllMessages(
   readable: ReadableStream<unknown>
@@ -130,6 +131,75 @@ describe('controlled DeepSeek Harness host', () => {
       'goodbuddy-host-execution'
     )
     await host.dispose()
+  })
+
+  it('mounts native compaction at the Main-computed line', async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), 'goodbuddy-harness-compaction-'))
+    )
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const inbound = new TransformStream<
+      Record<string, unknown>,
+      Record<string, unknown>
+    >()
+    const outbound = new TransformStream<
+      Record<string, unknown>,
+      Record<string, unknown>
+    >()
+    const host = await startControlledDeepSeekHarnessHost({
+      workspace: root,
+      dshHome: root,
+      baseUrl: 'https://gateway.example/openai/v1',
+      api: 'openai-completions',
+      provider: 'goodbuddy',
+      model: 'qwen-plus',
+      harnessVersion: bundledDeepSeekHarnessVersion,
+      credentialRefs: ['GOODBUDDY_API_KEY'],
+      skillPackages: [],
+      contextCompaction: {
+        auto: true,
+        contextWindowTokens: 1_000_000,
+        thresholdTokens: 200_000,
+        retainTokens: 32_000,
+        summaryMaxTokens: 8_192
+      },
+      stream: {
+        readable: inbound.readable,
+        writable: outbound.writable
+      } as never
+    })
+    onTestFinished(() => host.dispose())
+
+    expect(host.context.get('compaction')).toBeInstanceOf(BasicCompaction)
+    const info = await host.context.llm.resolveModelInfo(
+      'goodbuddy',
+      'qwen-plus'
+    )
+    expect(info.context?.contextWindow).toBe(1_000_000)
+    expect(info.defaultMaxTokens).toBeUndefined()
+  })
+
+  it('rejects an invalid compaction policy before Cordis starts', async () => {
+    await expect(
+      startControlledDeepSeekHarnessHost({
+        workspace: 'C:\\workspace',
+        baseUrl: 'https://gateway.example/openai/v1',
+        api: 'openai-completions',
+        provider: 'goodbuddy',
+        model: 'deepseek-test',
+        harnessVersion: bundledDeepSeekHarnessVersion,
+        credentialRefs: ['GOODBUDDY_API_KEY'],
+        dshHome: 'C:\\controlled-dsh-home',
+        skillPackages: [],
+        contextCompaction: {
+          auto: true,
+          contextWindowTokens: 100_000,
+          thresholdTokens: 80_000,
+          retainTokens: 80_000,
+          summaryMaxTokens: 8_192
+        }
+      })
+    ).rejects.toThrow('context compaction policy is invalid')
   })
 
   it('canonicalizes workspace aliases before binding the host', async () => {

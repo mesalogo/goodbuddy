@@ -37,7 +37,10 @@ import {
   GOODBUDDY_TOOLS_CALL,
   GOODBUDDY_TOOLS_LIST
 } from './deepseek-harness-protocol'
-import { deepSeekHarnessStartupBudget } from './deepseek-harness-control-protocol'
+import {
+  deepSeekHarnessStartupBudget,
+  type DeepSeekHarnessContextCompaction
+} from './deepseek-harness-control-protocol'
 import { promptWithUntrustedConversationHistory } from './runtime-conversation-history'
 
 const ACP_PACKAGE_NAME = '@agentclientprotocol/sdk'
@@ -179,6 +182,7 @@ export type DeepSeekHarnessLaunchOptions = {
   credentialRefs: readonly string[]
   skillPackages: readonly RuntimeSkillPackage[]
   extensionPackages: readonly ControlledHarnessExtensionPackage[]
+  contextCompaction?: DeepSeekHarnessContextCompaction
 }
 
 export type DeepSeekHarnessRuntimeOptions = {
@@ -205,6 +209,8 @@ export type DeepSeekHarnessRuntimeOptions = {
   credentialRefs?: Readonly<Record<string, string>>
   skillPackages?: RuntimeSkillPackage[]
   extensionPackages?: ControlledHarnessExtensionPackage[]
+  /** Native compaction policy; omitted keeps the Host without compaction. */
+  contextCompaction?: DeepSeekHarnessContextCompaction
   toolProvider?: ModelToolProviderLike
   createToolProvider?: (workspace: string) => ModelToolProviderLike
   loadAcpSdk?: () => Promise<DeepSeekHarnessAcpSdk>
@@ -809,7 +815,10 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
             this.options.credentialRefs ?? {}
           ),
           skillPackages: this.options.skillPackages ?? [],
-          extensionPackages: this.options.extensionPackages ?? []
+          extensionPackages: this.options.extensionPackages ?? [],
+          ...(this.options.contextCompaction
+            ? { contextCompaction: this.options.contextCompaction }
+            : {})
         }),
         this.launchTimeoutMs,
         '启动'
@@ -1250,12 +1259,21 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
       prompts: [],
       resources: [],
       resourcesSupported: false,
-      context: {
-        strategy: 'unsupported',
-        manualCompact: false,
-        compressionReport: 'none',
-        detail: 'DeepSeek Harness 暂不支持原生上下文压缩。'
-      }
+      context: this.options.contextCompaction?.auto
+        ? {
+            strategy: 'native',
+            manualCompact: false,
+            compressionReport: 'none',
+            detail: `由 DeepSeek Harness 原生压缩，约 ${this.options.contextCompaction.thresholdTokens.toLocaleString('en-US')} tokens 时触发。`
+          }
+        : {
+            strategy: 'unsupported',
+            manualCompact: false,
+            compressionReport: 'none',
+            detail: this.options.contextCompaction
+              ? 'DeepSeek Harness 上下文压缩已关闭。'
+              : 'DeepSeek Harness 暂不支持原生上下文压缩。'
+          }
     }
   }
 

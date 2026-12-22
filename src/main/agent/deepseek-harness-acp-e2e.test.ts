@@ -251,7 +251,8 @@ async function* toolCall(
 }
 
 async function* textResponse(
-  text: string
+  text: string,
+  inputTokens = 20
 ): AsyncGenerator<StreamChunk> {
   yield {
     type: 'block-start',
@@ -271,7 +272,7 @@ async function* textResponse(
   yield {
     type: 'usage',
     usage: {
-      inputTokens: 20,
+      inputTokens,
       outputTokens: 8,
       cacheReadTokens: 0,
       cacheWriteTokens: 0
@@ -435,6 +436,9 @@ function createInProcessLaunch(
         credentialRefs: options.credentialRefs,
         skillPackages: options.skillPackages,
         extensionPackages: options.extensionPackages,
+        ...(options.contextCompaction
+          ? { contextCompaction: options.contextCompaction }
+          : {}),
         stream: createBoundedNdJsonStream(
           hostToClient.writable,
           clientToHost.readable,
@@ -482,6 +486,63 @@ function createInProcessLaunch(
 }
 
 describe('DeepSeek Harness real ACP control-plane E2E', () => {
+  it.each([true, false])('compacts older history natively at the shared line only when enabled (%s)', async (auto) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'goodbuddy-dsh-compact-')))
+    const requests: string[] = []
+    const inProcess = createInProcessLaunch(root, {
+      stream(options) {
+        const serialized = JSON.stringify(options.messages)
+        requests.push(serialized)
+        if (serialized.includes('CONTEXT CHECKPOINT COMPACTION')) {
+          return textResponse('COMPACTED_HANDOFF')
+        }
+        return textResponse(`ANSWER_${latestUserText(options).split(' ')[0]}`, 5_000)
+      }
+    })
+    const runtime = new DeepSeekHarnessRuntime({
+      defaultWorkspace: root,
+      baseUrl: 'https://chat.test/v1',
+      model: 'fixture',
+      launch: inProcess.launch,
+      credentialRefs: { [CREDENTIAL_REF]: 'fixture' },
+      toolProvider: new ModelToolProvider(root, [], undefined, undefined, false, { runtimeTarget: 'deepseek-harness' }),
+      contextCompaction: {
+        auto,
+        contextWindowTokens: 10_000,
+        thresholdTokens: 2_000,
+        retainTokens: 1,
+        summaryMaxTokens: 1_000
+      },
+      initializationTimeoutMs: 20_000,
+      promptTimeoutMs: 20_000,
+      shutdownTimeoutMs: 5_000
+    })
+    const conversationId = crypto.randomUUID()
+    try {
+      for (const prompt of ['first', 'second', 'third']) {
+        const events = await collect(runtime.run({
+          requestId: crypto.randomUUID(), conversationId,
+          prompt: `${prompt} ${'context '.repeat(600)}`
+        }, new AbortController().signal))
+        expect(events.at(-1)?.type).toBe('done')
+      }
+      expect(requests.some(request => request.includes('CONTEXT CHECKPOINT COMPACTION'))).toBe(auto)
+      const last = requests.at(-1)!
+      if (auto) {
+        expect(last).toContain('COMPACTED_HANDOFF')
+        expect(last).not.toContain('ANSWER_first')
+      } else {
+        expect(last).toContain('ANSWER_first')
+      }
+      expect((await runtime.getNativeSnapshot(root)).context).toMatchObject({
+        strategy: auto ? 'native' : 'unsupported'
+      })
+    } finally {
+      await runtime.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it.each([2, 10])('shares one production-composed Host across %i projects with independent native file and shell tools', async (projectCount) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'goodbuddy-dsh-reuse-')))
     const directories = Array.from(

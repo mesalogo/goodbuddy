@@ -24,6 +24,8 @@ import {
   isAgentRuntimeModelProtocol
 } from '../../shared/contracts'
 import { deepSeekHarnessApiForProtocol } from '../../shared/deepseek-harness-compatibility'
+import { getEffectiveContextTriggerTokens } from '../../shared/context-window'
+import { resolveDeepSeekHarnessContextCompaction } from './deepseek-harness-control-protocol'
 import type {
   ResolvedMcpServer,
   RuntimeSkillPackage
@@ -152,7 +154,9 @@ export function createModelProfileRuntime(
   defaultWorkspace: string,
   settings: ResolvedRuntimeSettings,
   profile: ResolvedModelProfile,
-  fetcher?: ModelRuntimeOptions['fetcher']
+  fetcher?: ModelRuntimeOptions['fetcher'],
+  /** Profile whose context window places the compaction line. */
+  windowProfile: ResolvedModelProfile = profile
 ): ModelAgentRuntime {
   return new ModelAgentRuntime({
     fetcher,
@@ -168,10 +172,54 @@ export function createModelProfileRuntime(
     imageGenerationQuality:
       profile.imageGenerationQuality ??
       defaultRuntimeSettings.imageGenerationQuality,
-    contextCompression: resolveContextCompression(settings, profile),
+    contextCompression: resolveContextCompression(settings, windowProfile),
     defaultWorkspace: settings.workspacePath || defaultWorkspace,
     toolProvider: noModelTools
   })
+}
+
+/**
+ * Continue's pre-send summary compactor: the Continue model connection (or
+ * the default text model) summarizes, unless a summary model is configured,
+ * and the line sits at the shared trigger against the Continue window.
+ */
+function createContinueContextCompaction(
+  defaultWorkspace: string,
+  settings: ResolvedRuntimeSettings | undefined
+): ConstructorParameters<typeof ContinueAgentRuntime>[0]['contextCompaction'] {
+  const compression = settings?.contextCompression
+  if (!settings || !compression?.enabled) {
+    return undefined
+  }
+  const continueProfile = settings.continueModelProfile
+  const profile =
+    continueProfile && isAgentRuntimeModelProtocol(continueProfile.protocol)
+      ? continueProfile
+      : settings.modelProfiles.find(
+          (candidate) =>
+            candidate.id === settings.defaultModelProfileId &&
+            isAgentRuntimeModelProtocol(candidate.protocol)
+        ) ??
+        settings.modelProfiles.find((candidate) =>
+          isAgentRuntimeModelProtocol(candidate.protocol)
+        )
+  if (!profile || (profile.authentication === 'api-key' && !profile.apiKey)) {
+    return undefined
+  }
+  const windowProfile = continueProfile ?? profile
+  return {
+    effectiveTriggerTokens: getEffectiveContextTriggerTokens({
+      triggerTokens: compression.triggerTokens,
+      contextWindowTokens: windowProfile.contextWindowTokens
+    }),
+    compactor: createModelProfileRuntime(
+      defaultWorkspace,
+      settings,
+      profile,
+      undefined,
+      windowProfile
+    )
+  }
 }
 
 export function createAgentRuntime(
@@ -271,6 +319,12 @@ export function createAgentRuntime(
       },
       skillPackages: capabilities.skillPackages,
       extensionPackages: capabilities.deepseekHarnessExtensions,
+      contextCompaction: resolveDeepSeekHarnessContextCompaction({
+        ...(settings?.contextCompression ??
+          defaultRuntimeSettings.contextCompression),
+        contextWindowTokens: profile.contextWindowTokens,
+        maximumOutputTokens: profile.maximumOutputTokens
+      }),
       createToolProvider: (directory) => new ModelToolProvider(
         new LocalWorkspaceAccess(directory), capabilities.mcpServers, undefined,
         capabilities.knowledgeGateway, capabilities.webSearchEnabled === true,
@@ -338,7 +392,11 @@ export function createAgentRuntime(
         : undefined,
       knowledgeGateway: capabilities.knowledgeGateway,
       mcpServers: capabilities.mcpServers,
-      customization: settings?.runtimeCustomization.continue
+      customization: settings?.runtimeCustomization.continue,
+      contextCompaction: createContinueContextCompaction(
+        defaultWorkspace,
+        settings
+      )
     })
   }
 

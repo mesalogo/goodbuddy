@@ -721,6 +721,54 @@ describe('ContinueAgentRuntime', () => {
     }
   })
 
+  it('runs GoodBuddy pre-send compaction and sends the compacted request', async () => {
+    const compactorDispose = vi.fn().mockResolvedValue(undefined)
+    const compactionEvent: RuntimeEvent = {
+      requestId: 'compact-request',
+      type: 'context-compression',
+      scope: 'conversation',
+      state: 'started',
+      estimatedBeforeTokens: 250_000,
+      effectiveTriggerTokens: 200_000,
+      recentRawTokens: 32_000,
+      coveredMessageCount: 2
+    }
+    const runtime = new ContinueAgentRuntime({
+      binaryPath: '',
+      configPath: 'C:\\safe config\\continue.yaml',
+      defaultWorkspace: process.cwd(),
+      hostCacheRoot: 'C:\\safe\\continue-host',
+      createHostAdapter: () => ({
+        getPreparedHost: mocks.prepareHost,
+        run: mocks.runHost,
+        dispose: mocks.disposeHost
+      }),
+      contextCompaction: {
+        effectiveTriggerTokens: 200_000,
+        compactor: {
+          async *compactBeforeSend(request) {
+            yield compactionEvent
+            return { ...request, prompt: 'COMPACTED_PROMPT' }
+          },
+          dispose: compactorDispose
+        }
+      }
+    })
+    const events: RuntimeEvent[] = []
+    for await (const event of runtime.run({
+      requestId: 'compact-request',
+      conversationId: 'conversation-1',
+      prompt: 'original'
+    }, new AbortController().signal)) {
+      events.push(event)
+    }
+    expect(events[0]).toBe(compactionEvent)
+    expect(mocks.runHost.mock.calls[0]?.[0]).toBe('COMPACTED_PROMPT')
+    expect((await runtime.getNativeSnapshot()).context?.detail).toContain('200,000')
+    await runtime.dispose()
+    expect(compactorDispose).toHaveBeenCalledOnce()
+  })
+
   it('ignores the synthetic greeting when there is no prior user turn', async () => {
     const runtime = createRuntime()
     for await (const event of runtime.run(

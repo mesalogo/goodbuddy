@@ -1216,13 +1216,13 @@ describe('SettingsPanel runtime files', () => {
     })
     const trigger = screen.getByLabelText('压缩触发阈值')
     const recent = screen.getByLabelText('最近原文预算')
-    expect(enabled).not.toBeChecked()
+    // Compression is on by default, so the budgets are editable at once.
+    expect(enabled).toBeChecked()
     expect(trigger).toHaveValue(200000)
-    expect(trigger).toBeDisabled()
+    expect(trigger).toBeEnabled()
     expect(recent).toHaveValue(32000)
     expect(screen.getByText(/达到约 200K tokens/)).toBeInTheDocument()
 
-    fireEvent.click(enabled)
     fireEvent.change(trigger, { target: { value: '240000' } })
     fireEvent.change(recent, { target: { value: '40000' } })
     expect(screen.getByText(/达到约 240K tokens/)).toBeInTheDocument()
@@ -1255,11 +1255,11 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    fireEvent.click(
+    expect(
       await screen.findByRole('switch', {
         name: '自动压缩较早的对话'
       })
-    )
+    ).toBeChecked()
     const trigger = screen.getByLabelText('压缩触发阈值')
     const recent = screen.getByLabelText('最近原文预算')
 
@@ -1300,11 +1300,11 @@ describe('SettingsPanel runtime files', () => {
       />
     )
 
-    fireEvent.click(
+    expect(
       await screen.findByRole('switch', {
         name: '自动压缩较早的对话'
       })
-    )
+    ).toBeChecked()
     const trigger = screen.getByLabelText('压缩触发阈值')
     const recent = screen.getByLabelText('最近原文预算')
 

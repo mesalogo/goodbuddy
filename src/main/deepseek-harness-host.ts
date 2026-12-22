@@ -8,6 +8,7 @@ import LocalBash from '@deepseek-ai/dsh-bash-local'
 import LocalPwsh from '@deepseek-ai/dsh-pwsh-local'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
+import BasicCompaction from '@deepseek-ai/dsh-compaction-basic'
 import * as PiAiLlm from '@deepseek-ai/dsh-llm-pi-ai'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionData from '@deepseek-ai/dsh-session-data-persisted'
@@ -45,7 +46,12 @@ import {
   type DeepSeekHarnessApi
 } from '../shared/deepseek-harness-compatibility'
 import type { ModelRequestHeaders } from '../shared/model-request-customization'
-import { DEEPSEEK_HARNESS_MAX_FRAME_BYTES } from './agent/deepseek-harness-control-protocol'
+import {
+  DEEPSEEK_HARNESS_MAX_FRAME_BYTES,
+  deepSeekHarnessCompactionPluginConfig,
+  deepSeekHarnessContextCompactionSchema,
+  type DeepSeekHarnessContextCompaction
+} from './agent/deepseek-harness-control-protocol'
 
 const MAX_DIAGNOSTIC_BYTES = 64 * 1024
 
@@ -65,6 +71,7 @@ export type ControlledHarnessHostConfig = Omit<
     directory: string
   }[]
   extensionPackages?: readonly ControlledHarnessExtensionPackage[]
+  contextCompaction?: DeepSeekHarnessContextCompaction
 }
 
 export type ControlledHarnessHost = {
@@ -116,6 +123,16 @@ function validateHostConfig(
   if (!isAbsolute(config.workspace) || !isAbsolute(config.dshHome)) {
     throw new Error(
       'Controlled Harness requires absolute workspace and home paths'
+    )
+  }
+  if (
+    config.contextCompaction !== undefined &&
+    !deepSeekHarnessContextCompactionSchema.safeParse(
+      config.contextCompaction
+    ).success
+  ) {
+    throw new Error(
+      'Controlled Harness context compaction policy is invalid'
     )
   }
 }
@@ -270,6 +287,12 @@ export async function startControlledDeepSeekHarnessHost(
             models: [
               {
                 id: config.model,
+                ...(config.contextCompaction
+                  ? {
+                      contextWindow:
+                        config.contextCompaction.contextWindowTokens
+                    }
+                  : {}),
                 input: config.supportsImageInput
                   ? ['text', 'image']
                   : ['text']
@@ -302,6 +325,18 @@ export async function startControlledDeepSeekHarnessHost(
       config: { enableRunInBackground: false }
     },
     { plugin: TokenMeter, config: {} },
+    // Native compaction at the GoodBuddy-wide line; with auto off it only
+    // stays available for explicit compaction and adds no automatic behavior.
+    ...(config.contextCompaction
+      ? [
+          {
+            plugin: BasicCompaction,
+            config: deepSeekHarnessCompactionPluginConfig(
+              config.contextCompaction
+            )
+          }
+        ]
+      : []),
     {
       plugin: AgentLoop,
       // 0.3 removed the declarative `agents` list; the control plane creates agents through ctx.agents.

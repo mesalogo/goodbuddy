@@ -6398,7 +6398,7 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not present the compression threshold as a context-window percentage", async () => {
+  it("measures the context ring against the compression line, not the event's trigger", async () => {
     const settings = await api.settings.getRuntime();
     vi.mocked(api.settings.getRuntime).mockResolvedValueOnce({
       ...settings,
@@ -6440,11 +6440,14 @@ describe("App", () => {
     expect(
       screen.getByText("当前上下文 22.0K · 压缩线 12.0K"),
     ).toBeInTheDocument();
+    // With auto-compression on, 100% means the configured compression line
+    // (12K here); past it the number keeps counting while the ring stays full.
     expect(
-      screen.queryByRole("progressbar", {
+      screen.getByRole("progressbar", {
         name: "当前上下文使用量",
       }),
-    ).not.toBeInTheDocument();
+    ).toHaveAttribute("aria-valuemax", "12000");
+    expect(screen.getByText("183%")).toBeInTheDocument();
     expect(screen.queryByText("110%")).not.toBeInTheDocument();
 
     act(() => {
@@ -6464,6 +6467,7 @@ describe("App", () => {
     expect(
       screen.getByText("当前上下文 ≈9.4K · 压缩线 12.0K"),
     ).toBeInTheDocument();
+    expect(screen.getByText("78%")).toBeInTheDocument();
     expect(
       screen.queryByText("当前上下文 22.0K · 压缩线 12.0K"),
     ).not.toBeInTheDocument();

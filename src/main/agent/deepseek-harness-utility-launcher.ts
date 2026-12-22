@@ -293,6 +293,9 @@ export function createDeepSeekHarnessUtilityLauncher(
           credentialRefs: [DEEPSEEK_HARNESS_CREDENTIAL_REF],
           skillPackages: canonicalSkillPackages,
           extensionPackages: canonicalExtensionPackages,
+          ...(options.contextCompaction
+            ? { contextCompaction: options.contextCompaction }
+            : {}),
           maxFrameBytes: DEEPSEEK_HARNESS_MAX_FRAME_BYTES
         })
         utility.postMessage({

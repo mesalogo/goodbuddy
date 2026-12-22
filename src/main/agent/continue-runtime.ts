@@ -57,6 +57,23 @@ export type ContinueRuntimeOptions = {
   createHostAdapter?: (
     options: ContinueHostAdapterOptions
   ) => ContinueHostLike
+  /**
+   * GoodBuddy summary compaction run before each send. Continue Host starts
+   * fresh per request, so the older history is summarized here at the shared
+   * line instead of natively.
+   */
+  contextCompaction?: {
+    effectiveTriggerTokens: number
+    compactor: ContinueContextCompactor
+  }
+}
+
+export type ContinueContextCompactor = {
+  compactBeforeSend(
+    request: AgentExecutionRequest,
+    signal: AbortSignal
+  ): AsyncGenerator<RuntimeEvent, AgentExecutionRequest, void>
+  dispose(): Promise<void>
 }
 function continueToolFailureMessage(tool: ContinueHostTool): string {
   const callId = tool.callId.slice(0, 128)
@@ -351,10 +368,11 @@ export class ContinueAgentRuntime implements AgentRuntime {
       context: {
         strategy: 'goodbuddy-summary',
         manualCompact: true,
-        // Continue runs never compress on their own; GoodBuddy's manual summary reports sizes.
+        // GoodBuddy's summary reports sizes before each Continue send.
         compressionReport: 'tokens',
-        detail:
-          'Continue Host 每次请求均为临时进程，不复用原生会话压缩；GoodBuddy 验证已持久化摘要覆盖范围后注入摘要。'
+        detail: this.options.contextCompaction
+          ? `Continue Host 每次请求均为临时进程；GoodBuddy 在发送前约 ${this.options.contextCompaction.effectiveTriggerTokens.toLocaleString('en-US')} tokens 时自动摘要较早历史，并在验证覆盖范围后注入摘要。`
+          : 'Continue Host 每次请求均为临时进程，不复用原生会话压缩；GoodBuddy 验证已持久化摘要覆盖范围后注入摘要。'
       }
     }
   }
@@ -426,7 +444,12 @@ export class ContinueAgentRuntime implements AgentRuntime {
       throw new Error(continueConfigurationRequiredMessage)
     }
     const selectedPreset = this.getSelectedPreset(request)
-    const prompt = buildContinuePrompt(request)
+    const compaction = this.options.contextCompaction
+    const prompt = buildContinuePrompt(
+      compaction
+        ? yield* compaction.compactor.compactBeforeSend(request, signal)
+        : request
+    )
     const skillPrefix = this.options.skillInstructions
       ? [
           'SYSTEM CAPABILITY INSTRUCTIONS (configured by the user):',
@@ -728,9 +751,12 @@ export class ContinueAgentRuntime implements AgentRuntime {
 
   async dispose(): Promise<void> {
     this.pendingQuestions.clear()
-    await Promise.all(
-      [...this.hostAdapters.values()].map((host) => host.dispose())
-    )
+    await Promise.all([
+      ...[...this.hostAdapters.values()].map((host) => host.dispose()),
+      ...(this.options.contextCompaction
+        ? [this.options.contextCompaction.compactor.dispose()]
+        : [])
+    ])
     this.hostAdapters.clear()
   }
 }

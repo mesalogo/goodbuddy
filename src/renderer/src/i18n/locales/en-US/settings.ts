@@ -47,9 +47,9 @@ export const settings = {
     contextControl: {
       label: 'Context control',
       navigationDescription:
-        'Direct model history compression and recent raw context',
+        'One context compaction line shared by every Runtime',
       description:
-        'Manage compression thresholds, recent raw context, and the summary model for direct models'
+        'Manage the compaction threshold shared by every Runtime, plus the recent raw context and summary model for direct models and Continue'
     },
     documentParsing: {
       label: 'Document parsing',
@@ -1097,22 +1097,22 @@ export const settings = {
   contextControl: {
     enabled: 'Automatically compress earlier conversation',
     enabledDescription:
-      'At the threshold GoodBuddy summarizes direct text model conversations, and OpenCode and Pi run their own compaction. The original chat history is not deleted.',
+      'On by default. Every Runtime compacts at the same threshold: GoodBuddy summarizes direct model and Continue conversations, and OpenCode, Pi and DeepSeek Harness run their own compaction. The original chat history is not deleted.',
     usageNotice: 'Generating a summary uses additional model tokens.',
     triggerTokens: 'Compression threshold',
     triggerTokensDescription:
-      'Prepare direct model context at approximately {{tokens}} tokens.',
+      'Compaction starts at approximately {{tokens}} tokens in every Runtime. The ring next to the composer shows usage against this threshold.',
     recentRawTokens: 'Recent raw context budget',
     recentRawTokensDescription:
-      'After compression, preserve complete recent turns within approximately {{tokens}} tokens.',
+      'After compression, preserve complete recent turns within approximately {{tokens}} tokens. Applies to direct models and Continue; DeepSeek Harness keeps at most half the threshold.',
     summaryModel: 'Summary model',
-    currentModel: 'Direct model used by the current conversation (recommended)',
+    currentModel: 'Model used by the current conversation (recommended)',
     summaryModelDescription:
-      'Image generation connections cannot summarize. If a selected connection is unavailable, compression stops and keeps the original input.',
+      'Applies to direct models and Continue. Image generation connections cannot summarize. If a selected connection is unavailable, compression stops and keeps the original input.',
     fixedTarget:
       'Earlier conversation is compressed to an approximately 8K-token summary. The current request is always preserved in full.',
     modelLimits:
-      'Optional context windows are configured per direct model under Model connections. When set, GoodBuddy compresses before reaching that model limit.',
+      'Optional context windows are configured per model connection under Model connections. When set, every Runtime compacts before reaching that model limit.',
     manageModelLimits: 'Manage model context windows',
     advanced: 'Advanced settings',
     summaryPrompt: 'Summary prompt',

@@ -93,6 +93,8 @@ export default defineConfig({
           '@deepseek-ai/dsh-agent',
           '@deepseek-ai/dsh-agent-loop',
           '@deepseek-ai/dsh-bash-local',
+          '@deepseek-ai/dsh-compaction',
+          '@deepseek-ai/dsh-compaction-basic',
           '@deepseek-ai/dsh-credentials',
           '@deepseek-ai/dsh-fs-local',
           '@deepseek-ai/dsh-llm',

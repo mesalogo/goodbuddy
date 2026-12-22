@@ -526,7 +526,7 @@ export type ContextCompressionSettings = z.infer<
 >
 
 export const defaultContextCompressionSettings = {
-  enabled: false,
+  enabled: true,
   triggerTokens: 200_000,
   recentRawTokens: 32_000,
   modelSource: { kind: 'current' },

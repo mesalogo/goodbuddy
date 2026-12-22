@@ -8,20 +8,20 @@ type Props = {
   /** Accessible name of the progress ring. */
   progressLabel: string;
   contextTokens: number;
-  /** Model context window; the ring is a real progress bar only when it is known. */
+  /** Model context window, the scale when auto-compression is off. */
   windowTokens?: number;
-  /** Compression threshold, used as the ring's scale when the window is unknown. */
+  /** Auto-compression line; when set, the ring fills toward it (100% = compaction). */
   triggerTokens?: number;
-  warning: boolean;
 };
 
-const percentOf = (value: number, total: number): number =>
-  Math.max(0, Math.min(100, (value / total) * 100));
+/** Share of the scale at which the ring switches to the warning colour. */
+const warningPercent = 90;
 
 /**
- * Current-context usage as a small ring. The numbers and the compression line
- * appear in a card on hover or keyboard focus, so the composer footer stays one
- * row high.
+ * Current-context usage as a small percentage ring, like other agent tools
+ * show it. With auto-compression on, the ring measures the way to the
+ * compression line; otherwise it measures the model window. The token numbers
+ * appear in a card on hover or keyboard focus, so the footer stays one row high.
  */
 export function ComposerContextRing({
   summary,
@@ -30,16 +30,14 @@ export function ComposerContextRing({
   contextTokens,
   windowTokens,
   triggerTokens,
-  warning,
 }: Props): React.JSX.Element {
   const tooltipId = useId();
-  const scale = windowTokens ?? triggerTokens;
-  const filled = scale ? percentOf(contextTokens, scale) : 0;
-  // The compression line is a tick on the ring, only meaningful against the window.
-  const tick =
-    windowTokens && triggerTokens && triggerTokens < windowTokens
-      ? percentOf(triggerTokens, windowTokens)
-      : undefined;
+  const scale = triggerTokens ?? windowTokens;
+  // Past the compression line the number keeps counting; the ring stays full.
+  const percent =
+    scale === undefined ? undefined : Math.round((contextTokens / scale) * 100);
+  const filled = percent === undefined ? 0 : Math.max(0, Math.min(100, percent));
+  const warning = percent !== undefined && percent >= warningPercent;
   const ring = (
     <svg aria-hidden="true" className="composer-context-meter__ring" viewBox="0 0 20 20">
       <circle className="composer-context-meter__ring-track" cx="10" cy="10" pathLength={100} r="8" />
@@ -53,17 +51,6 @@ export function ComposerContextRing({
           strokeDasharray={`${filled} 100`}
         />
       )}
-      {tick !== undefined && (
-        <circle
-          className="composer-context-meter__ring-trigger"
-          cx="10"
-          cy="10"
-          pathLength={100}
-          r="8"
-          strokeDasharray="2 100"
-          strokeDashoffset={-(tick - 1)}
-        />
-      )}
     </svg>
   );
   return (
@@ -72,12 +59,12 @@ export function ComposerContextRing({
       className={`composer-context-meter${warning ? " composer-context-meter--warning" : ""}`}
       tabIndex={0}
     >
-      {windowTokens !== undefined ? (
+      {scale !== undefined ? (
         <span
           aria-label={progressLabel}
-          aria-valuemax={windowTokens}
+          aria-valuemax={scale}
           aria-valuemin={0}
-          aria-valuenow={Math.min(contextTokens, windowTokens)}
+          aria-valuenow={Math.min(contextTokens, scale)}
           className="composer-context-meter__track"
           role="progressbar"
         >
@@ -85,6 +72,11 @@ export function ComposerContextRing({
         </span>
       ) : (
         <span className="composer-context-meter__track">{ring}</span>
+      )}
+      {percent !== undefined && (
+        <span aria-hidden="true" className="composer-context-meter__percent">
+          {percent}%
+        </span>
       )}
       <span className="composer-context-meter__tooltip" id={tooltipId} role="tooltip">
         <span className="composer-context-meter__summary">{summary}</span>

@@ -11,6 +11,7 @@ import {
   runtimeExtensionConfigurationSchema,
   runtimeExtensionIdSchema
 } from '../../shared/runtime-extension-contracts'
+import { getEffectiveContextTriggerTokens } from '../../shared/context-window'
 import { bundledDeepSeekHarnessVersion } from './bundled-runtimes'
 
 export const DEEPSEEK_HARNESS_CONTROL_PROTOCOL =
@@ -78,6 +79,105 @@ const extensionPackageSchema = z
   })
   .strict()
 
+const MAX_CONTEXT_TOKENS = 100_000_000
+const DEFAULT_UNDECLARED_CONTEXT_WINDOW_TOKENS = 1_000_000
+const DEFAULT_SUMMARY_MAX_TOKENS = 8_192
+const MAX_SUMMARY_MAX_TOKENS = 32_000
+
+const contextTokenCountSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(MAX_CONTEXT_TOKENS)
+
+/**
+ * Native compaction policy, computed in Main from the shared GoodBuddy
+ * compression settings so every Runtime compacts at the same line.
+ */
+export const deepSeekHarnessContextCompactionSchema = z
+  .object({
+    auto: z.boolean(),
+    contextWindowTokens: contextTokenCountSchema,
+    thresholdTokens: contextTokenCountSchema,
+    retainTokens: contextTokenCountSchema,
+    summaryMaxTokens: contextTokenCountSchema
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.thresholdTokens <= value.contextWindowTokens &&
+      value.retainTokens < value.thresholdTokens,
+    'DeepSeek Harness compaction retain budget must be below the threshold'
+  )
+
+export type DeepSeekHarnessContextCompaction = z.infer<
+  typeof deepSeekHarnessContextCompactionSchema
+>
+
+export function resolveDeepSeekHarnessContextCompaction(input: {
+  enabled: boolean
+  triggerTokens: number
+  recentRawTokens: number
+  contextWindowTokens?: number
+  maximumOutputTokens?: number
+}): DeepSeekHarnessContextCompaction {
+  const contextWindowTokens = Math.min(
+    MAX_CONTEXT_TOKENS,
+    input.contextWindowTokens ??
+      Math.max(DEFAULT_UNDECLARED_CONTEXT_WINDOW_TOKENS, input.triggerTokens)
+  )
+  const thresholdTokens = Math.max(
+    2,
+    Math.min(
+      contextWindowTokens,
+      input.contextWindowTokens === undefined
+        ? input.triggerTokens
+        : getEffectiveContextTriggerTokens({
+            triggerTokens: input.triggerTokens,
+            contextWindowTokens: input.contextWindowTokens
+          })
+    )
+  )
+  return {
+    auto: input.enabled,
+    contextWindowTokens,
+    thresholdTokens,
+    retainTokens: Math.max(
+      1,
+      Math.min(input.recentRawTokens, Math.floor(thresholdTokens / 2))
+    ),
+    summaryMaxTokens:
+      input.maximumOutputTokens === undefined
+        ? DEFAULT_SUMMARY_MAX_TOKENS
+        : Math.max(
+            1,
+            Math.min(input.maximumOutputTokens, MAX_SUMMARY_MAX_TOKENS)
+          )
+  }
+}
+
+/** Translates the Main policy into dsh-compaction-basic configuration. */
+export function deepSeekHarnessCompactionPluginConfig(
+  policy: DeepSeekHarnessContextCompaction
+): {
+  auto: boolean
+  thresholdRatio: number
+  headroomTokens: number
+  retainTokens: number
+  maxTokens: number
+} {
+  return {
+    auto: policy.auto,
+    thresholdRatio: Math.min(
+      1,
+      policy.thresholdTokens / policy.contextWindowTokens
+    ),
+    headroomTokens: 0,
+    retainTokens: policy.retainTokens,
+    maxTokens: policy.summaryMaxTokens
+  }
+}
+
 export const controlledHarnessHostConfigSchema = z
   .object({
     workspace: z.string().min(1).max(32_768).refine(isAbsolute),
@@ -97,6 +197,8 @@ export const controlledHarnessHostConfigSchema = z
       .readonly(),
     skillPackages: z.array(skillPackageSchema).max(64),
     extensionPackages: z.array(extensionPackageSchema).max(64),
+    contextCompaction:
+      deepSeekHarnessContextCompactionSchema.optional(),
     maxFrameBytes: z.literal(DEEPSEEK_HARNESS_MAX_FRAME_BYTES)
   })
   .strict()

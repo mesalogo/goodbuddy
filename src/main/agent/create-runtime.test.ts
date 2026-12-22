@@ -138,6 +138,8 @@ describe('createAgentRuntime model compatibility', () => {
       imageGenerationQuality: 'auto' as const,
       requestHeaders: { 'x-tenant-id': 'harness-tenant' },
       requestBody: { temperature: 0.2 },
+      contextWindowTokens: 128_000,
+      maximumOutputTokens: 64_000,
       apiKey: 'gateway-key'
     }
     const deepseekHarnessLauncher = vi
@@ -165,7 +167,16 @@ describe('createAgentRuntime model compatibility', () => {
     expect(deepseekHarnessLauncher).toHaveBeenCalledWith(
       expect.objectContaining({
         supportsImageInput: true,
-        requestHeaders: { 'x-tenant-id': 'harness-tenant' }
+        requestHeaders: { 'x-tenant-id': 'harness-tenant' },
+        // The shared 200K line is capped by the declared window minus the
+        // output-and-safety reserve, like every other Runtime.
+        contextCompaction: {
+          auto: true,
+          contextWindowTokens: 128_000,
+          thresholdTokens: 116_000,
+          retainTokens: 32_000,
+          summaryMaxTokens: 32_000
+        }
       })
     )
     expect(

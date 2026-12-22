@@ -4148,11 +4148,21 @@
   color: var(--danger);
 }
 
-/* Footer actions are icon-only; the action name is in aria-label and title. */
+/* Footer actions are bare icons; the action name is in aria-label and title. */
 .composer-context-compact.composer-icon-action {
-  width: 26px;
-  min-width: 26px;
+  width: 22px;
+  min-width: 22px;
+  min-height: 22px;
   padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.composer-context-compact.composer-icon-action:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 .composer-context-compact:disabled {
@@ -4170,17 +4180,17 @@
   font-size: var(--font-caption);
 }
 
-/* Current context as a ring; the numbers appear in a card on hover or focus. */
+/* Current context as a percentage ring; the token numbers are in a card on hover or focus. */
 .composer-context-meter {
   position: relative;
   display: inline-flex;
-  width: 26px;
-  height: 26px;
+  height: 22px;
   margin-left: auto;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-control);
   align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
+  color: var(--accent);
+  gap: var(--space-1);
 }
 
 .composer-context-meter:hover,
@@ -4201,29 +4211,34 @@
   display: inline-flex;
 }
 
+.composer-context-meter__percent {
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-context-meter--warning .composer-context-meter__percent {
+  color: var(--warning);
+}
+
 .composer-context-meter__ring {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   transform: rotate(-90deg);
 }
 
 .composer-context-meter__ring circle {
   fill: none;
-  stroke-width: 2.5;
+  stroke-width: 3;
 }
 
 .composer-context-meter__ring-track {
-  stroke: var(--surface-muted);
+  stroke: var(--border-control);
 }
 
 .composer-context-meter__ring-fill {
   stroke: currentColor;
-  stroke-linecap: round;
   transition: stroke-dasharray var(--motion-fast) ease-out;
-}
-
-.composer-context-meter__ring-trigger {
-  stroke: var(--text-secondary);
 }
 
 .composer-context-meter__tooltip {
