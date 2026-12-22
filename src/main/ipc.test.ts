@@ -7854,7 +7854,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     await harness.dispose()
   })
 
-  it('advertises workspace and delegation tools in the capability instruction', async () => {
+  it('does not restate the tool catalog in the capability instruction', async () => {
     const received: string[] = []
     const runtime = {
       runtimeId: 'model', capability: 'chat', supportsToolExecution: true,
@@ -7869,11 +7869,9 @@ describe('registerIpcHandlers agent terminal state', () => {
       requestId, conversationId: 'ask-workspace', prompt: 'Read the source'
     })
     await vi.waitFor(() => expect(received).toHaveLength(1))
-    for (const name of ['workspace_rg', 'workspace_read_text', 'output_read', 'subagent_delegate']) {
-      expect(received[0]).toContain(name)
-    }
-    expect(received[0]).not.toContain('workspace_apply_patch')
-    expect(received[0]).not.toContain('process_execute')
+    // Tool schemas carry the catalog; a prose list read as the complete tool set.
+    expect(received[0]).not.toContain('Available GoodBuddy tools')
+    expect(received[0]).not.toContain('workspace_read_text')
     await harness.dispose()
   })
 
@@ -10912,8 +10910,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     expect(receivedRequests[0]).toMatchObject({ knowledgeCapabilityToken: 'browser-capability', browserTabId: primaryTabId })
     expect(receivedRequests[1]).toMatchObject({
       knowledgeCapabilityToken: 'browser-capability',
-      browserTabId: primaryTabId,
-      trustedInstructions: expect.stringContaining('browser_navigate')
+      browserTabId: primaryTabId
     })
     expect(browserControl.listTabs).toHaveBeenCalledWith(
       'browser-execute',
@@ -12083,7 +12080,6 @@ describe('registerIpcHandlers agent terminal state', () => {
 
     expect(selectedRuntimes.getRuntime).toHaveBeenCalledOnce()
     expect(harness.getApplicationSettings).toHaveBeenCalledOnce()
-    expect(getWebSearchCapabilityStatus).toHaveBeenCalledOnce()
     expect(getEnabledBuiltinMcpServerIds).toHaveBeenCalledOnce()
     expect(harness.contextManager.enrichRequest).toHaveBeenCalledOnce()
 
@@ -12172,7 +12168,6 @@ describe('registerIpcHandlers agent terminal state', () => {
 
     await vi.waitFor(() => {
       expect(harness.getApplicationSettings).toHaveBeenCalledOnce()
-      expect(getWebSearchCapabilityStatus).toHaveBeenCalledOnce()
       expect(harness.getResolvedSettings).toHaveBeenCalledOnce()
       expect(getEnabledBuiltinMcpServerIds).toHaveBeenCalledOnce()
     })
@@ -12183,7 +12178,6 @@ describe('registerIpcHandlers agent terminal state', () => {
     }
     for (const lookup of [
       harness.getApplicationSettings,
-      getWebSearchCapabilityStatus,
       harness.getResolvedSettings,
       getEnabledBuiltinMcpServerIds
     ]) {
@@ -13518,10 +13512,7 @@ describe('registerIpcHandlers agent terminal state', () => {
         'write'
       )
       expect(receivedRequest).toMatchObject({
-        knowledgeCapabilityToken: 'channel-notes-capability',
-        trustedInstructions: expect.stringContaining(
-          'note_list, note_get, note_search'
-        )
+        knowledgeCapabilityToken: 'channel-notes-capability'
       })
       expect(receivedRequest?.prompt).toContain('读取我的笔记')
       expect(receivedRequest).not.toHaveProperty('workMode')
@@ -14051,12 +14042,8 @@ describe('registerIpcHandlers agent terminal state', () => {
       'write'
     )
     expect(receivedRequest).toMatchObject({
-      knowledgeCapabilityToken: 'channel-notes-write-capability',
-      trustedInstructions: expect.stringContaining('note_create')
+      knowledgeCapabilityToken: 'channel-notes-write-capability'
     })
-    expect(receivedRequest?.trustedInstructions).toContain(
-      'note_delete'
-    )
     expect(knowledgeGateway.revoke).toHaveBeenCalledWith(
       'channel-notes-write-capability'
     )
