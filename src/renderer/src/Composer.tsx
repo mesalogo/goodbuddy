@@ -3,12 +3,12 @@ import {
   ChevronDown,
   FileText,
   Folder,
+  FoldVertical,
   Library,
   LoaderCircle,
   Mic,
   Network,
   Paperclip,
-  RefreshCw,
   Send,
   SlidersHorizontal,
   Square,
@@ -25,6 +25,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { ComposerContextRing } from "./ComposerContextRing";
 import type {
   AgentRuntimeStatus,
   ContextAttachment,
@@ -1480,49 +1481,43 @@ export const Composer = memo(function Composer({
         />}
         {runtimeContextCompactAvailable && (
           <button
-            className="composer-context-compact"
+            aria-busy={runtimeContextCompacting}
+            aria-label={
+              runtimeContextCompacting
+                ? t("composer.context.compacting")
+                : t("composer.context.compact")
+            }
+            className="composer-context-compact composer-icon-action"
             disabled={runtimeContextCompacting || isRunning}
             onClick={() => actions.compactRuntimeContext()}
-            title={runtimeNativeSnapshot?.context.detail}
+            title={[
+              runtimeContextCompacting
+                ? t("composer.context.compacting")
+                : t("composer.context.compact"),
+              runtimeNativeSnapshot?.context.detail,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             type="button"
           >
             {runtimeContextCompacting ? (
               <LoaderCircle
                 aria-hidden="true"
                 className="context-chip__spinner"
-                size={13}
+                size={14}
               />
             ) : (
-              <RefreshCw aria-hidden="true" size={13} />
+              <FoldVertical aria-hidden="true" size={14} />
             )}
-            {runtimeContextCompacting
-              ? t("composer.context.compacting")
-              : t("composer.context.compact")}
           </button>
         )}
         </div>
         {composerContextMetrics && (
-          <div
-            className={`composer-context-meter${
-              composerContextMetrics.percentage !==
-                undefined &&
-              composerContextMetrics.percentage >= 90
-                ? " composer-context-meter--warning"
-                : ""
-            }`}
-            title={
-              composerContextMetrics.compressionEnabled
-                ? t("composer.context.compressionTrigger", {
-                    tokens: formatCompactTokens(
-                      composerContextMetrics.effectiveTriggerTokens,
-                    ),
-                  })
-                : undefined
-            }
-          >
-            <span className="composer-context-meter__summary">
-              {composerContextMetrics.denominatorTokens ===
-              undefined
+          <ComposerContextRing
+            contextTokens={composerContextMetrics.contextTokens}
+            progressLabel={t("composer.context.progressLabel")}
+            summary={
+              composerContextMetrics.denominatorTokens === undefined
                 ? t(
                     composerContextMetrics.basis ===
                       "conversation"
@@ -1567,54 +1562,28 @@ export const Composer = memo(function Composer({
                         0,
                     },
                   )}
-            </span>
-            {composerContextMetrics.denominatorTokens !==
-              undefined && (
-              <div
-                aria-label={t(
-                  "composer.context.progressLabel",
-                )}
-                aria-valuemax={
-                  composerContextMetrics.denominatorTokens
-                }
-                aria-valuemin={0}
-                aria-valuenow={Math.min(
-                  composerContextMetrics.contextTokens,
-                  composerContextMetrics.denominatorTokens,
-                )}
-                className="composer-context-meter__track"
-                role="progressbar"
-              >
-                <span
-                  className="composer-context-meter__fill"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      composerContextMetrics.percentage ?? 0,
-                    )}%`,
-                  }}
-                />
-                {composerContextMetrics.contextWindowTokens !==
-                  undefined &&
-                  composerContextMetrics.compressionEnabled && (
-                    <span
-                      aria-hidden="true"
-                      className="composer-context-meter__trigger"
-                      style={{
-                        left: `${Math.min(
-                          100,
-                          Math.round(
-                            (composerContextMetrics.effectiveTriggerTokens /
-                              composerContextMetrics.contextWindowTokens) *
-                              100,
-                          ),
-                        )}%`,
-                      }}
-                    />
-                  )}
-              </div>
-            )}
-          </div>
+            triggerText={
+              // Without a window the summary already reads against the trigger.
+              composerContextMetrics.compressionEnabled &&
+              composerContextMetrics.denominatorTokens !== undefined
+                ? t("composer.context.compressionTrigger", {
+                    tokens: formatCompactTokens(
+                      composerContextMetrics.effectiveTriggerTokens,
+                    ),
+                  })
+                : undefined
+            }
+            triggerTokens={
+              composerContextMetrics.compressionEnabled
+                ? composerContextMetrics.effectiveTriggerTokens
+                : undefined
+            }
+            warning={
+              composerContextMetrics.percentage !== undefined &&
+              composerContextMetrics.percentage >= 90
+            }
+            windowTokens={composerContextMetrics.denominatorTokens}
+          />
         )}
         {contextError && (
           <span

@@ -84,10 +84,10 @@ export function RuntimeNativeClientActions({ browser, contextKey, conversationId
     }
   }
 
+  const openLabel = t(pending === 'open' ? 'composer.nativeClient.opening' : browser ? 'composer.nativeClient.browser' : 'composer.nativeClient.terminal')
   return <>
-    <button className="composer-context-compact" type="button" disabled={!!pending} aria-busy={!!pending} onClick={() => void run()}>
-      {pending === 'open' ? <LoaderCircle aria-hidden="true" className="context-chip__spinner" size={13} /> : browser ? <Globe aria-hidden="true" size={13} /> : <TerminalSquare aria-hidden="true" size={13} />}
-      {t(pending === 'open' ? 'composer.nativeClient.opening' : browser ? 'composer.nativeClient.browser' : 'composer.nativeClient.terminal')}
+    <button className="composer-context-compact composer-icon-action" type="button" disabled={!!pending} aria-busy={!!pending} aria-label={openLabel} title={openLabel} onClick={() => void run()}>
+      {pending === 'open' ? <LoaderCircle aria-hidden="true" className="context-chip__spinner" size={14} /> : browser ? <Globe aria-hidden="true" size={14} /> : <TerminalSquare aria-hidden="true" size={14} />}
     </button>
     {browser && serviceId && <button className="composer-context-compact danger-ghost" type="button" disabled={!!pending} onClick={() => setConfirmStop(serviceId)}>{t('composer.nativeClient.stop')}</button>}
     {serviceId && confirmStop === serviceId && <span className="composer-native-client-confirm" role="group" aria-label={t('composer.nativeClient.stop')}>

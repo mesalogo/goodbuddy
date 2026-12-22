@@ -4148,6 +4148,13 @@
   color: var(--danger);
 }
 
+/* Footer actions are icon-only; the action name is in aria-label and title. */
+.composer-context-compact.composer-icon-action {
+  width: 26px;
+  min-width: 26px;
+  padding: 0;
+}
+
 .composer-context-compact:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -4163,53 +4170,96 @@
   font-size: var(--font-caption);
 }
 
+/* Current context as a ring; the numbers appear in a card on hover or focus. */
 .composer-context-meter {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 160px;
+  position: relative;
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: var(--radius-control);
   align-items: center;
+  justify-content: center;
   color: var(--text-muted);
-  gap: var(--space-2);
+}
+
+.composer-context-meter:hover,
+.composer-context-meter:focus-visible {
+  background: var(--surface-subtle);
+}
+
+.composer-context-meter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .composer-context-meter--warning {
   color: var(--warning);
 }
 
-.composer-context-meter__summary {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .composer-context-meter__track {
-  position: relative;
-  width: 112px;
-  min-width: 40px;
-  height: 4px;
-  flex: 0 4 112px;
-  border-radius: 999px;
-  overflow: visible;
-  background: var(--surface-muted);
+  display: inline-flex;
 }
 
-.composer-context-meter__fill {
-  position: absolute;
-  border-radius: inherit;
-  background: currentColor;
-  inset: 0 auto 0 0;
-  transition: width var(--motion-fast) ease-out;
+.composer-context-meter__ring {
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
 }
 
-.composer-context-meter__trigger {
+.composer-context-meter__ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.composer-context-meter__ring-track {
+  stroke: var(--surface-muted);
+}
+
+.composer-context-meter__ring-fill {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--motion-fast) ease-out;
+}
+
+.composer-context-meter__ring-trigger {
+  stroke: var(--text-secondary);
+}
+
+.composer-context-meter__tooltip {
   position: absolute;
-  top: -2px;
-  width: 1px;
-  height: 8px;
-  background: var(--text-secondary);
-  transform: translateX(-50%);
+  z-index: 20;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  display: flex;
+  width: max-content;
+  max-width: 320px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+  color: var(--text-secondary);
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease-out;
+  visibility: hidden;
+}
+
+.composer-context-meter:hover .composer-context-meter__tooltip,
+.composer-context-meter:focus-visible .composer-context-meter__tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.composer-context-meter--warning .composer-context-meter__summary {
+  color: var(--warning);
+}
+
+.composer-context-meter__trigger-text {
+  color: var(--text-muted);
 }
 
 @container (max-width: 700px) {

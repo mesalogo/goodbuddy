@@ -438,7 +438,8 @@ export class PiRuntime implements AgentRuntime {
           outputTokens: event.output,
           cacheReadTokens: event.cacheRead,
           cacheWriteTokens: event.cacheWrite,
-          ...(event.total !== undefined ? { reportedTotalTokens: event.total } : {})
+          ...(event.total !== undefined ? { reportedTotalTokens: event.total } : {}),
+          ...(event.excludeFromContext ? { excludeFromContext: true } : {})
         }
       case 'compaction': {
         if (event.state === 'completed' && run) run.compactions = (run.compactions ?? 0) + 1

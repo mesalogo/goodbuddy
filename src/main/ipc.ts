@@ -1598,10 +1598,14 @@ export function registerIpcHandlers(
             : selectedSettings.deepseekHarnessModelProfile
     const contextWindowTokens = profile?.contextWindowTokens
     // The current context is what the next call resends: this call's input
-    // plus its output. OpenCode reports input without cached tokens for every
-    // provider and itself counts context as input + cache read + cache write.
+    // plus its output. OpenCode and pi-ai (behind Pi and DeepSeek Harness)
+    // report input without cached tokens for every provider and themselves
+    // count context as input + cache read + cache write.
     const providerUsesSeparateCacheTokens =
-      event.runtime === 'opencode' || /anthropic/iu.test(event.provider)
+      event.runtime === 'opencode' ||
+      event.runtime === 'pi' ||
+      event.runtime === 'deepseek-harness' ||
+      /anthropic/iu.test(event.provider)
     const contextTokens =
       event.inputTokens +
       event.outputTokens +

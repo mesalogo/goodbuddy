@@ -10098,9 +10098,9 @@ describe('registerIpcHandlers agent terminal state', () => {
     await harness.dispose()
   })
 
-  it('counts OpenCode cached tokens as context and skips native compaction calls', async () => {
+  it.each(['opencode', 'pi', 'deepseek-harness'] as const)('counts %s cached tokens as context and skips excluded calls', async (usageRuntime) => {
     const usage = (callId: string, inputTokens: number, excludeFromContext?: true) => ({
-      type: 'model-usage', callId, runtime: 'opencode', provider: 'openai', model: 'gpt',
+      type: 'model-usage', callId, runtime: usageRuntime, provider: 'openai', model: 'gpt',
       inputTokens, outputTokens: 20, cacheReadTokens: 1_000, cacheWriteTokens: 0,
       ...(excludeFromContext ? { excludeFromContext } : {})
     } as const)

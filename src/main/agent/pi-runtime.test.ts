@@ -163,4 +163,17 @@ describe('PiRuntime compaction', () => {
     ])
     expect(events[0]).not.toHaveProperty('compressionCount')
   })
+
+  it('forwards cache tokens and marks errored calls as outside the context', async () => {
+    const host = fakeHost([
+      { kind: 'usage', callId: 'c1', input: 400, output: 20, cacheRead: 600, cacheWrite: 0 },
+      { kind: 'usage', callId: 'c2', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, excludeFromContext: true }
+    ])
+    const events = (await collect(await runtime(host))).filter((event) => event.type === 'model-usage')
+    expect(events).toEqual([
+      expect.objectContaining({ runtime: 'pi', inputTokens: 400, cacheReadTokens: 600 }),
+      expect.objectContaining({ callId: 'c2', excludeFromContext: true })
+    ])
+    expect(events[0]).not.toHaveProperty('excludeFromContext')
+  })
 })

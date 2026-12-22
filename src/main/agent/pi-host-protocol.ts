@@ -80,7 +80,9 @@ export const piHostEventSchema = z.discriminatedUnion('kind', [
       output: z.number().int().min(0),
       cacheRead: z.number().int().min(0),
       cacheWrite: z.number().int().min(0),
-      total: z.number().int().min(0).optional()
+      total: z.number().int().min(0).optional(),
+      // Errored or aborted calls are still billed but do not describe the context.
+      excludeFromContext: z.literal(true).optional()
     })
     .strict(),
   z

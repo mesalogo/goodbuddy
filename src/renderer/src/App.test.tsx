@@ -12263,7 +12263,11 @@ describe("App", () => {
       });
     });
     expect(screen.getByText(/当前上下文 9\.0K/u)).toBeInTheDocument();
-    expect(screen.queryByText(/压缩线/u)).not.toBeInTheDocument();
+    // The trigger line only lives in the meter's hover card, not in the footer.
+    expect(
+      screen.getByText(/自动压缩线/u).closest('[role="tooltip"]'),
+    ).not.toBeNull();
+    expect(screen.queryByText(/当前上下文 9\.0K · 压缩线/u)).not.toBeInTheDocument();
     const currentRuntimeSelectionKey = `model:${modelProfileId}`;
     await waitFor(() =>
       expect(api.conversations.saveLocal).toHaveBeenCalledWith([

@@ -245,7 +245,8 @@ function mapEvent(state: SessionState, event: PiSessionEvent): void {
           output: Math.max(0, Math.round(usage.output ?? 0)),
           cacheRead: Math.max(0, Math.round(usage.cacheRead ?? 0)),
           cacheWrite: Math.max(0, Math.round(usage.cacheWrite ?? 0)),
-          ...(usage.totalTokens ? { total: Math.max(0, Math.round(usage.totalTokens)) } : {})
+          ...(usage.totalTokens ? { total: Math.max(0, Math.round(usage.totalTokens)) } : {}),
+          ...(message.stopReason === 'error' || message.stopReason === 'aborted' ? { excludeFromContext: true } : {})
         })
       }
       return
