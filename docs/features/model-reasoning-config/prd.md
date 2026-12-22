@@ -5,7 +5,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 状态 | 调研与真实请求验证完成，待实施 |
-| 版本 | 0.1 |
+| 版本 | 0.2 |
 | 日期 | 2026-10-17 |
 | 适用产品 | GoodBuddy 桌面端 |
 | 关联领域 | 模型连接、直连模型 Agent、Continue、OpenCode、DeepSeek Harness |
@@ -105,6 +105,72 @@ OpenAI 的 `reasoning.context` 也不是强度级别。支持该字段的模型�
 首版实现优先覆盖 OpenAI Responses、OpenAI Chat Completions、Anthropic Messages 和
 DeepSeek Chat Completions。
 服务商未提供能力声明时，界面允许使用高级请求体，但不显示“已支持”的统一级别。
+
+### 5.1.3 思考参数分类
+
+各服务商的思考参数数量多于 5.1.1 的标准级别，但可以归入以下六类。不同类别不能互相
+替代；同一请求可以同时使用多个类别，例如 Anthropic 的模式加级别。
+
+| 类别 | 含义 | 典型字段 |
+| --- | --- | --- |
+| 开关 | 开启或关闭思考 | `thinking.type`、`enable_thinking`、`think` |
+| 离散级别 | 有限档位的思考工作量 | `reasoning.effort`、`reasoning_effort`、`output_config.effort`、`thinkingLevel` |
+| 数值预算 | 以 Token 数限制思考量 | `thinking.budget_tokens`、`thinkingBudget`、`thinking_budget`、OpenRouter `reasoning.max_tokens` |
+| 模式 | 由模型自适应决定，或改变执行方式 | `thinking.type: adaptive`、`thinking.type: auto`、`thinkingBudget: -1`、`reasoning.mode` |
+| 上下文与返回 | 控制历史思考内容的保留和是否返回 | `reasoning.context`、OpenRouter `reasoning.exclude` |
+| 模型变体 | 通过选择不同模型名切换思考，不使用请求参数 | 例如名称中带 `reasoner`、`thinking` 的模型 |
+
+统一档位只映射到开关、离散级别、数值预算和模式四类。上下文与返回类只在“自定义”中
+配置；模型变体类不生成请求字段，只在界面说明“该模型的思考由模型本身决定”。
+
+### 5.1.4 思考扩展表
+
+思考扩展表是模型能力目录的来源。每一行对应一个模型系列，按顺序匹配：先匹配连接协议
+或服务地址，再对模型名做不区分大小写的包含或正则匹配，第一条命中的规则生效。识别
+规则必须容忍代理改名，例如 `sub-gpt-5.6-sol` 应命中 OpenAI 规则。
+
+核实状态含义：
+
+- **已实测**：已核对官方文档，且已用真实请求确认端点接受该字段（见第 9 节）。
+- **已核实**：已核对官方文档，尚未做真实请求。
+- **待核实**：来自经验整理，尚未核对官方文档和真实请求。
+
+只有“已实测”或“已核实”的行可以进入能力目录并向用户显示统一档位。“待核实”行在
+核实前只作为“自定义”中的参数风格预设，不显示为已支持。
+
+| 系列 | 识别规则 | 协议 | 开关 | 离散级别 | 数值预算 | 自动或自适应 | 核实状态 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OpenAI 推理模型 | `gpt-5`、`o1`、`o3`、`o4` | Responses / Chat Completions | 无独立开关；部分模型用 `none` 级别关闭 | `reasoning.effort` / `reasoning_effort`，取值见 5.1.1 | 无 | 省略字段 | 已实测 |
+| Anthropic Claude | `claude` 且为支持扩展思考的版本 | Messages | `thinking.type`：`enabled`、`disabled` | `output_config.effort`：`low` 至 `max` | `thinking.budget_tokens`，不小于 1,024 且小于 `max_tokens` | `thinking.type: adaptive` | 已实测 |
+| DeepSeek | `deepseek` | Chat Completions | `thinking.type`：`enabled`、`disabled` | `reasoning_effort`：`none`、`low`、`high`、`max` | 无 | 省略字段 | 已实测 |
+| Google Gemini 2.5 | `gemini-2.5` | Chat Completions 兼容接口 | 兼容接口中待确认；原生接口预算为 `0` 时关闭，部分模型不可关闭 | 兼容接口 `reasoning_effort` | 原生 `thinkingConfig.thinkingBudget` | 原生 `thinkingBudget: -1` | 待核实 |
+| Google Gemini 3 | `gemini-3` | Chat Completions 兼容接口 | 待确认 | 原生 `thinkingConfig.thinkingLevel`，少数档位 | 待确认 | 待确认 | 待核实 |
+| 通义千问 Qwen3 / QwQ | `qwen3`、`qwq` | Chat Completions（DashScope 兼容） | `enable_thinking`；QwQ 只能思考 | 无 | `thinking_budget` | 省略字段 | 待核实 |
+| 智谱 GLM | `glm-4.5` 及以上、`glm-5` | Chat Completions | `thinking.type`：`enabled`、`disabled` | 无 | 无 | 省略字段 | 待核实 |
+| 豆包 Seed | `doubao-seed` | Chat Completions | `thinking.type`：`enabled`、`disabled` | 无 | 无 | `thinking.type: auto` | 待核实 |
+| xAI Grok | `grok` | Chat Completions | 无 | `reasoning_effort`：`low`、`high`，部分模型不接受该字段 | 无 | 省略字段 | 待核实 |
+| OpenRouter | 服务地址为 OpenRouter | Chat Completions | `reasoning.enabled` | `reasoning.effort` | `reasoning.max_tokens` | 省略字段 | 待核实 |
+| 本地推理服务（vLLM、Ollama 等） | 无法按模型名可靠识别 | Chat Completions | `chat_template_kwargs.enable_thinking`、`think`，或提示词软开关 | 部分模型接受 `reasoning_effort` | 无 | 省略字段 | 待核实，仅通过“自定义”使用 |
+| 模型变体 | 模型名含 `reasoner`、`thinking` 等 | 任意文本协议 | 由模型名决定 | 无 | 无 | 不适用 | 待核实 |
+
+新增服务商时只追加或调整本表和对应规则，不新增统一档位。模型名无法命中任何规则时，
+用户可以在“自定义”中手动选择参数风格（OpenAI、Anthropic、DeepSeek、Qwen、GLM 或无），
+按该风格生成请求字段；这一选择属于该模型连接的配置，不写入能力目录。
+
+### 5.1.5 统一档位到参数类别的映射
+
+| 统一档位 | 离散级别类 | 数值预算类 | 开关类 | 模式类 |
+| --- | --- | --- | --- | --- |
+| 自动 | 省略字段 | 优先使用动态预算（如 `-1`）；不支持时省略字段 | 省略字段 | 使用 `adaptive` 或 `auto`；能力未确认时省略字段 |
+| 快速 | 模型支持的最低级别 | 关闭或最小预算 | 关闭 | 不使用 |
+| 平衡 | `medium`；不支持时取相邻级别并显示实际值 | 中等预算，默认参考 4,096 | 开启 | 不使用 |
+| 深入 | `high` | 较高预算，默认参考 16,384 | 开启 | 不使用 |
+| 极致 | `max` 或模型支持的最高级别 | 模型允许的最高预算 | 开启 | 不使用 |
+
+数值预算的参考值必须同时满足服务商最小值和小于最大输出的约束，进入能力目录前需要
+按模型做真实请求验证。只有开关的模型不显示“平衡”“深入”“极致”的差异，界面统一
+显示为“开启思考”。模型只支持两档级别时，界面只显示可映射的档位，并在悬浮说明中
+列出实际发送值。
 
 ### 5.2 用户界面
 
@@ -239,6 +305,17 @@ GoodBuddy 不根据未知服务商的字段自行推断语义。
 预算、OpenAI 执行模式和高级 JSON 只在用户选择“自定义”后显示。统一选项和高级 JSON
 不能同时覆盖同一个请求字段而不提示冲突。
 
+### FR-11 思考扩展表
+
+模型能力目录由 5.1.4 的思考扩展表生成。识别规则按协议、服务地址和模型名顺序匹配，
+不要求模型名完全一致。只有核实状态为“已实测”或“已核实”的行可以显示统一档位；
+其他行只能作为“自定义”中的参数风格预设。
+
+### FR-12 配置存储分层
+
+模型连接分别保存统一档位和原生参数（参数风格、开关、级别、预算、模式和上下文选项）。
+新增服务商只扩展思考扩展表，不迁移已保存的模型连接配置。
+
 ## 7. 验收标准
 
 - [ ] OpenAI Responses 模型可保存并发送 `reasoning.effort`。
@@ -253,6 +330,10 @@ GoodBuddy 不根据未知服务商的字段自行推断语义。
 - [ ] 新模型连接默认显示“自动”，保存后不添加思考控制字段。
 - [ ] 简单选项能按模型能力映射到各协议；无法映射时显示回退原因。
 - [ ] 选择“自定义”后才显示协议专属字段和高级 JSON。
+- [ ] 思考扩展表中“待核实”的系列不显示统一档位，只能在“自定义”中按参数风格使用。
+- [ ] 改名后的代理模型（如 `sub-gpt-5.6-sol`）能命中对应识别规则。
+- [ ] 无法识别的模型可以手动选择参数风格，并按该风格发送字段。
+- [ ] 只支持开关的模型只显示“自动”“关闭思考”“开启思考”的实际含义。
 - [ ] 取消、超时、重试、工具调用和上下文压缩的现有测试继续通过。
 
 ## 8. 当前代码依据
@@ -307,6 +388,8 @@ OpenAI 两次请求的 usage 均为 4,391 个输入 Token、5 个输出 Token、
 ## 10. 后续实现顺序
 
 1. 扩展共享模型配置契约，增加协议相关思考配置并保持旧配置兼容。
+   同时在 `src/shared` 中实现思考扩展表和统一档位到请求字段的映射函数，供直连模型、
+   Continue 和远程 Agent 共用。
 2. 在设置界面增加思考配置区域和边界校验。
 3. 让直连模型和 Continue 按协议构造请求字段。
 4. 明确 OpenCode、远程模型网关和 DeepSeek Harness 的支持边界。
@@ -323,3 +406,4 @@ OpenAI 两次请求的 usage 均为 4,391 个输入 Token、5 个输出 Token、
   手动思考预算和 `thinking.type`。
 - [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion)：定义
   `thinking.type`、`reasoning_effort` 及兼容值映射。
+- 思考扩展表中“待核实”的系列在核实时补充对应服务商官方文档链接。
