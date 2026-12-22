@@ -50,7 +50,7 @@ export const applicationDisplayOrder: readonly BuiltInApplicationId[] =
   ['magic-notes', 'knowledge', 'heartbeat', 'remote-hosts', 'local-inference', 'device-sharing']
 export const defaultApplicationNavigation = {
   order: ['knowledge', 'heartbeat', 'magic-notes', 'local-inference', 'device-sharing', 'remote-hosts'] as BuiltInApplicationId[],
-  pinned: { 'magic-notes': true, knowledge: true, heartbeat: true, 'local-inference': false, 'device-sharing': false, 'remote-hosts': false }
+  pinned: { 'magic-notes': true, knowledge: true, heartbeat: true, 'local-inference': false, 'device-sharing': false, 'remote-hosts': true }
 }
 /**
  * Applications that can sit in the left navigation. Local inference is a

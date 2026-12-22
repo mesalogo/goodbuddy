@@ -76,7 +76,7 @@ describe('Application Center', () => {
     const pin = within(card('主机管理')).getByRole('switch', { name: '主机管理常驻左侧菜单' })
     fireEvent.click(pin)
     expect(handlers.onUpdate).toHaveBeenLastCalledWith({
-      applicationNavigation: { ...defaultApplicationNavigation, pinned: { ...defaultApplicationNavigation.pinned, 'remote-hosts': true } },
+      applicationNavigation: { ...defaultApplicationNavigation, pinned: { ...defaultApplicationNavigation.pinned, 'remote-hosts': false } },
     })
     rerender(<ApplicationCenter {...handlers} pending />)
     for (const toggle of screen.getAllByRole('switch')) expect(toggle).toBeDisabled()
