@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  allowedRuntimeProviders,
   compactRuntimeSelectionLayer,
   optionalAgentRuntimeSelectionSchema,
   repairRuntimeSelectionLayer,
@@ -124,6 +125,16 @@ describe('layered runtime resolution', () => {
     const remote = resolveRuntimeChoice(settings(), { project: { provider: 'pi' } }, { remote: true })
     expect(remote.provider).toBe('opencode')
     expect(remote.ignored).toMatchObject({ layer: 'project', kind: 'provider' })
+  })
+
+  it('falls back from Runtimes the user uninstalled and leaves them out of the choices', () => {
+    const options = { uninstalled: ['pi', 'deepseek-harness'] as const }
+    expect(allowedRuntimeProviders(options)).toEqual(['model', 'opencode', 'continue'])
+    const choice = resolveRuntimeChoice(settings(), { conversation: { provider: 'pi' } }, options)
+    expect(choice.provider).toBe('opencode')
+    expect(choice.ignored).toMatchObject({ layer: 'conversation', kind: 'provider', reason: 'uninstalled' })
+    // An uninstalled global default falls back too.
+    expect(resolveRuntimeChoice(settings({ provider: 'pi' }), {}, options).provider).toBe('opencode')
   })
 
   it('treats legacy automatic global settings as the direct model', () => {

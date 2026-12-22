@@ -148,6 +148,12 @@ Pi 默认无子代理工具，不注册 `goodbuddy_subagent`，不加载官方 s
 
 ## 8. 打包与安装
 
+2026-12-13 改为归档交付：`build/pi-resources.cjs` 把锁定版本裁剪后打成
+`.runtime-resources/marketplace/pi/{pi.tar.zst, runtime-archive.json}`，`extraResources` 复制为
+`resources/runtimes/pi/`；`RuntimeInstallManager` 在安装或首次使用时解压到 userData，没有在线下载、zip 离线包
+和安装自检。安装状态、卸载和导入导出见
+[市场交付文档](../../design/marketplace-delivery.md#归档-runtimepi-与-ds-webdsh)。
+
 2026-12-12 改为随安装包内置（PRD D-1）：构建时由 `build/pi-resources.cjs` 用生产安装代码把锁定版本
 装到 `.runtime-resources/marketplace/pi/<version>/`，`extraResources` 复制为 `resources/runtimes/pi/`；
 `out/main/pi-host-bootstrap.js` 加入 `asarUnpack`，`bundled-runtimes.ts` 的 `piHost` 在打包后指向

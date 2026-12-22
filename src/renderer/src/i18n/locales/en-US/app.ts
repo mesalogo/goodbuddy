@@ -100,7 +100,6 @@ export const app = {
         model: 'GoodBuddy calls the model connection directly and uses the built-in tools.',
         opencode: 'OpenCode, included with GoodBuddy, with subagents, questions, and a todo list.',
         continue: 'Continue CLI, included with GoodBuddy.',
-        'deepseek-harness': 'Developer preview that uses OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages connections.',
         pi: 'A lightweight coding agent that runs on this computer with GoodBuddy model connections.'
       }
     },
@@ -108,9 +107,11 @@ export const app = {
       pi: {
         description: 'A lightweight coding agent that runs on this computer with GoodBuddy model connections, Skills, and MCP. It has no todo list, subagents, or structured questions.'
       },
+      dsh: {
+        description: 'Developer preview that uses OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages connections. Conversations can open the DS Web client in the browser.'
+      },
       version: 'Version {{version}}',
       installedVersion: 'Installed {{version}}',
-      downloadSize: 'About {{size}} to download',
       installedSize: '{{size}} on disk',
       localOnly: 'Local projects only',
       bundled: 'Included with GoodBuddy',
@@ -118,23 +119,21 @@ export const app = {
         'not-installed': 'Not installed',
         installing: 'Installing',
         installed: 'Installed',
-        'update-available': 'Update required',
         broken: 'Installation damaged'
       },
       progress: {
-        downloading: 'Downloading {{completed}} / {{total}}',
         verifying: 'Verifying',
-        installing: 'Extracting',
-        checking: 'Running startup check'
+        installing: 'Extracting'
       },
       install: 'Install',
-      update: 'Update to {{version}}',
       reinstall: 'Reinstall',
       uninstall: 'Uninstall',
-      confirmUninstall: 'Uninstall {{name}}? Conversation history is kept; conversations that use this Runtime continue after you install it again.',
-      confirmUninstallToBundled: 'Remove the manually installed {{name}}? GoodBuddy then uses its included {{version}}; conversation history is not affected.',
+      confirmUninstallTitle: 'Uninstall {{name}}?',
+      confirmUninstall: 'Conversation history is kept. {{name}} no longer appears in Runtime choices until you install it again in the Application Center.',
       confirm: 'Uninstall',
       cancel: 'Cancel',
+      importShort: 'Import',
+      exportShort: 'Export',
       importPackage: 'Import offline package',
       exportPackage: 'Export offline package',
       inUse: 'In use',
@@ -471,7 +470,8 @@ export const app = {
       missing: 'The selected model connection was deleted. Using {{fallback}} instead.',
       incompatible: 'The selected model does not work with this execution mode. Using {{fallback}} instead.',
       unavailable: 'The selected model has no API key. Using {{fallback}} instead.',
-      provider: 'Remote projects support direct models, OpenCode and Continue. Using {{fallback}} instead.'
+      provider: 'Remote projects support direct models, OpenCode and Continue. Using {{fallback}} instead.',
+      uninstalled: 'The selected Runtime is not installed. Using {{fallback}} instead; install it again in the Application Center Runtime tab.'
     },
     followGlobalAction: 'Use the default model',
     missingProfile: 'Deleted model',

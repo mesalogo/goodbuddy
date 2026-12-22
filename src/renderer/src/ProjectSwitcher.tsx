@@ -43,6 +43,7 @@ import {
   resolveRuntimeChoice,
   type RuntimeSelectionLayer
 } from '../../shared/runtime-selection-contracts'
+import { useUninstalledRuntimeProviders } from './marketplace-runtime-inventory'
 import {
   channelProjectDraft,
   ChannelProjectSettingsFields
@@ -249,6 +250,7 @@ function ProjectSwitcherView({
   onShowAllProjects
 }: ProjectSwitcherProps): React.JSX.Element {
   const { t } = useTranslation('workspace')
+  const uninstalledRuntimes = useUninstalledRuntimeProviders()
   useLayoutEffect(() => {
     conversationStore.recordActivityStatuses(activities)
   }, [activities, conversationStore])
@@ -826,7 +828,7 @@ function ProjectSwitcherView({
     runtimeSettings
       ? {
           ...layer,
-          provider: resolveRuntimeChoice(runtimeSettings, { project: layer }, { remote }).provider
+          provider: resolveRuntimeChoice(runtimeSettings, { project: layer }, { remote, uninstalled: uninstalledRuntimes }).provider
         }
       : layer
 

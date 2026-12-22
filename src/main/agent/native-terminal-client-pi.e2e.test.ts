@@ -66,8 +66,6 @@ describe.skipIf(!process.env.GOODBUDDY_NATIVE_NODE)('Pi native terminal client',
       await writeFile(join(workspace, '.agents', 'skills', 'gb-project-skill', 'SKILL.md'), '---\nname: gb-project-skill\ndescription: Project fixture skill.\n---\n\nProject.\n')
       const installs = new RuntimeInstallManager({
         userDataPath: join(root, 'user-data'),
-        getUpdateSource: async () => 'github',
-        fetch: (() => Promise.reject(new Error('no network in this test'))) as typeof fetch,
         bundledRuntimesPath: join(process.cwd(), '.runtime-resources', 'marketplace')
       })
       const client = new NativeTerminalClient({

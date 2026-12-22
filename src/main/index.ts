@@ -19,7 +19,7 @@ import {
   utilityProcess
 } from 'electron'
 import { homedir } from 'node:os'
-import { mkdir, readFile } from 'node:fs/promises'
+import { access, mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import spawn from 'cross-spawn'
@@ -38,6 +38,7 @@ import {
   getConfiguredRuntimeTarget,
   resolveConfiguredAgentRuntimeSelection,
   resolveLayeredRuntimeSelection,
+  setUninstalledRuntimeProviders,
   type SelectedRuntimeTarget
 } from './agent/runtime-selection'
 import { CapabilityService } from './capabilities/capability-service'
@@ -133,9 +134,10 @@ import {
   applyLaunchEnvironmentPath
 } from './agent/process-environment'
 import { RuntimeInstallManager } from './marketplace/runtime-install-manager'
+import { marketplaceRuntimeProviders } from '../shared/marketplace-runtime-contracts'
 import { extractRuntimeArchiveInWorker } from './marketplace/runtime-archive'
 import { registerMarketplaceRuntimeIpc } from './marketplace/marketplace-runtime-ipc'
-import { checkPiInstallation, type PiRuntimeOptions } from './agent/pi-runtime'
+import { type PiRuntimeOptions } from './agent/pi-runtime'
 import {
   createStartupFailureDiagnostic,
   formatStartupFailureMessage,
@@ -638,6 +640,9 @@ if (hasSingleInstanceLock) {
     // overlaps. Progress before the window attaches keeps only the latest value.
     let publishStorageProgress: ((progress: AssistantStorageProgress) => void) | undefined
     let earlyStorageProgress: AssistantStorageProgress | undefined
+    // A new installation has no database yet: optional Runtimes start uninstalled there,
+    // while upgraded installations keep them installed.
+    const freshInstallation = await access(join(app.getPath('userData'), 'assistant.sqlite')).then(() => false, () => true)
     const storageClient = desktopStorage = new DesktopStorageClient({
       userDataPath: app.getPath('userData'),
       assistantPath: join(app.getPath('userData'), 'assistant.sqlite'),
@@ -1134,20 +1139,22 @@ if (hasSingleInstanceLock) {
     }
     const runtimeInstallManager = new RuntimeInstallManager({
       userDataPath: app.getPath('userData'),
-      getUpdateSource: async () => (await applicationSettingsStore.get()).updateSource,
-      fetch: ((input: string | URL, init?: RequestInit) => net.fetch(String(input), init)) as typeof fetch,
-      selfCheck: (installed, signal) =>
-        checkPiInstallation({ ...piHostLaunch, bundlePath: installed.entryPath, signal: signal ?? AbortSignal.timeout(120_000) }),
+      freshInstall: freshInstallation,
       onChange: (inventory) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ipcChannels.marketplaceRuntimeChanged, inventory)
       },
-      // Pi ships with the installer (build/pi-resources.cjs); run that script once in development.
-      // DS Web ships as one archive (build/native-dsh-resources.cjs) extracted on first use.
+      // Pi and DeepSeek Harness ship as one archive each (build/pi-resources.cjs,
+      // build/native-dsh-resources.cjs), extracted on install or first use. Run
+      // `node build/pi-resources.cjs` once in development; development runs DS Web
+      // from node_modules instead.
       bundledRuntimesPath: app.isPackaged
         ? join(process.resourcesPath, 'runtimes')
         : join(app.getAppPath(), '.runtime-resources', 'marketplace'),
       extractArchive: (job) => extractRuntimeArchiveInWorker(join(mainModuleDirectory, 'runtime-archive-worker.js'), job)
     })
+    setUninstalledRuntimeProviders(() =>
+      runtimeInstallManager.uninstalledRuntimeIds().map((runtimeId) => marketplaceRuntimeProviders[runtimeId])
+    )
     const piCapability: NonNullable<Parameters<typeof createAgentRuntime>[2]>['pi'] = {
       ...piHostLaunch,
       fetch: net.fetch as unknown as typeof fetch,
@@ -1156,9 +1163,7 @@ if (hasSingleInstanceLock) {
         const item = (await runtimeInstallManager.getInventory()).runtimes.find((runtime) => runtime.runtimeId === 'pi')
         return item?.state === 'installed'
           ? { available: true, detail: `Pi ${item.installedVersion} 已安装，将在首次使用时启动` }
-          : item?.state === 'update-available'
-            ? { available: false, detail: `Pi 需要更新到 ${item.version}，请在应用中心的 Runtime 页面更新` }
-            : { available: false, detail: 'Pi 未安装，请在应用中心的 Runtime 页面安装' }
+          : { available: false, detail: 'Pi 未安装，请在应用中心的 Runtime 页面安装' }
       }
     }
     const startupKnowledgeService = new KnowledgeService({

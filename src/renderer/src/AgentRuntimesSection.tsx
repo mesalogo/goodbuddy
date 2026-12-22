@@ -2,20 +2,27 @@ import { Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentRuntimeDetection, RuntimeSettings } from '../../shared/contracts'
+import type { MarketplaceRuntimeId } from '../../shared/marketplace-runtime-contracts'
+import { marketplaceRuntimeProviders } from '../../shared/marketplace-runtime-contracts'
 import {
   agentRuntimeProviderSchema,
   agentRuntimeProviders,
+  allowedRuntimeProviders,
   type AgentRuntimeProvider
 } from '../../shared/runtime-selection-contracts'
 import { displayErrorMessage } from './error-message'
 import { MarketplaceRuntimesSection } from './MarketplaceRuntimesSection'
+import { uninstalledRuntimeProviders, useMarketplaceRuntimeInventory } from './marketplace-runtime-inventory'
 import type { AppNotificationInput } from './notifications'
 import { RuntimeBrandIcon } from './RuntimeBrandIcon'
 
-/** Runtimes that ship with GoodBuddy; Pi is listed with its install card below. */
+/** Runtimes always present in GoodBuddy; Pi and DeepSeek Harness are listed with their package cards below. */
 const builtInProviders = agentRuntimeProviders.filter(
-  (provider): provider is Exclude<AgentRuntimeProvider, 'pi'> => provider !== 'pi'
+  (provider) => !Object.values(marketplaceRuntimeProviders).includes(provider)
 )
+const packagedRuntimeIds = Object.fromEntries(
+  Object.entries(marketplaceRuntimeProviders).map(([runtimeId, provider]) => [provider, runtimeId])
+) as Partial<Record<AgentRuntimeProvider, MarketplaceRuntimeId>>
 
 /**
  * Application Center "Runtime" tab: the default Runtime, every Runtime with a
@@ -33,7 +40,8 @@ export function AgentRuntimesSection({
   const [detection, setDetection] = useState<AgentRuntimeDetection | 'failed'>()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
-
+  const runtimeInventory = useMarketplaceRuntimeInventory()
+  const uninstalled = uninstalledRuntimeProviders(runtimeInventory.inventory)
   useEffect(() => {
     let active = true
     void window.goodbuddy.settings.getRuntime().then(
@@ -59,7 +67,8 @@ export function AgentRuntimesSection({
   }, [t])
 
   const versionLine = (provider: AgentRuntimeProvider): string | undefined => {
-    if (provider === 'model' || provider === 'pi') return undefined
+    if (provider === 'model') return t('applications.runtimes.sources.bundled')
+    if (provider === 'pi') return undefined
     if (detection === undefined) return t('applications.runtimes.detecting')
     const item = detection === 'failed'
       ? undefined
@@ -92,7 +101,9 @@ export function AgentRuntimesSection({
   }
 
   const name = (provider: AgentRuntimeProvider): string => t(`runtimeSelection.providers.${provider}`)
-  const defaultProvider = settings?.provider === 'auto' ? 'model' : settings?.provider
+  const configuredDefault = settings?.provider === 'auto' ? 'model' : settings?.provider
+  // An uninstalled default Runtime falls back the same way runtime resolution does.
+  const defaultProvider = configuredDefault && uninstalled.includes(configuredDefault) ? 'opencode' : configuredDefault
 
   return (
     <div className="agent-runtimes-section">
@@ -105,7 +116,7 @@ export function AgentRuntimesSection({
           onChange={(event) => void setDefaultProvider(event.target.value)}
           value={defaultProvider ?? 'model'}
         >
-          {agentRuntimeProviders.map((provider) => (
+          {allowedRuntimeProviders({ uninstalled }).map((provider) => (
             <option key={provider} value={provider}>{name(provider)}</option>
           ))}
         </select>
@@ -130,10 +141,8 @@ export function AgentRuntimesSection({
                         </>
                       )}
                     </strong>
-                    <p>{t(`applications.runtimes.descriptions.${provider}`)}</p>
-                    {versionLine(provider) && (
-                      <p className="marketplace-runtime-card__meta">{versionLine(provider)}</p>
-                    )}
+                    <p className="application-card__description">{t(`applications.runtimes.descriptions.${provider}`)}</p>
+                    <p className="marketplace-runtime-card__meta">{versionLine(provider)}</p>
                   </div>
                 </div>
                 <footer className="application-card__footer">
@@ -155,9 +164,12 @@ export function AgentRuntimesSection({
       </section>
       {/* Renders the "Installed" and "Available" groups. */}
       <MarketplaceRuntimesSection
-        defaultRuntimeId={defaultProvider === 'pi' ? 'pi' : undefined}
+        inventory={runtimeInventory.inventory}
+        loadError={runtimeInventory.error}
+        onInventory={runtimeInventory.setInventory}
+        defaultRuntimeId={defaultProvider ? packagedRuntimeIds[defaultProvider] : undefined}
         onNotify={onNotify}
-        onOpenSettings={() => onOpenSettings('pi')}
+        onOpenSettings={(runtimeId) => onOpenSettings(marketplaceRuntimeProviders[runtimeId])}
       />
     </div>
   )

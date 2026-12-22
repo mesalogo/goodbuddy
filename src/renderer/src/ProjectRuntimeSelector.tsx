@@ -14,6 +14,7 @@ import {
   type RuntimeModelChoice,
   type RuntimeSelectionLayer
 } from '../../shared/runtime-selection-contracts'
+import { useUninstalledRuntimeProviders } from './marketplace-runtime-inventory'
 import {
   ignoredChoiceMessage,
   runtimeModelLabel,
@@ -62,7 +63,8 @@ export function ProjectRuntimeSelector({
 }: ProjectRuntimeSelectorProps): React.JSX.Element {
   const { t } = useTranslation('app')
   const id = useId()
-  const options = { remote }
+  const uninstalled = useUninstalledRuntimeProviders()
+  const options = { remote, uninstalled }
   const layer = compactRuntimeSelectionLayer(selection)
   const resolved = resolveRuntimeChoice(runtimeSettings, { project: layer }, options)
   const provider = resolved.provider

@@ -1,16 +1,24 @@
 import { z } from 'zod'
+import type { AgentRuntimeProvider } from './runtime-selection-contracts'
 
 /**
- * Runtimes managed outside the core application code. GoodBuddy pins each
- * Runtime to exact upstream npm tarballs (version + sha512 integrity). The
- * installer may ship a prepared copy (Pi does); users can still install the
- * pinned version, import an offline package, or export one.
+ * Runtimes managed outside the core application code. Pi and DeepSeek Harness
+ * (`dsh`, including its DS Web client) each ship as one prepared archive that is
+ * extracted when installed or first used. Users can install, uninstall, import
+ * an offline package, or export one for either. An uninstalled Runtime is not
+ * offered in Runtime selectors.
  * See docs/agent-runtime/design/marketplace-delivery.md.
  */
 
-export const marketplaceRuntimeIds = ['pi'] as const
+export const marketplaceRuntimeIds = ['pi', 'dsh'] as const
 export const marketplaceRuntimeIdSchema = z.enum(marketplaceRuntimeIds)
 export type MarketplaceRuntimeId = z.infer<typeof marketplaceRuntimeIdSchema>
+
+/** The Runtime provider each package provides; `dsh` is DeepSeek Harness, including its DS Web client. */
+export const marketplaceRuntimeProviders: Record<MarketplaceRuntimeId, AgentRuntimeProvider> = {
+  pi: 'pi',
+  dsh: 'deepseek-harness'
+}
 
 export const RUNTIME_OFFLINE_PACKAGE_EXTENSION = '.gbruntime'
 
@@ -18,7 +26,6 @@ export const marketplaceRuntimeInstallStateSchema = z.enum([
   'not-installed',
   'installing',
   'installed',
-  'update-available',
   'broken'
 ])
 export type MarketplaceRuntimeInstallState = z.infer<
@@ -27,7 +34,7 @@ export type MarketplaceRuntimeInstallState = z.infer<
 
 export const marketplaceRuntimeProgressSchema = z
   .object({
-    phase: z.enum(['downloading', 'verifying', 'installing', 'checking']),
+    phase: z.enum(['verifying', 'installing']),
     completedBytes: z.number().int().min(0),
     totalBytes: z.number().int().min(0)
   })
@@ -38,18 +45,19 @@ export const marketplaceRuntimeItemSchema = z
   .object({
     runtimeId: marketplaceRuntimeIdSchema,
     state: marketplaceRuntimeInstallStateSchema,
-    /** Version GoodBuddy is pinned to and installs. */
+    /** Version GoodBuddy ships and installs (or the imported version when none ships). */
     version: z.string(),
     installedVersion: z.string().nullable(),
     installedBytes: z.number().int().min(0).nullable(),
-    /**
-     * Where the version in use comes from: shipped with GoodBuddy (cannot be
-     * uninstalled) or installed by the user under userData (preferred when current).
-     */
+    /** Installed from the archive shipped with GoodBuddy, or from an imported offline package. */
     source: z.enum(['bundled', 'user']).nullable(),
     /** Version shipped with GoodBuddy, when the installer includes one. */
     bundledVersion: z.string().nullable(),
-    downloadBytes: z.number().int().min(0),
+    /**
+     * False after the user uninstalls the Runtime (and on a fresh GoodBuddy
+     * installation until it is installed): Runtime selectors leave it out.
+     */
+    selectable: z.boolean(),
     inUse: z.boolean(),
     error: z.string().max(400).nullable(),
     progress: marketplaceRuntimeProgressSchema.nullable()

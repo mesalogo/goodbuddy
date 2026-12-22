@@ -4,6 +4,7 @@ import {
 } from '../../shared/contracts'
 import {
   resolveRuntimeChoice,
+  type AgentRuntimeProvider,
   type AgentRuntimeSelection,
   type ResolvedRuntimeChoice,
   type RuntimeResolutionOptions,
@@ -92,6 +93,13 @@ export function runtimeResolutionSettings(
   }
 }
 
+let uninstalledRuntimeProviders: () => readonly AgentRuntimeProvider[] = () => []
+
+/** Lets layered resolution skip Runtimes the user uninstalled in the Application Center. */
+export function setUninstalledRuntimeProviders(source: () => readonly AgentRuntimeProvider[]): void {
+  uninstalledRuntimeProviders = source
+}
+
 export function resolveLayeredRuntimeSelection(
   settings: ResolvedRuntimeSettings,
   layers: {
@@ -100,7 +108,10 @@ export function resolveLayeredRuntimeSelection(
   } = {},
   options: RuntimeResolutionOptions = {}
 ): ResolvedRuntimeChoice {
-  return resolveRuntimeChoice(runtimeResolutionSettings(settings), layers, options)
+  return resolveRuntimeChoice(runtimeResolutionSettings(settings), layers, {
+    uninstalled: uninstalledRuntimeProviders(),
+    ...options
+  })
 }
 
 /** Pins the model a Runtime selection implies so remote validation sees one concrete profile. */

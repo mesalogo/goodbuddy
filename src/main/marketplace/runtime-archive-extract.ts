@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { x as extractTar, type ReadEntry } from 'tar'
+import { c as createTar, x as extractTar, type ReadEntry } from 'tar'
 import type { RuntimeArchiveExtraction } from './runtime-archive'
 
 // Kept apart from runtime-archive.ts so tar loads only on the extraction worker,
@@ -22,7 +22,7 @@ export async function extractRuntimeArchive(job: RuntimeArchiveExtraction): Prom
     if (size > job.bytes) break
   }
   if (size !== job.bytes || `sha512-${hash.digest('base64')}` !== job.sha512) {
-    throw new Error('Runtime 安装包完整性校验失败，请重新安装 GoodBuddy')
+    throw new Error('Runtime 安装包完整性校验失败')
   }
   await mkdir(job.destination, { recursive: true })
   let expanded = 0
@@ -46,5 +46,42 @@ export async function extractRuntimeArchive(job: RuntimeArchiveExtraction): Prom
       return true
     }
   })
+  if (problem) throw new Error(problem)
+}
+
+/**
+ * Offline package of an archive Runtime: an uncompressed tar holding the
+ * manifest and the `tar.zst` archive it names, both at the top level.
+ */
+export async function writeRuntimeArchivePackage(
+  sourceDirectory: string,
+  files: readonly string[],
+  destination: string
+): Promise<void> {
+  await createTar({ file: destination, cwd: sourceDirectory, portable: true }, [...files])
+}
+
+/** Unpacks only top-level `runtime-archive.json` and `*.tar.zst` files from an offline package. */
+export async function readRuntimeArchivePackage(packagePath: string, destination: string): Promise<void> {
+  await mkdir(destination, { recursive: true })
+  let problem: string | undefined
+  try {
+    await extractTar({
+      file: packagePath,
+      cwd: destination,
+      strict: true,
+      preserveOwner: false,
+      filter: (path, entry) => {
+        const { type } = entry as ReadEntry
+        if (type !== 'File' || !/^(?:runtime-archive\.json|[\w.-]+\.tar\.zst)$/u.test(path)) {
+          problem ??= '离线安装包包含意外的文件'
+          return false
+        }
+        return true
+      }
+    })
+  } catch {
+    throw new Error('离线安装包不是有效的 GoodBuddy Runtime 包')
+  }
   if (problem) throw new Error(problem)
 }

@@ -100,6 +100,7 @@ import {
   runtimeModelDetail,
   runtimeModelLabel,
 } from "./runtime-selection";
+import { useUninstalledRuntimeProviders } from "./marketplace-runtime-inventory";
 import type {
   ActivityHistoryFilter,
   AssistantProject,
@@ -883,11 +884,12 @@ function resolveConversationRuntime(
   project: AssistantProject | undefined,
   conversationLayer: RuntimeSelectionLayer | undefined,
   settings: RuntimeSettings,
+  uninstalled: readonly AgentRuntimeProvider[],
 ): ResolvedRuntimeChoice {
   return resolveRuntimeChoice(
     settings,
     { project: project?.runtimeSelection, conversation: conversationLayer },
-    { remote: isManagedSshProject(project) },
+    { remote: isManagedSshProject(project), uninstalled },
   );
 }
 
@@ -1177,6 +1179,12 @@ function App(): React.JSX.Element {
   const [runtime, setRuntime] = useState<AgentRuntimeStatus>();
   const [runtimeStatusKey, setRuntimeStatusKey] = useState("");
   const [runtimeSettings, setRuntimeSettings] = useState<RuntimeSettings>();
+  // Runtimes uninstalled in the Application Center fall back like incompatible choices.
+  const uninstalledRuntimes = useUninstalledRuntimeProviders();
+  const uninstalledRuntimesRef = useRef(uninstalledRuntimes);
+  useLayoutEffect(() => {
+    uninstalledRuntimesRef.current = uninstalledRuntimes;
+  }, [uninstalledRuntimes]);
   const runtimeMenuButtonRef = useRef<HTMLButtonElement>(null);
   const [runtimeSwitching, setRuntimeSwitching] = useState(false);
   const [appearanceTheme, setAppearanceTheme] =
@@ -2364,9 +2372,10 @@ function App(): React.JSX.Element {
             activeProject,
             activeConversation?.runtimeSelection,
             runtimeSettings,
+            uninstalledRuntimes,
           )
         : undefined,
-    [activeConversation?.runtimeSelection, activeProject, runtimeSettings],
+    [activeConversation?.runtimeSelection, activeProject, runtimeSettings, uninstalledRuntimes],
   );
   // Resolved selections are always concrete, so their key already reflects the model in effect.
   const activeRuntimeSelection = activeRuntimeResolution?.selection;
@@ -2727,6 +2736,7 @@ function App(): React.JSX.Element {
         activeProject,
         nextLayer,
         runtimeSettings,
+        uninstalledRuntimesRef.current,
       );
       const selection = resolved.selection;
       runtimeMenuButtonRef.current?.focus();
@@ -4233,7 +4243,7 @@ function App(): React.JSX.Element {
         (candidate) => candidate.id === conversation?.projectId,
       );
       const selection = runtimeSettings && conversation
-        ? resolveConversationRuntime(project, conversation.runtimeSelection, runtimeSettings).selection
+        ? resolveConversationRuntime(project, conversation.runtimeSelection, runtimeSettings, uninstalledRuntimesRef.current).selection
         : undefined;
       if (!conversation || !selection) {
         await window.goodbuddy.conversationQueue.releaseUser(queuedDispatch.item.id);
@@ -4388,6 +4398,7 @@ function App(): React.JSX.Element {
             projectsRef.current.find((project) => project.id === queuedInput!.projectId),
             conversationSnapshot.runtimeSelection,
             runtimeSettings,
+            uninstalledRuntimesRef.current,
           ).selection
         : queuedInput.runtimeSelection
       : activeRuntimeSelection;

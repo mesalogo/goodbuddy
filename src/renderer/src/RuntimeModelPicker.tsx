@@ -1,7 +1,7 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RuntimeSettings } from '../../shared/contracts'
-import type { MarketplaceRuntimeInstallState } from '../../shared/marketplace-runtime-contracts'
+import { useUninstalledRuntimeProviders } from './marketplace-runtime-inventory'
 import {
   allowedRuntimeProviders,
   compactRuntimeSelectionLayer,
@@ -80,17 +80,8 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
     ref
   ) {
     const { t } = useTranslation('app')
-    // Pi comes from the Application Center; show when it still needs installing.
-    const [piInstallState, setPiInstallState] = useState<MarketplaceRuntimeInstallState>()
-    useEffect(() => {
-      let active = true
-      void window.goodbuddy?.marketplaceRuntimes?.getInventory().then((inventory) => {
-        if (active) setPiInstallState(inventory.runtimes.find((item) => item.runtimeId === 'pi')?.state)
-      }, () => undefined)
-      return () => {
-        active = false
-      }
-    }, [])
+    // Runtimes uninstalled in the Application Center are not offered.
+    const uninstalled = useUninstalledRuntimeProviders()
     const menuRef = useRef<HTMLDivElement | null>(null)
     const setMenuRef = useCallback(
       (node: HTMLDivElement | null) => {
@@ -123,7 +114,7 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
       window.addEventListener('resize', place)
       return () => window.removeEventListener('resize', place)
     }, [])
-    const options = { remote }
+    const options = { remote, uninstalled }
     // Cached conversations may still hold pre-layer shapes.
     const parsedLayer = runtimeSelectionLayerSchema.safeParse(rawConversationLayer)
     const conversationLayer = rawConversationLayer === undefined || !parsedLayer.success
@@ -314,11 +305,6 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
               type="button"
             >
               <span>{runtimeProviderLabel(provider, t)}</span>
-              {provider === 'pi' && piInstallState && piInstallState !== 'installed' && (
-                <small className="runtime-picker__source">
-                  {t(`applications.marketplaceRuntimes.states.${piInstallState}`)}
-                </small>
-              )}
             </button>
           ))}
         </div>

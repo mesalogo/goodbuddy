@@ -29,7 +29,6 @@ import type { AgentExecutionRequest, AgentRuntime, RuntimeEvent } from './runtim
 
 const STARTUP_TIMEOUT_MS = 60_000
 const CANCEL_TIMEOUT_MS = 10_000
-const DEFAULT_CONTEXT_WINDOW = 128_000
 const DEFAULT_MAX_TOKENS = 16_384
 const KNOWLEDGE_MCP_NAME = 'goodbuddy'
 const CUSTOM_MCP_NAME = 'goodbuddy_mcp'
@@ -198,34 +197,6 @@ export async function launchPiHost(
     if (options.terminate) options.terminate(child)
     else child.kill()
     throw error
-  }
-}
-
-/** Install self-check: loads the package in a Host without contacting any model. */
-export async function checkPiInstallation(
-  options: Omit<PiHostLaunchOptions, 'model'>
-): Promise<void> {
-  const host = await launchPiHost({
-    ...options,
-    model: {
-      api: 'openai-completions',
-      baseUrl: 'http://127.0.0.1:9/v1',
-      apiKey: 'self-check',
-      modelId: 'self-check',
-      name: 'self-check',
-      supportsImageInput: false,
-      contextWindow: DEFAULT_CONTEXT_WINDOW,
-      maxTokens: DEFAULT_MAX_TOKENS
-    }
-  })
-  host.utility.postMessage(piHostCommand({ type: 'shutdown' }))
-  const exited = await Promise.race([
-    host.exited.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3_000))
-  ])
-  if (!exited) {
-    if (options.terminate) options.terminate(host.utility)
-    else host.utility.kill()
   }
 }
 

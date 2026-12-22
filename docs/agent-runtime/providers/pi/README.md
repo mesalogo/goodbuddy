@@ -9,8 +9,8 @@
 
 ## 结论摘要
 
-- 交付：Pi 按锁定的 npm tarball（版本 + sha512）在构建时安装到 `resources/runtimes/pi/<version>/`
-  随主包发布（约 +3.5 MiB 安装包、+17 MiB 磁盘）；用户安装位于 `<userData>/runtimes/pi/versions/<version>/`，
+- 交付：Pi 按锁定的 npm tarball（版本 + sha512）在构建时打成 `resources/runtimes/pi/pi.tar.zst` 归档
+  随主包发布，应用中心“安装”时离线解压到 `<userData>/runtimes/pi/versions/<version>/`；全新安装默认未安装，升级用户默认已安装，
   见[技术设计 §8](./technical-design.md#8-打包与安装)。
 - 宿主：受控 UtilityProcess 加载 Pi 官方 bundle，由 GoodBuddy 提供模型、设置、会话、Skills 和
   官方 MCP，不读取用户自己的 `~/.pi` 配置。真实凭据只在 Main，经 `net.fetch` 转发。

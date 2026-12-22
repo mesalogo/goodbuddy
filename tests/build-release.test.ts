@@ -1040,17 +1040,18 @@ describe('release build arguments', () => {
         executableSha256: createHash('sha256').update(cuaBinary).digest('hex')
       }))
 
-      // A Pi copy prepared from the same lock and install code is reused without downloads.
+      // A Pi archive prepared from the same lock and build scripts is reused without downloads.
       const piSources = createHash('sha256')
-      for (const name of ['runtime-package-lock.ts', 'runtime-install-manager.ts', 'tar-gz.ts']) {
-        const file = join(projectRoot, 'src', 'main', 'marketplace', name)
-        mkdirSync(join(projectRoot, 'src', 'main', 'marketplace'), { recursive: true })
-        writeFileSync(file, `// ${name}`)
-        piSources.update(`// ${name}`)
+      mkdirSync(join(projectRoot, 'src', 'main', 'marketplace'), { recursive: true })
+      writeFileSync(join(projectRoot, 'src', 'main', 'marketplace', 'runtime-package-lock.ts'), '// lock')
+      piSources.update('// lock')
+      for (const file of (require('../build/pi-resources.cjs') as { SCRIPT_FILES: string[] }).SCRIPT_FILES) {
+        piSources.update(readFileSync(file))
       }
       const piRoot = join(projectRoot, '.runtime-resources', 'marketplace', 'pi')
-      mkdirSync(join(piRoot, '9.9.9'), { recursive: true })
-      writeFileSync(join(piRoot, '9.9.9', 'goodbuddy-runtime.json'), JSON.stringify({ runtimeId: 'pi', version: '9.9.9' }))
+      mkdirSync(piRoot, { recursive: true })
+      writeFileSync(join(piRoot, 'pi.tar.zst'), 'archive')
+      writeFileSync(join(piRoot, 'runtime-archive.json'), JSON.stringify({ runtimeId: 'pi', version: '9.9.9', archive: 'pi.tar.zst' }))
       writeFileSync(join(piRoot, 'ready.json'), JSON.stringify({ sourceSha256: piSources.digest('hex'), version: '9.9.9' }))
 
       await expect(
@@ -1061,7 +1062,7 @@ describe('release build arguments', () => {
         })
       ).resolves.toBeUndefined()
       expect(existsSync(join(projectRoot, '.runtime-resources', 'wecom-x64', 'bin', 'wecom-cli.exe'))).toBe(true)
-      expect(existsSync(join(piRoot, '9.9.9', 'goodbuddy-runtime.json'))).toBe(true)
+      expect(readFileSync(join(piRoot, 'pi.tar.zst'), 'utf8')).toBe('archive')
       expect(existsSync(join(projectRoot, '.runtime-resources', 'dsh-x64', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))).toBe(true)
       expect(
         existsSync(join(projectRoot, '.agent-resources'))

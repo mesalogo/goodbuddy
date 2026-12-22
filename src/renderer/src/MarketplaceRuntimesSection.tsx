@@ -1,26 +1,87 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Settings } from 'lucide-react'
+import { AlertCircle, Settings } from 'lucide-react'
 import type {
   MarketplaceRuntimeId,
   MarketplaceRuntimeInventory,
   MarketplaceRuntimeItem
 } from '../../shared/marketplace-runtime-contracts'
-import { marketplaceRuntimeIds } from '../../shared/marketplace-runtime-contracts'
+import { marketplaceRuntimeIds, marketplaceRuntimeProviders } from '../../shared/marketplace-runtime-contracts'
 import type { AppNotificationInput } from './notifications'
 import { formatModelPackageBytes } from './model-download-presentation'
 import { RuntimeBrandIcon } from './RuntimeBrandIcon'
+import { activateModalFocus, trapTabFocus } from './dialog-focus'
 
-const runtimeNames: Record<MarketplaceRuntimeId, string> = { pi: 'Pi' }
+const runtimeNames: Record<MarketplaceRuntimeId, string> = { pi: 'Pi', dsh: 'DeepSeek Harness' }
 
 type Action = 'install' | 'import' | 'export' | 'uninstall'
 
-/** Installable Runtimes such as Pi, listed in the Application Center "Runtime" tab. */
+/** Modal confirmation shown above the Application Center before uninstalling a Runtime. */
+function UninstallDialog({ name, onCancel, onConfirm }: {
+  name: string
+  onCancel: () => void
+  onConfirm: () => void
+}): React.JSX.Element {
+  const { t } = useTranslation('app')
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const titleId = useId()
+  const descriptionId = useId()
+  useEffect(() => activateModalFocus(() => cancelRef.current), [])
+  return createPortal(
+    <div
+      aria-describedby={descriptionId}
+      aria-labelledby={titleId}
+      aria-modal="true"
+      className="knowledge-confirm-dialog-backdrop"
+      onKeyDown={(event) => {
+        // React events bubble through the portal; keep Escape from closing the Application Center.
+        event.stopPropagation()
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onCancel()
+          return
+        }
+        trapTabFocus(event, dialogRef.current)
+      }}
+      ref={dialogRef}
+      role="alertdialog"
+    >
+      <section className="knowledge-confirm-dialog">
+        <AlertCircle aria-hidden="true" size={26} />
+        <h2 id={titleId}>{t('applications.marketplaceRuntimes.confirmUninstallTitle', { name })}</h2>
+        <p id={descriptionId}>{t('applications.marketplaceRuntimes.confirmUninstall', { name })}</p>
+        <div className="knowledge-confirm-dialog__actions">
+          <button type="button" className="secondary-button" onClick={onCancel} ref={cancelRef}>
+            {t('applications.marketplaceRuntimes.cancel')}
+          </button>
+          <button type="button" className="danger-button" onClick={onConfirm}>
+            {t('applications.marketplaceRuntimes.confirm')}
+          </button>
+        </div>
+      </section>
+    </div>,
+    document.body
+  )
+}
+
+/**
+ * Installable Runtimes (Pi and DeepSeek Harness), listed in the Application Center
+ * "Runtime" tab. Install extracts the archive shipped with GoodBuddy; import and
+ * export move offline packages between machines.
+ */
 export function MarketplaceRuntimesSection({
+  inventory,
+  loadError,
+  onInventory,
   onNotify,
   onOpenSettings,
   defaultRuntimeId
 }: {
+  inventory?: MarketplaceRuntimeInventory
+  loadError?: string
+  onInventory: (inventory: MarketplaceRuntimeInventory) => void
   onNotify?: (notification: AppNotificationInput) => void
   /** Opens the Runtime's settings in the Application Center detail view. */
   onOpenSettings?: (runtimeId: MarketplaceRuntimeId) => void
@@ -28,28 +89,8 @@ export function MarketplaceRuntimesSection({
 }): React.JSX.Element {
   const { t } = useTranslation('app')
   const bridge = window.goodbuddy.marketplaceRuntimes
-  const [inventory, setInventory] = useState<MarketplaceRuntimeInventory>()
-  const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<{ runtimeId: MarketplaceRuntimeId; action: Action }>()
   const [confirming, setConfirming] = useState<MarketplaceRuntimeId>()
-
-  useEffect(() => {
-    if (!bridge) return
-    let active = true
-    void bridge.getInventory().then(
-      (value) => {
-        if (active) setInventory(value)
-      },
-      (error: unknown) => {
-        if (active) setLoadError(error instanceof Error ? error.message : String(error))
-      }
-    )
-    const unsubscribe = bridge.onChanged((value) => setInventory(value))
-    return () => {
-      active = false
-      unsubscribe()
-    }
-  }, [bridge])
 
   const run = useCallback(
     async (runtimeId: MarketplaceRuntimeId, action: Action): Promise<void> => {
@@ -86,10 +127,11 @@ export function MarketplaceRuntimesSection({
         }
       } finally {
         setBusy(undefined)
-        setInventory(await bridge.getInventory().catch(() => inventory))
+        const next = await bridge.getInventory().catch(() => undefined)
+        if (next) onInventory(next)
       }
     },
-    [bridge, inventory, onNotify, t]
+    [bridge, onInventory, onNotify, t]
   )
 
   const settingsButton = (runtimeId: MarketplaceRuntimeId): React.JSX.Element | null =>
@@ -111,29 +153,29 @@ export function MarketplaceRuntimesSection({
     return (
       <section className="application-center__group" aria-labelledby="application-center-runtimes-unknown">
         <h2 id="application-center-runtimes-unknown">{t('applications.runtimes.unknownGroup')}</h2>
-      <div className="application-center__cards" role="list">
-        {marketplaceRuntimeIds.map((runtimeId) => (
-          <div role="listitem" key={runtimeId}>
-            <article className="application-card marketplace-runtime-card">
-              <div className="application-card__body">
-                <span className="application-card__icon"><RuntimeBrandIcon provider={runtimeId} /></span>
-                <div className="application-card__copy">
-                  <strong>{runtimeNames[runtimeId]}</strong>
-                  <p>{t(`applications.marketplaceRuntimes.${runtimeId}.description`)}</p>
-                  <p role="alert" className="marketplace-runtime-card__error">
-                    {t('applications.marketplaceRuntimes.inventoryUnavailable')}
-                    {loadError ? ` ${loadError}` : ''}
-                  </p>
+        <div className="application-center__cards" role="list">
+          {marketplaceRuntimeIds.map((runtimeId) => (
+            <div role="listitem" key={runtimeId}>
+              <article className="application-card marketplace-runtime-card">
+                <div className="application-card__body">
+                  <span className="application-card__icon"><RuntimeBrandIcon provider={marketplaceRuntimeProviders[runtimeId]} /></span>
+                  <div className="application-card__copy">
+                    <strong>{runtimeNames[runtimeId]}</strong>
+                    <p className="application-card__description">{t(`applications.marketplaceRuntimes.${runtimeId}.description`)}</p>
+                    <p role="alert" className="marketplace-runtime-card__error">
+                      {t('applications.marketplaceRuntimes.inventoryUnavailable')}
+                      {loadError ? ` ${loadError}` : ''}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <footer className="application-card__footer">
-                <span className="application-card__spacer" />
-                {settingsButton(runtimeId)}
-              </footer>
-            </article>
-          </div>
-        ))}
-      </div>
+                <footer className="application-card__footer">
+                  <span className="application-card__spacer" />
+                  {settingsButton(runtimeId)}
+                </footer>
+              </article>
+            </div>
+          ))}
+        </div>
       </section>
     )
   }
@@ -142,20 +184,25 @@ export function MarketplaceRuntimesSection({
   const card = (item: MarketplaceRuntimeItem): React.JSX.Element => {
     const name = runtimeNames[item.runtimeId]
     const working = busy?.runtimeId === item.runtimeId || item.state === 'installing'
-    const progress = item.progress
     const installed = item.state === 'installed'
-    const progressText = progress
-      ? progress.phase === 'downloading'
-        ? t('applications.marketplaceRuntimes.progress.downloading', {
-            completed: formatModelPackageBytes(progress.completedBytes),
-            total: formatModelPackageBytes(progress.totalBytes)
-          })
-        : t(`applications.marketplaceRuntimes.progress.${progress.phase}`)
-      : undefined
+    const description = t(`applications.marketplaceRuntimes.${item.runtimeId}.description`)
+    const meta = [
+      item.installedVersion
+        ? t('applications.marketplaceRuntimes.installedVersion', { version: item.installedVersion })
+        : item.version
+          ? t('applications.marketplaceRuntimes.version', { version: item.version })
+          : null,
+      item.installedBytes !== null
+        ? t('applications.marketplaceRuntimes.installedSize', { size: formatModelPackageBytes(item.installedBytes) })
+        : null,
+      ...(item.source === 'bundled' ? [t('applications.marketplaceRuntimes.bundled')] : []),
+      t('applications.marketplaceRuntimes.localOnly'),
+      ...(item.inUse ? [t('applications.marketplaceRuntimes.inUse')] : [])
+    ].filter(Boolean).join(' · ')
     return (
       <article className="application-card marketplace-runtime-card" key={item.runtimeId} aria-busy={working}>
         <div className="application-card__body">
-          <span className="application-card__icon"><RuntimeBrandIcon provider={item.runtimeId} /></span>
+          <span className="application-card__icon"><RuntimeBrandIcon provider={marketplaceRuntimeProviders[item.runtimeId]} /></span>
           <div className="application-card__copy">
             <strong>
               {name}{' '}
@@ -169,26 +216,11 @@ export function MarketplaceRuntimesSection({
                 </>
               )}
             </strong>
-            <p>{t(`applications.marketplaceRuntimes.${item.runtimeId}.description`)}</p>
-            <p className="marketplace-runtime-card__meta">
-              {[
-                item.installedVersion
-                  ? t('applications.marketplaceRuntimes.installedVersion', { version: item.installedVersion })
-                  : t('applications.marketplaceRuntimes.version', { version: item.version }),
-                item.installedBytes !== null
-                  ? t('applications.marketplaceRuntimes.installedSize', { size: formatModelPackageBytes(item.installedBytes) })
-                  : t('applications.marketplaceRuntimes.downloadSize', { size: formatModelPackageBytes(item.downloadBytes) }),
-                ...(item.source === 'bundled' ? [t('applications.marketplaceRuntimes.bundled')] : []),
-                t('applications.marketplaceRuntimes.localOnly'),
-                ...(item.inUse ? [t('applications.marketplaceRuntimes.inUse')] : [])
-              ].join(' · ')}
-            </p>
-            {progressText && (
+            <p className="application-card__description" title={description}>{description}</p>
+            <p className="marketplace-runtime-card__meta" title={meta}>{meta}</p>
+            {item.progress && (
               <p role="status" className="marketplace-runtime-card__progress">
-                {progressText}
-                {progress?.phase === 'downloading' && progress.totalBytes > 0 && (
-                  <progress max={progress.totalBytes} value={progress.completedBytes} />
-                )}
+                {t(`applications.marketplaceRuntimes.progress.${item.progress.phase}`)}
               </p>
             )}
             {item.error && !working && (
@@ -197,59 +229,16 @@ export function MarketplaceRuntimesSection({
               </p>
             )}
             {confirming === item.runtimeId && (
-              <div className="marketplace-runtime-card__confirm" role="group">
-                <p>
-                  {t(
-                    item.bundledVersion
-                      ? 'applications.marketplaceRuntimes.confirmUninstallToBundled'
-                      : 'applications.marketplaceRuntimes.confirmUninstall',
-                    { name, version: item.bundledVersion }
-                  )}
-                </p>
-                <button type="button" className="danger-button" onClick={() => void run(item.runtimeId, 'uninstall')}>
-                  {t('applications.marketplaceRuntimes.confirm')}
-                </button>
-                <button type="button" className="secondary-button" onClick={() => setConfirming(undefined)}>
-                  {t('applications.marketplaceRuntimes.cancel')}
-                </button>
-              </div>
+              <UninstallDialog
+                name={name}
+                onCancel={() => setConfirming(undefined)}
+                onConfirm={() => void run(item.runtimeId, 'uninstall')}
+              />
             )}
           </div>
         </div>
         <footer className="application-card__footer">
-          {!installed && (
-            <button
-              type="button"
-              className="primary-button"
-              disabled={working}
-              onClick={() => void run(item.runtimeId, 'install')}
-            >
-              {item.state === 'update-available'
-                ? t('applications.marketplaceRuntimes.update', { version: item.version })
-                : item.state === 'broken'
-                  ? t('applications.marketplaceRuntimes.reinstall')
-                  : t('applications.marketplaceRuntimes.install')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={working}
-            onClick={() => void run(item.runtimeId, 'import')}
-          >
-            {t('applications.marketplaceRuntimes.importPackage')}
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={working}
-            onClick={() => void run(item.runtimeId, 'export')}
-          >
-            {t('applications.marketplaceRuntimes.exportPackage')}
-          </button>
-          <span className="application-card__spacer" />
-          {/* Only a user installation can be removed; the bundled copy stays with GoodBuddy. */}
-          {item.source === 'user' && (
+          {installed ? (
             <button
               type="button"
               className="secondary-button"
@@ -259,15 +248,51 @@ export function MarketplaceRuntimesSection({
             >
               {t('applications.marketplaceRuntimes.uninstall')}
             </button>
+          ) : (
+            // Without a shipped archive, only an imported offline package can install it.
+            item.bundledVersion && (
+              <button
+                type="button"
+                className="primary-button"
+                disabled={working}
+                aria-label={`${t('applications.marketplaceRuntimes.install')} ${name}`}
+                onClick={() => void run(item.runtimeId, 'install')}
+              >
+                {item.state === 'broken'
+                  ? t('applications.marketplaceRuntimes.reinstall')
+                  : t('applications.marketplaceRuntimes.install')}
+              </button>
+            )
           )}
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={working}
+            title={t('applications.marketplaceRuntimes.importPackage')}
+            aria-label={`${t('applications.marketplaceRuntimes.importPackage')} ${name}`}
+            onClick={() => void run(item.runtimeId, 'import')}
+          >
+            {t('applications.marketplaceRuntimes.importShort')}
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={working || !item.bundledVersion}
+            title={t('applications.marketplaceRuntimes.exportPackage')}
+            aria-label={`${t('applications.marketplaceRuntimes.exportPackage')} ${name}`}
+            onClick={() => void run(item.runtimeId, 'export')}
+          >
+            {t('applications.marketplaceRuntimes.exportShort')}
+          </button>
+          <span className="application-card__spacer" />
           {settingsButton(item.runtimeId)}
         </footer>
       </article>
     )
   }
 
-  // An installed copy (bundled or user) puts a Runtime under "Installed"; one being
-  // installed for the first time stays under "Available" until it is ready.
+  // Installed Runtimes are listed next to the built-in ones; uninstalled ones stay
+  // available here so they can be installed again.
   const groups = [
     { id: 'installed', items: inventory.runtimes.filter((item) => item.installedVersion) },
     { id: 'available', items: inventory.runtimes.filter((item) => !item.installedVersion) }

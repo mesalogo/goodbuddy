@@ -65,25 +65,50 @@ UI 留待实现设计确定，本次不新增通用插件框架或独立更新�
 **2026-12-12 改为随安装包内置**（用户决定，取代 12-03 的“不随主包、按需下载”）。理由：Pi 安装后
 只有 17.13 MiB，安装包只增加约 3.5 MiB（7z 估算），内置后开箱即用，离线和内网也不需要先下载。
 
+**2026-12-13 改为归档交付**（用户决定）：Pi 与 DS Web 采用同一套归档 Runtime 机制，安装包不再写入
+Pi 的 892 个散文件。
+
 - 构建：`build/pi-resources.cjs` 在 electron-builder `beforePack` 中运行，用现有 `downloadPackage`
-  （npm 缓存 + sha512 校验）取锁定的 tarball，再用生产 `RuntimeInstallManager.importArchive`
-  安装到 `.runtime-resources/marketplace/pi/<version>/`，与用户安装同样的校验和裁剪。锁文件与安装
-  代码不变时复用（`ready.json` 记录源文件哈希）。`extraResources` 复制到 `resources/runtimes/pi/`。
+  （npm 缓存 + sha512 校验）取 `runtime-package-lock.ts` 中锁定的 tarball，裁剪后由
+  `build/runtime-archive-pack.cjs` 打成 `.runtime-resources/marketplace/pi/pi.tar.zst` 和
+  `runtime-archive.json`。锁文件与这两个脚本不变时复用（`ready.json` 记录源文件哈希，不进安装包）。
+  `extraResources` 复制到 `resources/runtimes/pi/`。
 - Pi 宿主 bootstrap 加入 `asarUnpack`，打包后从 `app.asar.unpacked` 启动，与 DSH 宿主一致。
-- 运行：`RuntimeInstallManager` 的 `bundledRuntimesPath` 指向内置目录。用户安装了锁定版本时优先用
-  用户安装，否则用内置版本；清单项 `source` 区分 `bundled`/`user`。内置版本不能卸载；移除用户安装
-  后回退到内置。应用中心的安装、离线导入/导出保留，用于内置副本缺失时修复和内网分发。
-- `build-release.cjs` 校验产物中恰有一个内置 Pi 版本，且清单与入口文件存在。
+- 运行：安装或首次使用时解压到 `userData/runtimes/pi/versions/<version>`，之后复用；归档 sha512 变化时
+  重新解压。`userData/runtimes/pi/agent` 等 Pi 状态在版本目录之外，卸载时保留。
+- 安装状态和应用中心操作见下文“归档 Runtime”，Pi 与 DeepSeek Harness 相同。
+- `build-release.cjs` 校验产物中有 Pi 归档清单，且归档大小与清单一致；便携版同样检查这两个文件。
 
 以下为 12-11 的市场按需安装实现与原方案，保留作历史参考。
 
-**2026-12-11 已实现（M1–M3）**。实现与下文方案的差异：没有签名目录和 `.gbruntime` 资源包
-发布流程；GoodBuddy 主包锁定上游 npm tarball 的版本与 sha512，直接从 npm 官方源或 npmmirror
-下载，离线包是这些 tarball 的 zip。这样不需要新增发布私钥流程，完整性仍由主包锁定。下载使用
-Electron `net.fetch`（走系统代理）；现有 Agent 包下载未修改。实现细节见
-[Pi 技术设计 §8](../providers/pi/technical-design.md#8-打包与安装)，验收见
-[Pi 验证进度](../providers/pi/progress.md#2026-12-11-产品接入验收)。M4 中 macOS/Linux、代理环境下载
-尚未验证。下文保留为原方案。
+## 归档 Runtime：Pi 与 DS Web（DSH）
+
+DS Web 依赖 773 个 npm 包、嵌套版本和目标平台原生模块，无法像 Pi 那样按锁定 tarball 安装，
+因此在构建机准备好后随安装包附带一个 `resources/runtimes/dsh/dsh.tar.zst` 和
+`runtime-archive.json` 清单（打包与解压细节见
+[原生客户端设计](./native-client.md)）。Pi 使用相同格式（`resources/runtimes/pi/pi.tar.zst`）。
+应用中心 Runtime 页显示 Pi 和“DeepSeek Harness”两张卡片（DeepSeek Harness 不再同时出现在
+“内置 Runtime”），按是否已安装分在“已安装 Runtime”或“可安装 Runtime”中；所有 Runtime 卡片等高，
+描述固定两行、版本信息固定一行，完整文本在悬停提示中。齿轮打开各自设置：
+
+- 安装状态：由 `userData/runtimes/<id>/uninstalled` 标记决定。没有标记且 GoodBuddy 自带归档即为
+  “已安装”（`source: bundled`），首次使用时才解压。**升级用户**（已有 `assistant.sqlite`）默认已安装，
+  无需操作；**全新安装**启动时为两个 Runtime 写入标记，默认未安装。
+- 安装：解压自带归档并删除标记，完全离线；卸载：有运行中的请求时阻止，删除版本目录并写入标记，
+  Pi 状态、DS Web 历史和设置保留。卸载状态跨重启保留。
+- 未安装的 Runtime 不出现在默认 Runtime 选择和对话、项目 Runtime 选择器中；已保存为该 Runtime 的
+  项目、会话或全局默认在解析时回退（原因 `uninstalled`），并提示到应用中心安装。Main 和 Renderer
+  使用同一个 `runtime-selection-contracts.ts` 解析。
+- 卡片按钮：已安装时为“卸载”，未安装且自带归档时为“安装”；“导入”“导出”始终显示，没有自带归档时
+  导出不可用。未自带归档时（如裁剪过的安装包）只能离线导入，导入后为 `source: user`。“卸载”先在应用中心
+  之上弹出确认对话框，默认聚焦“取消”，Escape 只关闭确认框。
+- 导出：把自带的清单和归档打成不压缩的 tar，扩展名仍为 `.gbruntime`。
+- 导入：只接受顶层的 `runtime-archive.json` 和 `*.tar.zst`，按清单校验后安装；GoodBuddy 自带归档时，
+  导入包的版本和 sha512 必须与之一致。没有在线下载，也没有更新提示。
+
+**2026-12-11 已实现（M1–M3），2026-12-13 已由上文归档交付取代**。当时的实现：没有签名目录和
+`.gbruntime` 资源包发布流程；GoodBuddy 主包锁定上游 npm tarball 的版本与 sha512，直接从 npm 官方源
+或 npmmirror 下载，离线包是这些 tarball 的 zip。在线下载、zip 离线包和安装自检均已移除。下文保留为原方案。
 
 ### 为什么从 Pi 开始
 

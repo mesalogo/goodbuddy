@@ -1,14 +1,9 @@
-const { cp, lstat, mkdir, readFile, readdir, rm, writeFile } = require('node:fs/promises');
-const { createReadStream, createWriteStream, existsSync } = require('node:fs');
-const { createHash } = require('node:crypto');
+const { cp, mkdir, readFile, rm } = require('node:fs/promises');
+const { existsSync } = require('node:fs');
 const { dirname, join, relative } = require('node:path');
-const { pipeline } = require('node:stream/promises');
-const zlib = require('node:zlib');
 const tar = require('tar');
 const { dedupeNodeModules } = require('./dedupe-node-modules.cjs');
-
-const ARCHIVE_NAME = 'dsh.tar.zst';
-const ARCHIVE_MANIFEST = 'runtime-archive.json';
+const { packRuntimeArchive } = require('./runtime-archive-pack.cjs');
 
 // Build-only files the DS Web runtime never loads. Paths are relative to node_modules.
 const EXCLUDED = [
@@ -23,76 +18,13 @@ function shipDshPath(path) {
   return !EXCLUDED.some((pattern) => pattern.test(path));
 }
 
-/** Sorted entries under node_modules so identical inputs give an identical archive. */
-async function listArchiveEntries(root) {
-  const entries = [];
-  let expandedBytes = 0;
-  let files = 0;
-  async function walk(relativeDirectory) {
-    const names = (await readdir(join(root, relativeDirectory))).sort();
-    for (const name of names) {
-      const path = `${relativeDirectory}/${name}`;
-      if (!shipDshPath(path.slice('node_modules/'.length))) continue;
-      const status = await lstat(join(root, path));
-      entries.push(path);
-      if (status.isDirectory()) await walk(path);
-      else if (status.isFile()) {
-        expandedBytes += status.size;
-        files += 1;
-      }
-    }
-  }
-  await walk('node_modules');
-  return { entries, expandedBytes, files };
-}
-
 /**
  * Packs the assembled runtime into one archive so installers and upgrades write
- * two files instead of ~24,000. GoodBuddy extracts it on first DS Web use and
- * reuses that copy until the archive (and so its version) changes.
+ * two files instead of ~24,000. GoodBuddy extracts it when DeepSeek Harness is
+ * installed or first used and reuses that copy until the archive changes.
  */
-async function packNativeDshArchive(target, version) {
-  const output = join(target, 'package');
-  await rm(output, { recursive: true, force: true });
-  await mkdir(output, { recursive: true });
-  const { entries, expandedBytes, files } = await listArchiveEntries(target);
-  const archivePath = join(output, ARCHIVE_NAME);
-  // zstd output depends on how input is chunked, and a live tar stream chunks by
-  // timing. Compress a finished tar file in fixed-size reads so identical inputs
-  // always give an identical archive (and so an identical version to reuse).
-  const tarPath = join(target, 'dsh.tar');
-  await pipeline(
-    tar.c({ cwd: target, portable: true, noDirRecurse: true, mtime: new Date(0) }, entries),
-    createWriteStream(tarPath),
-  );
-  try {
-    await pipeline(
-      createReadStream(tarPath, { highWaterMark: 1024 * 1024 }),
-      zlib.createZstdCompress({ params: { [zlib.constants.ZSTD_c_compressionLevel]: 12 } }),
-      createWriteStream(archivePath),
-    );
-  } finally {
-    await rm(tarPath, { force: true });
-  }
-  const hash = createHash('sha512');
-  let bytes = 0;
-  for await (const chunk of createReadStream(archivePath)) {
-    hash.update(chunk);
-    bytes += chunk.length;
-  }
-  const digest = hash.digest();
-  const manifest = {
-    runtimeId: 'dsh',
-    version,
-    archive: ARCHIVE_NAME,
-    sha512: `sha512-${digest.toString('base64')}`,
-    bytes,
-    expandedBytes,
-    files,
-  };
-  await writeFile(join(output, ARCHIVE_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`DS Web archive: ${files} files, ${(expandedBytes / 1048576).toFixed(1)} MiB -> ${(bytes / 1048576).toFixed(1)} MiB (${manifest.version})`);
-  return manifest;
+function packNativeDshArchive(target, version) {
+  return packRuntimeArchive(target, join(target, 'package'), { runtimeId: 'dsh', version, include: shipDshPath, label: 'DS Web' });
 }
 
 // Preserve npm's installed layout (including nested versions) and every package

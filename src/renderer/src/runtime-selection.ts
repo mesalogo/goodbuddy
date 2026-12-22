@@ -79,6 +79,11 @@ export function ignoredChoiceMessage(
       ? runtimeProviderLabel(resolved.provider, t)
       : runtimeModelLabel(resolved.provider, resolved.model, settings, t)
   return resolved.ignored.kind === 'provider'
-    ? t('runtimeSelection.ignored.provider', { fallback })
+    ? t(
+        resolved.ignored.reason === 'uninstalled'
+          ? 'runtimeSelection.ignored.uninstalled'
+          : 'runtimeSelection.ignored.provider',
+        { fallback }
+      )
     : t(`runtimeSelection.ignored.${resolved.ignored.reason}`, { fallback })
 }

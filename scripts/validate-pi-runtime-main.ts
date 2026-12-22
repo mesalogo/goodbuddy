@@ -12,7 +12,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { RuntimeInstallManager } from '../src/main/marketplace/runtime-install-manager'
-import { PiRuntime, checkPiInstallation, type PiRuntimeOptions } from '../src/main/agent/pi-runtime'
+import { PiRuntime, type PiRuntimeOptions } from '../src/main/agent/pi-runtime'
 import { buildPiHostEnvironment } from '../src/main/agent/process-environment'
 import { RuntimeSettingsStore, type ResolvedModelProfile } from '../src/main/runtime-settings-store'
 import type { RuntimeEvent } from '../src/main/agent/runtime'
@@ -280,12 +280,13 @@ async function main(): Promise<void> {
     environment: () => buildPiHostEnvironment(agentDir),
     fork: (modulePath, args, options) => utilityProcess.fork(modulePath, args, options)
   }
-  const manager = new RuntimeInstallManager({
-    userDataPath: userData,
-    getUpdateSource: async () => (process.env.GB_PI_SOURCE === 'mirror' ? 'mirror' : 'github'),
-    fetch: ((input: string | URL, init?: RequestInit) => net.fetch(String(input), init)) as typeof fetch,
-    selfCheck: (installed, signal) => checkPiInstallation({ ...hostLaunch, bundlePath: installed.entryPath, signal: signal ?? AbortSignal.timeout(120_000) })
-  })
+  // The archive build/pi-resources.cjs prepares for the installer.
+  // GB_PI_BUNDLED_PATH: resources/runtimes of a packaged build instead of the development copy.
+  const bundledRuntimesPath = process.env.GB_PI_BUNDLED_PATH ?? resolve(hostPath, '..', '..', '..', '.runtime-resources', 'marketplace')
+  // A fresh installation: nothing installed until the user installs it.
+  const manager = new RuntimeInstallManager({ userDataPath: userData, bundledRuntimesPath, freshInstall: true })
+  const piItem = async (installs: RuntimeInstallManager) =>
+    (await installs.getInventory()).runtimes.find((runtime) => runtime.runtimeId === 'pi')!
   const fakeGateway = {
     getEndpoint: () => `http://127.0.0.1:${mcpPort}/mcp`,
     grantCustomMcp: () => mcpToken,
@@ -342,16 +343,9 @@ async function main(): Promise<void> {
   let runtime: PiRuntime | undefined
   try {
     await stage('bundled-copy', async () => {
-      // The copy build/pi-resources.cjs prepares for the installer; a fresh user directory with nothing installed.
-      // GB_PI_BUNDLED_PATH: resources/runtimes of a packaged build instead of the development copy.
-      const bundledRuntimesPath = process.env.GB_PI_BUNDLED_PATH ?? resolve(hostPath, '..', '..', '..', '.runtime-resources', 'marketplace')
-      const shipped = new RuntimeInstallManager({
-        userDataPath: join(directory, 'bundled-user-data'),
-        getUpdateSource: async () => 'github',
-        fetch: (() => Promise.reject(new Error('no network for the bundled copy'))) as typeof fetch,
-        bundledRuntimesPath
-      })
-      const item = (await shipped.getInventory()).runtimes[0]!
+      // An upgraded installation: the shipped archive counts as installed and is extracted on first use.
+      const shipped = new RuntimeInstallManager({ userDataPath: join(directory, 'bundled-user-data'), bundledRuntimesPath })
+      const item = await piItem(shipped)
       assert.equal(item.state, 'installed', 'run `node build/pi-resources.cjs` first')
       assert.equal(item.source, 'bundled')
       const bundledRuntime = create({ acquireInstallation: () => shipped.acquire('pi') })
@@ -363,10 +357,11 @@ async function main(): Promise<void> {
         await bundledRuntime.dispose()
       }
     })
-    await stage('install-from-registry', async () => {
+    await stage('install-from-bundled-archive', async () => {
+      assert.equal((await piItem(manager)).state, 'not-installed')
       const started = Date.now()
       const installed = await manager.install('pi')
-      const item = (await manager.getInventory()).runtimes[0]!
+      const item = await piItem(manager)
       assert.equal(item.state, 'installed')
       return { version: installed.version, installedMiB: +((item.installedBytes ?? 0) / 1048576).toFixed(2), seconds: (Date.now() - started) / 1000 }
     })
@@ -515,7 +510,7 @@ async function main(): Promise<void> {
         await runtime!.dispose()
         runtime = undefined
         await manager.uninstall('pi')
-        assert.equal((await manager.getInventory()).runtimes[0]!.state, 'not-installed')
+        assert.equal((await piItem(manager)).state, 'not-installed')
         await assert.rejects(manager.acquire('pi'), /未安装/u)
         return 'ok'
       })

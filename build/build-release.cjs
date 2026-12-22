@@ -1073,23 +1073,20 @@ function verifyHarnessPackage(
   }
 }
 
-/** Pi ships as one prepared version (build/pi-resources.cjs) under resources/runtimes/pi/<version>/. */
+/** Pi ships as one archive (build/pi-resources.cjs) under resources/runtimes/pi/, extracted on install or first use. */
 function verifyBundledPi(resources) {
   const root = join(resources, 'runtimes', 'pi')
-  const versions = existsSync(root)
-    ? readdirSync(root).filter((name) => existsSync(join(root, name, 'goodbuddy-runtime.json')))
-    : []
-  if (versions.length !== 1) {
-    throw new Error(`内置 Pi Runtime 缺失或版本不唯一：${versions.join(', ') || '无'}`)
+  const manifestPath = join(root, 'runtime-archive.json')
+  assertFile(manifestPath, 'Pi Runtime 归档清单')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  if (manifest.runtimeId !== 'pi' || manifest.archive !== 'pi.tar.zst' || !manifest.version) {
+    throw new Error('内置 Pi Runtime 归档清单无效')
   }
-  const manifest = JSON.parse(readFileSync(join(root, versions[0], 'goodbuddy-runtime.json'), 'utf8'))
-  if (manifest.runtimeId !== 'pi' || manifest.version !== versions[0]) {
-    throw new Error('内置 Pi Runtime 清单与目录不一致')
+  const archive = join(root, manifest.archive)
+  assertFile(archive, 'Pi Runtime 归档')
+  if (statSync(archive).size !== manifest.bytes) {
+    throw new Error('内置 Pi Runtime 归档大小与清单不一致')
   }
-  assertFile(
-    join(root, versions[0], 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'index.js'),
-    'Pi Runtime'
-  )
 }
 
 function verifyUnpackedOutput(directory, options) {

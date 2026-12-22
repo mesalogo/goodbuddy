@@ -1,8 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
-import { unzipSync, zipSync } from 'fflate'
-import type { UpdateSource } from '../../shared/application-settings-contracts'
+import { dirname, join, resolve } from 'node:path'
 import {
   marketplaceRuntimeIds,
   marketplaceRuntimeIdSchema,
@@ -11,39 +9,19 @@ import {
   type MarketplaceRuntimeItem,
   type MarketplaceRuntimeProgress
 } from '../../shared/marketplace-runtime-contracts'
-import { validateSecureDownloadUrl } from '../model-download-transport'
-import {
-  archiveRuntimeEntries,
-  archiveRuntimeIds,
-  isArchiveRuntime,
-  marketplaceRuntimeLocks,
-  npmTarballUrl,
-  offlineTarballName,
-  RUNTIME_ARCHIVE_MANIFEST,
-  type ArchiveRuntimeId,
-  type LockedNpmPackage,
-  type ManagedRuntimeId,
-  type MarketplaceRuntimeLock
-} from './runtime-package-lock'
+import { archiveRuntimeEntries, RUNTIME_ARCHIVE_MANIFEST, type ManagedRuntimeId } from './runtime-package-lock'
 import {
   parseRuntimeArchiveManifest,
   type RuntimeArchiveExtraction,
   type RuntimeArchiveManifest
 } from './runtime-archive'
-import { readTarGz } from './tar-gz'
 
-export const NPM_REGISTRIES: Record<UpdateSource, { registry: string; redirectHosts: readonly string[] }> = {
-  github: { registry: 'https://registry.npmjs.org/', redirectHosts: [] },
-  mirror: { registry: 'https://registry.npmmirror.com/', redirectHosts: ['cdn.npmmirror.com'] }
-}
-const OFFLINE_MANIFEST = 'runtime-package.json'
 const INSTALLED_MANIFEST = 'goodbuddy-runtime.json'
 const POINTER = 'current.json'
-const MAXIMUM_TARBALL_BYTES = 64 * 1024 * 1024
-const MAXIMUM_EXPANDED_BYTES = 256 * 1024 * 1024
-const MAXIMUM_OFFLINE_BYTES = 256 * 1024 * 1024
-const DOWNLOAD_TIMEOUT_MS = 10 * 60_000
-const EXCLUDED_FILES = /\.(?:map|d\.[cm]?ts)$/u
+/** Present while a Runtime is uninstalled; a shipped archive alone does not make it installed then. */
+const UNINSTALLED_MARKER = 'uninstalled'
+/** Offline packages hold one prepared archive (DeepSeek Harness is about 130 MB). */
+const MAXIMUM_OFFLINE_BYTES = 2 * 1024 * 1024 * 1024
 
 export type InstalledRuntime = {
   runtimeId: ManagedRuntimeId
@@ -56,71 +34,51 @@ export type RuntimeInstallationLease = InstalledRuntime & { release: () => void 
 
 export type RuntimeInstallManagerOptions = {
   userDataPath: string
-  getUpdateSource: () => Promise<UpdateSource>
-  /** Electron `net.fetch` in production so system proxies apply. */
-  fetch: typeof fetch
-  locks?: Record<MarketplaceRuntimeId, MarketplaceRuntimeLock>
-  registries?: typeof NPM_REGISTRIES
-  /** Starts the installed Runtime without calling a model; failure blocks publication. */
-  selfCheck?: (runtime: InstalledRuntime, signal?: AbortSignal) => Promise<void>
   onChange?: (inventory: MarketplaceRuntimeInventory) => void
   /**
-   * Read-only copies shipped with GoodBuddy, laid out as `<path>/<runtimeId>/<version>/`
-   * (prepared by build/pi-resources.cjs). Used when no current user installation exists.
-   * Archive Runtimes ship `<path>/<runtimeId>/runtime-archive.json` and the archive instead.
+   * Archives shipped with GoodBuddy: `<path>/<runtimeId>/runtime-archive.json` and the
+   * `tar.zst` it names (build/pi-resources.cjs, build/native-dsh-resources.cjs).
    */
   bundledRuntimesPath?: string
-  /** Extracts an archive Runtime; production runs it on a worker thread. */
+  /** Extracts an archive; production runs it on a worker thread. */
   extractArchive?: (job: RuntimeArchiveExtraction) => Promise<void>
+  /**
+   * First run of a new GoodBuddy installation: every Runtime starts uninstalled
+   * until the user installs it. Upgraded installations keep them installed.
+   */
+  freshInstall?: boolean
 }
 
 type InstalledRecord = { version: string; rootDirectory: string; bytes: number }
-type CurrentRecord = InstalledRecord & { source: 'bundled' | 'user' }
+type BundledArchive = { manifest: RuntimeArchiveManifest; archivePath: string }
 
 function message(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/gu, ' ').slice(0, 400) ||
     'Runtime 安装失败'
 }
 
-function integrityOf(bytes: Uint8Array): string {
-  return `sha512-${createHash('sha512').update(bytes).digest('base64')}`
-}
-
-function isSafeRelativePath(path: string): boolean {
-  return (
-    path.length > 0 &&
-    path.length <= 400 &&
-    !path.includes('\\') &&
-    !path.startsWith('/') &&
-    path.split('/').every((part) => part.length > 0 && part !== '.' && part !== '..' && !part.includes(':'))
-  )
-}
-
-function keepFile(pkg: LockedNpmPackage, path: string): boolean {
-  if (EXCLUDED_FILES.test(path)) return false
-  return !pkg.keep || pkg.keep.some((entry) => (entry.endsWith('/') ? path.startsWith(entry) : path === entry))
-}
-
 /**
- * Installs pinned Runtime packages under `<userData>/runtimes/<id>/versions/<version>`.
- * Other Runtime state in `<userData>/runtimes/<id>/` (for example Pi's agent
- * directory) is left untouched by install, update and uninstall.
+ * Installs Runtimes by extracting their prepared archive under
+ * `<userData>/runtimes/<id>/versions/<version>`. A shipped archive counts as
+ * installed unless the user uninstalled it; the extraction is created on install
+ * or first use and reused across upgrades until the archive changes. Other
+ * Runtime state in `<userData>/runtimes/<id>/` (for example Pi's agent
+ * directory) is left untouched by install and uninstall.
  */
 export class RuntimeInstallManager {
   readonly #options: RuntimeInstallManagerOptions
   readonly #root: string
-  readonly #locks: Record<MarketplaceRuntimeId, MarketplaceRuntimeLock>
   readonly #operations = new Map<ManagedRuntimeId, Promise<unknown>>()
   readonly #progress = new Map<MarketplaceRuntimeId, MarketplaceRuntimeProgress>()
   readonly #errors = new Map<MarketplaceRuntimeId, string>()
   readonly #leases = new Map<string, number>()
-  readonly #startupCleanup: Promise<void>
+  readonly #uninstalled = new Set<ManagedRuntimeId>()
+  readonly #startup: Promise<void>
 
   constructor(options: RuntimeInstallManagerOptions) {
     this.#options = options
     this.#root = resolve(options.userDataPath, 'runtimes')
-    this.#locks = options.locks ?? marketplaceRuntimeLocks
-    this.#startupCleanup = this.#cleanupInterrupted()
+    this.#startup = this.#prepareStartup()
   }
 
   runtimeDirectory(runtimeId: ManagedRuntimeId): string {
@@ -131,8 +89,12 @@ export class RuntimeInstallManager {
     return join(this.runtimeDirectory(runtimeId), 'versions')
   }
 
-  async #cleanupInterrupted(): Promise<void> {
-    for (const runtimeId of [...marketplaceRuntimeIds, ...archiveRuntimeIds]) {
+  async #prepareStartup(): Promise<void> {
+    for (const runtimeId of marketplaceRuntimeIds) {
+      if (this.#options.freshInstall) await this.#setUninstalled(runtimeId, true).catch(() => undefined)
+      else if (await lstat(join(this.runtimeDirectory(runtimeId), UNINSTALLED_MARKER)).then(() => true, () => false)) {
+        this.#uninstalled.add(runtimeId)
+      }
       const versions = this.#versionsRoot(runtimeId)
       const current = await readFile(join(this.runtimeDirectory(runtimeId), POINTER), 'utf8')
         .then((text) => (JSON.parse(text) as { version?: unknown }).version)
@@ -157,8 +119,35 @@ export class RuntimeInstallManager {
     return next
   }
 
+  async #isUninstalled(runtimeId: ManagedRuntimeId): Promise<boolean> {
+    await this.#startup
+    const uninstalled = await lstat(join(this.runtimeDirectory(runtimeId), UNINSTALLED_MARKER)).then(() => true, () => false)
+    if (uninstalled) this.#uninstalled.add(runtimeId)
+    else this.#uninstalled.delete(runtimeId)
+    return uninstalled
+  }
+
+  /** Runtimes last seen as uninstalled; read synchronously by Runtime resolution. */
+  uninstalledRuntimeIds(): readonly ManagedRuntimeId[] {
+    return [...this.#uninstalled]
+  }
+
+  async #setUninstalled(runtimeId: ManagedRuntimeId, uninstalled: boolean): Promise<void> {
+    const marker = join(this.runtimeDirectory(runtimeId), UNINSTALLED_MARKER)
+    if (uninstalled) this.#uninstalled.add(runtimeId)
+    else this.#uninstalled.delete(runtimeId)
+    if (!uninstalled) return rm(marker, { force: true })
+    await mkdir(dirname(marker), { recursive: true })
+    await writeFile(marker, '')
+  }
+
+  /** False after uninstall (or before the first install on a fresh installation): selectors leave it out. */
+  async isSelectable(runtimeId: ManagedRuntimeId): Promise<boolean> {
+    return !(await this.#isUninstalled(runtimeId))
+  }
+
   async #readInstalled(runtimeId: ManagedRuntimeId): Promise<InstalledRecord | undefined> {
-    await this.#startupCleanup
+    await this.#startup
     let pointer: { version?: unknown }
     try {
       pointer = JSON.parse(await readFile(join(this.runtimeDirectory(runtimeId), POINTER), 'utf8')) as typeof pointer
@@ -186,73 +175,17 @@ export class RuntimeInstallManager {
   }
 
   #toInstalled(runtimeId: ManagedRuntimeId, record: Pick<InstalledRecord, 'version' | 'rootDirectory'>): InstalledRuntime {
-    const entry = isArchiveRuntime(runtimeId) ? archiveRuntimeEntries[runtimeId] : this.#locks[runtimeId].entry
     return {
       runtimeId,
       version: record.version,
       rootDirectory: record.rootDirectory,
-      entryPath: join(record.rootDirectory, ...entry.split('/'))
+      entryPath: join(record.rootDirectory, ...archiveRuntimeEntries[runtimeId].split('/'))
     }
   }
 
-  /** The shipped copy of the pinned version, when present and consistent. */
-  async #readBundled(runtimeId: MarketplaceRuntimeId): Promise<InstalledRecord | undefined> {
-    if (!this.#options.bundledRuntimesPath) return undefined
-    const lock = this.#locks[runtimeId]
-    const rootDirectory = join(resolve(this.#options.bundledRuntimesPath), runtimeId, lock.version)
-    try {
-      const manifest = JSON.parse(await readFile(join(rootDirectory, INSTALLED_MANIFEST), 'utf8')) as {
-        runtimeId?: unknown
-        version?: unknown
-        bytes?: unknown
-      }
-      if (manifest.runtimeId !== runtimeId || manifest.version !== lock.version) return undefined
-      await lstat(this.#toInstalled(runtimeId, { version: lock.version, rootDirectory }).entryPath)
-      return { version: lock.version, rootDirectory, bytes: typeof manifest.bytes === 'number' ? manifest.bytes : 0 }
-    } catch {
-      return undefined
-    }
-  }
-
-  /**
-   * The copy to run: a user installation of the pinned version, otherwise the shipped one.
-   * Throws the user installation's problem only when nothing usable exists.
-   */
-  async #readCurrent(runtimeId: MarketplaceRuntimeId): Promise<{
-    current?: CurrentRecord
-    user?: InstalledRecord
-    userError?: unknown
-    bundled?: InstalledRecord
-  }> {
-    const lock = this.#locks[runtimeId]
-    let user: InstalledRecord | undefined
-    let userError: unknown
-    try {
-      user = await this.#readInstalled(runtimeId)
-    } catch (error) {
-      userError = error
-    }
-    const bundled = await this.#readBundled(runtimeId)
-    if (user && user.version === lock.version) return { current: { ...user, source: 'user' }, user, bundled }
-    return { ...(bundled ? { current: { ...bundled, source: 'bundled' as const } } : {}), user, userError, bundled }
-  }
-
-  /** Keeps the installed version on disk until released. */
+  /** Keeps the installed version on disk until released; extracts the shipped archive on first use. */
   async acquire(runtimeId: ManagedRuntimeId): Promise<RuntimeInstallationLease> {
-    if (isArchiveRuntime(runtimeId)) return this.#lease(await this.#prepareArchive(runtimeId))
-    await this.#operations.get(runtimeId)
-    const { current, user, userError } = await this.#readCurrent(runtimeId)
-    const lock = this.#locks[runtimeId]
-    if (!current) {
-      if (userError) throw userError
-      if (!user) throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在应用中心的 Runtime 页面安装`)
-      throw new Error(`${runtimeLabel(runtimeId)} 需要更新到 ${lock.version}，请在应用中心的 Runtime 页面更新`)
-    }
-    const installed = this.#toInstalled(runtimeId, current)
-    await lstat(installed.entryPath).catch(() => {
-      throw new Error(`${runtimeLabel(runtimeId)} 安装文件缺失，请在应用中心重新安装`)
-    })
-    return this.#lease(installed)
+    return this.#lease(await this.#prepare(runtimeId))
   }
 
   #lease(installed: InstalledRuntime): RuntimeInstallationLease {
@@ -274,65 +207,98 @@ export class RuntimeInstallManager {
   }
 
   /**
-   * Extracts the archive shipped with GoodBuddy on first use. Later calls, and
-   * later GoodBuddy versions shipping a byte-identical archive, reuse it; the
-   * archive digest recorded at install time detects a changed archive that keeps
-   * the same DSH version (for example, updated dependencies).
+   * Later calls, and later GoodBuddy versions shipping a byte-identical archive,
+   * reuse the extraction; the archive digest recorded at install time detects a
+   * changed archive that keeps the same version (for example, updated
+   * dependencies). Without a shipped archive, an imported installation is used.
    */
-  #prepareArchive(runtimeId: ArchiveRuntimeId): Promise<InstalledRuntime> {
+  #prepare(runtimeId: ManagedRuntimeId): Promise<InstalledRuntime> {
     return this.#serialize(runtimeId, async () => {
-      await this.#startupCleanup
-      const bundled = await this.#readBundledArchive(runtimeId)
-      const user = await this.#readInstalled(runtimeId).catch(() => undefined)
-      if (user && user.version === bundled.manifest.version) {
-        const installed = this.#toInstalled(runtimeId, user)
-        const recorded = await readFile(join(user.rootDirectory, INSTALLED_MANIFEST), 'utf8')
-          .then((text) => (JSON.parse(text) as { sha512?: unknown }).sha512, () => undefined)
-        if (recorded === bundled.manifest.sha512 && await lstat(installed.entryPath).then(() => true, () => false)) {
-          return installed
-        }
+      if (await this.#isUninstalled(runtimeId)) {
+        throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在应用中心的 Runtime 页面安装`)
       }
-      const versions = this.#versionsRoot(runtimeId)
-      await mkdir(versions, { recursive: true })
-      const staging = join(versions, `.staging-${randomUUID()}`)
+      const { bundled, user, userError } = await this.#readArchiveState(runtimeId)
+      if (user?.current) return this.#toInstalled(runtimeId, user)
+      if (!bundled) {
+        if (userError) throw userError
+        throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在应用中心的 Runtime 页面导入离线包`)
+      }
+      const staging = await this.#newStaging(runtimeId)
       try {
-        // Production passes a worker; the in-process fallback (tests) loads tar on demand.
-        const extract = this.#options.extractArchive ??
-          (await import('./runtime-archive-extract')).extractRuntimeArchive
-        await extract({
-          archivePath: bundled.archivePath,
-          destination: staging,
-          sha512: bundled.manifest.sha512,
-          bytes: bundled.manifest.bytes,
-          expandedBytes: bundled.manifest.expandedBytes
-        })
-        const installed = this.#toInstalled(runtimeId, { version: bundled.manifest.version, rootDirectory: staging })
-        await lstat(installed.entryPath).catch(() => {
-          throw new Error(`${runtimeLabel(runtimeId)} 安装包缺少启动文件`)
-        })
-        await writeFile(
-          join(staging, INSTALLED_MANIFEST),
-          `${JSON.stringify({ runtimeId, version: bundled.manifest.version, bytes: bundled.manifest.expandedBytes, sha512: bundled.manifest.sha512 })}\n`
-        )
-        return await this.#publish(runtimeId, staging, bundled.manifest.version)
+        return await this.#installArchive(runtimeId, bundled, staging)
       } finally {
         await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+        this.#setProgress(runtimeId)
       }
     })
   }
 
-  async #readBundledArchive(runtimeId: ArchiveRuntimeId): Promise<{ manifest: RuntimeArchiveManifest; archivePath: string }> {
-    const directory = this.#options.bundledRuntimesPath
-      ? join(resolve(this.#options.bundledRuntimesPath), runtimeId)
-      : undefined
-    const text = directory
-      ? await readFile(join(directory, RUNTIME_ARCHIVE_MANIFEST), 'utf8').catch(() => undefined)
-      : undefined
-    if (!directory || text === undefined) {
-      throw new Error(`未找到随 GoodBuddy 安装的 ${runtimeLabel(runtimeId)}，请重新安装 GoodBuddy`)
+  async #newStaging(runtimeId: ManagedRuntimeId): Promise<string> {
+    await this.#startup
+    const versions = this.#versionsRoot(runtimeId)
+    await mkdir(versions, { recursive: true })
+    return join(versions, `.staging-${randomUUID()}`)
+  }
+
+  /** Verifies and extracts a prepared archive into `staging`, then publishes it. */
+  async #installArchive(runtimeId: ManagedRuntimeId, source: BundledArchive, staging: string): Promise<InstalledRuntime> {
+    const { manifest, archivePath } = source
+    this.#setProgress(runtimeId, { phase: 'installing', completedBytes: 0, totalBytes: 0 })
+    // Production passes a worker; the in-process fallback (tests) loads tar on demand.
+    const extract = this.#options.extractArchive ??
+      (await import('./runtime-archive-extract')).extractRuntimeArchive
+    await extract({
+      archivePath,
+      destination: staging,
+      sha512: manifest.sha512,
+      bytes: manifest.bytes,
+      expandedBytes: manifest.expandedBytes
+    })
+    const installed = this.#toInstalled(runtimeId, { version: manifest.version, rootDirectory: staging })
+    await lstat(installed.entryPath).catch(() => {
+      throw new Error(`${runtimeLabel(runtimeId)} 安装包缺少启动文件`)
+    })
+    await writeFile(
+      join(staging, INSTALLED_MANIFEST),
+      `${JSON.stringify({ runtimeId, version: manifest.version, bytes: manifest.expandedBytes, sha512: manifest.sha512 })}\n`
+    )
+    return this.#publish(runtimeId, staging, manifest.version)
+  }
+
+  async #readBundledArchive(runtimeId: ManagedRuntimeId): Promise<BundledArchive | undefined> {
+    if (!this.#options.bundledRuntimesPath) return undefined
+    const directory = join(resolve(this.#options.bundledRuntimesPath), runtimeId)
+    try {
+      const manifest = parseRuntimeArchiveManifest(await readFile(join(directory, RUNTIME_ARCHIVE_MANIFEST), 'utf8'), runtimeId)
+      return { manifest, archivePath: join(directory, manifest.archive) }
+    } catch {
+      return undefined
     }
-    const manifest = parseRuntimeArchiveManifest(text, runtimeId)
-    return { manifest, archivePath: join(directory, manifest.archive) }
+  }
+
+  /**
+   * The shipped archive and the user installation. An installation is current when
+   * its entry exists and, with a shipped archive, it was extracted from that archive.
+   */
+  async #readArchiveState(runtimeId: ManagedRuntimeId): Promise<{
+    bundled?: BundledArchive
+    user?: InstalledRecord & { current: boolean }
+    userError?: unknown
+  }> {
+    const bundled = await this.#readBundledArchive(runtimeId)
+    let record: InstalledRecord | undefined
+    try {
+      record = await this.#readInstalled(runtimeId)
+    } catch (userError) {
+      return { bundled, userError }
+    }
+    if (!record) return { bundled }
+    const entryExists = await lstat(this.#toInstalled(runtimeId, record).entryPath).then(() => true, () => false)
+    if (!entryExists) return { bundled, userError: new Error('Runtime 安装文件缺失，请重新安装') }
+    const recorded = await readFile(join(record.rootDirectory, INSTALLED_MANIFEST), 'utf8')
+      .then((text) => (JSON.parse(text) as { sha512?: unknown }).sha512, () => undefined)
+    const current = !bundled || (record.version === bundled.manifest.version && recorded === bundled.manifest.sha512)
+    return { bundled, user: { ...record, current } }
   }
 
   async getInventory(): Promise<MarketplaceRuntimeInventory> {
@@ -341,33 +307,52 @@ export class RuntimeInstallManager {
     return { runtimes }
   }
 
-  async #item(runtimeId: MarketplaceRuntimeId): Promise<MarketplaceRuntimeItem> {
-    const lock = this.#locks[runtimeId]
+  /**
+   * A shipped archive means the Runtime is installed unless the user uninstalled
+   * it: the extraction under userData is only a cache that `acquire` creates or
+   * repairs. Without a shipped archive, an imported installation is used.
+   */
+  async #item(runtimeId: ManagedRuntimeId): Promise<MarketplaceRuntimeItem> {
     const progress = this.#progress.get(runtimeId) ?? null
-    const { current, user, userError, bundled } = await this.#readCurrent(runtimeId)
-    // A broken user copy only matters when there is no shipped copy to fall back to.
-    const error = this.#errors.get(runtimeId) ?? (userError && !current ? message(userError) : null)
-    const shown = current ?? user
-    return {
+    const uninstalled = await this.#isUninstalled(runtimeId)
+    const { bundled, user, userError } = await this.#readArchiveState(runtimeId)
+    const common = {
       runtimeId,
-      state: progress
-        ? 'installing'
-        : current
-          ? 'installed'
-          : userError
-            ? 'broken'
-            : user
-              ? 'update-available'
-              : 'not-installed',
-      version: lock.version,
-      installedVersion: shown?.version ?? null,
-      installedBytes: shown?.bytes ?? null,
-      source: current?.source ?? (user ? 'user' : null),
-      bundledVersion: bundled?.version ?? null,
-      downloadBytes: lock.packages.reduce((total, pkg) => total + pkg.size, 0),
-      inUse: shown ? (this.#leases.get(shown.rootDirectory) ?? 0) > 0 : false,
-      error,
+      bundledVersion: bundled?.manifest.version ?? null,
+      selectable: !uninstalled,
+      inUse: user ? (this.#leases.get(user.rootDirectory) ?? 0) > 0 : false,
       progress
+    }
+    if (uninstalled) {
+      return {
+        ...common,
+        state: progress ? 'installing' : 'not-installed',
+        version: bundled?.manifest.version ?? '',
+        installedVersion: null,
+        installedBytes: null,
+        source: null,
+        error: this.#errors.get(runtimeId) ?? null
+      }
+    }
+    if (bundled) {
+      return {
+        ...common,
+        state: progress ? 'installing' : 'installed',
+        version: bundled.manifest.version,
+        installedVersion: bundled.manifest.version,
+        installedBytes: user?.current ? user.bytes : bundled.manifest.expandedBytes,
+        source: 'bundled',
+        error: this.#errors.get(runtimeId) ?? null
+      }
+    }
+    return {
+      ...common,
+      state: progress ? 'installing' : user ? 'installed' : userError ? 'broken' : 'not-installed',
+      version: user?.version ?? '',
+      installedVersion: user?.version ?? null,
+      installedBytes: user?.bytes ?? null,
+      source: user ? 'user' : null,
+      error: this.#errors.get(runtimeId) ?? (userError ? message(userError) : null)
     }
   }
 
@@ -382,82 +367,96 @@ export class RuntimeInstallManager {
     this.#emit()
   }
 
-  /** Downloads the pinned tarballs and installs them. Also used for updates. */
-  install(runtimeId: MarketplaceRuntimeId, signal?: AbortSignal): Promise<InstalledRuntime> {
+  /** Extracts the shipped archive now and makes the Runtime selectable again. */
+  install(runtimeId: MarketplaceRuntimeId): Promise<InstalledRuntime> {
     runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
-    return this.#run(runtimeId, async (staging) => {
-      const tarballs = await this.#downloadAll(runtimeId, signal)
-      return this.#installTarballs(runtimeId, tarballs, staging, signal)
+    const id = runtimeId
+    return this.#run(id, async (staging) => {
+      const bundled = await this.#readBundledArchive(id)
+      if (!bundled) throw new Error(`当前 GoodBuddy 未自带 ${runtimeLabel(id)} 安装包，请导入离线包`)
+      const { user } = await this.#readArchiveState(id)
+      if (user?.current && !(await this.#isUninstalled(id))) return this.#toInstalled(id, user)
+      return this.#installArchive(id, bundled, staging)
     })
   }
 
-  /** Installs an offline `.gbruntime` package exported by another GoodBuddy. */
-  importArchive(runtimeId: MarketplaceRuntimeId, archivePath: string, signal?: AbortSignal): Promise<InstalledRuntime> {
+  /** Version offered for install and export: the shipped archive's, otherwise the imported one. */
+  async runtimeVersion(runtimeId: MarketplaceRuntimeId): Promise<string> {
     runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
-    return this.#run(runtimeId, async (staging) => {
-      const status = await lstat(archivePath)
+    const bundled = await this.#readBundledArchive(runtimeId)
+    return bundled?.manifest.version ?? (await this.#readInstalled(runtimeId).catch(() => undefined))?.version ?? ''
+  }
+
+  /**
+   * Installs an offline `.gbruntime` package exported by another GoodBuddy: a plain
+   * tar of the shipped manifest and `tar.zst` archive. When this GoodBuddy ships the
+   * archive, the package must match it exactly, since first use reinstalls the
+   * shipped copy otherwise.
+   */
+  importArchive(runtimeId: MarketplaceRuntimeId, packagePath: string): Promise<InstalledRuntime> {
+    runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
+    const id = runtimeId
+    return this.#run(id, async (staging) => {
+      const status = await lstat(packagePath)
       if (!status.isFile() || status.size <= 0 || status.size > MAXIMUM_OFFLINE_BYTES) {
         throw new Error('离线安装包必须是大小受限的普通文件')
       }
-      this.#setProgress(runtimeId, { phase: 'verifying', completedBytes: 0, totalBytes: status.size })
-      let entries: Record<string, Uint8Array>
+      this.#setProgress(id, { phase: 'verifying', completedBytes: 0, totalBytes: status.size })
+      const unpacked = `${staging}-package`
       try {
-        entries = unzipSync(await readFile(archivePath))
-      } catch {
-        throw new Error('离线安装包不是有效的 GoodBuddy Runtime 包')
+        const { readRuntimeArchivePackage } = await import('./runtime-archive-extract')
+        await readRuntimeArchivePackage(packagePath, unpacked).catch(() => {
+          throw new Error('离线安装包不是有效的 GoodBuddy Runtime 包')
+        })
+        let manifest: RuntimeArchiveManifest
+        try {
+          manifest = parseRuntimeArchiveManifest(await readFile(join(unpacked, RUNTIME_ARCHIVE_MANIFEST), 'utf8'), id)
+        } catch {
+          throw new Error('离线安装包缺少有效的清单或不属于所选 Runtime')
+        }
+        const bundled = await this.#readBundledArchive(id)
+        if (bundled && (bundled.manifest.version !== manifest.version || bundled.manifest.sha512 !== manifest.sha512)) {
+          throw new Error(`离线安装包版本为 ${manifest.version}，与当前 GoodBuddy 自带的 ${bundled.manifest.version} 不一致`)
+        }
+        return await this.#installArchive(id, { manifest, archivePath: join(unpacked, manifest.archive) }, staging)
+      } finally {
+        await rm(unpacked, { recursive: true, force: true }).catch(() => undefined)
       }
-      const lock = this.#locks[runtimeId]
-      let manifest: { runtimeId?: unknown; version?: unknown }
-      try {
-        manifest = JSON.parse(Buffer.from(entries[OFFLINE_MANIFEST] ?? []).toString('utf8')) as typeof manifest
-      } catch {
-        throw new Error('离线安装包缺少有效的清单')
-      }
-      if (manifest.runtimeId !== runtimeId) throw new Error('离线安装包不属于所选 Runtime')
-      if (manifest.version !== lock.version) {
-        throw new Error(`离线安装包版本为 ${String(manifest.version)}，当前 GoodBuddy 需要 ${lock.version}`)
-      }
-      const tarballs = lock.packages.map((pkg) => {
-        const bytes = entries[offlineTarballName(pkg)]
-        if (!bytes) throw new Error(`离线安装包缺少 ${pkg.name}`)
-        return bytes
-      })
-      return this.#installTarballs(runtimeId, tarballs, staging, signal)
     })
   }
 
-  /** Writes an offline package for machines without registry access. */
-  exportArchive(runtimeId: MarketplaceRuntimeId, destination: string, signal?: AbortSignal): Promise<void> {
+  /** Writes the shipped archive as an offline package for another machine. */
+  exportArchive(runtimeId: MarketplaceRuntimeId, destination: string): Promise<void> {
     runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
-    return this.#serialize(runtimeId, async () => {
+    const id = runtimeId
+    return this.#serialize(id, async () => {
+      const temporary = `${destination}.${randomUUID()}.partial`
       try {
-        const lock = this.#locks[runtimeId]
-        const tarballs = await this.#downloadAll(runtimeId, signal)
-        const files: Record<string, [Uint8Array, { level: 0 }]> = {
-          [OFFLINE_MANIFEST]: [Buffer.from(`${JSON.stringify({ runtimeId, version: lock.version })}\n`), { level: 0 }]
-        }
-        lock.packages.forEach((pkg, index) => {
-          files[offlineTarballName(pkg)] = [tarballs[index]!, { level: 0 }]
-        })
-        const temporary = `${destination}.${randomUUID()}.partial`
-        await writeFile(temporary, zipSync(files), { flag: 'wx' })
+        const bundled = await this.#readBundledArchive(id)
+        if (!bundled) throw new Error(`当前 GoodBuddy 未自带 ${runtimeLabel(id)} 安装包，无法导出`)
+        const { writeRuntimeArchivePackage } = await import('./runtime-archive-extract')
+        await writeRuntimeArchivePackage(dirname(bundled.archivePath), [RUNTIME_ARCHIVE_MANIFEST, bundled.manifest.archive], temporary)
         await rename(temporary, destination)
       } finally {
-        this.#setProgress(runtimeId)
+        await rm(temporary, { force: true }).catch(() => undefined)
       }
     })
   }
 
+  /** Removes the extraction and keeps the Runtime out of selectors until it is installed again. */
   uninstall(runtimeId: MarketplaceRuntimeId): Promise<void> {
     runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
-    return this.#serialize(runtimeId, async () => {
-      const versions = this.#versionsRoot(runtimeId)
+    const id = runtimeId
+    return this.#serialize(id, async () => {
+      const versions = this.#versionsRoot(id)
       if ([...this.#leases.keys()].some((key) => key.startsWith(versions))) {
         throw new Error('Runtime 正在使用，请先结束相关对话后再卸载')
       }
-      await rm(join(this.runtimeDirectory(runtimeId), POINTER), { force: true })
+      await this.#startup
+      await this.#setUninstalled(id, true)
+      await rm(join(this.runtimeDirectory(id), POINTER), { force: true })
       await rm(versions, { recursive: true, force: true })
-      this.#errors.delete(runtimeId)
+      this.#errors.delete(id)
       this.#emit()
     })
   }
@@ -468,12 +467,11 @@ export class RuntimeInstallManager {
   ): Promise<InstalledRuntime> {
     return this.#serialize(runtimeId, async () => {
       this.#errors.delete(runtimeId)
-      await this.#startupCleanup
-      const versions = this.#versionsRoot(runtimeId)
-      await mkdir(versions, { recursive: true })
-      const staging = join(versions, `.staging-${randomUUID()}`)
+      const staging = await this.#newStaging(runtimeId)
       try {
-        return await operation(staging)
+        const installed = await operation(staging)
+        await this.#setUninstalled(runtimeId, false)
+        return installed
       } catch (error) {
         this.#errors.set(runtimeId, message(error))
         throw error
@@ -482,65 +480,6 @@ export class RuntimeInstallManager {
         this.#setProgress(runtimeId)
       }
     })
-  }
-
-  async #downloadAll(runtimeId: MarketplaceRuntimeId, signal?: AbortSignal): Promise<Uint8Array[]> {
-    const lock = this.#locks[runtimeId]
-    const source = await this.#options.getUpdateSource()
-    const registry = (this.#options.registries ?? NPM_REGISTRIES)[source]
-    const totalBytes = lock.packages.reduce((total, pkg) => total + pkg.size, 0)
-    let completedBefore = 0
-    const tarballs: Uint8Array[] = []
-    this.#setProgress(runtimeId, { phase: 'downloading', completedBytes: 0, totalBytes })
-    for (const pkg of lock.packages) {
-      const bytes = await this.#download(npmTarballUrl(registry.registry, pkg), registry.redirectHosts, pkg.size, signal, (done) =>
-        this.#setProgress(runtimeId, { phase: 'downloading', completedBytes: completedBefore + done, totalBytes })
-      )
-      if (integrityOf(bytes) !== pkg.integrity) throw new Error(`${pkg.name} 下载完整性校验失败`)
-      completedBefore += bytes.byteLength
-      tarballs.push(bytes)
-    }
-    return tarballs
-  }
-
-  async #installTarballs(
-    runtimeId: MarketplaceRuntimeId,
-    tarballs: readonly Uint8Array[],
-    staging: string,
-    signal?: AbortSignal
-  ): Promise<InstalledRuntime> {
-    const lock = this.#locks[runtimeId]
-    this.#setProgress(runtimeId, { phase: 'installing', completedBytes: 0, totalBytes: lock.packages.length })
-    await mkdir(staging)
-    let bytes = 0
-    for (const [index, pkg] of lock.packages.entries()) {
-      const tarball = tarballs[index]!
-      if (integrityOf(tarball) !== pkg.integrity) throw new Error(`${pkg.name} 完整性校验失败`)
-      const packageRoot = join(staging, 'node_modules', ...pkg.name.split('/'))
-      for (const file of readTarGz(tarball, MAXIMUM_EXPANDED_BYTES)) {
-        // npm tarballs place every file under a single top-level directory.
-        const path = file.path.slice(file.path.indexOf('/') + 1)
-        if (!isSafeRelativePath(path)) throw new Error(`${pkg.name} 包含不安全的路径`)
-        if (!keepFile(pkg, path)) continue
-        const target = join(packageRoot, ...path.split('/'))
-        if (relative(packageRoot, target).startsWith('..')) throw new Error(`${pkg.name} 包含不安全的路径`)
-        await mkdir(dirname(target), { recursive: true })
-        await writeFile(target, file.data, { flag: 'wx' })
-        bytes += file.data.byteLength
-      }
-      signal?.throwIfAborted()
-      this.#setProgress(runtimeId, { phase: 'installing', completedBytes: index + 1, totalBytes: lock.packages.length })
-    }
-    await writeFile(
-      join(staging, INSTALLED_MANIFEST),
-      `${JSON.stringify({ runtimeId, version: lock.version, bytes, packages: lock.packages.map((pkg) => `${pkg.name}@${pkg.version}`) })}\n`
-    )
-    if (this.#options.selfCheck) {
-      this.#setProgress(runtimeId, { phase: 'checking', completedBytes: 0, totalBytes: 0 })
-      await this.#options.selfCheck(this.#toInstalled(runtimeId, { version: lock.version, rootDirectory: staging }), signal)
-    }
-    signal?.throwIfAborted()
-    return this.#publish(runtimeId, staging, lock.version)
   }
 
   async #publish(runtimeId: ManagedRuntimeId, staging: string, version: string): Promise<InstalledRuntime> {
@@ -571,66 +510,8 @@ export class RuntimeInstallManager {
     }
     return this.#toInstalled(runtimeId, { version, rootDirectory: destination })
   }
-
-  async #download(
-    url: string,
-    redirectHosts: readonly string[],
-    expectedBytes: number,
-    signal: AbortSignal | undefined,
-    onProgress: (completedBytes: number) => void
-  ): Promise<Uint8Array> {
-    const controller = new AbortController()
-    const abort = (): void => controller.abort(signal?.reason)
-    signal?.addEventListener('abort', abort, { once: true })
-    if (signal?.aborted) abort()
-    const timer = setTimeout(() => controller.abort(new DOMException('Runtime 下载超时', 'TimeoutError')), DOWNLOAD_TIMEOUT_MS)
-    timer.unref?.()
-    try {
-      // Electron net.fetch cancels `redirect: 'manual'`, so follow redirects and check where they ended.
-      const initial = validateSecureDownloadUrl(url, 'Runtime 包')
-      const response = await this.#options.fetch(initial.href, {
-        method: 'GET',
-        redirect: 'follow',
-        credentials: 'omit',
-        cache: 'no-store',
-        signal: controller.signal
-      })
-      const final = response.url ? new URL(response.url) : initial
-      if (
-        final.protocol !== 'https:' ||
-        (final.hostname !== initial.hostname && !redirectHosts.includes(final.hostname))
-      ) {
-        await response.body?.cancel().catch(() => undefined)
-        throw new Error('Runtime 下载被重定向到未声明的主机')
-      }
-      if (!response.ok || !response.body) {
-        await response.body?.cancel().catch(() => undefined)
-        throw new Error(`Runtime 下载失败：HTTP ${response.status}`)
-      }
-      const maximum = Math.min(expectedBytes, MAXIMUM_TARBALL_BYTES)
-      const reader = response.body.getReader()
-      const chunks: Uint8Array[] = []
-      let total = 0
-      try {
-        while (true) {
-          const result = await reader.read()
-          if (result.done) break
-          total += result.value.byteLength
-          if (total > maximum) throw new Error('Runtime 下载大小与锁定版本不一致')
-          chunks.push(result.value)
-          onProgress(total)
-        }
-      } finally {
-        await reader.cancel().catch(() => undefined)
-      }
-      return Buffer.concat(chunks, total)
-    } finally {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', abort)
-    }
-  }
 }
 
 export function runtimeLabel(runtimeId: ManagedRuntimeId): string {
-  return runtimeId === 'pi' ? 'Pi' : runtimeId === 'dsh' ? 'DS Web' : runtimeId
+  return runtimeId === 'pi' ? 'Pi' : runtimeId === 'dsh' ? 'DeepSeek Harness' : runtimeId
 }

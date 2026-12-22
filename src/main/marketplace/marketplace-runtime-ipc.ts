@@ -7,7 +7,6 @@ import {
 } from '../../shared/marketplace-runtime-contracts'
 import { assertTrustedSender } from '../trusted-ipc-sender'
 import { runtimeLabel, type RuntimeInstallManager } from './runtime-install-manager'
-import { marketplaceRuntimeLocks } from './runtime-package-lock'
 
 export function registerMarketplaceRuntimeIpc(
   window: BrowserWindow,
@@ -41,7 +40,7 @@ export function registerMarketplaceRuntimeIpc(
     },
     [ipcChannels.marketplaceRuntimeExport]: async (input) => {
       const { runtimeId } = marketplaceRuntimeActionSchema.parse(input)
-      const version = marketplaceRuntimeLocks[runtimeId].version
+      const version = await manager.runtimeVersion(runtimeId)
       const result = await dialog.showSaveDialog(window, {
         title: `导出 ${runtimeLabel(runtimeId)} 离线安装包`,
         defaultPath: `${runtimeId}-${version}${RUNTIME_OFFLINE_PACKAGE_EXTENSION}`,

@@ -211,7 +211,8 @@ DS Web 随包依赖通过 `build/native-dsh-resources.cjs` 保留 npm 的嵌套�
 之后的启动以及归档不变的 GoodBuddy 升级都直接复用这份解压结果；安装记录保存归档 sha512，
 同一 DSH 版本但归档内容变化（如依赖更新）时会重新解压；
 只有不再被 DS Web 进程租用的旧版本才会被删除。
-DSH 是 DS Web 的内部组件，不出现在应用中心，也没有在线安装或导入导出。
+DSH 在应用中心的 Runtime 页与 Pi 并列，支持安装、卸载、离线导入和导出，但没有在线下载；
+见 [Runtime 应用市场交付](./marketplace-delivery.md#归档-runtimeds-webdsh)。
 打包和解压时原样保留相对符号链接，不能将 CLI 链接改写成构建机的绝对路径；
 解压后即使移除原始安装和暂存目录，链接仍须能解析到解压目录内的文件。
 这一交付约束覆盖 FR-9；不改变 Agent 的独立 Runtime 打包路径。

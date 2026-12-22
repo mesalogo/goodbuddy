@@ -1,41 +1,39 @@
 // Prepares the Pi Runtime shipped with the installer: the pinned npm tarballs from
-// src/main/marketplace/runtime-package-lock.ts, installed with the production
-// RuntimeInstallManager (same integrity checks and file trimming as a user install)
-// into .runtime-resources/marketplace/pi/<version>/. Pi is JavaScript + WASM, so one
-// copy serves every platform and architecture.
+// src/main/marketplace/runtime-package-lock.ts, trimmed and packed into one
+// .runtime-resources/marketplace/pi/pi.tar.zst plus runtime-archive.json. Pi is
+// JavaScript + WASM, so one archive serves every platform and architecture.
 const { createHash } = require("node:crypto");
 const { mkdir, mkdtemp, readFile, rename, rm, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
+const tar = require("tar");
+const { packRuntimeArchive, ARCHIVE_MANIFEST } = require("./runtime-archive-pack.cjs");
 
 const RUNTIME_ID = "pi";
-/** Inputs of the prepared copy, relative to the project. */
-const SOURCE_FILES = [
-  "src/main/marketplace/runtime-package-lock.ts",
-  "src/main/marketplace/runtime-install-manager.ts",
-  "src/main/marketplace/tar-gz.ts",
-];
+/** Inputs of the prepared archive: the project's lock plus these build scripts. */
+const SOURCE_FILES = ["src/main/marketplace/runtime-package-lock.ts"];
+const SCRIPT_FILES = [join(__dirname, "pi-resources.cjs"), join(__dirname, "runtime-archive-pack.cjs")];
+/** Source maps and type declarations Pi never loads. */
+const EXCLUDED_FILES = /\.(?:map|d\.[cm]?ts)$/u;
 
-/** Loads the TypeScript install manager and lock without a separate compile step. */
-async function loadInstaller(projectDir, scratch) {
+/** Loads the TypeScript lock without a separate compile step. */
+async function loadLock(projectDir, scratch) {
   const { build } = require("esbuild");
-  const outfile = join(scratch, "runtime-install-manager.cjs");
+  const outfile = join(scratch, "runtime-package-lock.cjs");
   await build({
-    stdin: {
-      contents: [
-        "export { RuntimeInstallManager } from './src/main/marketplace/runtime-install-manager'",
-        "export { marketplaceRuntimeLocks, offlineTarballName } from './src/main/marketplace/runtime-package-lock'",
-      ].join("\n"),
-      resolveDir: projectDir,
-      loader: "ts",
-    },
+    entryPoints: [join(projectDir, "src", "main", "marketplace", "runtime-package-lock.ts")],
     bundle: true,
     platform: "node",
     format: "cjs",
-    external: ["electron"],
     outfile,
     logLevel: "silent",
   });
-  return require(outfile);
+  return require(outfile).piPackageLock;
+}
+
+function keepPath(pkg, path) {
+  if (EXCLUDED_FILES.test(path)) return false;
+  if (!pkg.keep) return true;
+  return pkg.keep.some((kept) => (kept.endsWith("/") ? path.startsWith(kept) : path === kept));
 }
 
 /**
@@ -44,61 +42,55 @@ async function loadInstaller(projectDir, scratch) {
  */
 async function preparePiResources(projectDir, downloadPackage) {
   const root = join(projectDir, ".runtime-resources", "marketplace", RUNTIME_ID);
-  // The prepared copy depends only on the lock and the install code; reuse it while they are unchanged.
+  // The archive depends only on the lock and these scripts; reuse it while they are unchanged.
   const hash = createHash("sha256");
   for (const file of SOURCE_FILES) hash.update(await readFile(join(projectDir, ...file.split("/"))));
+  for (const file of SCRIPT_FILES) hash.update(await readFile(file));
   const sourceSha256 = hash.digest("hex");
   try {
     const ready = JSON.parse(await readFile(join(root, "ready.json"), "utf8"));
-    const manifest = JSON.parse(await readFile(join(root, ready.version, "goodbuddy-runtime.json"), "utf8"));
+    const manifest = JSON.parse(await readFile(join(root, ARCHIVE_MANIFEST), "utf8"));
+    await readFile(join(root, manifest.archive)).then(() => undefined);
     if (ready.sourceSha256 === sourceSha256 && manifest.runtimeId === RUNTIME_ID && manifest.version === ready.version) {
-      return join(root, ready.version);
+      return root;
     }
   } catch {
-    // Build a missing, stale or incomplete copy.
+    // Build a missing, stale or incomplete archive.
   }
 
   await mkdir(join(projectDir, ".runtime-resources"), { recursive: true });
   const scratch = await mkdtemp(join(projectDir, ".runtime-resources", "pi-staging-"));
   try {
-    const { RuntimeInstallManager, marketplaceRuntimeLocks, offlineTarballName } = await loadInstaller(projectDir, scratch);
-    const lock = marketplaceRuntimeLocks[RUNTIME_ID];
-    const target = join(root, lock.version);
-
-    const { zipSync } = require("fflate");
-    const files = {
-      "runtime-package.json": [Buffer.from(`${JSON.stringify({ runtimeId: RUNTIME_ID, version: lock.version })}\n`), { level: 0 }],
-    };
+    const lock = await loadLock(projectDir, scratch);
+    const tree = join(scratch, "tree");
     for (const pkg of lock.packages) {
       const archive = await downloadPackage(projectDir, pkg.name, pkg.version, pkg.integrity);
-      files[offlineTarballName(pkg)] = [await readFile(archive), { level: 0 }];
+      const destination = join(tree, "node_modules", ...pkg.name.split("/"));
+      await mkdir(destination, { recursive: true });
+      await tar.x({
+        file: archive,
+        cwd: destination,
+        strip: 1,
+        // `filter` sees the path before `strip` (npm tarballs use a `package/` root).
+        filter: (path) => keepPath(pkg, path.replace(/^[^/]+\//u, "")),
+      });
     }
-    const offlinePackage = join(scratch, `${RUNTIME_ID}.gbruntime`);
-    await writeFile(offlinePackage, zipSync(files));
-
-    // The install self-check needs Electron; the packaged smoke test covers startup instead.
-    const userData = join(scratch, "user-data");
-    const manager = new RuntimeInstallManager({
-      userDataPath: userData,
-      getUpdateSource: async () => "github",
-      fetch: () => Promise.reject(new Error("Pi resources are prepared from the npm cache only")),
-    });
-    const installed = await manager.importArchive(RUNTIME_ID, offlinePackage);
-
+    const output = join(scratch, "output");
+    const manifest = await packRuntimeArchive(tree, output, { runtimeId: RUNTIME_ID, version: lock.version, label: "Pi" });
+    await writeFile(join(output, "ready.json"), `${JSON.stringify({ sourceSha256, version: manifest.version }, null, 2)}\n`, "utf8");
     await rm(root, { recursive: true, force: true });
-    await mkdir(root, { recursive: true });
-    await rename(installed.rootDirectory, target);
-    await writeFile(join(root, "ready.json"), `${JSON.stringify({ sourceSha256, version: lock.version }, null, 2)}\n`, "utf8");
-    return target;
+    await mkdir(join(root, ".."), { recursive: true });
+    await rename(output, root);
+    return root;
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
-module.exports = { preparePiResources };
+module.exports = { preparePiResources, SCRIPT_FILES };
 
 if (require.main === module) {
-  // Development: node build/pi-resources.cjs prepares the bundled Pi once.
+  // Development: node build/pi-resources.cjs prepares the bundled Pi archive once.
   const { downloadPackage } = require("./runtime-hooks.cjs");
   preparePiResources(join(__dirname, ".."), downloadPackage)
     .then((target) => console.log(`Pi resources ready in ${target}`))

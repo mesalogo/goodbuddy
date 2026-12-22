@@ -461,14 +461,14 @@ describe('Application Center', () => {
     expect(screen.getByText('文档写作')).toBeVisible()
   })
 
-  it('installs Pi from the Runtime tab and shows its installed state', async () => {
+  it('installs Pi from the archive shipped with GoodBuddy and shows its installed state', async () => {
     const item: MarketplaceRuntimeItem = {
       runtimeId: 'pi', state: 'not-installed', version: '1.7.0', installedVersion: null, installedBytes: null,
-      source: null, bundledVersion: null, downloadBytes: 10_000_000, inUse: false, error: null, progress: null,
+      source: null, bundledVersion: '1.7.0', selectable: false, inUse: false, error: null, progress: null,
     }
     let inventory: { runtimes: MarketplaceRuntimeItem[] } = { runtimes: [item] }
     const install = vi.fn(async () => {
-      inventory = { runtimes: [{ ...item, state: 'installed', installedVersion: '1.7.0', installedBytes: 17_000_000, source: 'user' }] }
+      inventory = { runtimes: [{ ...item, state: 'installed', installedVersion: '1.7.0', installedBytes: 17_000_000, source: 'bundled', selectable: true }] }
     })
     const onNotify = vi.fn()
     Object.defineProperty(window, 'goodbuddy', {
@@ -503,17 +503,18 @@ describe('Application Center', () => {
     const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
     expect(await within(panel).findByText('未安装')).toBeInTheDocument()
     expect(within(panel).getByText(/不提供待办清单、子代理和结构化提问/u)).toBeInTheDocument()
-    fireEvent.click(within(panel).getByRole('button', { name: '安装' }))
+    expect(within(panel).getByRole('heading', { name: '可安装 Runtime' })).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: '安装 Pi' }))
     await waitFor(() => expect(install).toHaveBeenCalledWith({ runtimeId: 'pi' }))
     expect(await within(panel).findByText('已安装')).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: '卸载 Pi' })).toBeEnabled()
     expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 已安装' })
   })
 
-  it('shows the Pi bundled with GoodBuddy as installed without install or uninstall actions', async () => {
+  it('shows the DeepSeek Harness shipped with GoodBuddy as installed with uninstall, import and export', async () => {
     const item: MarketplaceRuntimeItem = {
-      runtimeId: 'pi', state: 'installed', version: '1.7.0', installedVersion: '1.7.0', installedBytes: 17_000_000,
-      source: 'bundled', bundledVersion: '1.7.0', downloadBytes: 10_000_000, inUse: false, error: null, progress: null,
+      runtimeId: 'dsh', state: 'installed', version: '0.3.0-rc.2', installedVersion: '0.3.0-rc.2', installedBytes: 517_000_000,
+      source: 'bundled', bundledVersion: '0.3.0-rc.2', selectable: true, inUse: false, error: null, progress: null,
     }
     Object.defineProperty(window, 'goodbuddy', {
       configurable: true,
@@ -546,9 +547,109 @@ describe('Application Center', () => {
     )
     const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
     expect(await within(panel).findByText('已安装')).toBeInTheDocument()
-    expect(within(panel).getByText(/随 GoodBuddy 安装/u)).toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: '安装' })).toBeNull()
-    expect(within(panel).queryByRole('button', { name: '卸载 Pi' })).toBeNull()
+    expect(within(panel).getByText(/0\.3\.0-rc\.2.*随 GoodBuddy 安装/u)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: '导出离线包 DeepSeek Harness' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: '导入离线包 DeepSeek Harness' })).toBeEnabled()
+    expect(within(panel).queryByRole('button', { name: '安装 DeepSeek Harness' })).toBeNull()
+    expect(within(panel).getByRole('button', { name: '卸载 DeepSeek Harness' })).toBeEnabled()
+  })
+
+  it('offers only offline import for DeepSeek Harness when GoodBuddy does not ship it', async () => {
+    const item: MarketplaceRuntimeItem = {
+      runtimeId: 'dsh', state: 'not-installed', version: '', installedVersion: null, installedBytes: null,
+      source: null, bundledVersion: null, selectable: true, inUse: false, error: null, progress: null,
+    }
+    Object.defineProperty(window, 'goodbuddy', {
+      configurable: true,
+      value: {
+        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
+        channels: {
+          getSnapshot: vi.fn(() => new Promise(() => undefined)),
+          onStatusChanged: vi.fn(() => () => undefined),
+          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
+          onWeixinBindingChanged: vi.fn(() => () => undefined),
+        },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
+        marketplaceRuntimes: {
+          getInventory: vi.fn(async () => ({ runtimes: [item] })),
+          install: vi.fn(),
+          importPackage: vi.fn(),
+          exportPackage: vi.fn(),
+          uninstall: vi.fn(),
+          onChanged: vi.fn(() => () => undefined),
+        },
+      },
+    })
+    render(
+      <ApplicationCenter
+        {...props()}
+        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify: vi.fn() }}
+        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
+        initialTab="runtimes"
+      />,
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
+    expect(await within(panel).findByText('未安装')).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '安装 DeepSeek Harness' })).toBeNull()
+    expect(within(panel).getByRole('button', { name: '导入离线包 DeepSeek Harness' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: '导出离线包 DeepSeek Harness' })).toBeDisabled()
+  })
+
+  it('uninstalls the Pi bundled with GoodBuddy and offers to install it again', async () => {
+    const item: MarketplaceRuntimeItem = {
+      runtimeId: 'pi', state: 'installed', version: '1.7.0', installedVersion: '1.7.0', installedBytes: 17_000_000,
+      source: 'bundled', bundledVersion: '1.7.0', selectable: true, inUse: false, error: null, progress: null,
+    }
+    let inventory: { runtimes: MarketplaceRuntimeItem[] } = { runtimes: [item] }
+    const uninstall = vi.fn(async () => {
+      inventory = { runtimes: [{ ...item, state: 'not-installed', installedVersion: null, installedBytes: null, source: null, selectable: false }] }
+    })
+    Object.defineProperty(window, 'goodbuddy', {
+      configurable: true,
+      value: {
+        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
+        channels: {
+          getSnapshot: vi.fn(() => new Promise(() => undefined)),
+          onStatusChanged: vi.fn(() => () => undefined),
+          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
+          onWeixinBindingChanged: vi.fn(() => () => undefined),
+        },
+        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
+        marketplaceRuntimes: {
+          getInventory: vi.fn(async () => inventory),
+          install: vi.fn(),
+          importPackage: vi.fn(),
+          exportPackage: vi.fn(),
+          uninstall,
+          onChanged: vi.fn(() => () => undefined),
+        },
+      },
+    })
+    render(
+      <ApplicationCenter
+        {...props()}
+        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify: vi.fn() }}
+        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
+        initialTab="runtimes"
+      />,
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
+    expect(await within(panel).findByText('已安装')).toBeInTheDocument()
+    const card = within(panel).getByRole('button', { name: '卸载 Pi' }).closest('[role="listitem"]') as HTMLElement
+    expect(within(card).getByText(/随 GoodBuddy 安装/u)).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '安装 Pi' })).toBeNull()
+    fireEvent.click(within(panel).getByRole('button', { name: '卸载 Pi' }))
+    const confirmDialog = screen.getByRole('alertdialog', { name: '卸载 Pi？' })
+    expect(within(confirmDialog).getByRole('button', { name: '取消' })).toHaveFocus()
+    fireEvent.keyDown(confirmDialog, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(uninstall).not.toHaveBeenCalled()
+    fireEvent.click(within(panel).getByRole('button', { name: '卸载 Pi' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认卸载' }))
+    await waitFor(() => expect(uninstall).toHaveBeenCalledWith({ runtimeId: 'pi' }))
+    expect(await within(panel).findByRole('button', { name: '安装 Pi' })).toBeEnabled()
+    expect(within(panel).getByText('未安装')).toBeInTheDocument()
   })
 
   it('opens on the connectors tab for a requested channel and on a requested tab', () => {

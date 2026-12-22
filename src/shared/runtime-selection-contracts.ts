@@ -190,6 +190,8 @@ export type RuntimeResolutionSettings = {
 export type RuntimeResolutionOptions = {
   /** Managed SSH projects: direct model, OpenCode or Continue with a GoodBuddy connection. */
   remote?: boolean
+  /** Runtimes the user has not installed (Application Center); selectors leave them out. */
+  uninstalled?: readonly AgentRuntimeProvider[]
 }
 
 export type RuntimeSelectionLayerName = 'global' | 'project' | 'conversation'
@@ -210,14 +212,16 @@ export type ResolvedRuntimeChoice = {
   ignored?: {
     layer: Exclude<RuntimeSelectionLayerName, 'global'>
     kind: 'provider' | 'model'
-    reason: Exclude<RuntimeModelChoiceStatus, 'ok'>
+    reason: Exclude<RuntimeModelChoiceStatus, 'ok'> | 'uninstalled'
   }
 }
 
 export function allowedRuntimeProviders(
   options: RuntimeResolutionOptions = {}
 ): readonly AgentRuntimeProvider[] {
-  return options.remote ? ['model', 'opencode', 'continue'] : agentRuntimeProviders
+  const providers = options.remote ? (['model', 'opencode', 'continue'] as const) : agentRuntimeProviders
+  const uninstalled = options.uninstalled ?? []
+  return uninstalled.length ? providers.filter((provider) => !uninstalled.includes(provider)) : providers
 }
 
 function normalizedGlobalProvider(
@@ -420,7 +424,8 @@ export function resolveRuntimeChoice(
       provider = candidate
       providerSource = layer
     } else {
-      ignored = { layer, kind: 'provider', reason: 'incompatible' }
+      const uninstalled = options.uninstalled?.includes(candidate) && !options.remote
+      ignored = { layer, kind: 'provider', reason: uninstalled ? 'uninstalled' : 'incompatible' }
     }
   }
 

@@ -466,10 +466,22 @@
 }
 
 
-/* Application Center Runtime tab (optional marketplace Runtimes). */
-.marketplace-runtime-card .application-card__copy p {
+/* Application Center Runtime tab: every Runtime card has the same height, with a
+   two-line description and a one-line meta row (full text in the title tooltip). */
+.agent-runtimes-section [role='listitem'] {
+  display: grid;
+}
+.agent-runtime-card .application-card__description,
+.marketplace-runtime-card .application-card__description {
+  min-height: calc(2em * 1.55);
+}
+.agent-runtime-card .marketplace-runtime-card__meta,
+.marketplace-runtime-card .marketplace-runtime-card__meta {
   display: block;
-  -webkit-line-clamp: unset;
+  min-height: 1.55em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .marketplace-runtime-card__state {
   margin-left: var(--space-2);
@@ -489,13 +501,14 @@
 .marketplace-runtime-card__error {
   color: var(--danger, #b42318) !important;
 }
-.marketplace-runtime-card__confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
 .marketplace-runtime-card .application-card__footer {
-  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* Same size as the built-in apps' Open button, so footers with and without
+   actions keep the shared 48px height. */
+.marketplace-runtime-card .application-card__footer > :is(.primary-button, .secondary-button) {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 var(--space-3);
+  white-space: nowrap;
 }

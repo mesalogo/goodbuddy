@@ -97,7 +97,6 @@ export const app = {
         model: 'GoodBuddy 直接调用模型连接，使用平台内置工具。',
         opencode: '随 GoodBuddy 内置的 OpenCode，支持子代理、问答和待办清单。',
         continue: '随 GoodBuddy 内置的 Continue CLI。',
-        'deepseek-harness': '开发者预览，可使用 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 连接。',
         pi: '轻量的编码 Agent，在本机运行，使用 GoodBuddy 的模型连接。'
       }
     },
@@ -105,9 +104,11 @@ export const app = {
       pi: {
         description: '轻量的编码 Agent，在本机运行，使用 GoodBuddy 的模型连接、Skills 和 MCP。不提供待办清单、子代理和结构化提问。'
       },
+      dsh: {
+        description: '开发者预览，可使用 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 连接；对话中可用浏览器打开 DS Web 网页客户端。'
+      },
       version: '版本 {{version}}',
       installedVersion: '已安装 {{version}}',
-      downloadSize: '下载约 {{size}}',
       installedSize: '占用 {{size}}',
       localOnly: '仅本地项目',
       bundled: '随 GoodBuddy 安装',
@@ -115,23 +116,21 @@ export const app = {
         'not-installed': '未安装',
         installing: '安装中',
         installed: '已安装',
-        'update-available': '需要更新',
         broken: '安装已损坏'
       },
       progress: {
-        downloading: '正在下载 {{completed}} / {{total}}',
         verifying: '正在校验',
-        installing: '正在解压',
-        checking: '正在启动检查'
+        installing: '正在解压'
       },
       install: '安装',
-      update: '更新到 {{version}}',
       reinstall: '重新安装',
       uninstall: '卸载',
-      confirmUninstall: '卸载 {{name}}？对话历史会保留，使用该 Runtime 的对话需重新安装后才能继续。',
-      confirmUninstallToBundled: '移除手动安装的 {{name}}？之后改用 GoodBuddy 自带的 {{version}}，对话历史不受影响。',
+      confirmUninstallTitle: '卸载 {{name}}？',
+      confirmUninstall: '对话历史会保留。卸载后 {{name}} 不再出现在 Runtime 选择中，可随时在应用中心重新安装。',
       confirm: '确认卸载',
       cancel: '取消',
+      importShort: '导入',
+      exportShort: '导出',
       importPackage: '导入离线包',
       exportPackage: '导出离线包',
       inUse: '正在使用',
@@ -457,7 +456,8 @@ export const app = {
       missing: '所选模型连接已删除，已回退到 {{fallback}}',
       incompatible: '所选模型与当前执行方式不兼容，已回退到 {{fallback}}',
       unavailable: '所选模型缺少 API Key，已回退到 {{fallback}}',
-      provider: '远程项目支持直连模型、OpenCode 和 Continue，已回退到 {{fallback}}'
+      provider: '远程项目支持直连模型、OpenCode 和 Continue，已回退到 {{fallback}}',
+      uninstalled: '所选 Runtime 未安装，已回退到 {{fallback}}；可在应用中心的 Runtime 页面重新安装'
     },
     followGlobalAction: '改为跟随默认模型',
     missingProfile: '已删除的模型',

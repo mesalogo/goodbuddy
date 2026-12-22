@@ -98,10 +98,15 @@ describe('Portable package resources', () => {
     ).toThrow(missingPath)
     mkdirSync(dirname(missingPath!), { recursive: true })
     writeFileSync(missingPath!, 'required')
-    const dshEntry = join(directory, 'resources', 'runtimes', 'dsh', 'runtime-archive.json')
-    expect(() => portableBuilder.assertPortableOutput(directory)).toThrow(dshEntry)
-    mkdirSync(dirname(dshEntry), { recursive: true })
-    writeFileSync(dshEntry, 'required')
+    for (const runtimeFile of [
+      join(directory, 'resources', 'runtimes', 'dsh', 'runtime-archive.json'),
+      join(directory, 'resources', 'runtimes', 'pi', 'runtime-archive.json'),
+      join(directory, 'resources', 'runtimes', 'pi', 'pi.tar.zst')
+    ]) {
+      expect(() => portableBuilder.assertPortableOutput(directory)).toThrow(runtimeFile)
+      mkdirSync(dirname(runtimeFile), { recursive: true })
+      writeFileSync(runtimeFile, 'required')
+    }
     expect(() =>
       portableBuilder.assertPortableOutput(directory)
     ).not.toThrow()

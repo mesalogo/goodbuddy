@@ -161,7 +161,9 @@ function portableRequiredPaths(directory) {
 function assertPortableOutput(directory) {
   const requiredPaths = [
     ...portableRequiredPaths(directory),
-    join(directory, 'resources', 'runtimes', 'dsh', 'runtime-archive.json')
+    join(directory, 'resources', 'runtimes', 'dsh', 'runtime-archive.json'),
+    join(directory, 'resources', 'runtimes', 'pi', 'runtime-archive.json'),
+    join(directory, 'resources', 'runtimes', 'pi', 'pi.tar.zst')
   ]
   const missing = requiredPaths.filter(
     (filePath) => !statSync(filePath, { throwIfNoEntry: false })?.isFile()
