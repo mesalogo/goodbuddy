@@ -34,7 +34,8 @@ app.whenReady().then(async () => {
   await appSettings.update({ checkUpdatesOnStartup: false, heartbeatEnabled: false })
   const dispose = registerIpcHandlers(win, runtime, 'CommandOrControl+Shift+Space',
     { getResolvedSettings: async () => settings, getPublicSettings: async () => settings,
-      getPolicySettings: async () => settings } as never,
+      getPolicySettings: async () => settings,
+      getRuntimeCustomization: async () => settings.runtimeCustomization } as never,
     { getEnabledBuiltinMcpServerIds: async () => [] } as never, new ContextManager(),
     { snapshot: () => ({ libraries: [], sources: [], documents: [], entities: [], relations: [], evidence: [], tasks: [] }),
       database: { externalStore: { listBindings: () => [] } }, external: { listInstances: () => [] } } as never,

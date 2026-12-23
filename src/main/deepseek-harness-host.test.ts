@@ -31,14 +31,14 @@ describe('controlled DeepSeek Harness host', () => {
   it('rejects unsupported endpoint protocols before Cordis starts', async () => {
     await expect(
       startControlledDeepSeekHarnessHost({
-        workspace: 'C:\\workspace',
+        workspace: process.cwd(),
         baseUrl: 'file:///private/config',
         api: 'openai-completions',
         provider: 'goodbuddy',
         model: 'deepseek-test',
         harnessVersion: bundledDeepSeekHarnessVersion,
         credentialRefs: ['GOODBUDDY_API_KEY'],
-        dshHome: 'C:\\controlled-dsh-home',
+        dshHome: process.cwd(),
         skillPackages: []
       })
     ).rejects.toThrow(

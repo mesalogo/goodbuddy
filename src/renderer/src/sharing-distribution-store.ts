@@ -26,6 +26,9 @@ export function createSharingDistributionStore(api: Api) {
     /** Asks Main to check ShareServer now; Main pushes the resulting status. */
     checkNow: async (): Promise<void> => {
       if (state.checking) return
+      // Make an in-flight initial read stale before requesting a newer status.
+      // Otherwise its older null result can overwrite the manual check result.
+      pushes++
       update({ checking: true, checkError: '' })
       try {
         const status = await api.checkDistributionNow()
