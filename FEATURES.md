@@ -356,8 +356,14 @@ records are listed separately and do not introduce another feature status.
   first; invalid paths fail at actual launch. On managed Linux ARM Hosts,
   Runtime activation reuses the registry and manifest verified during setup
   instead of rehashing or rechecking the complete OpenCode binary.
-- [x] **Pi (bundled, local projects)**: Pi `1.7.0` ships with the installer and
-  appears in the composer's Runtime picker for local projects only. It runs in a
+- [x] **Optional local Runtimes**: Install Pi or DeepSeek Harness (including DS Web)
+  offline under Application Center → Runtime. Fresh installations start with
+  neither installed; upgrades from `0.19.0` keep both installed by default.
+  Uninstalling hides the Runtime from pickers and falls back to an available
+  choice without removing conversations. Exported packages must match the bundled
+  version and digest on import. Older Pi offline packages must be exported again.
+- [x] **Pi (local projects)**: Once installed, Pi `1.7.0` appears in the
+  composer's Runtime picker for local projects only. It runs in a
   controlled Electron UtilityProcess with GoodBuddy model connections (real
   credentials stay in Main), Skills, and official MCP, never reads the user's
   own `~/.pi` configuration, and, with automatic compression on, compacts at
@@ -365,10 +371,7 @@ records are listed separately and do not introduce another feature status.
   sizes Pi's window from that threshold plus the output budget, so replies in
   long conversations keep full output room, and a reply cut off at the output
   limit is reported as failed rather than completed;
-  compaction dividers name the Runtime. The Application Center can reinstall it
-  or import and export an offline package; a manual installation takes
-  priority over the bundled version, and removing it falls back to the bundled
-  one. The composer can open Pi in a workbar terminal as an independent local
+  compaction dividers name the Runtime. The composer can open Pi in a workbar terminal as an independent local
   session. Pi has no native structured questions, todo list, or subagents, and
   background tasks across replies, background commands, and remote execution
   are unsupported. On upgrade, every built-in MCP and the Skills and custom MCP
@@ -376,7 +379,8 @@ records are listed separately and do not introduce another feature status.
   unverified scope are in the [Pi Runtime documents](./docs/agent-runtime/providers/pi/README.md).
 - [x] **Managed SSH OpenCode and Continue**: Controlled by the
   Enable remote capability switch in the Hosts application settings
-  and disabled by default. Disabling it does not affect local
+  and disabled by default, even though Hosts is pinned in the default navigation.
+  Disabling it does not affect local
   projects, ordinary desktop capabilities, or desktop releases. When enabled,
   users can manage SSH Hosts with pinned Host Keys, browse bounded remote
   directories, and create remote projects. Requests start the signed Runtime
@@ -529,7 +533,7 @@ records are listed separately and do not introduce another feature status.
 - **Local native Runtime clients (preview)**: The composer opens Continue,
   OpenCode, or Pi in a workbar terminal, or the official DS Web client in the system
   browser, using the current local project and model. These are independent
-  sessions, without imported GoodBuddy conversation history. On first use,
+  sessions, without imported GoodBuddy conversation history. On installation or first use,
   GoodBuddy verifies and extracts the bundled DS Web archive into user data.
   Later launches and upgrades reuse those files until the archive changes.
   On Windows x64, initial preparation took about 30–40 seconds and the files
@@ -645,7 +649,13 @@ records are listed separately and do not introduce another feature status.
   from each successful provider call. Images and tool rounds use the same
   accounting, with estimation only when the provider omits usage. The composer
   shows Current context, including an estimate for messages added since the
-  last model call. The compaction threshold is recalculated from current settings and the
+  last model call. Pi and DeepSeek Harness count cache reads and writes; failed
+  or aborted Pi calls do not replace the current reading. Hover or focus the
+  ring for details. It shows progress toward the shared compression threshold
+  by default, or the known model window when compression is off. GoodBuddy
+  summarizes earlier messages for direct models and local Continue; local
+  OpenCode, Pi and DeepSeek Harness compact natively.
+  The compaction threshold is recalculated from current settings and the
   selected model window rather than storing old configuration per
   conversation. Before/after compaction markers use one estimation method,
   while activity history retains provider usage for each call. Conversations
@@ -1201,10 +1211,14 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.19.1-rc.0` is a test release based on stable `0.19.0`. It ships
-  DS Web as an archive and a manifest instead of about 24,000 individual files.
-  Agent `0.15.18`, Pi, DeepSeek Harness and schema 67 are unchanged. The RC
-  does not replace GitHub Latest or the website's stable download index.
+- Desktop `0.19.1-rc.0` is a candidate based on stable `0.19.0`. Pi and DS Web
+  each ship as an archive and manifest. Windows NSIS updates no longer wait for
+  tasks or drafts; save important work before restarting. Runtime settings
+  migrate from 22 to 23, enabling automatic compression and resetting the
+  threshold to 200,000 tokens even for custom settings. Back up user data before
+  upgrading if you may revert to `0.19.0`, which cannot read version 23.
+  Agent `0.15.18` and database schema 67 are unchanged. The RC does not
+  replace GitHub Latest or the website's stable download index.
   Installer and upgrade timings and macOS startup with extracted native modules
   remain unverified. See the [DS Web packaging notes](./docs/agent-runtime/design/native-client.md).
 - Desktop `0.18.3` and Agent `0.15.16` are published. See [release preparation](./docs/development/release-preparation-0.18.3.md).
