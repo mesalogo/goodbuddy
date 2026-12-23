@@ -182,14 +182,14 @@ describe('controlled DeepSeek Harness host', () => {
   it('rejects an invalid compaction policy before Cordis starts', async () => {
     await expect(
       startControlledDeepSeekHarnessHost({
-        workspace: 'C:\\workspace',
+        workspace: process.cwd(),
         baseUrl: 'https://gateway.example/openai/v1',
         api: 'openai-completions',
         provider: 'goodbuddy',
         model: 'deepseek-test',
         harnessVersion: bundledDeepSeekHarnessVersion,
         credentialRefs: ['GOODBUDDY_API_KEY'],
-        dshHome: 'C:\\controlled-dsh-home',
+        dshHome: process.cwd(),
         skillPackages: [],
         contextCompaction: {
           auto: true,
