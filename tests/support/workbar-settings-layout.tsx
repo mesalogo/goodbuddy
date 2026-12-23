@@ -66,9 +66,14 @@ Object.defineProperty(window, 'goodbuddy', { value: {
     })
   },
   marketplaceRuntimes: {
-    getInventory: async () => ({ runtimes: [{ runtimeId: 'pi', state: 'installed', version: '1.7.0',
-      installedVersion: '1.7.0', source: 'bundled', bundledVersion: '1.7.0', selectable: true,
-      installedBytes: 17_960_000, inUse: false }] }),
+    getInventory: async () => ({ runtimes: [
+      { runtimeId: 'pi', state: 'installed', version: '1.7.0',
+        installedVersion: '1.7.0', source: 'bundled', bundledVersion: '1.7.0', selectable: true,
+        installedBytes: 17_960_000, inUse: false, error: null, progress: null },
+      { runtimeId: 'dsh', state: 'installed', version: '0.3.0-rc.2',
+        installedVersion: '0.3.0-rc.2', source: 'bundled', bundledVersion: '0.3.0-rc.2', selectable: true,
+        installedBytes: 517_000_000, inUse: false, error: null, progress: null }
+    ] }),
     onChanged: () => () => {}
   },
   runtimeCustomization: {

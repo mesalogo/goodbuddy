@@ -74,7 +74,7 @@ void app.whenReady().then(async () => {
   try {
     await win.loadURL(process.env.GB_COMPACT_URL!)
     await wait(() => run(`document.body.innerText.includes('Tuesday recorded.')`), 'selected conversation history rendered')
-    const button = `[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Compact context')`
+    const button = `document.querySelector('button[aria-label="Compact context"]')`
     await wait(() => run(`Boolean(${button}) && !${button}.disabled`), 'manual button with auto disabled')
     await run(`${button}.click()`)
     await wait(() => database.getConversation(header.id).contextCompressionState, 'summary persisted by App')
