@@ -432,7 +432,9 @@ records are listed separately and do not introduce another feature status.
   remote task stopped. New requests can acquire a fresh connection after a
   daemon restart without replaying old work. Desktop
   discards closed or stale cached channels before reattaching the original
-  accepted operation, including when its start response was lost. Transient
+  accepted operation, including when its start response was lost. If the Agent
+  explicitly rejects reattachment, Desktop retires the stale request so a new
+  message can proceed without replaying the old task. Transient
   transport errors do not cancel accepted work; bounded retries, explicit
   cancellation and terminal identity rejection retain their existing behavior.
   Desktop `0.17.4` and Agent `0.15.13` synchronize task progress through existing
@@ -1215,7 +1217,9 @@ records are listed separately and do not introduce another feature status.
   each ship as an archive and manifest. Windows NSIS updates no longer wait for
   tasks or drafts; save important work before restarting. Runtime settings
   migrate from 22 to 23, enabling automatic compression and resetting the
-  threshold to 200,000 tokens even for custom settings. Back up user data before
+  threshold to 200,000 tokens even for custom settings. Chats and messaging
+  channels no longer repeat a partial tool list in the model instructions;
+  tool access and permissions are unchanged. Back up user data before
   upgrading if you may revert to `0.19.0`, which cannot read version 23.
   Agent `0.15.18` and database schema 67 are unchanged. The RC does not
   replace GitHub Latest or the website's stable download index.
