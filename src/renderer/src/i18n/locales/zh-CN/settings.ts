@@ -801,6 +801,10 @@ export const settings = {
       cancelled: '本地 OCR 解析已取消',
       closed: '本地 OCR 服务已关闭'
     },
+    ocrWarnings: {
+      pageNoText: '第 {{pageNumber}} 页未识别到文字',
+      imageNoText: '图片中未识别到文字'
+    },
     httpOcr: {
       title: 'HTTP PaddleOCR-VL',
       help: '需要 OCR 的页面或图片将发送到此服务；快速文本模式不自动上传，主动提取图片文字仍使用此服务。',

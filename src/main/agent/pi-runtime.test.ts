@@ -176,4 +176,61 @@ describe('PiRuntime compaction', () => {
     ])
     expect(events[0]).not.toHaveProperty('excludeFromContext')
   })
+
+  it('maps confirm questions to locale-independent yes/no options and forwards the chosen value', async () => {
+    const commands: PiHostCommand[] = []
+    const child = new EventEmitter() as EventEmitter & Partial<UtilityProcess>
+    child.kill = () => {
+      child.emit('exit', 0)
+      return true
+    }
+    child.postMessage = (command: PiHostCommand) => {
+      commands.push(command)
+      queueMicrotask(() => {
+        if (command.type === 'start') {
+          child.emit('message', { ...envelope, type: 'ready', piVersion: '1.7.0', tools: [] })
+        } else if (command.type === 'prompt') {
+          child.emit('message', {
+            ...envelope,
+            type: 'question',
+            requestId: command.requestId,
+            questionId: 'pi-q-1',
+            kind: 'confirm',
+            title: 'Apply patch?',
+            options: [],
+            allowText: false
+          })
+        } else if (command.type === 'answer') {
+          child.emit('message', { ...envelope, type: 'settled', requestId: 'request-1', stopReason: 'stop' })
+        } else if (command.type === 'shutdown') {
+          child.emit('exit', 0)
+        }
+      })
+    }
+    const pi = await runtime({ commands, fork: () => child as unknown as UtilityProcess })
+    const events: RuntimeEvent[] = []
+    for await (const event of pi.run(
+      { requestId: 'request-1', conversationId: 'conversation-1', prompt: 'hello' } as never,
+      new AbortController().signal
+    )) {
+      events.push(event)
+      if (event.type === 'question') {
+        expect(event.questions).toEqual([
+          {
+            header: 'Pi',
+            question: 'Apply patch?',
+            kind: 'confirm',
+            options: [
+              { label: 'yes', description: '' },
+              { label: 'no', description: '' }
+            ],
+            multiple: false,
+            custom: false
+          }
+        ])
+        await pi.respondToQuestion(event.questionId, [['yes']])
+      }
+    }
+    expect(commands).toContainEqual(expect.objectContaining({ type: 'answer', questionId: 'pi-q-1', value: 'yes' }))
+  })
 })

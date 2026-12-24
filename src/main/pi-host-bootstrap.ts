@@ -163,11 +163,26 @@ function clearTools(state: SessionState): void {
   for (const callId of [...state.tools.keys()]) forgetTool(state, callId)
 }
 
-function ask(state: SessionState, title: string, options: string[], allowText: boolean, signal?: AbortSignal): Promise<string | undefined> {
+function ask(
+  state: SessionState,
+  title: string,
+  options: string[],
+  allowText: boolean,
+  signal?: AbortSignal,
+  kind?: 'confirm'
+): Promise<string | undefined> {
   const requestId = state.requestId
   if (!requestId) return Promise.resolve(undefined)
   const questionId = `pi-q-${++questionSequence}`
-  post({ type: 'question', requestId, questionId, title: title.slice(0, 4_000), options: options.slice(0, 50).map((option) => option.slice(0, 500)), allowText })
+  post({
+    type: 'question',
+    requestId,
+    questionId,
+    ...(kind ? { kind } : {}),
+    title: title.slice(0, 4_000),
+    options: options.slice(0, 50).map((option) => option.slice(0, 500)),
+    allowText
+  })
   return new Promise((resolve) => {
     const finish = (value: string | undefined): void => {
       questions.delete(questionId)
@@ -189,7 +204,7 @@ function uiContext(state: SessionState): PiUi {
   const methods: PiUi = {
     select: (title: string, options: string[], opts?: { signal?: AbortSignal }) => ask(state, title, options, false, opts?.signal),
     confirm: async (title: string, message: string, opts?: { signal?: AbortSignal }) =>
-      (await ask(state, `${title}\n${message}`, ['是', '否'], false, opts?.signal)) === '是',
+      (await ask(state, `${title}\n${message}`, [], false, opts?.signal, 'confirm')) === 'yes',
     input: (title: string, _placeholder?: string, opts?: { signal?: AbortSignal }) => ask(state, title, [], true, opts?.signal),
     editor: (title: string, _prefill?: string, opts?: { signal?: AbortSignal }) => ask(state, title, [], true, opts?.signal),
     notify: (message: unknown) => emit(state.requestId, { kind: 'status', message: String(message).slice(0, 400) })

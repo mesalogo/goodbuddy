@@ -829,7 +829,13 @@ function ChatMessageRowView({
               <span>{t('chat.questionReview.answerLabel')}</span>
               {review.skipped || !item.answer?.length
                 ? t('chat.questionReview.skipped')
-                : item.answer.join('、')}
+                : item.answer.map((value) =>
+                    item.kind === 'confirm' && value === 'yes'
+                      ? t('workspace:question.confirmYes')
+                      : item.kind === 'confirm' && value === 'no'
+                        ? t('workspace:question.confirmNo')
+                        : value,
+                  ).join('、')}
             </p>
           </div>
         ))}
