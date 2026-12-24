@@ -301,6 +301,14 @@ Repository-wide release invariants:
   were reviewed and remain accurate.
 - Never create or push a release tag before the user approves the exact release
   commit and bilingual release notes.
+- Before preparing a Desktop release, ask the user these two questions for that
+  release, even if an earlier release used the same choice:
+  1. Is this a release candidate (`RC`) or a stable release?
+  2. Should this release also receive the experimental LoongArch preview build?
+  Treat `x.y.z-rc.N` as RC and `x.y.z` as stable when checking the final tag.
+  RC preparation follows the candidate process; stable preparation summarizes
+  all user-visible changes from the latest stable tag through the exact
+  release commit into the cumulative bilingual notes draft.
 - Never move, delete, recreate, or reuse a release tag.
 - Keep desktop and Agent release paths, tags, artifacts, and Latest status
   separate.

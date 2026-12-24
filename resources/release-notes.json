@@ -17,7 +17,7 @@
             "**Windows“重启并更新”不再被任务或草稿拦住**：NSIS 安装版会按正常流程退出并启动安装器，打开的 Office 文档仍保留保存选择。运行中的任务可能中断，未保存的编辑可能丢失，请先保存重要内容。",
             "**主机管理默认显示在导航栏**：使用默认导航布局时，无需先到应用中心固定“主机管理”。显示入口不会自动开启远程能力。",
             "**远程旧请求失效后可以继续发送**：如果远端 Agent 明确拒绝恢复旧请求，该请求不再一直挡住同一对话的新消息。临时断网时仍保留原请求，不会自动重发任务。",
-            "**减少模型对可用工具的误判**：在聊天和消息通道中，GoodBuddy 不再额外列出一份可能被误认为全部工具的清单。运行时原有的工具和权限不变。"
+            "**减少模型对可用工具的误判并移除直连工具目录上限**：在聊天和消息通道中，GoodBuddy 不再额外列出一份可能被误认为全部工具的清单；直连模型也不再由 GoodBuddy 强制限制工具数量或工具定义总大小，实际限制交由模型服务商处理。运行时原有工具和权限不变。"
           ],
           "notices": [
             "升级会将 Runtime 设置从版本 22 升至 23，0.19.0 无法读取新版设置。如需回退，请在升级前备份用户数据。",
@@ -38,7 +38,7 @@
             "**Tasks and drafts no longer block Restart and update on Windows**: NSIS installations now quit normally and start the installer, while open Office documents retain their save options. Running tasks may be interrupted and unsaved edits may be lost, so save important work first.",
             "**Host management appears in the default navigation**: You no longer need to pin it from the Application Center when using the default layout. Showing the entry does not automatically enable remote access.",
             "**Continue a remote conversation after a request becomes unavailable**: If the remote Agent explicitly rejects an attempt to resume an old request, that request no longer blocks new messages in the same conversation. A temporary disconnect still preserves the original request without automatically resending the task.",
-            "**Reduce confusion about available tools**: In chats and messaging channels, GoodBuddy no longer repeats a partial tool list that models could mistake for the full set. The runtime’s tools and permissions are unchanged."
+            "**Reduce confusion about available tools and remove direct-model catalog limits**: In chats and messaging channels, GoodBuddy no longer repeats a partial tool list that models could mistake for the full set. Direct-model requests are no longer rejected by GoodBuddy because of a tool-count or tool-definition-size limit; provider limits still apply. The runtime’s tools and permissions are unchanged."
           ],
           "notices": [
             "Upgrading migrates Runtime settings from version 22 to 23, which GoodBuddy 0.19.0 cannot read. Back up your user data before upgrading if you may need to roll back.",
