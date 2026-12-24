@@ -1075,5 +1075,24 @@ export const app = {
     htmlViewerFrame:
       'Full-screen HTML preview from the Agent reply',
     htmlCloseViewer: 'Close full-screen preview'
+  },
+  commandPalette: {
+    title: 'Command palette',
+    placeholder: 'Jump to a conversation, project, page, app or setting…',
+    empty: 'No matching items',
+    groups: {
+      actions: 'Quick actions',
+      conversations: 'Recent conversations',
+      projects: 'Projects',
+      navigation: 'Pages and apps',
+      applicationCenter: 'Application Center',
+      settings: 'Settings'
+    },
+    currentTag: 'Current',
+    hints: {
+      navigate: '↑↓ Navigate',
+      select: '↵ Open',
+      close: 'Esc Close'
+    }
   }
 } satisfies TranslationShape<typeof chineseApp>

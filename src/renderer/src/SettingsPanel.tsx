@@ -194,6 +194,7 @@ type SettingsPanelProps = {
   open: boolean
   presentation?: 'modal' | 'page'
   initialCategory?: SettingsCategoryId
+  initialCategoryRequestId?: number
   onClose: () => void
   onSaved: (settings: RuntimeSettings) => void
   onNotify?: (notification: AppNotificationInput) => void
@@ -407,6 +408,7 @@ function SettingsPanelView({
   open,
   presentation = 'modal',
   initialCategory,
+  initialCategoryRequestId,
   onClose,
   onSaved,
   onNotify = () => {},
@@ -528,6 +530,14 @@ function SettingsPanelView({
   const [clearingLocalData, setClearingLocalData] = useState(false)
   const [selectedTab, setActiveTab] =
     useState<SettingsCategoryId>(initialCategory ?? 'appearance')
+  const [appliedCategoryRequest, setAppliedCategoryRequest] = useState(
+    () => `${initialCategory ?? ''}:${initialCategoryRequestId ?? 0}`
+  )
+  const categoryRequestKey = `${initialCategory ?? ''}:${initialCategoryRequestId ?? 0}`
+  if (categoryRequestKey !== appliedCategoryRequest) {
+    setAppliedCategoryRequest(categoryRequestKey)
+    if (initialCategory) setActiveTab(initialCategory)
+  }
   const activeTab = selectedTab
   const [modelType, setModelType] = useState<ModelType>('llm')
   const [modelDownloadSourceOpen, setModelDownloadSourceOpen] = useState(false)
@@ -1613,13 +1623,17 @@ function SettingsPanelView({
             event.defaultPrevented ||
             (event.target as HTMLElement).closest('[role="dialog"]') !== dialogRef.current
           ) return
-          event.stopPropagation()
           if (event.key === 'Escape') {
             event.preventDefault()
+            event.stopPropagation()
             if (pendingLeave) keepEditing()
             else close()
+            return
           }
-          trapTabFocus(event, dialogRef.current)
+          if (event.key === 'Tab') {
+            event.stopPropagation()
+            trapTabFocus(event, dialogRef.current)
+          }
         }}
         role={presentation === 'modal' ? 'dialog' : 'region'}
       >

@@ -358,6 +358,7 @@ export function ApplicationCenter({
   platform,
   capabilities,
   initialTab,
+  initialTabRequestId,
   initialRuntime,
   initialSettings = false,
   onNotify,
@@ -374,6 +375,7 @@ export function ApplicationCenter({
   /** Enables the Skills, MCP and Runtime tabs, which used to live in system settings. */
   capabilities?: { magicNotesEnabled: boolean; onOpenImageModelSettings: () => void }
   initialTab?: ApplicationCenterTab
+  initialTabRequestId?: number
   /** Opens this Runtime's settings directly (Runtime picker, menu shortcuts). */
   initialRuntime?: AgentRuntimeProvider
   /** Opens the settings view directly (Apps menu gear), starting with the first app. */
@@ -403,6 +405,17 @@ export function ApplicationCenter({
   const selectTab = (tab: ApplicationCenterTab): void => {
     setActiveTab(tab)
     setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]))
+  }
+  const [appliedTabRequest, setAppliedTabRequest] = useState(
+    () => `${initialTab ?? ''}:${initialTabRequestId ?? 0}`,
+  )
+  const tabRequestKey = `${initialTab ?? ''}:${initialTabRequestId ?? 0}`
+  if (tabRequestKey !== appliedTabRequest) {
+    setAppliedTabRequest(tabRequestKey)
+    if (initialTab && availableTabs.includes(initialTab)) {
+      setSelected(undefined)
+      selectTab(initialTab)
+    }
   }
   const searchable = currentTab === 'builtin' || currentTab === 'connectors'
   const selectedRuntime = runtimeOfDetail(selected)
@@ -514,12 +527,16 @@ export function ApplicationCenter({
         id="application-center"
         ref={dialog}
         onKeyDown={(event) => {
-          event.stopPropagation()
           if (event.key === 'Escape') {
             event.preventDefault()
+            event.stopPropagation()
             onClose()
+            return
           }
-          trapTabFocus(event, dialog.current)
+          if (event.key === 'Tab') {
+            event.stopPropagation()
+            trapTabFocus(event, dialog.current)
+          }
         }}
       >
         <div className="settings-panel__header">

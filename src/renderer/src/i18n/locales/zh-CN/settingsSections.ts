@@ -671,6 +671,7 @@ export const settingsSections = {
       actions: {
         newConversation: '新建对话',
         searchConversations: '搜索对话',
+        commandPalette: '命令面板',
         toggleSidebar: '显示或隐藏侧栏',
         openSettings: '打开设置'
       },

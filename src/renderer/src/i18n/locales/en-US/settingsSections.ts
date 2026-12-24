@@ -716,6 +716,7 @@ export const settingsSections = {
       actions: {
         newConversation: 'New conversation',
         searchConversations: 'Search conversations',
+        commandPalette: 'Command palette',
         toggleSidebar: 'Show or hide sidebar',
         openSettings: 'Open settings'
       },

@@ -24,8 +24,9 @@ import {
   ApplicationCenter,
   applicationDefinitions,
   isApplicationEnabled,
-  isApplicationOpenable,
+  isApplicationOpenable, type ApplicationCenterTab,
 } from "./ApplicationCenter";
+import { CommandPalette } from "./CommandPalette";
 import {
   applicationDisplayOrder,
   defaultApplicationNavigation,
@@ -1318,6 +1319,8 @@ function App(): React.JSX.Element {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [localInferenceOpen, setLocalInferenceOpen] = useState(false);
   const [applicationCenterOpen, setApplicationCenterOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false); const [paletteNavSeq, setPaletteNavSeq] = useState(0);
+  const closePaletteOverlays = (): void => { setApplicationCenterOpen(false); setLocalInferenceOpen(false); setReleaseNotes(undefined); };
   const [applicationMenuOpen, setApplicationMenuOpen] = useState(false);
   const applicationMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [applicationSettings, setApplicationSettings] = useState<ApplicationSettings>();
@@ -1339,7 +1342,7 @@ function App(): React.JSX.Element {
     useState<SettingsCategoryId>();
   const [applicationCenterChannel, setApplicationCenterChannel] =
     useState<ProjectChannel>();
-  const [applicationCenterRuntime, setApplicationCenterRuntime] = useState<AgentRuntimeProvider>();
+  const [applicationCenterTab, setApplicationCenterTab] = useState<ApplicationCenterTab>(); const [applicationCenterRuntime, setApplicationCenterRuntime] = useState<AgentRuntimeProvider>();
   const [applicationCenterSettings, setApplicationCenterSettings] = useState(false);
   const settingsEntryFocusRef = useRef<HTMLElement | undefined>(undefined);
   const settingsExitFocusRef = useRef<HTMLElement | undefined>(undefined);
@@ -3642,6 +3645,7 @@ function App(): React.JSX.Element {
       shortcuts: inAppShortcuts,
       newConversation: () => startNewConversation(activeProjectIdRef.current || undefined),
       openConversationSearch: () => setSearchOpen(true),
+      toggleCommandPalette: () => setCommandPaletteOpen((open) => !open),
       toggleSidebar: () => setSidebarOpen((open) => !open),
       openSettings: () => setView("settings"),
       conversationColumnAvailable,
@@ -6532,7 +6536,7 @@ function App(): React.JSX.Element {
                 onClose={() => {
                   setApplicationCenterOpen(false);
                   setApplicationCenterChannel(undefined);
-                  setApplicationCenterRuntime(undefined); setApplicationCenterSettings(false);
+                  setApplicationCenterTab(undefined); setApplicationCenterRuntime(undefined); setApplicationCenterSettings(false);
                 }}
                 onOpen={(id) => {
                   if (!isApplicationOpenable(applicationSettings, id)) return;
@@ -6552,7 +6556,7 @@ function App(): React.JSX.Element {
                     openImageModelSettings();
                   },
                 }}
-                initialRuntime={applicationCenterRuntime}
+                initialTab={applicationCenterTab} initialTabRequestId={paletteNavSeq} initialRuntime={applicationCenterRuntime}
                 initialSettings={applicationCenterSettings}
                 onNotify={notify}
                 platform={{
@@ -6634,7 +6638,7 @@ function App(): React.JSX.Element {
                           : goodbuddyLightIcon
                       }
                       brandingPreferences={brandingPreferences}
-                      initialCategory={settingsInitialCategory}
+                      initialCategory={settingsInitialCategory} initialCategoryRequestId={paletteNavSeq}
                       onConversationHtmlRenderingEnabledChange={
                         setConversationHtmlRenderingEnabled
                       }
@@ -6762,6 +6766,15 @@ function App(): React.JSX.Element {
           />
         </div>
       </div>
+      <CommandPalette
+        open={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} store={conversationStore} projects={projects} remoteProjectsEnabled={remoteProjectsEnabled}
+        activeConversationId={activeId} activeProjectId={activeProjectId} applicationSettings={applicationSettings} conversationColumnAvailable={conversationColumnAvailable} shortcutLabels={inAppShortcutLabels}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)} onOpenLocalInference={() => { setApplicationCenterOpen(false); setReleaseNotes(undefined); setLocalInferenceOpen(true); }}
+        onOpenApplicationCenter={(tab) => { setLocalInferenceOpen(false); setReleaseNotes(undefined); setApplicationCenterChannel(undefined); setApplicationCenterRuntime(undefined); setApplicationCenterSettings(false); setApplicationCenterTab(tab); setPaletteNavSeq((n) => n + 1); setApplicationCenterOpen(true); }}
+        onOpenSettings={(category) => { closePaletteOverlays(); setSettingsInitialCategory(category); setPaletteNavSeq((n) => n + 1); setView("settings"); }} onNavigateView={(next) => { closePaletteOverlays(); setView(next); if (narrowWindow) closeNarrowSidebar(); }}
+        onSelectConversation={(id) => requestWorkspaceLeave("chat", () => { closePaletteOverlays(); conversationListRowHandlers.select(id); })} onSelectProject={(projectId) => requestWorkspaceLeave("chat", () => { closePaletteOverlays(); selectProject(projectId); })}
+        onNewConversation={() => requestWorkspaceLeave("chat", () => { closePaletteOverlays(); startNewConversation(activeProjectIdRef.current || undefined); })} onOpenConversationSearch={() => requestWorkspaceLeave("chat", () => { closePaletteOverlays(); commitView("chat"); setSearchOpen(true); })}
+      />
       {noteDraft.confirmation}
       </DocumentConversationContext>
       </LiveMessageStoreContext>

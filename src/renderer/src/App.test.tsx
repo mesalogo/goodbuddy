@@ -3357,6 +3357,34 @@ describe("App", () => {
     expect(await screen.findByLabelText("搜索对话")).toHaveFocus();
   });
 
+  it("opens the command palette with Ctrl+P and jumps directly to Application Center tabs and settings categories", async () => {
+    render(<App />);
+    const composer = await screen.findByLabelText("向 GoodBuddy 提问");
+    fireEvent.keyDown(composer, { key: "p", ctrlKey: true });
+    const paletteInput = await screen.findByRole("combobox", { name: "命令面板" });
+    expect(paletteInput).toHaveFocus();
+
+    fireEvent.change(paletteInput, { target: { value: "模型连接" } });
+    fireEvent.keyDown(paletteInput, { key: "Enter" });
+    expect(await screen.findByRole("heading", { name: "设置中心" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "命令面板" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: "p", ctrlKey: true });
+    const reopened = await screen.findByRole("combobox", { name: "命令面板" });
+    fireEvent.change(reopened, { target: { value: "MCP" } });
+    fireEvent.keyDown(reopened, { key: "Enter" });
+    expect(await screen.findByRole("tab", { name: "MCP", selected: true })).toBeVisible();
+
+    // Manually switching away inside Application Center, then selecting MCP again from the palette still jumps back.
+    fireEvent.click(screen.getByRole("tab", { name: "Skills" }));
+    expect(screen.getByRole("tab", { name: "Skills", selected: true })).toBeVisible();
+    fireEvent.keyDown(document.body, { key: "p", ctrlKey: true });
+    const again = await screen.findByRole("combobox", { name: "命令面板" });
+    fireEvent.change(again, { target: { value: "MCP" } });
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(await screen.findByRole("tab", { name: "MCP", selected: true })).toBeVisible();
+  });
+
   it("uses customized in-app shortcuts from the main process", async () => {
     const getInfo = vi.mocked(api.app.getInfo);
     const original = getInfo.getMockImplementation();

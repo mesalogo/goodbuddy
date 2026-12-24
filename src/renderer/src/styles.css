@@ -36,6 +36,7 @@ textarea:focus-visible {
   .image-viewer-backdrop,
   .mermaid-viewer-backdrop,
   .release-notes-backdrop,
+  .command-palette-backdrop,
   .settings-backdrop,
   .channel-qr-backdrop,
   .feedback-dialog-backdrop,
