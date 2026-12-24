@@ -4760,6 +4760,25 @@ describe('registerIpcHandlers local conversation persistence', () => {
       expect(webContents.send).not.toHaveBeenCalled()
       expect(database.getConversation(conversationId)).toEqual(before)
 
+      const setOrder = electronMocks.handlers.get(ipcChannels.conversationsSetOrder)!
+      expect(setOrder).toBeTypeOf('function')
+      webContents.send.mockClear()
+      for (const order of [2, 0]) {
+        expect(await setOrder(event, { conversationId, order })).toBeUndefined()
+        expect(database.getConversation(conversationId)).toEqual({ ...before, manualOrder: order })
+      }
+      expect(webContents.send.mock.calls).toEqual([
+        [ipcChannels.conversationsChanged],
+        [ipcChannels.conversationsChanged]
+      ])
+      webContents.send.mockClear()
+      await expect(Promise.resolve().then(() => setOrder(event, { conversationId, order: -1 }))).rejects.toThrow()
+      await expect(Promise.resolve().then(() => setOrder({ ...event, sender: {} }, { conversationId, order: 1 }))).rejects.toThrow()
+      await expect(Promise.resolve().then(() => setOrder(event, {
+        conversationId: '00000000-0000-4000-8000-000000000399', order: 1
+      }))).rejects.toThrow()
+      expect(webContents.send).not.toHaveBeenCalled()
+
       const setStoryGraph = electronMocks.handlers.get(ipcChannels.conversationsSetStoryGraph)!
       expect(database.isConversationStoryGraphEnabled(conversationId)).toBe(true)
       for (const enabled of [false, true]) {

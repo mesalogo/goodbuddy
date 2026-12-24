@@ -119,10 +119,10 @@ function makeConversations(count: number): Conversation[] {
 }
 
 const handlers: ConversationListRowHandlers = {
-  toggleTasks: vi.fn(), select: vi.fn(), toggleActions: vi.fn(), registerActionTrigger: vi.fn(),
+  toggleTasks: vi.fn(), select: vi.fn(), toggleActions: vi.fn(), openActions: vi.fn(), registerActionTrigger: vi.fn(),
   closeActions: vi.fn(), pin: vi.fn(), branch: vi.fn(), startRename: vi.fn(), copy: vi.fn(),
   exportConversation: vi.fn(), saveToNote: vi.fn(), cancelDelete: vi.fn(), confirmDelete: vi.fn(), requestDelete: vi.fn(),
-  saveTitle: vi.fn(), cancelRename: vi.fn(), openTask: vi.fn(), viewAllTasks: vi.fn(),
+  saveTitle: vi.fn(), cancelRename: vi.fn(), openTask: vi.fn(), viewAllTasks: vi.fn(), move: vi.fn(),
 }
 
 type SidebarProps = ComponentProps<typeof ConversationSidebar>
@@ -625,5 +625,34 @@ describe('ConversationSidebar all-projects view', () => {
     localStorage.setItem(collapsedProjectsStorageKey, '{broken')
     setupAll()
     expect(screen.getByRole('button', { name: /^goodbuddy/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens actions on right-click (except while renaming) and calls move on drag-and-drop', () => {
+    const { update } = setupAll()
+    const rows = within(screen.getByRole('list', { name: 'goodbuddy' })).getAllByRole('listitem')
+    const first = rows[0]!
+    const second = rows[1]!
+    fireEvent.contextMenu(first)
+    expect(handlers.openActions).toHaveBeenCalledExactlyOnceWith('l1')
+
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      types: ['text/goodbuddy-conversation'],
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: (type: string, value: string) => { data.set(type, value) },
+      getData: (type: string) => data.get(type) ?? '',
+    }
+    fireEvent.dragStart(second, { dataTransfer })
+    fireEvent.dragOver(first, { dataTransfer })
+    fireEvent.drop(first, { dataTransfer })
+    expect(handlers.move).toHaveBeenCalledExactlyOnceWith('l2', 'l1')
+
+    vi.clearAllMocks()
+    update({ renamingConversationId: 'l1' })
+    const editingRow = within(screen.getByRole('list', { name: 'goodbuddy' })).getAllByRole('listitem')[0]!
+    expect(editingRow).toHaveAttribute('draggable', 'false')
+    fireEvent.contextMenu(editingRow)
+    expect(handlers.openActions).not.toHaveBeenCalled()
   })
 })

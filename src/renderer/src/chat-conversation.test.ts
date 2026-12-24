@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { sortConversationsForDisplay, type Conversation } from "./chat-conversation";
+import { describe, expect, it, vi } from "vitest";
+import { persistConversationOrderChanges, planConversationMove, sortConversationsForDisplay, type Conversation } from "./chat-conversation";
 
 describe("conversation display order", () => {
   it("uses stable message times for details, summaries and live messages attached to summaries", () => {
@@ -26,5 +26,57 @@ describe("conversation display order", () => {
     const b: Conversation = { ...a, id: "b", updatedAt: 30 };
     expect(sortConversationsForDisplay([b, a]).map(item => item.id)).toEqual(["a", "b"]);
     expect(sortConversationsForDisplay([{ ...a, updatedAt: 40 }, b]).map(item => item.id)).toEqual(["a", "b"]);
+  });
+
+  it("keeps manually placed conversations ahead of recency within a pin group", () => {
+    const pinned = (id: string, manualOrder: number, updatedAt: number) =>
+      ({ id, title: id, pinned: true, manualOrder, updatedAt, messages: [] }) as unknown as Conversation;
+    const conversations = [pinned("recent", 0, 100), pinned("placed", 2, 10), pinned("other", 1, 50)];
+    expect(sortConversationsForDisplay(conversations).map((item) => item.id)).toEqual(["other", "placed", "recent"]);
+  });
+
+  it("scopes drag moves to the same project and pin group and skips no-op drops", () => {
+    const item = (id: string, projectId: string, pinned: boolean, updatedAt: number, manualOrder = 0) =>
+      ({ id, title: id, projectId, pinned, manualOrder, updatedAt, messages: [] }) as unknown as Conversation;
+    const conversations = [
+      item("a1", "p1", false, 300),
+      item("a2", "p1", false, 200),
+      item("a3", "p1", false, 100),
+      item("p1-pin", "p1", true, 50),
+      item("b1", "p2", false, 400),
+    ];
+    expect(planConversationMove(conversations, "a2", "b1")).toBeUndefined();
+    expect(planConversationMove(conversations, "a2", "p1-pin")).toBeUndefined();
+
+    const moved = planConversationMove(conversations, "a3", "a1")!;
+    expect(moved).toBeDefined();
+    expect(sortConversationsForDisplay(moved.next.filter((entry) => entry.projectId === "p1")).map((entry) => entry.id))
+      .toEqual(["p1-pin", "a3", "a1", "a2"]);
+    expect(moved.changed.map((entry) => [entry.conversation.id, entry.order]))
+      .toEqual([["a3", 1], ["a1", 2], ["a2", 3]]);
+    // Other projects remain untouched.
+    expect(moved.next.find((entry) => entry.id === "b1")?.manualOrder).toBe(0);
+    // Dropping a3 right before a1 again is a no-op.
+    expect(planConversationMove(moved.next, "a3", "a1")).toBeUndefined();
+  });
+
+  it("flushes unacknowledged local drafts before persisting manual orders", async () => {
+    const draft = { id: "d1", title: "Draft", updatedAt: 100, messages: [] } as unknown as Conversation;
+    const saved = { id: "s1", title: "Saved", updatedAt: 200, messages: [] } as unknown as Conversation;
+    const acknowledged = new Map<string, Conversation>([["s1", saved]]);
+    const events: string[] = [];
+    const onError = vi.fn();
+    await persistConversationOrderChanges({
+      orderedUpdates: [{ conversation: draft, order: 1 }, { conversation: saved, order: 2 }],
+      acknowledged,
+      waitForIdle: async () => { events.push("idle"); },
+      getConversations: () => [draft, saved],
+      saveLocal: async (drafts) => { events.push(`save:${drafts.map((d) => d.id).join(",")}`); },
+      setOrder: async (id, order) => { events.push(`order:${id}:${order}`); },
+      onError,
+    });
+    expect(events).toEqual(["idle", "save:d1", "order:d1:1", "order:s1:2"]);
+    expect(acknowledged.has("d1")).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
   });
 });

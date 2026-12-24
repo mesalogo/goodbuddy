@@ -13,13 +13,17 @@ export function useConversationListOrder(
     scope,
     ids: sortConversationsForDisplay(conversations).map(item => item.id),
     pins: new Map(conversations.map(item => [item.id, Boolean(item.pinned)])),
+    manualOrders: new Map(conversations.map(item => [item.id, item.manualOrder ?? 0])),
   }))
   const byId = useMemo(() => new Map(conversations.map(item => [item.id, item])), [conversations])
   const reconciled = useMemo(() => {
     const listed = new Set(order.ids)
-    // New, repinned, or (after a reorder from older input) unlisted rows.
+    // New, repinned, manually reordered, or (after a reorder from older input) unlisted rows.
     const changed = new Set(conversations.filter(item =>
-      !order.pins.has(item.id) || order.pins.get(item.id) !== Boolean(item.pinned) || !listed.has(item.id),
+      !order.pins.has(item.id) ||
+      order.pins.get(item.id) !== Boolean(item.pinned) ||
+      (order.manualOrders.get(item.id) ?? 0) !== (item.manualOrder ?? 0) ||
+      !listed.has(item.id),
     ).map(item => item.id))
     const scopeChanged = order.scope !== scope
     if (!scopeChanged && !changed.size && order.ids.length === byId.size) return order
@@ -28,14 +32,19 @@ export function useConversationListOrder(
     const ids = scopeChanged ? sorted : order.ids.filter(id => byId.has(id) && !changed.has(id))
     if (!scopeChanged) {
       const ranks = new Map(sorted.map((id, index) => [id, index]))
-      // Insert only new or repinned rows; leave unrelated pending moves for a tick.
+      // Insert only new, repinned, or reordered rows; leave unrelated pending moves for a tick.
       for (const id of sorted) {
         if (!changed.has(id)) continue
         const index = ids.findIndex(existing => ranks.get(existing)! > ranks.get(id)!)
         ids.splice(index < 0 ? ids.length : index, 0, id)
       }
     }
-    return { scope, ids, pins: new Map(conversations.map(item => [item.id, Boolean(item.pinned)])) }
+    return {
+      scope,
+      ids,
+      pins: new Map(conversations.map(item => [item.id, Boolean(item.pinned)])),
+      manualOrders: new Map(conversations.map(item => [item.id, item.manualOrder ?? 0])),
+    }
   }, [byId, conversations, order, scope])
   if (reconciled !== order) setOrder(reconciled)
 

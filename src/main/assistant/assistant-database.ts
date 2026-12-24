@@ -20,6 +20,7 @@ import {
   conversationAnsweredQuestionSchema,
   conversationMessageSchema,
   conversationSnapshotSchema,
+  conversationSetOrderSchema,
   conversationSetPinnedSchema,
   expertCreateSchema,
   HEARTBEAT_RETENTION_DAYS_MAX,
@@ -55,6 +56,7 @@ import type {
   ConversationToolActivity,
   ConversationMessage,
   ConversationSnapshot,
+  ConversationSetOrderInput,
   ConversationSetPinnedInput,
   ExpertCreateInput,
   ExpertUpdateInput,
@@ -134,7 +136,7 @@ import {
   SUBAGENT_PROGRESS_STORAGE_SCHEMA_VERSION
 } from './subagent-progress-storage'
 
-export const ASSISTANT_DATABASE_SCHEMA_VERSION = 67
+export const ASSISTANT_DATABASE_SCHEMA_VERSION = 68
 const feishuChannelConstraint = "channel IN ('weixin', 'wecom', 'dingtalk', 'telegram', 'feishu')"
 
 function withoutHistoricalWorkMode(value: unknown): unknown {
@@ -302,6 +304,7 @@ type ConversationRow = {
   branch_source_conversation_id: string | null
   branch_source_title: string | null
   pinned: number
+  manual_order: number
   updated_at: string
 }
 
@@ -1289,6 +1292,7 @@ function toConversationSnapshot(
       : {}),
     title: conversation.title,
     pinned: conversation.pinned === 1,
+    manualOrder: conversation.manual_order,
     updatedAt: Date.parse(conversation.updated_at),
     // Startup recovery is the only authority for interruption: it persists
     // the terminal state once. Deriving it while reading would also hit
@@ -3169,10 +3173,10 @@ export class AssistantDatabase {
                 external_account_id, external_conversation_id,
                 conversation_type, account_display,
                 branch_source_conversation_id, branch_source_title,
-                pinned, updated_at
+                pinned, manual_order, updated_at
          FROM conversations
          WHERE status = 'active'
-         ORDER BY pinned DESC, updated_at DESC`
+         ORDER BY pinned DESC, (manual_order > 0) DESC, manual_order ASC, updated_at DESC`
       )
       .all() as ConversationRow[]
   }
@@ -3257,7 +3261,7 @@ export class AssistantDatabase {
          goodbuddy_folded_includes(c.title, ?1)
          OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
                     AND goodbuddy_folded_includes(m.content, ?1)))
-       ORDER BY c.pinned DESC, c.updated_at DESC`
+       ORDER BY c.pinned DESC, (c.manual_order > 0) DESC, c.manual_order ASC, c.updated_at DESC`
     ).all(normalized) as { id: string }[]).map(row => row.id)
   }
 
@@ -3270,7 +3274,7 @@ export class AssistantDatabase {
                 external_account_id, external_conversation_id,
                 conversation_type, account_display,
                 branch_source_conversation_id, branch_source_title,
-                pinned, updated_at
+                pinned, manual_order, updated_at
          FROM conversations
          WHERE id = ? AND status = 'active'`
       )
@@ -3293,6 +3297,16 @@ export class AssistantDatabase {
       )
       .all(conversationId) as MessageRow[]
     return toConversationSnapshot(conversation, messages)
+  }
+
+  setConversationOrder(input: ConversationSetOrderInput): void {
+    const { conversationId, order } = conversationSetOrderSchema.parse(input)
+    const result = this.requireDatabase().prepare(
+      `UPDATE conversations SET manual_order = ? WHERE id = ? AND status = 'active'`
+    ).run(order, conversationId)
+    if (result.changes !== 1) {
+      throw Object.assign(new Error('对话不存在'), { code: CONVERSATION_NOT_FOUND_CODE })
+    }
   }
 
   setConversationPinned(input: ConversationSetPinnedInput): void {
@@ -12134,6 +12148,19 @@ export class AssistantDatabase {
             REFERENCES magic_note_entries(id) ON DELETE SET NULL`)
         }
         database.exec('PRAGMA user_version = 67; COMMIT;')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    }
+    if (version.user_version < 68) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const columns = database.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>
+        if (!columns.some((column) => column.name === 'manual_order')) {
+          database.exec('ALTER TABLE conversations ADD COLUMN manual_order INTEGER NOT NULL DEFAULT 0')
+        }
+        database.exec('PRAGMA user_version = 68; COMMIT;')
       } catch (error) {
         database.exec('ROLLBACK')
         throw error

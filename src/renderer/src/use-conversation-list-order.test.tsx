@@ -129,6 +129,17 @@ describe('useConversationListOrder', () => {
     expect(ids()).toEqual(['b', 'a', 'c'])
   })
 
+  it('applies manualOrder changes immediately even while the list is hovered', () => {
+    const a = conversation('a', 30)
+    const b = conversation('b', 20)
+    const c = conversation('c', 10)
+    const { rerender } = render(<List items={[a, b, c]} />)
+    fireEvent.mouseEnter(screen.getByTestId('list'))
+    expect(ids()).toEqual(['a', 'b', 'c'])
+    rerender(<List items={[{ ...a, manualOrder: 2 }, { ...b, manualOrder: 3 }, { ...c, manualOrder: 1 }]} />)
+    expect(ids()).toEqual(['c', 'a', 'b'])
+  })
+
   it('applies scope changes and asynchronous filter membership immediately while paused', () => {
     const a = conversation('a', 20)
     const b = conversation('b', 10)
