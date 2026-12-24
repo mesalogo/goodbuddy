@@ -36,7 +36,7 @@ import { useChannelStatus } from './channel-status-selectors'
 import { trapTabFocus } from './dialog-focus'
 import { ChannelIcon } from './ChannelIcon'
 import { SettingsWarningList } from './SettingsPrimitives'
-import { PageTabs } from './WorkspacePrimitives'
+import { DestructiveConfirmActions, PageTabs } from './WorkspacePrimitives'
 import { WecomToolSettings } from './WecomToolSettings'
 import { WecomBotScan } from './WecomBotScan'
 import { DingTalkAppRegistration } from './DingTalkAppRegistration'
@@ -347,6 +347,12 @@ function ChannelEditor({
   onDisconnect?: () => void
 }): React.JSX.Element {
   const { t } = useTranslation('integrations')
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
+  const [confirmChannel, setConfirmChannel] = useState(channel)
+  if (confirmChannel !== channel) {
+    setConfirmChannel(channel)
+    setConfirmingDisconnect(false)
+  }
   const title = t(`channels.tabs.${channel}`)
   const identifierLabel = channel === 'telegram' ? '' : t(`channels.credential.identifiers.${channel}`)
   const secretLabel = t(`channels.credential.secrets.${channel}`)
@@ -569,10 +575,20 @@ function ChannelEditor({
       {channel !== 'telegram' && settings.secretConfigured && !settings.readOnly && onDisconnect && (
         <>
           <div className="channel-binding-actions">
-            <button className="danger-button danger-button--quiet" disabled={busy} onClick={onDisconnect} type="button">
-              <Unplug aria-hidden="true" size={14} />
-              {t('channels.credential.disconnect')}
-            </button>
+            <DestructiveConfirmActions
+              confirmLabel={t('channels.credential.disconnect')}
+              confirming={confirmingDisconnect}
+              disabled={busy}
+              icon={<Unplug aria-hidden="true" size={14} />}
+              message={t('channels.credential.disconnectConfirm', { channel: title })}
+              onCancel={() => setConfirmingDisconnect(false)}
+              onConfirm={() => {
+                setConfirmingDisconnect(false)
+                onDisconnect()
+              }}
+              onRequestConfirm={() => setConfirmingDisconnect(true)}
+              triggerLabel={t('channels.credential.disconnect')}
+            />
           </div>
           <small>{t(channel === 'wecom' ? 'channels.credential.disconnectHelpWecom' : 'channels.credential.disconnectHelp')}</small>
         </>
@@ -1361,7 +1377,6 @@ export function ChannelApplicationSettings({
   const disconnect = async (): Promise<void> => {
     const api = window.goodbuddy?.channels
     if (!api || channel === 'weixin') return
-    if (!window.confirm(t('channels.credential.disconnectConfirm', { channel: title }))) return
     setBusy(true)
     setError(undefined)
     try {

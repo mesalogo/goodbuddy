@@ -997,7 +997,7 @@ describe('ChannelApplicationSettings', () => {
     expect(onNotify).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: 'feishu-app-created' }))
   })
 
-  it('disconnects from the Connection tab after confirmation', async () => {
+  it('disconnects from the Connection tab after in-app confirmation', async () => {
     const saved: ChannelSettingsSnapshot = { ...snapshot, dingtalk: { ...snapshot.dingtalk, clientId: 'c', secretConfigured: true, source: 'encrypted', readOnly: false } }
     const disconnect = vi.fn(async () => snapshot)
     Object.defineProperty(window, 'goodbuddy', {
@@ -1007,14 +1007,21 @@ describe('ChannelApplicationSettings', () => {
         projects: { update: vi.fn() }, settings: settingsApi()
       } as unknown as DesktopApi
     })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const nativeConfirm = vi.spyOn(window, 'confirm')
     renderChannelSettings({ initialChannel: 'dingtalk' })
     fireEvent.click(await screen.findByRole('button', { name: '断开并删除本机凭据' }))
+    expect(nativeConfirm).not.toHaveBeenCalled()
     expect(disconnect).not.toHaveBeenCalled()
+    const alertDialog = screen.getByRole('alertdialog')
+    fireEvent.click(within(alertDialog).getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(disconnect).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole('button', { name: '断开并删除本机凭据' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '断开并删除本机凭据' }))
     await waitFor(() => expect(disconnect).toHaveBeenCalledWith('dingtalk'))
     await waitFor(() => expect(screen.queryByRole('button', { name: '断开并删除本机凭据' })).not.toBeInTheDocument())
-    confirm.mockRestore()
+    nativeConfirm.mockRestore()
   })
 
   it('renders English channel copy while preserving project data', async () => {

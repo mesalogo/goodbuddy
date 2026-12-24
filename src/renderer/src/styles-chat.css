@@ -92,7 +92,7 @@
   max-width: 55%;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: var(--font-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -419,7 +419,7 @@
   border-radius: 999px;
   background: var(--surface-raised);
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .task-status-dot {
@@ -2664,9 +2664,9 @@
 
 .approval-card strong { display: block; color: var(--text-primary); font-size: 11px; }
 
-.approval-card p { margin: 3px 0 0; color: var(--text-secondary); font-size: 9px; line-height: 1.5; }
+.approval-card p { margin: 3px 0 0; color: var(--text-secondary); font-size: var(--font-caption); line-height: 1.5; }
 
-.approval-card code { display: block; max-width: 420px; margin-top: 6px; overflow: hidden; color: var(--text-secondary); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.approval-card code { display: block; max-width: 420px; margin-top: 6px; overflow: hidden; color: var(--text-secondary); font-size: var(--font-caption); text-overflow: ellipsis; white-space: nowrap; }
 
 .agent-question-card {
   display: flex;

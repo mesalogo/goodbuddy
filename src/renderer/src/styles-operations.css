@@ -21,14 +21,14 @@
 .heartbeat-settings__empty {
   margin: 5px 0 0;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: var(--font-caption);
   line-height: 1.5;
 }
 
 .heartbeat-settings__error {
   margin: 0;
   color: var(--danger);
-  font-size: 10px;
+  font-size: var(--font-caption);
   line-height: 1.5;
 }
 
@@ -177,7 +177,7 @@
 
 .heartbeat-settings__item small {
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-settings__actions {
@@ -196,7 +196,7 @@
   background: transparent;
   color: var(--accent);
   cursor: pointer;
-  font-size: 9px;
+  font-size: var(--font-caption);
   gap: 4px;
 }
 
@@ -844,7 +844,7 @@
   cursor: pointer;
   align-items: center;
   flex-direction: column;
-  font-size: 10px;
+  font-size: var(--font-caption);
   gap: 2px;
   transform: translate(-50%, -50%);
 }
@@ -877,7 +877,7 @@
   display: block;
   width: 100%;
   overflow: hidden;
-  font-size: 9px;
+  font-size: var(--font-caption);
   line-height: 1.2;
   text-align: center;
   text-overflow: ellipsis;
@@ -980,7 +980,7 @@
   margin: 14px 0 0;
   background: var(--danger-subtle);
   color: var(--danger);
-  font-size: 10px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center > .page-tabs {
@@ -1028,14 +1028,14 @@
 .heartbeat-center__section-heading > span,
 .heartbeat-center__section-heading > time {
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center__live {
   display: inline-flex;
   align-items: center;
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-weight: 650;
   gap: 6px;
 }
@@ -1062,7 +1062,7 @@
 .heartbeat-center__section-empty {
   margin: 0;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: var(--font-caption);
   line-height: 1.6;
 }
 
@@ -1125,7 +1125,7 @@
   overflow: hidden;
   margin: 2px 0 0;
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--font-caption);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1220,7 +1220,7 @@
   align-items: flex-end;
   margin-top: auto;
   color: var(--accent);
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-weight: 650;
 }
 
@@ -1234,7 +1234,7 @@
   display: flex;
   margin-bottom: 12px;
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: var(--font-caption);
   gap: 12px;
 }
 
@@ -1276,7 +1276,7 @@
 .heartbeat-center__trend-row time,
 .heartbeat-center__trend-row small {
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center__trend-row small {
@@ -1315,7 +1315,7 @@
   overflow: hidden;
   margin: 0 0 10px;
   color: var(--text-primary);
-  font-size: 10px;
+  font-size: var(--font-caption);
   line-height: 1.7;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
@@ -1326,7 +1326,7 @@
   padding: 0;
   margin: 0 0 12px;
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: var(--font-caption);
   line-height: 1.6;
   list-style: none;
 }
@@ -1382,14 +1382,14 @@
   border-radius: 6px;
   background: var(--accent-subtle);
   color: var(--accent);
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-weight: 650;
 }
 
 .heartbeat-center__suggestion header small {
   margin-left: auto;
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center__suggestion > strong {
@@ -1404,7 +1404,7 @@
   overflow: hidden;
   margin: 0 0 10px;
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--font-caption);
   line-height: 1.65;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
@@ -1458,13 +1458,13 @@
 
 .heartbeat-center__timeline time {
   color: var(--text-primary);
-  font-size: 10px;
+  font-size: var(--font-caption);
   font-weight: 650;
 }
 
 .heartbeat-center__timeline header small {
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center__report-summary {
@@ -1472,7 +1472,7 @@
   overflow: hidden;
   margin: 0 0 5px;
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--font-caption);
   line-height: 1.65;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -1489,7 +1489,7 @@
   background: transparent;
   color: var(--accent);
   cursor: pointer;
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-weight: 650;
 }
 
@@ -1530,18 +1530,18 @@
 
 .heartbeat-center__run strong {
   color: var(--text-primary);
-  font-size: 10px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center__run small {
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .heartbeat-center__run em {
   margin-top: 3px;
   color: var(--danger);
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-style: normal;
   line-height: 1.5;
   word-break: break-word;
