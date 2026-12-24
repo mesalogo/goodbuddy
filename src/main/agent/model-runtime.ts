@@ -3846,20 +3846,6 @@ export class ModelAgentRuntime implements AgentRuntime {
       toolsByName: Map<string, ModelToolDefinition>
     }> => {
       const tools = await this.toolProvider.listTools(toolContext, signal)
-      // 128 is the common provider ceiling for tools in one request.
-      if (tools.length > 128) {
-        throw new Error(`直连模型工具共 ${tools.length} 个，超过 128 个上限，请关闭部分内置 MCP 或自定义 MCP`)
-      }
-      const toolPayload = JSON.stringify(
-        tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          inputSchema: tool.inputSchema
-        }))
-      )
-      if (Buffer.byteLength(toolPayload) > 512 * 1024) {
-        throw new Error('直连模型工具定义超过 512KB 安全限制')
-      }
       const toolsByName = new Map(
         tools.map((tool) => [tool.name, tool])
       )

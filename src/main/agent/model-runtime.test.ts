@@ -233,6 +233,36 @@ function createToolProvider(
 }
 
 describe('ModelAgentRuntime', () => {
+  it('sends all 137 tools with more than 512 KiB of definitions', async () => {
+    const tools = Array.from({ length: 137 }, (_, index) => ({
+      name: `tool_${index}`,
+      displayName: `Tool ${index}`,
+      description: 'x'.repeat(4096),
+      inputSchema: { type: 'object', properties: {} },
+      source: 'builtin' as const
+    }))
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+      choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+    }))
+    const runtime = new ModelAgentRuntime({
+      baseUrl: 'https://example.test',
+      model: 'test-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'none',
+      toolProvider: createToolProvider({ listTools: async () => tools }),
+      fetcher
+    })
+    for await (const event of runtime.run({
+      requestId: crypto.randomUUID(), conversationId: 'large-tools', prompt: 'hello'
+    }, new AbortController().signal)) {
+      expect(event).toBeDefined()
+    }
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))
+    expect(body.tools).toEqual(tools.map(({ name, description, inputSchema }) => ({
+      type: 'function', function: { name, description, parameters: inputSchema }
+    })))
+  })
+
   it('rejects images when the model connection disables image input', async () => {
     const fetcher = vi.fn<typeof fetch>()
     const runtime = new ModelAgentRuntime({
