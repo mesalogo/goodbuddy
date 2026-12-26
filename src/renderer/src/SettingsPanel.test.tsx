@@ -1221,12 +1221,17 @@ describe('SettingsPanel runtime files', () => {
     expect(trigger).toHaveValue(200000)
     expect(trigger).toBeEnabled()
     expect(recent).toHaveValue(32000)
-    expect(screen.getByText(/达到约 200K tokens/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/达到约 200K tokens.*OpenCode 使用自有配置时除外/)
+    ).toBeInTheDocument()
 
     fireEvent.change(trigger, { target: { value: '240000' } })
     fireEvent.change(recent, { target: { value: '40000' } })
     expect(screen.getByText(/达到约 240K tokens/)).toBeInTheDocument()
     expect(screen.getByText(/最近 40K tokens/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/压缩后的上下文 = .*最近约 40K tokens 的问答原文/)
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
 
     await waitFor(() =>

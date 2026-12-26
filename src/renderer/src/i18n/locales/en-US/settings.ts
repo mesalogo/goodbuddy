@@ -47,9 +47,9 @@ export const settings = {
     contextControl: {
       label: 'Context control',
       navigationDescription:
-        'One context compaction line shared by every Runtime',
+        'One context compaction line shared across Runtimes',
       description:
-        'Manage the compaction threshold shared by every Runtime, plus the recent raw context and summary model for direct models and Continue'
+        'Manage the compaction threshold shared across Runtimes, plus the recent raw context budget and summary model'
     },
     documentParsing: {
       label: 'Document parsing',
@@ -1097,22 +1097,22 @@ export const settings = {
   contextControl: {
     enabled: 'Automatically compress earlier conversation',
     enabledDescription:
-      'On by default. Every Runtime compacts at the same threshold: GoodBuddy summarizes direct model and Continue conversations, and OpenCode, Pi and DeepSeek Harness run their own compaction. The original chat history is not deleted.',
+      'On by default. Runtimes share one compaction threshold: GoodBuddy summarizes direct model and Continue conversations, and OpenCode, Pi and DeepSeek Harness run their own compaction. The original chat history is not deleted.',
     usageNotice: 'Generating a summary uses additional model tokens.',
     triggerTokens: 'Compression threshold',
     triggerTokensDescription:
-      'Compaction starts at approximately {{tokens}} tokens in every Runtime. The ring next to the composer shows usage against this threshold.',
+      'Compaction starts at approximately {{tokens}} tokens, and the ring next to the composer shows usage against this threshold. The exception is OpenCode on its own configuration: that configuration decides when to compact, and the ring shows no percentage.',
     recentRawTokens: 'Recent raw context budget',
     recentRawTokensDescription:
-      'After compression, preserve complete recent turns within approximately {{tokens}} tokens. Applies to direct models and Continue; DeepSeek Harness keeps at most half the threshold.',
+      'After compression, preserve complete recent turns within approximately {{tokens}} tokens. Applies to direct models, Continue, and DeepSeek Harness (at most half the threshold); OpenCode and Pi follow their own rules.',
     summaryModel: 'Summary model',
     currentModel: 'Model used by the current conversation (recommended)',
     summaryModelDescription:
       'Applies to direct models and Continue. Image generation connections cannot summarize. If a selected connection is unavailable, compression stops and keeps the original input.',
-    fixedTarget:
-      'Earlier conversation is compressed to an approximately 8K-token summary. The current request is always preserved in full.',
+    compressedContext:
+      'Context after compression for direct models and Continue = a summary of the earlier conversation (about 8K tokens reserved; the summary model decides the actual length) + about {{tokens}} tokens of recent turns kept as is + the current request (always preserved in full).',
     modelLimits:
-      'Optional context windows are configured per model connection under Model connections. When set, every Runtime compacts before reaching that model limit.',
+      'Optional context windows are configured per model connection under Model connections. When set, Runtimes using that connection compact before reaching the model limit.',
     manageModelLimits: 'Manage model context windows',
     advanced: 'Advanced settings',
     summaryPrompt: 'Summary prompt',

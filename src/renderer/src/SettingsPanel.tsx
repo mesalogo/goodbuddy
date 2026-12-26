@@ -3069,7 +3069,12 @@ function SettingsPanelView({
                   </select>
                 </div>
                 <p className="settings-panel__description">
-                  {t('contextControl.fixedTarget')}
+                  {t('contextControl.compressedContext', {
+                    tokens: formatTokenMagnitude(
+                      normalizedContextCompression.recentRawTokens,
+                      { approximateMark: false }
+                    )
+                  })}
                 </p>
               </div>
               <div className="runtime-note">
