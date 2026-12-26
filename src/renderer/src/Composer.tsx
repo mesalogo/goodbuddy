@@ -608,11 +608,14 @@ export const Composer = memo(function Composer({
       contextTokens,
       effectiveTriggerTokens,
       contextWindowTokens,
+      // Every Runtime compacts at the shared line, except OpenCode on its own
+      // configuration: GoodBuddy sets no model limit there.
       compressionEnabled:
-        (resolvedRuntimeSelection.provider === "model" ||
-          resolvedRuntimeSelection.provider === "opencode" ||
-          resolvedRuntimeSelection.provider === "pi") &&
-        compressionSettings.enabled,
+        compressionSettings.enabled &&
+        !(
+          resolvedRuntimeSelection.provider === "opencode" &&
+          resolvedRuntimeSelection.runtimeConfig
+        ),
       source: applicableLatest.source,
       basis:
         applicableLatest.basis ??
@@ -1479,6 +1482,9 @@ export const Composer = memo(function Composer({
           notify={actions.notify}
           onTerminal={openNativeTerminal}
         />}
+        </div>
+        {(runtimeContextCompactAvailable || composerContextMetrics) && (
+        <div className="composer-meta__context">
         {runtimeContextCompactAvailable && (
           <button
             aria-busy={runtimeContextCompacting}
@@ -1511,7 +1517,6 @@ export const Composer = memo(function Composer({
             )}
           </button>
         )}
-        </div>
         {composerContextMetrics && (
           <ComposerContextRing
             contextTokens={composerContextMetrics.contextTokens}
@@ -1580,6 +1585,8 @@ export const Composer = memo(function Composer({
             }
             windowTokens={composerContextMetrics.denominatorTokens}
           />
+        )}
+        </div>
         )}
         {contextError && (
           <span

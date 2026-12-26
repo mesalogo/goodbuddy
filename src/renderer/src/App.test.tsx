@@ -6474,6 +6474,99 @@ describe("App", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["deepseek-harness", true, "12000", "75%"],
+    ["deepseek-harness", false, "32000", "28%"],
+    ["continue", true, "12000", "75%"],
+    ["continue", false, "32000", "28%"],
+  ] as const)("scales the %s context ring with auto compression %s to %s tokens", async (provider, enabled, scale, percent) => {
+    const settings = await api.settings.getRuntime();
+    vi.mocked(api.settings.getRuntime).mockResolvedValueOnce({
+      ...settings,
+      modelProfiles: settings.modelProfiles.map((profile) => ({
+        ...profile,
+        contextWindowTokens: 32_000,
+      })),
+      contextCompression: {
+        enabled,
+        triggerTokens: 12_000,
+        recentRawTokens: 4_000,
+        modelSource: { kind: "current" },
+        summaryPrompt: "Preserve important facts.",
+      },
+    });
+    vi.mocked(api.conversations.list).mockResolvedValueOnce([
+      {
+        id: "00000000-0000-4000-8000-000000000741",
+        projectId,
+        runtimeSelection: {
+          provider,
+          model: { kind: "profile", profileId: modelProfileId },
+        },
+        contextMetrics: {
+          runtimeSelectionKey: `${provider}:${modelProfileId}`,
+          contextTokens: 9_000,
+          source: "provider",
+          basis: "model-call",
+        },
+        title: "圆环刻度对话",
+        updatedAt: 1,
+        messages: [
+          {
+            id: "00000000-0000-4000-8000-000000000742",
+            role: "assistant",
+            content: "圆环刻度消息",
+            createdAt: 1,
+            state: "complete",
+          },
+        ],
+      },
+    ]);
+    render(<App />);
+
+    expect(
+      await screen.findByRole("progressbar", { name: "当前上下文使用量" }),
+    ).toHaveAttribute("aria-valuemax", scale);
+    expect(screen.getByText(percent)).toBeInTheDocument();
+  });
+
+  it("shows no compression line in the context ring for OpenCode on its own configuration", async () => {
+    vi.mocked(api.conversations.list).mockResolvedValueOnce([
+      {
+        id: "00000000-0000-4000-8000-000000000743",
+        projectId,
+        runtimeSelection: {
+          provider: "opencode",
+          model: { kind: "runtime-config" },
+        },
+        contextMetrics: {
+          runtimeSelectionKey: "opencode:runtime-config",
+          contextTokens: 9_000,
+          source: "provider",
+          basis: "model-call",
+        },
+        title: "自带配置对话",
+        updatedAt: 1,
+        messages: [
+          {
+            id: "00000000-0000-4000-8000-000000000744",
+            role: "assistant",
+            content: "自带配置消息",
+            createdAt: 1,
+            state: "complete",
+          },
+        ],
+      },
+    ]);
+    render(<App />);
+
+    expect(await screen.findByText(/当前上下文/u)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("progressbar", { name: "当前上下文使用量" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/自动压缩线/u)).not.toBeInTheDocument();
+  });
+
   it("updates the composer compression line immediately after settings change", async () => {
     const settings = await api.settings.getRuntime();
     const initialSettings = {
@@ -11277,13 +11370,14 @@ describe("App", () => {
     const compactContext = await screen.findByRole("button", {
       name: "压缩上下文",
     });
+    // Compact belongs to the context group, apart from the other actions.
     expect(compactContext.parentElement).toHaveClass(
-      "composer-meta__actions",
+      "composer-meta__context",
     );
     if (provider === "continue") {
-      expect(compactContext.parentElement?.firstElementChild).toBe(
-        screen.getByRole("button", { name: "在终端中打开" }),
-      );
+      expect(
+        screen.getByRole("button", { name: "在终端中打开" }).parentElement,
+      ).toHaveClass("composer-meta__actions");
     } else {
       expect(api.runtimeCustomization.getNativeSnapshot).not.toHaveBeenCalled();
     }
@@ -11307,6 +11401,10 @@ describe("App", () => {
       await screen.findByText("已压缩对话历史"),
     ).toBeInTheDocument();
     expect(await screen.findByText(/当前上下文/u)).toBeInTheDocument();
+    // The ring appears once there is usage, directly right of the compact action.
+    expect(
+      screen.getByRole("button", { name: "压缩上下文" }).nextElementSibling,
+    ).toHaveClass("composer-context-meter");
     expect(
       screen.getByText(/^已压缩较早对话 · ≈.+ → ≈.+$/u),
     ).toBeInTheDocument();

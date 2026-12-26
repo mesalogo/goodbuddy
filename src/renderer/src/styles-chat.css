@@ -4091,6 +4091,14 @@
   min-width: 0;
 }
 
+/* Compact action and context ring stay together at the right edge. */
+.composer-meta__context {
+  display: inline-flex;
+  margin-left: auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .composer-native-client-note {
   flex-basis: 100%;
   color: var(--text-muted);
@@ -4185,7 +4193,6 @@
   position: relative;
   display: inline-flex;
   height: 22px;
-  margin-left: auto;
   padding: 0 var(--space-1);
   border-radius: var(--radius-control);
   align-items: center;
