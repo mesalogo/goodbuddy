@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import { BrowserUrlPolicy, canonicalizeBrowserUrl } from './browser-url-policy'
 import {
   CdpBrowserDriver,
@@ -23,6 +24,8 @@ import type { BrowserAction } from '../../shared/browser-interaction'
 
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60_000
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000
+const NAVIGATION_RECOVERY_TIMEOUT_MS = 2_000
+const NAVIGATION_RECOVERY_POLL_MS = 25
 
 export class BrowserNavigationStoppedError extends Error {
   constructor() {
@@ -323,12 +326,17 @@ export class BrowserService {
     } else if (conversationId || bounds || tabId) {
       throw new Error('浏览器视口参数不完整')
     }
+    const previousConversationId = this.viewport?.conversationId
     this.viewport = {
       leaseToken,
       ...(ownerWindowId !== undefined ? { ownerWindowId } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(effectiveTabId ? { tabId: effectiveTabId } : {}),
       ...(bounds ? { bounds } : {})
+    }
+    // The idle period of a displayed conversation starts once it is hidden.
+    if (previousConversationId && previousConversationId !== conversationId) {
+      this.touchConversation(previousConversationId)
     }
     this.applyViewport()
     return true
@@ -913,7 +921,9 @@ export class BrowserService {
         this.scheduleIdleExpiry(conversation)
         return
       }
+      // Reading, scrolling and typing never reach this service, so a displayed page counts as in use.
       if (
+        this.viewport?.conversationId === conversation.conversationId ||
         [...conversation.tabs.values()].some(
           (tab) => tab.usageLeases.size > 0
         )
@@ -964,6 +974,13 @@ export class BrowserService {
       operationController = new AbortController()
       tab.active = { controller: operationController, stopLoadingAllowed, status }
       return await operation(AbortSignal.any([signal, this.lifecycle.signal, operationController.signal]))
+    } catch (error) {
+      // Canceled operations report no failure, so the busy status must not outlive them.
+      if (
+        operationController && this.hasTab(tab) &&
+        this.liveStates.get(stateKey(tab.conversationId, tab.tabId))?.status === status
+      ) this.emitState(tab, 'ready')
+      throw error
     } finally {
       if (operationController && tab.active?.controller === operationController) tab.active = undefined
       releaseGate()
@@ -1162,17 +1179,41 @@ export class BrowserService {
     return true
   }
 
-  private recoverStoppedNavigation(tab: BrowserTabSlot): void {
+  private recoverStoppedNavigation(tab: BrowserTabSlot, canGoBack?: boolean): void {
     if (!this.hasTab(tab)) return
     tab.isLoading = false
+    const update = { isLoading: false, ...(canGoBack !== undefined ? { canGoBack } : {}) }
     try {
       const target = canonicalizeBrowserUrl(tab.session.webContents.getURL())
       if (tab.session.getCurrentOrigin() !== target.origin) throw new Error('浏览器停止导航后的页面来源不一致')
       tab.origin = target.origin
-      this.emitState(tab, 'ready', { url: target.href, isLoading: false })
+      this.emitState(tab, 'ready', { ...update, url: target.href })
     } catch {
-      if (this.hasTab(tab)) this.emitState(tab, 'ready', { isLoading: false })
+      // Without a web page there is no origin to trust; the tab only accepts a new navigation.
+      tab.origin = undefined
+      this.emitState(tab, 'ready', update)
     }
+  }
+
+  /** Keeps the tab after a failed or canceled load. Returns false when it is no longer usable. */
+  private async recoverFailedNavigation(tab: BrowserTabSlot): Promise<boolean> {
+    const deadline = AbortSignal.any([this.lifecycle.signal, AbortSignal.timeout(NAVIGATION_RECOVERY_TIMEOUT_MS)])
+    let metadata: BrowserNavigationMetadata | undefined
+    try {
+      tab.session.stopLoading()
+      // Chromium commits its error page shortly after the navigation rejects, and the driver is
+      // briefly detached meanwhile. Reading the origin before that would leave it out of date.
+      while (this.hasTab(tab) && !tab.session.webContents.isDestroyed()) {
+        metadata = await waitFor(tab.driver.getNavigationMetadata(deadline), deadline).catch(() => undefined) ?? metadata
+        if (metadata && !tab.session.isLoading()) break
+        await delay(NAVIGATION_RECOVERY_POLL_MS, undefined, { signal: deadline })
+      }
+    } catch {
+      // The deadline passed; a tab that answered at least once is still usable.
+    }
+    if (!metadata || this.lifecycle.signal.aborted || !this.hasTab(tab) || tab.session.webContents.isDestroyed()) return false
+    this.recoverStoppedNavigation(tab, metadata.canGoBack)
+    return true
   }
 
   private async completeNavigation(
@@ -1181,9 +1222,12 @@ export class BrowserService {
     operation: () => Promise<{ url: string }>,
     originMismatchMessage: string
   ): Promise<{ url: string; origin: string }> {
+    let loaded = false
     try {
       const result = await operation()
+      loaded = true
       const finalTarget = await this.policy.validateRedirect(result.url, signal)
+      signal.throwIfAborted()
       if (tab.session.getCurrentOrigin() !== finalTarget.origin) throw new Error(originMismatchMessage)
       tab.origin = finalTarget.origin
       await this.refreshNavigationState(tab, signal, finalTarget.url.href)
@@ -1193,6 +1237,8 @@ export class BrowserService {
         this.recoverStoppedNavigation(tab)
         throw error
       }
+      // Only a page that loaded and then failed its address check closes the tab.
+      if ((!loaded || signal.aborted) && await this.recoverFailedNavigation(tab)) throw error
       const conversation = this.conversations.get(tab.conversationId)
       if (conversation) await this.releaseTab(conversation, tab).catch(() => undefined)
       throw error
@@ -1311,6 +1357,7 @@ export class BrowserService {
         // The service state is still cleared when the native view is already gone.
       }
       this.viewport = undefined
+      this.touchConversation(conversation.conversationId)
       this.applyViewport()
     }
     let disposalError: unknown

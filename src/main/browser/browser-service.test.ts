@@ -1030,6 +1030,44 @@ describe('BrowserService', () => {
     await harness.service.dispose()
   })
 
+  it('keeps a displayed session and starts its idle period once it is hidden', async () => {
+    vi.useFakeTimers()
+    const harness = createHarness({ idleTimeoutMs: 100 })
+    const tab = await harness.service.createTab('conversation', 21)
+    const bounds = { x: 1, y: 2, width: 300, height: 400 }
+    harness.service.setViewport('conversation', bounds, tab.tabId, firstLeaseToken, 21)
+
+    await vi.advanceTimersByTimeAsync(550)
+    expect(harness.service.getSessionCount()).toBe(1)
+    expect(harness.slots[0]?.session.dispose).not.toHaveBeenCalled()
+
+    harness.service.setViewport(undefined, undefined, undefined, firstLeaseToken, 21)
+    await vi.advanceTimersByTimeAsync(99)
+    expect(harness.service.getSessionCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(2)
+    expect(harness.service.getSessionCount()).toBe(0)
+    expect(harness.slots[0]?.session.dispose).toHaveBeenCalledOnce()
+    await harness.service.dispose()
+  })
+
+  it('expires a hidden conversation while another one is displayed', async () => {
+    vi.useFakeTimers()
+    const harness = createHarness({ idleTimeoutMs: 100 })
+    const first = await harness.service.createTab('first', 21)
+    const second = await harness.service.createTab('second', 21)
+    const bounds = { x: 1, y: 2, width: 300, height: 400 }
+    harness.service.setViewport('first', bounds, first.tabId, firstLeaseToken, 21)
+    await vi.advanceTimersByTimeAsync(50)
+    harness.service.setViewport('second', bounds, second.tabId, secondLeaseToken, 21)
+
+    await vi.advanceTimersByTimeAsync(99)
+    expect(harness.service.getTabCount('first')).toBe(1)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(harness.service.getTabCount('first')).toBe(0)
+    expect(harness.service.getTabCount('second')).toBe(1)
+    await harness.service.dispose()
+  })
+
   it('ignores stale viewport cleanup tokens', async () => {
     const harness = createHarness()
     const tab = await harness.service.createTab('conversation', 21)
@@ -1292,6 +1330,160 @@ describe('BrowserService', () => {
     await harness.service.click('conversation', 'button_ref', signal)
 
     expect(harness.dnsResolver).toHaveBeenCalledTimes(2)
+    await harness.service.dispose()
+  })
+
+  it('keeps the tab and its page when a navigation fails', async () => {
+    const harness = createHarness()
+    const states: BrowserLiveState[] = []
+    harness.service.onState((state) => states.push(state))
+    const signal = new AbortController().signal
+    await harness.service.navigate('conversation', 'https://example.com/first', signal)
+    const slot = harness.slots[0]!
+
+    for (const operation of ['navigate', 'reload', 'backTo'] as const) {
+      vi.mocked(slot.driver[operation]).mockRejectedValueOnce(new Error('Timeout 30000ms exceeded'))
+      await expect(
+        operation === 'navigate'
+          ? harness.service.navigate('conversation', 'https://slow.example/', signal)
+          : harness.service[operation === 'reload' ? 'reload' : 'back']('conversation', signal)
+      ).rejects.toThrow('Timeout 30000ms exceeded')
+      expect(states.at(-1)).toMatchObject({
+        status: 'failed',
+        url: 'https://example.com/first',
+        sessionActive: true,
+        isLoading: false,
+        error: expect.stringContaining('Timeout 30000ms exceeded')
+      })
+    }
+
+    expect(slot.session.stopLoading).toHaveBeenCalledTimes(3)
+    expect(slot.session.dispose).not.toHaveBeenCalled()
+    await expect(harness.service.snapshot('conversation', signal)).resolves.toBeDefined()
+    await harness.service.navigate('conversation', 'https://example.com/again', signal)
+    expect(harness.createSession).toHaveBeenCalledOnce()
+    await harness.service.dispose()
+  })
+
+  it('follows an error page that commits after the navigation has already failed', async () => {
+    const harness = createHarness()
+    const signal = new AbortController().signal
+    await harness.service.navigate('conversation', 'https://example.com/', signal)
+    const slot = harness.slots[0]!
+    vi.mocked(slot.driver.navigate).mockRejectedValueOnce(new Error('net::ERR_CONNECTION_REFUSED'))
+    vi.mocked(slot.driver.getNavigationMetadata)
+      .mockRejectedValueOnce(new Error('Not attached to an active page'))
+      .mockImplementationOnce(async () => {
+        slot.currentOrigin = 'https://down.example'
+        slot.currentUrl = 'https://down.example/'
+        return { url: 'chrome-error://chromewebdata/', canGoBack: true }
+      })
+
+    await expect(
+      harness.service.navigate('conversation', 'https://down.example/', signal)
+    ).rejects.toThrow('net::ERR_CONNECTION_REFUSED')
+
+    expect(harness.service.getOrigin('conversation')).toBe('https://down.example')
+    expect(harness.service.listTabs('conversation')).toMatchObject([
+      { url: 'https://down.example/', canGoBack: true }
+    ])
+    await harness.service.reload('conversation', signal)
+    expect(slot.session.dispose).not.toHaveBeenCalled()
+    await harness.service.dispose()
+  })
+
+  it('keeps a new tab reusable when its first navigation fails', async () => {
+    const harness = createHarness()
+    const signal = new AbortController().signal
+    await harness.service.createTab('conversation')
+    const slot = harness.slots[0]!
+    slot.currentUrl = 'about:blank'
+    vi.mocked(slot.driver.navigate).mockRejectedValueOnce(new Error('Download is starting'))
+
+    await expect(
+      harness.service.navigate('conversation', 'https://example.com/file', signal)
+    ).rejects.toThrow('Download is starting')
+    await expect(harness.service.snapshot('conversation', signal)).rejects.toThrow('尚未导航')
+
+    await harness.service.navigate('conversation', 'https://example.com/', signal)
+    expect(harness.createSession).toHaveBeenCalledOnce()
+    expect(slot.session.dispose).not.toHaveBeenCalled()
+    await harness.service.dispose()
+  })
+
+  it.each(['load', 'address check'] as const)('keeps the tab when the request is canceled during the %s', async (stage) => {
+    const harness = createHarness()
+    const states: BrowserLiveState[] = []
+    harness.service.onState((state) => states.push(state))
+    await harness.service.navigate('conversation', 'https://example.com/', new AbortController().signal)
+    const slot = harness.slots[0]!
+    const controller = new AbortController()
+    vi.mocked(slot.driver.navigate).mockImplementationOnce(async (url) => {
+      controller.abort(new Error('request canceled'))
+      if (stage === 'load') throw controller.signal.reason
+      return { url }
+    })
+
+    await expect(
+      harness.service.navigate('conversation', 'https://example.com/slow', controller.signal)
+    ).rejects.toThrow('request canceled')
+
+    expect(slot.session.dispose).not.toHaveBeenCalled()
+    expect(states.at(-1)).toMatchObject({ status: 'ready', sessionActive: true, isLoading: false })
+    await harness.service.dispose()
+  })
+
+  it('leaves the loading status when a request is canceled before the page starts loading', async () => {
+    const harness = createHarness()
+    const states: BrowserLiveState[] = []
+    harness.service.onState((state) => states.push(state))
+    await harness.service.navigate('conversation', 'https://example.com/', new AbortController().signal)
+    const controller = new AbortController()
+    harness.dnsResolver.mockImplementationOnce(async () => {
+      controller.abort(new Error('request canceled'))
+      return []
+    })
+
+    await expect(
+      harness.service.navigate('conversation', 'https://other.example/', controller.signal)
+    ).rejects.toThrow('request canceled')
+
+    expect(harness.slots[0]!.driver.navigate).toHaveBeenCalledOnce()
+    expect(states.at(-1)).toMatchObject({ status: 'ready', url: 'https://example.com/' })
+    await harness.service.dispose()
+  })
+
+  it('releases the tab when the loaded page fails its address check', async () => {
+    const harness = createHarness()
+    const signal = new AbortController().signal
+    await harness.service.navigate('conversation', 'https://example.com/', signal)
+    const slot = harness.slots[0]!
+    vi.mocked(slot.driver.navigate).mockImplementationOnce(async (url) => {
+      slot.currentOrigin = 'https://attacker.example'
+      return { url }
+    })
+
+    await expect(
+      harness.service.navigate('conversation', 'https://example.com/next', signal)
+    ).rejects.toThrow('浏览器导航结果来源不一致')
+    expect(harness.service.getSessionCount()).toBe(0)
+    expect(slot.session.dispose).toHaveBeenCalledOnce()
+    await harness.service.dispose()
+  })
+
+  it('releases the tab when it stops responding after a failed navigation', async () => {
+    const harness = createHarness()
+    const signal = new AbortController().signal
+    await harness.service.navigate('conversation', 'https://example.com/', signal)
+    const slot = harness.slots[0]!
+    vi.mocked(slot.driver.navigate).mockRejectedValueOnce(new Error('connection lost'))
+    vi.mocked(slot.driver.getNavigationMetadata).mockRejectedValue(new Error('connection lost'))
+
+    await expect(
+      harness.service.navigate('conversation', 'https://example.com/next', signal)
+    ).rejects.toThrow('connection lost')
+    expect(harness.service.getSessionCount()).toBe(0)
+    expect(slot.session.dispose).toHaveBeenCalledOnce()
     await harness.service.dispose()
   })
 
