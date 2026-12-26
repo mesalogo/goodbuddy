@@ -6,7 +6,7 @@ import { setTimeout } from 'node:timers/promises'
 import { DeviceSharingService } from '../../src/main/device-sharing-service'
 import { registerDeviceSharingIpc } from '../../src/main/device-sharing-ipc'
 import { RuntimeSettingsStore } from '../../src/main/runtime-settings-store'
-import { publishSharingModels, prepareAccountRegistration } from './sharing-model-fixture'
+import { publishPersonaAbilities, publishSharingModels, prepareAccountRegistration } from './sharing-model-fixture'
 
 const directory = process.env.GB_SHARING_DIRECTORY!
 app.setPath('userData', join(directory, 'profile'))
@@ -38,6 +38,10 @@ void app.whenReady().then(async () => {
   }
   const field = async (label: string, value: string, tag = 'input'): Promise<void> => {
     await js(`(() => { const e = [...document.querySelectorAll('label')].find(e => e.querySelector('span')?.textContent === ${JSON.stringify(label)}).querySelector(${JSON.stringify(tag)}); Object.getOwnPropertyDescriptor(${tag === 'select' ? 'HTMLSelectElement' : tag === 'textarea' ? 'HTMLTextAreaElement' : 'HTMLInputElement'}.prototype,'value').set.call(e,${JSON.stringify(value)}); e.dispatchEvent(new Event('${tag === 'select' ? 'change' : 'input'}',{bubbles:true})); })()`)
+  }
+  /** Adds one option to a multiple select, as Ctrl+click does. */
+  const choose = async (label: string, option: string): Promise<void> => {
+    await js(`(() => { const e = [...document.querySelectorAll('label')].find(e => e.querySelector('span')?.textContent === ${JSON.stringify(label)}).querySelector('select[multiple]'); [...e.options].find(item => item.textContent === ${JSON.stringify(option)}).selected = true; e.dispatchEvent(new Event('change',{bubbles:true})); })()`)
   }
   try {
     await win.loadURL(process.env.GB_SHARING_RENDERER!)
@@ -113,6 +117,7 @@ void app.whenReady().then(async () => {
     console.log('SHARING_ACCOUNT_REGISTRATION_OK: anonymous policy denial -> invalid password -> account binding -> password cleared -> persisted device proof and owner')
     if (process.env.GOODBUDDY_SHARING_MODEL_ENV) {
       win.setContentSize(1100, 850)
+      const abilities = await publishPersonaAbilities(process.env.GB_SHARING_URL!, account.memberId)
       await click('Digital personas')
       await click('Create shared persona')
       await field('Persona name', 'Hosted GB persona')
@@ -121,6 +126,9 @@ void app.whenReady().then(async () => {
       assert.ok(models.length)
       await field('Server model', models[0]!.id, 'select')
       await field('Publishing status', 'published', 'select')
+      await choose('Instruction skills', 'Product terms · 1.0.0')
+      await choose('Instruction skills', 'Support tone · 1.0.0')
+      await choose('External knowledge bases', 'Partner wiki')
       // Test Host stand-in for the system file dialog; the upload itself is real.
       const knowledgeFile = join(directory, 'partner-support.md')
       await writeFile(knowledgeFile, '# Partner support\n\nThe partner support code is ORCHID-58.\n')
@@ -138,7 +146,14 @@ void app.whenReady().then(async () => {
       await wait(`document.querySelector('[aria-label="Persona chat"]').textContent.includes('AI answer')`, 2400)
       assert.match(await js(`document.querySelector('[aria-label="Persona chat"] .device-sharing__answer').textContent`), /ORCHID-58/)
       assert.match(await js(`document.querySelector('[aria-label="Persona chat"]').textContent`), /partner-support\.md/)
+      const answered = await js(`document.querySelector('[aria-label="Persona chat"]').textContent`) as string
+      for (const text of ['Skill loaded: Product terms · 1.0.0', 'Skill loaded: Support tone · 1.0.0', '[S2] Partner wiki · sla.md', 'Partner support answers within 4 hours.']) assert.ok(answered.includes(text), text)
+      assert.deepEqual(abilities.queries, ['What is the partner support code?'])
+      if (process.env.GB_SHARING_CAPTURE) await writeFile(process.env.GB_SHARING_CAPTURE, (await win.webContents.capturePage()).toPNG())
       const catalog = await new DeviceSharingService(file, 'restart').getPersonas()
+      assert.deepEqual(catalog.personas[0]!.skillVersionIds.map(id => catalog.skills.find(item => item.versionId === id)?.name), ['Product terms', 'Support tone'])
+      assert.deepEqual(catalog.personas[0]!.knowledgeBaseIds, catalog.knowledgeBases.map(item => item.id))
+      await abilities.close()
       const uploaded = catalog.sources.find(item => item.name === 'partner-support')
       assert.equal(uploaded?.owned, true)
       assert.deepEqual(catalog.personas[0]!.sourceAccess, { [uploaded!.id]: 'answer' })
@@ -157,7 +172,7 @@ void app.whenReady().then(async () => {
       await wait(`document.documentElement.dataset.notification === 'Persona withdrawn'`)
       assert.equal((await service.getPersonas()).personas[0]!.status, 'revoked')
       await assert.rejects(service.chatPersona({ id: personas[0]!.id, message: 'Hello', requestId: crypto.randomUUID() }), /409/)
-      console.log('SHARING_PERSONAS_OK: real UI -> local file picked -> preview -> Main multipart upload -> answer-only source -> server-hosted publication -> real model answer from uploaded file -> restarted client reads provenance -> withdrawal rejects chat; light/dark 480px; real text calls=1')
+      console.log('SHARING_PERSONAS_OK: real UI -> ordered Skills, external knowledge base and local file picked -> preview -> Main multipart upload -> answer-only source -> server-hosted publication -> model answer from uploaded file with external citation -> restarted client reads provenance -> withdrawal rejects chat; light/dark 480px; persona model calls=1')
     }
     assert.equal(errors.length, 0, errors.join('\n'))
     console.log('SHARING_ELECTRON_OK: application center -> register -> approved device list; persisted identity; light/dark 480px; real ShareServer')

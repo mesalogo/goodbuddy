@@ -76,10 +76,10 @@ describe('persona send rules', () => {
 
 const sharedPersona = (patch: Partial<SharedPersona>): SharedPersona => ({
   id: 'p', revision: 1, ownerId: 'o', origin: 'device', execution: 'server', name: '分身', description: '',
-  modelId: 'm', sourceIds: [], status: 'published', createdAt: '', updatedAt: '', ...patch
+  modelId: 'm', skillVersionIds: [], knowledgeBaseIds: [], sourceIds: [], status: 'published', createdAt: '', updatedAt: '', ...patch
 })
 const catalog = (personas: SharedPersona[]): PersonaCatalog => ({
-  personas, canCreate: false, models: [], sources: [], subjects: { members: [], groups: [] }
+  personas, canCreate: false, models: [], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] }
 })
 
 describe('persona reference store', () => {

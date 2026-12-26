@@ -264,7 +264,7 @@ const terminalSnapshot: TerminalSnapshot = {
 
 const api: DesktopApi & RuntimeNativeClientApi = {
   sharing: {
-    getPersonas: vi.fn(async () => ({ personas: [], canCreate: true, models: [], sources: [], subjects: { members: [], groups: [] } })),
+    getPersonas: vi.fn(async () => ({ personas: [], canCreate: true, models: [], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] } })),
     savePersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     transitionPersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     chatPersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
@@ -16283,8 +16283,8 @@ describe("App", () => {
       await api.updates!.updateSettings({ deviceSharingEnabled: true });
       vi.mocked(api.sharing.getPersonas).mockResolvedValue({
         personas: [{ id: persona.id, revision: 1, ownerId: "o", origin: "device", execution: "server", name: persona.title,
-          description: persona.description, modelId: "m", sourceIds: [], status: "published", createdAt: "", updatedAt: "" }],
-        canCreate: false, models: [], sources: [], subjects: { members: [], groups: [] },
+          description: persona.description, modelId: "m", skillVersionIds: [], knowledgeBaseIds: [], sourceIds: [], status: "published", createdAt: "", updatedAt: "" }],
+        canCreate: false, models: [], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] },
       });
       render(<App />);
       const input = await screen.findByRole("textbox", { name: "向 GoodBuddy 提问" });
@@ -16306,6 +16306,8 @@ describe("App", () => {
       vi.mocked(api.agent.runPersona).mockResolvedValue({ status: "completed", answer: {
         answer: "建议改为…", model: "qwen3", aiGenerated: true,
         sources: [{ id: "s1", name: "合同模板", versionId: "v1", filename: "模板.docx" }],
+        skills: [], citations: [{ index: 2, knowledgeBaseId: "k1", knowledgeBase: "法规库", document: "民法典.pdf", snippet: "第五百六十三条" }],
+        knowledge: [{ id: "k1", name: "法规库", status: "used" }, { id: "k2", name: "判例库", status: "failed", reason: "响应超时" }],
       } });
       await askPersona();
       expect(await screen.findByText("建议改为…")).toBeVisible();
@@ -16317,7 +16319,7 @@ describe("App", () => {
       expect(api.agent.run).not.toHaveBeenCalled();
       expect(screen.getByText("AI 分身")).toBeVisible();
       expect(screen.getByText("由数字分身「法务助手」直接回答")).toBeVisible();
-      expect(screen.getByText(/合同模板（模板\.docx）/u)).toBeVisible();
+      expect(screen.getByText(/合同模板（模板\.docx）/u)).toHaveTextContent(/法规库（民法典\.pdf）.*知识库「判例库」检索失败：响应超时/u);
       await waitFor(() => expect(api.conversationQueue.ready).toHaveBeenCalledWith(item.conversationId));
       const saves = vi.mocked(api.conversations.saveLocal).mock;
       const firstSave = saves.calls.findIndex(([batch]) => batch.some(entry => entry.messages.some(message => message.content === storedPrompt)));

@@ -8,7 +8,7 @@ function setup(initial: Partial<SharingCatalog> = {}, distribution: SharingDistr
   const catalog: SharingCatalog = { devices: [], ...initial }
   const distributionListeners = new Set<(status: SharingDistributionStatus | null) => void>()
   const sharing = {
-    getPersonas: vi.fn(async () => ({ personas: [], canCreate: true, models: [], sources: [], subjects: { members: [], groups: [] } })),
+    getPersonas: vi.fn(async () => ({ personas: [], canCreate: true, models: [], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] } })),
     savePersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     transitionPersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),
     chatPersona: vi.fn(async () => { throw new Error('Unconfigured fixture') }),

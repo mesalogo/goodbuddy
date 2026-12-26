@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 
@@ -53,6 +55,35 @@ export async function publishAdminPersona(serverUrl: string, memberId: string, n
     modelId: model.id, sourceIds: [], memberIds: [memberId], groupIds: [], status: 'published' }) })
   assert.equal(response.ok, true, `personas: HTTP ${response.status}`)
   return await response.json() as { id: string; name: string }
+}
+
+/** Publishes two Skills and one external knowledge base, served by a local Dify-compatible stub, for one member. */
+export async function publishPersonaAbilities(serverUrl: string, memberId: string) {
+  const queries: string[] = []
+  const provider = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += String(chunk)
+    assert.equal(request.headers.authorization, 'Bearer isolated-dify-key')
+    queries.push((JSON.parse(body) as { query: string }).query)
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ records: [{ segment: { content: 'Partner support answers within 4 hours.', position: 1, document: { name: 'sla.md' } } }] }))
+  })
+  await new Promise<void>(done => provider.listen(0, '127.0.0.1', done))
+  const login = await fetch(`${serverUrl}/api/v1/auth/login`, { method: 'POST', headers: { Origin: serverUrl, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'model-test', password: 'isolated-model-test-password' }) })
+  const headers = { Origin: serverUrl, 'Content-Type': 'application/json', Cookie: login.headers.get('set-cookie')!.split(';')[0]! }
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${serverUrl}/api/v1/${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
+    assert.equal(response.ok, true, `${path}: HTTP ${response.status}`)
+    return await response.json() as { id: string; app: { id: string }; version: { id: string } }
+  }
+  for (const [slug, name, content] of [['tone', 'Support tone', 'Stay polite.'], ['terms', 'Product terms', 'Say partner, not vendor.']]) {
+    const { app, version } = await post('app-market/skills', { slug, name, content })
+    await post(`app-market/apps/${app.id}/publish`, { versionId: version.id })
+    await post(`app-market/apps/${app.id}/assign`, { versionId: version.id, targetType: 'member', targetId: memberId })
+  }
+  const connection = await post('external-knowledge/connections', { name: 'Dify stub', provider: 'dify', baseUrl: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`, apiKey: 'isolated-dify-key' })
+  await post('external-knowledge/bases', { connectionId: connection.id, remoteId: 'sla', name: 'Partner wiki', memberIds: [memberId] })
+  return { queries, close: () => new Promise<void>(done => { provider.closeAllConnections(); provider.close(() => done()) }) }
 }
 
 export async function prepareAccountRegistration(serverUrl: string) {

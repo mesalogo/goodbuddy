@@ -1,5 +1,13 @@
 # 设备共享实施记录
 
+## 2026-12-24：分身多 Skill 与外部知识库
+
+- 分身表单支持多个说明型 Skill（按选择顺序）和服务器端外部知识库；预览、回答与 `@` 回复显示加载的 Skill、引用片段和检索失败的知识库。
+  需要同期版本的 ShareServer。
+- 修复联调夹具：`sharing-server-entry.ts` 跟随 ShareServer 目录重组；`device-sharing.electron.test.ts` 改用 `startShareServer`，不再被许可拦截。
+- 验证：类型检查、Lint 和相关单元测试通过。`tests/device-sharing.electron.test.ts` 经真实 Electron 界面与隔离 ShareServer 通过，覆盖两个 Skill 的顺序、
+  外部知识库检索与引用；`tests/persona-mention.electron.test.ts` 桩模式通过。Dify 与模型均为本地桩，未做真实服务和真实模型验证。
+
 ## 2026-12-09：对话中 @ 数字分身（FR-M8）
 
 - 启用设备共享后，对话 `@` 菜单增加“数字分身”分组，列出已发布分身；选中后发送的问题经会话队列派发到 Main

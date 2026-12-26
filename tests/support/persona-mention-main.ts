@@ -65,9 +65,9 @@ async function startPersonaStub() {
     if (request.method === 'GET' && path === '/api/v1/device-sharing/personas') {
       state.personaReads++
       const persona = (id: string, name: string, status: string) => ({ id, revision: 1, ownerId: 'admin', origin: 'admin', execution: 'server', name,
-        description: 'Answers contract and support questions', modelId: 'model-1', sourceIds: ['source-1'], status, createdAt: '2026-12-09T00:00:00.000Z', updatedAt: '2026-12-09T00:00:00.000Z' })
+        description: 'Answers contract and support questions', modelId: 'model-1', skillVersionIds: [], knowledgeBaseIds: [], sourceIds: ['source-1'], status, createdAt: '2026-12-09T00:00:00.000Z', updatedAt: '2026-12-09T00:00:00.000Z' })
       json(200, { personas: [persona(stubPersonaId, personaName, 'published'), persona('persona-paused', 'Contract Archive', 'paused')],
-        canCreate: false, models: [], sources: [], subjects: { members: [], groups: [] } }); return
+        canCreate: false, models: [], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] } }); return
     }
     if (request.method === 'POST' && path === `/api/v1/device-sharing/personas/${stubPersonaId}/chat`) {
       const input = JSON.parse(body) as Record<string, unknown>
@@ -82,7 +82,7 @@ async function startPersonaStub() {
         return
       }
       json(200, { answer: stubAnswer, model: 'stub-model', aiGenerated: true,
-        sources: [{ id: 'source-1', name: 'Support handbook', versionId: 'v1', filename: 'handbook.md' }] }); return
+        sources: [{ id: 'source-1', name: 'Support handbook', versionId: 'v1', filename: 'handbook.md' }], skills: [], citations: [], knowledge: [] }); return
     }
     state.unexpected.push(`${request.method} ${path}`)
     json(404, { message: 'not found' })

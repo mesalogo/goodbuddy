@@ -12,6 +12,8 @@
 
 真实联调复用 `tests/device-sharing.electron.test.ts`，设置 `GOODBUDDY_SHARING_SERVER_ROOT`、`GOODBUDDY_SHARING_TEST_HOST` 和 `GOODBUDDY_SHARING_MODEL_ENV` 后，经真实 UI、Preload、Main、HTTP 和模型提供商验证发布／问答／撤回。隔离目录在 `temp/device-sharing/`，测试 finally 清理。
 
+多 Skill 与外部知识库遵循 [PS-12 至 PS-18](../../../../goodbuddy-shareserver/docs/features/share-server/persona-sharing-design.md#2026-12-24-补充多-skill-与外部知识库)：草稿含 `skillVersionIds`（按选择顺序，先选优先）和 `knowledgeBaseIds`，只能选服务器目录返回的项；本地外部知识库配置与凭据不上传。回答显示本次加载的 Skill、引用片段和检索失败的知识库；`@` 回复把知识库文档和失败原因并入来源列表。输入 Schema 保持 strict，服务器响应忽略未知字段。需要同期版本的 ShareServer。
+
 # 对话中 @ 数字分身（客户端）
 
 实现 [FR-M8](./prd.md#fr-m8-在对话中--数字分身) 与[对话 @ 分身规则](./logic-design.md#fr-m8-对话--分身规则)。

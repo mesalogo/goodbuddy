@@ -205,7 +205,8 @@ records are listed separately and do not introduce another feature status.
   update, and replacing an imported configuration requires deleting it first.
 - [x] **Member registration and server-hosted personas**: Register anonymously
   or with a member account, then configure a persona's model, instructions,
-  available server knowledge and member/group access on a compatible ShareServer.
+  several instruction Skills, available server knowledge, server-side external
+  knowledge bases and member/group access on a compatible ShareServer.
   Edit, pause or withdraw published personas; server-hosted execution remains
   available while the publishing device is offline. Publishing does not
   automatically upload local projects, memories, files or credentials.

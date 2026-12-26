@@ -76,12 +76,15 @@ export async function dispatchPersonaReply(deps: PersonaReplyDependencies, input
     await input.releaseQueuedItem()
     return
   }
+  const sources = result.status === 'completed' ? [
+    ...result.answer.sources.map(source => source.name === source.filename ? source.name : `${source.name}（${source.filename}）`),
+    ...result.answer.citations.map(item => `${item.knowledgeBase}（${item.document}）`),
+    ...result.answer.knowledge.filter(item => item.status === 'failed').map(item => t('sharing.personas.baseFailed', { name: item.name, reason: item.reason }))
+  ] : []
   deps.updateMessage(conversationId, assistantMessage.id, message => result.status === 'completed'
     ? {
         ...message, content: result.answer.answer, state: 'complete', status: undefined,
-        ...(result.answer.sources.length
-          ? { sources: result.answer.sources.map(source => source.name === source.filename ? source.name : `${source.name}（${source.filename}）`) }
-          : {})
+        ...(sources.length ? { sources } : {})
       }
     : {
         ...message, state: 'error', terminalStatus: result.status,

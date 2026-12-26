@@ -9716,7 +9716,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     const requestId = '00000000-0000-4000-8000-000000000763'
     const answer = {
       answer: '建议改为…', model: 'qwen3', aiGenerated: true as const,
-      sources: [{ id: 's1', name: '合同模板', versionId: 'v1', filename: '模板.docx' }]
+      sources: [{ id: 's1', name: '合同模板', versionId: 'v1', filename: '模板.docx' }], skills: [], citations: [], knowledge: []
     }
 
     async function dispatchedHarness(chatPersona: DeviceSharingService['chatPersona'] | undefined) {

@@ -5,12 +5,12 @@ import type { PersonaCatalog, PersonaDraft, SharingPersonasApi } from '../../sha
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('publishes optional-knowledge configuration, chats and withdraws using the returned revision', async () => {
-  const catalog: PersonaCatalog = { personas: [], canCreate: true, models: [{ id: 'model', alias: 'Test' }], sources: [], subjects: { members: [], groups: [] } }
+  const catalog: PersonaCatalog = { personas: [], canCreate: true, models: [{ id: 'model', alias: 'Test' }], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] } }
   const api: SharingPersonasApi = {
     getPersonas: vi.fn(async () => structuredClone(catalog)),
     savePersona: vi.fn(async (draft: PersonaDraft) => { const persona = { ...draft, id: 'persona', revision: 1, ownerId: 'device:desktop', sourceDeviceId: 'desktop', sourceDeviceName: 'Desktop', origin: 'device' as const, execution: 'server' as const, canManage: true, canEdit: true, createdAt: 'today', updatedAt: 'today' }; catalog.personas = [persona]; return persona }),
     transitionPersona: vi.fn(async input => { const persona = catalog.personas[0]!; persona.status = 'revoked'; persona.revision = input.revision + 1; return persona }),
-    chatPersona: vi.fn(async () => ({ answer: 'Hosted answer', model: 'Test', aiGenerated: true as const, sources: [] })),
+    chatPersona: vi.fn(async () => ({ answer: 'Hosted answer', model: 'Test', aiGenerated: true as const, sources: [], skills: [{ versionId: 's', name: 'Tone', version: '1.0.0' }], citations: [{ index: 1, knowledgeBaseId: 'k', knowledgeBase: 'Wiki', document: 'guide.md', snippet: 'Quoted text' }], knowledge: [{ id: 'k', name: 'Wiki', status: 'used' as const }, { id: 'd', name: 'Laws', status: 'failed' as const, reason: '响应超时' }] })),
     cancelPersonaChat: vi.fn(async () => undefined),
     pickPersonaKnowledge: vi.fn(async () => []),
     uploadPersonaKnowledge: vi.fn(async () => { throw new Error('unused') })
@@ -33,6 +33,9 @@ it('publishes optional-knowledge configuration, chats and withdraws using the re
   fireEvent.change(screen.getByLabelText('向分身提问'), { target: { value: 'Hello' } })
   fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
   await screen.findByText('Hosted answer')
+  expect(screen.getByText('本次加载 Skill：Tone · 1.0.0')).toBeInTheDocument()
+  expect(screen.getByText('[S1] Wiki · guide.md')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('知识库「Laws」检索失败：响应超时')
   fireEvent.click(screen.getByRole('button', { name: '撤回共享' }))
   fireEvent.click(screen.getByRole('button', { name: '确认撤回分身' }))
   await waitFor(() => expect(api.transitionPersona).toHaveBeenCalledWith({ id: 'persona', revision: 1, action: 'revoke' }))
@@ -40,7 +43,7 @@ it('publishes optional-knowledge configuration, chats and withdraws using the re
 })
 
 it('uploads picked local files once, sets answer-only access and previews everything stored on the server', async () => {
-  const catalog: PersonaCatalog = { personas: [], canCreate: true, models: [{ id: 'model', alias: 'Test' }], skills: [{ versionId: 'skill-1', name: 'Support style', version: '1.0.0' }],
+  const catalog: PersonaCatalog = { personas: [], canCreate: true, models: [{ id: 'model', alias: 'Test' }], skills: [{ versionId: 'skill-1', name: 'Support style', version: '1.0.0' }, { versionId: 'skill-2', name: 'Glossary', version: '2.0.0' }], knowledgeBases: [{ id: 'wiki', name: 'Product wiki', provider: 'dify' }],
     sources: [{ id: 'mine', name: 'My handbook', kind: 'knowledge', owned: true }, { id: 'shared', name: 'Team FAQ', kind: 'knowledge', owned: false }], subjects: { members: [{ id: 'alice', name: 'Alice' }], groups: [] } }
   let uploads = 0, saves = 0
   const api: SharingPersonasApi = {
@@ -60,7 +63,12 @@ it('uploads picked local files once, sets answer-only access and previews everyt
   fireEvent.change(screen.getByLabelText('分身名称'), { target: { value: 'Helper' } })
   fireEvent.change(screen.getByLabelText('角色与回答规则'), { target: { value: 'Answer prices.' } })
   fireEvent.change(screen.getByLabelText('服务器执行模型'), { target: { value: 'model' } })
-  fireEvent.change(screen.getByLabelText(/说明型 Skill/), { target: { value: 'skill-1' } })
+  // Selection order, not list order, decides priority.
+  const skills = screen.getByLabelText(/说明型 Skill/) as HTMLSelectElement
+  skills.options[1]!.selected = true; fireEvent.change(skills)
+  skills.options[0]!.selected = true; fireEvent.change(skills)
+  const bases = screen.getByLabelText(/外部知识库/) as HTMLSelectElement
+  bases.options[0]!.selected = true; fireEvent.change(bases)
   const sources = screen.getByLabelText('可选站点知识') as HTMLSelectElement
   for (const option of Array.from(sources.options)) option.selected = true
   fireEvent.change(sources)
@@ -76,7 +84,7 @@ it('uploads picked local files once, sets answer-only access and previews everyt
   fireEvent.click(screen.getByRole('button', { name: '检查并保存' }))
   expect(api.uploadPersonaKnowledge).not.toHaveBeenCalled()
   expect(screen.getByText('Answer prices.')).toBeInTheDocument()
-  expect(screen.getByText('Support style · 1.0.0')).toBeInTheDocument()
+  expect(screen.getAllByRole('listitem').map(item => item.textContent).slice(0, 3)).toEqual(['Glossary · 2.0.0', 'Support style · 1.0.0', 'Product wiki'])
   expect(screen.getByText('My handbook · 仅用于分身回答')).toBeInTheDocument()
   expect(screen.getByText('Team FAQ · 需自有资料权限')).toBeInTheDocument()
   expect(screen.getByText('price.xlsx · 仅用于分身回答')).toBeInTheDocument()
@@ -87,5 +95,5 @@ it('uploads picked local files once, sets answer-only access and previews everyt
   fireEvent.click(screen.getByRole('button', { name: '确认并保存' }))
   await waitFor(() => expect(api.savePersona).toHaveBeenCalledTimes(2))
   expect(uploads).toBe(1)
-  expect(api.savePersona).toHaveBeenLastCalledWith(expect.objectContaining({ skillVersionId: 'skill-1', sourceIds: ['mine', 'shared', 'uploaded'], sourceAccess: { mine: 'answer', uploaded: 'answer' }, memberIds: ['alice'] }))
+  expect(api.savePersona).toHaveBeenLastCalledWith(expect.objectContaining({ skillVersionIds: ['skill-2', 'skill-1'], knowledgeBaseIds: ['wiki'], sourceIds: ['mine', 'shared', 'uploaded'], sourceAccess: { mine: 'answer', uploaded: 'answer' }, memberIds: ['alice'] }))
 })

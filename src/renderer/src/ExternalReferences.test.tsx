@@ -71,9 +71,9 @@ const searchWecom = vi.fn(async () => [{ id: "d1", name: "发布周报", type: "
 const personaCatalog = (personas: { id: string; name: string; description: string; status: "published" | "paused" }[]): PersonaCatalog => ({
   personas: personas.map((persona) => ({
     ...persona, revision: 1, ownerId: "o", origin: "device" as const, execution: "server" as const,
-    modelId: "m", sourceIds: [], createdAt: "", updatedAt: "",
+    modelId: "m", skillVersionIds: [], knowledgeBaseIds: [], sourceIds: [], createdAt: "", updatedAt: "",
   })),
-  canCreate: false, models: [], sources: [], subjects: { members: [], groups: [] },
+  canCreate: false, models: [], skills: [], knowledgeBases: [], sources: [], subjects: { members: [], groups: [] },
 });
 const getPersonas = vi.fn(async () => personaCatalog([
   { id: "p1", name: "法务助手", description: "合同审阅", status: "published" },
