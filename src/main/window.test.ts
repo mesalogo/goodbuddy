@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createMainWindow, loadMainWindow, resolveWindowIcon } from './window'
+import { createMainWindow, loadMainWindow, resolveWindowChromeOptions, resolveWindowIcon } from './window'
 import { dialog, nativeImage, nativeTheme } from 'electron'
 
 const electronMocks = vi.hoisted(() => ({
@@ -163,11 +163,22 @@ describe('createMainWindow', () => {
     close()
     expect(nativeTheme.removeListener).toHaveBeenCalledWith('updated', update)
   })
-  it('disables the system frame while preserving renderer isolation', () => {
+  it('uses macOS native traffic lights for the window chrome', () => {
+    expect(resolveWindowChromeOptions('darwin')).toEqual({
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 16, y: 14 }
+    })
+  })
+
+  it.each(['win32', 'linux'] as const)('keeps the custom frameless window chrome on %s', platform => {
+    expect(resolveWindowChromeOptions(platform)).toEqual({ frame: false })
+  })
+
+  it('applies platform window chrome while preserving renderer isolation', () => {
     createMainWindow(() => false)
 
     expect(electronMocks.options.at(-1)).toMatchObject({
-      frame: false,
+      ...resolveWindowChromeOptions(process.platform),
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
