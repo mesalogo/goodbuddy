@@ -110,7 +110,8 @@ records are listed separately and do not introduce another feature status.
   knowledge imports. Saves originals and extracted images and provides
   text/image/detail previews, explicit image-to-text actions, and selecting
   document images into a named conversation draft before sending. Ordinary chat
-  images use image input by default, subject to the effective model and Runtime.
+  images use image input by default. When the effective model or Runtime does not
+  support it, the message is still sent with only the original file and its path.
   This adds no Application Center entry; Local Inference Monitor manages local
   services only. Real validation covers Windows, direct visual input, and managed
   OpenCode on the shared Linux Host. Deployment-specific advanced OCR models and

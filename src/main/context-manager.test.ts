@@ -294,6 +294,33 @@ describe('ContextManager', () => {
     } finally { manager.clear(); assets.close(); await results.close() }
   })
 
+  it('tells a model without image input that it only gets the original image', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-unseen-image-'))
+    temporaryDirectories.push(directory)
+    const source = join(directory, 'photo.png')
+    await writeFile(source, Buffer.from('synthetic image bytes'))
+    const image = {
+      isEmpty: () => false, getSize: () => ({ width: 640, height: 480 }), resize: vi.fn(),
+      toJPEG: () => Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+    }
+    image.resize.mockReturnValue(image)
+    createFromBuffer.mockReturnValue(image)
+    const results = new DocumentResultStorage(join(directory, 'temp', 'document-parsing'))
+    const assets = new ConversationAttachmentStorage(directory, results)
+    const manager = new ContextManager({ assets })
+    try {
+      const [attachment] = await manager.importFiles([source])
+      expect(attachment).toMatchObject({ kind: 'image' })
+      const enrich = (imageInput?: boolean) => manager.enrichRequest(
+        { requestId: crypto.randomUUID(), conversationId: 'unseen-image', prompt: 'inspect', contextIds: [attachment!.id] },
+        { kind: 'ssh', remoteRootPath: '/srv/project' }, imageInput)
+      const unseen = await enrich(false)
+      expect(unseen.prompt).toContain('were not shown to you: ["photo.png"]. Only the original files listed below are available; you may process them with your tools. Do not claim to have seen')
+      expect(unseen.prompt).toContain(JSON.stringify(`/srv/project/${unseen.originals![0]!.path}`))
+      expect((await enrich()).prompt).not.toContain('were not shown to you')
+    } finally { manager.clear(); assets.close(); await results.close() }
+  })
+
   it.each([
     ['large.zip', 12 * 1024 * 1024 + 1, undefined],
     ['large.txt', 256 * 1024 + 1, undefined],

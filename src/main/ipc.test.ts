@@ -6218,10 +6218,12 @@ describe('registerIpcHandlers agent terminal state', () => {
     })
     const harness = createHarness({ runtimeId: 'model', capability: 'text', supportsToolExecution: true, run },
       undefined, undefined, false, undefined, undefined, undefined, false, undefined, undefined, undefined, service, database)
+    harness.getResolvedSettings.mockResolvedValue({ ...await harness.getResolvedSettings(), workspacePath: process.cwd() })
+    harness.contextManager.hasImageInputs.mockReturnValue(true)
     harness.contextManager.enrichRequest.mockImplementation(request => ({ ...request, images: [{ name: 'Upload', mediaType: 'image/png', data: 'iVBORw0KGgo=' }] }))
     try {
       const requestId = crypto.randomUUID()
-      await harness.handler!(trustedEvent(harness.webContents), { requestId, conversationId, prompt: 'Turn it red', currentUserMessageId: userId, currentAssistantMessageId: crypto.randomUUID() })
+      await harness.handler!(trustedEvent(harness.webContents), { requestId, conversationId, prompt: 'Turn it red', contextIds: [crypto.randomUUID()], currentUserMessageId: userId, currentAssistantMessageId: crypto.randomUUID() })
       await vi.waitFor(() => expect(database.getTask(requestId).status).toBe('completed'))
       expect(run).toHaveBeenCalledOnce()
     } finally { await harness.dispose(); await service.dispose(); database.close() }
@@ -9616,20 +9618,23 @@ describe('registerIpcHandlers agent terminal state', () => {
     await harness.dispose()
   })
 
-  it('rejects unconfirmed image capability before accepting a queued input', async () => {
+  it('queues images for a model without image input', async () => {
     const harness = createHarness({ runtimeId: 'model', capability: 'chat', supportsToolExecution: false,
       async *run(request: { requestId: string }) { yield { requestId: request.requestId, type: 'done' } as const }
     })
     harness.contextManager.hasImageInputs.mockReturnValue(true)
+    harness.assistantDatabase.enqueueConversationUserInput.mockReturnValue({
+      id: '00000000-0000-4000-8000-000000000732', conversationId: '00000000-0000-4000-8000-000000000731',
+      source: 'user', label: 'Read the picture', createdAt: '2026-08-20T09:02:00.000Z'
+    })
     try {
-      await expect(electronMocks.handlers.get(ipcChannels.conversationQueueEnqueueUser)?.(trustedEvent(harness.webContents), {
+      await electronMocks.handlers.get(ipcChannels.conversationQueueEnqueueUser)!(trustedEvent(harness.webContents), {
         conversationId: '00000000-0000-4000-8000-000000000731',
         prompt: 'Read the picture',
         attachments: [{ id: '00000000-0000-4000-8000-000000000734', name: 'image.png', size: 10, preview: '', kind: 'image' }],
         knowledgeLibraryIds: [], knowledgeRetrievalMode: 'auto'
-      })).rejects.toThrow('图片输入')
-      expect(harness.assistantDatabase.enqueueConversationUserInput).not.toHaveBeenCalled()
-      expect(harness.contextManager.remove).not.toHaveBeenCalled()
+      })
+      expect(harness.assistantDatabase.enqueueConversationUserInput).toHaveBeenCalledOnce()
     } finally { await harness.dispose() }
   })
 
@@ -13814,7 +13819,7 @@ describe('registerIpcHandlers agent terminal state', () => {
           ipcChannels.agentEvent, expect.objectContaining({ requestId, type: origin === 'chat' ? 'done' : 'error' })))
       }
       expect(harness.contextManager.enrichRequest).toHaveBeenCalledWith(
-        expect.anything(), expect.objectContaining({ kind: 'local', rootPath: workspace }))
+        expect.anything(), expect.objectContaining({ kind: 'local', rootPath: workspace }), true)
       expect(run).toHaveBeenCalledTimes(origin === 'changed original' ? 0 : 1)
       expect(placed).toBe(origin === 'changed original' ? undefined : 'archive')
       const percents = harness.webContents.send.mock.calls.flatMap(([, event]) =>
@@ -13827,6 +13832,52 @@ describe('registerIpcHandlers agent terminal state', () => {
       await harness.dispose()
       await rm(directory, { recursive: true, force: true })
     }
+  })
+
+  it.each([
+    ['chat', 'model', { supportsImageInput: true }, true],
+    ['chat', 'model', {}, false],
+    ['chat', 'opencode', { opencodeModelProfile: { supportsImageInput: false } }, false],
+    // An Agent's own model configuration does not state its image support.
+    ['chat', 'opencode', {}, false],
+    ['channel', 'model', { supportsImageInput: true }, true],
+    ['channel', 'model', {}, false],
+    ['channel', 'opencode', { opencodeModelProfile: { supportsImageInput: false } }, false],
+    ['channel', 'opencode', {}, true]
+  ] as const)('sends images only to a model that accepts them: %s %s %j', async (origin, runtimeId, settings, sent) => {
+    const images = [{ name: 'a.png', mediaType: 'image/png', data: 'iVBORw==' }]
+    let received: AgentExecutionRequest | undefined
+    const run = vi.fn(async function* (request: AgentExecutionRequest) {
+      received = request
+      yield { requestId: request.requestId, type: 'done' as const }
+    })
+    const harness = createHarness({ runtimeId, capability: 'chat', supportsToolExecution: true, run })
+    try {
+      const configured = await harness.getResolvedSettings()
+      harness.getResolvedSettings.mockResolvedValue({
+        ...configured, workspacePath: process.cwd(), ...settings,
+        // A model selection reads the profile instead of the resolved defaults.
+        modelProfiles: (configured.modelProfiles as object[]).map((profile) => ({ ...profile, ...settings }))
+      })
+      harness.contextManager.hasImageInputs.mockReturnValue(true)
+      harness.contextManager.enrichRequest.mockImplementation((request) => ({ ...request, images }))
+      if (origin === 'channel') {
+        await expect(channelMocks.executor!({
+          channel: 'wecom', eventId: 'event-image', senderId: 'user-1', conversationId: 'conversation-image',
+          conversationType: 'direct', text: '', mentioned: false,
+          attachments: [{ name: 'a.png', mimeType: 'image/png', size: 4, kind: 'image', dataBase64: 'iVBORw==' }]
+        }, new AbortController().signal)).resolves.toMatchObject({ status: 'completed' })
+      } else {
+        await harness.handler!(trustedEvent(harness.webContents), {
+          requestId: crypto.randomUUID(), conversationId: crypto.randomUUID(), prompt: 'Read', contextIds: [crypto.randomUUID()]
+        })
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        await expect(electronMocks.handlers.get(ipcChannels.contextImageCapability)!(
+          trustedEvent(harness.webContents), { conversationId: crypto.randomUUID() })).resolves.toEqual({ supported: sent })
+      }
+      expect(received!.images).toEqual(sent ? images : undefined)
+      expect(harness.contextManager.enrichRequest).toHaveBeenCalledWith(expect.anything(), expect.anything(), sent)
+    } finally { await harness.dispose() }
   })
 
   it('returns a generated image only as a current-task channel attachment', async () => {

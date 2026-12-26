@@ -1408,21 +1408,33 @@ export function registerIpcHandlers(
       await placeAttachments(space.workspaceAccess, await contextManager.originalSources(originals), signal, onPercent)
     } finally { await space.workspaceAccess.dispose() }
   }
-  const assertImageInputSupport = async (request: AgentRequest): Promise<void> => {
-    const selected = await resolveRequestRuntime(request)
-    if (selected.capability === 'image-generation') return
+  /** Undefined when an Agent uses its own model configuration, whose image support is unknown. */
+  const imageInputSupport = async (
+    request: Pick<AgentRequest, 'projectId' | 'runtimeSelection'>,
+    selected: AgentRuntime
+  ): Promise<boolean | undefined> => {
+    if (selected.capability === 'image-generation') return true
     const target = runtimeTargetFor(selected)
     const configured = await settingsStore.getResolvedSettings()
     const selection = request.runtimeSelection ??
       (request.projectId ? await resolveStoredRuntimeSelection({ projectId: request.projectId }) : undefined)
     const effective = selection ? applyRuntimeSelection(configured, selection).settings : configured
-    const supported = target === 'model' ? effective.supportsImageInput
-      : target === 'opencode' ? effective.opencodeModelProfile?.supportsImageInput
-        : target === 'continue' ? effective.continueModelProfile?.supportsImageInput
-          : target === 'deepseek-harness' ? effective.deepseekHarnessModelProfile?.supportsImageInput
-            : target === 'pi' ? effective.piModelProfile?.supportsImageInput : false
-    if (supported !== true) throw new Error('当前模型与 Runtime 未确认支持图片输入。请切换模型或 Runtime、提取图片文字，或移除图片；附件保留在草稿中。')
+    if (target === 'model') return effective.supportsImageInput === true
+    if (target === 'deepseek-harness') return effective.deepseekHarnessModelProfile?.supportsImageInput === true
+    if (target === 'pi') return effective.piModelProfile?.supportsImageInput === true
+    const profile = target === 'opencode' ? effective.opencodeModelProfile
+      : target === 'continue' ? effective.continueModelProfile : undefined
+    return profile && profile.supportsImageInput === true
   }
+  /** Without image support the selected images are delivered as original files only. */
+  const selectedImageSupport = async (
+    contextIds: string[] | undefined,
+    request: Pick<AgentRequest, 'projectId' | 'runtimeSelection'>,
+    selected: AgentRuntime
+  ): Promise<boolean | undefined> =>
+    contextIds?.length && (await contextManager.hasImageInputs(contextIds))
+      ? await imageInputSupport(request, selected)
+      : true
   const channels = Object.values(ipcChannels).filter(
     (channel) =>
       channel !== ipcChannels.agentEvent &&
@@ -2255,9 +2267,6 @@ export function registerIpcHandlers(
                 item: claimed.item,
                 input: await parseConversationQueueUserPayload(claimed.payloadJson, true)
               }
-          if (!dispatch.scheduled && (await contextManager.hasImageInputs(dispatch.input.attachments.map((item) => item.id)))) {
-            await assertImageInputSupport({ ...dispatch.input, requestId: randomUUID() })
-          }
           conversationQueueErrors.delete(claimed.item.id)
         } catch (error) {
           conversationQueueErrors.set(claimed.item.id, (error instanceof Error ? error.message : '队列附件无法恢复').slice(0, 1000))
@@ -2498,6 +2507,11 @@ export function registerIpcHandlers(
       const attachmentSpace = remoteContext?.contextIds?.length && requestRuntime.capability !== 'image-generation'
         ? await resolveAttachmentSpace(schedule.projectId, remoteContext.rootPath)
         : undefined
+      // Channels have no notice to act on, so an Agent's own configuration still receives the images.
+      const imageInput = (await selectedImageSupport(remoteContext?.contextIds, {
+        projectId: schedule.projectId,
+        runtimeSelection: remoteContext?.runtimeSelection ?? schedule.runtimeSelection
+      }, requestRuntime)) !== false
       const { originals, ...attachedRequest } = await contextManager.enrichRequest({
           requestId,
           conversationId: runtimeConversationId,
@@ -2509,10 +2523,11 @@ export function registerIpcHandlers(
           ...(remoteContext?.contextIds?.length
             ? { contextIds: remoteContext.contextIds }
             : {})
-        }, attachmentSpace)
+        }, attachmentSpace, imageInput)
       await placeOriginals(attachmentSpace, originals, controller.signal)
       const runtimeRequest: AgentExecutionRequest = {
         ...attachedRequest,
+        ...(imageInput ? {} : { images: undefined }),
         trustedInstructions,
         ...(knowledgeCapabilityToken
           ? { knowledgeCapabilityToken, ...(notesCapability.toolNames.includes('story_graph_search')
@@ -3784,15 +3799,14 @@ export function registerIpcHandlers(
     }
     const imageGeneration =
       selectedRuntime.capability === 'image-generation'
-    if (parsedRequest.contextIds?.length && (await contextManager.hasImageInputs(parsedRequest.contextIds))) {
-      await assertImageInputSupport(parsedRequest)
-    }
+    const imageInput = (await selectedImageSupport(parsedRequest.contextIds, parsedRequest, selectedRuntime)) === true
     const attachmentSpace = parsedRequest.contextIds?.length && !imageGeneration
       ? await resolveAttachmentSpace(parsedRequest.projectId)
       : undefined
     const { originals, ...attachedRequest } = await contextManager.enrichRequest(
       parsedRequest,
-      attachmentSpace
+      attachmentSpace,
+      imageInput
     )
     let uploadedImageSourceIds: string[] = []
     if (imageGenerationService && parsedRequest.currentUserMessageId && parsedRequest.currentAssistantMessageId) {
@@ -3861,7 +3875,7 @@ export function registerIpcHandlers(
       enabledBuiltinMcpServers
     ] = await Promise.all([
       applicationSettingsStore?.get(),
-      (configAccess !== 'none' && !enrichedRequest.projectId) || (imageGenerationService && !imageGeneration && enrichedRequest.images?.length)
+      configAccess !== 'none' && !enrichedRequest.projectId
         ? settingsStore.getResolvedSettings()
         : undefined,
       selectedRuntimeTarget
@@ -3963,22 +3977,12 @@ export function registerIpcHandlers(
         request.trustedInstructions = [request.trustedInstructions,
           `Image references for this request: ${JSON.stringify(imageReferenceIds)}. These are references, not visual observations; use explicit sourceArtifactIds when editing.`].filter(Boolean).join('\n')
       }
-      if (request.images?.length && resolvedRuntimeSettings) {
-        const effective = request.runtimeSelection
-          ? applyRuntimeSelection(resolvedRuntimeSettings, request.runtimeSelection).settings
-          : resolvedRuntimeSettings
-        const supportsImages = selectedRuntimeTarget === 'model' ? effective.supportsImageInput
-          : selectedRuntimeTarget === 'opencode' ? effective.opencodeModelProfile?.supportsImageInput
-            : selectedRuntimeTarget === 'continue' ? effective.continueModelProfile?.supportsImageInput
-              : selectedRuntimeTarget === 'pi' ? effective.piModelProfile?.supportsImageInput
-                : effective.deepseekHarnessModelProfile?.supportsImageInput
-        if (supportsImages !== true) {
-          request.images = undefined
-          request.trustedInstructions = [request.trustedInstructions,
-            'The uploaded images were saved as conversation image references for the image tool. Your chat model cannot view them. Do not claim visual observations; use the user description to edit them.'].filter(Boolean).join('\n')
-        }
+      if (!imageInput) {
+        request.trustedInstructions = [request.trustedInstructions,
+          'The uploaded images were saved as conversation image references for the image tool. Your chat model cannot view them. Do not claim visual observations; use the user description to edit them.'].filter(Boolean).join('\n')
       }
     }
+    if (!imageInput) request.images = undefined
     const managedSshExecution =
       agentRuntimeSelected &&
       configExecutionSpace?.kind === 'ssh'
@@ -6189,11 +6193,9 @@ export function registerIpcHandlers(
   registerHandler(ipcChannels.contextImageCapability, async (event, input: unknown) => {
     assertTrustedSender(event, window)
     const { conversationId, runtimeSelection } = z.object({ conversationId: z.string().uuid(), runtimeSelection: optionalAgentRuntimeSelectionSchema }).strict().parse(withoutLegacyAutoSelection(input))
-    try {
-      const conversation = await assistantDatabase.getConversation(conversationId)
-      await assertImageInputSupport({ requestId: randomUUID(), conversationId, projectId: conversation.projectId, runtimeSelection, prompt: '' })
-      return { supported: true }
-    } catch (error) { return { supported: false, reason: error instanceof Error ? error.message : '尚未确认图片输入能力' } }
+    const { projectId } = await assistantDatabase.getConversation(conversationId)
+    const request = { projectId, runtimeSelection }
+    return { supported: (await imageInputSupport(request, await resolveRequestRuntime(request))) === true }
   })
   registerHandler(ipcChannels.contextCopyToDraft, async (event, input: unknown) => {
     assertTrustedSender(event, window)
@@ -6778,11 +6780,6 @@ export function registerIpcHandlers(
       const parsed = conversationQueueUserInputSchema.parse(withoutLegacyAutoSelection(input))
       if (contextManager.assets) {
         parsed.attachments = await Promise.all(parsed.attachments.map(async (attachment) => await contextManager.assets!.has(attachment.id) ? await contextManager.assets!.get(attachment.id) : attachment))
-      }
-      if ((await contextManager.hasImageInputs(parsed.attachments.map((attachment) => attachment.id)))) {
-        await assertImageInputSupport({
-          ...parsed, requestId: randomUUID(), contextIds: parsed.attachments.map((attachment) => attachment.id)
-        })
       }
       const serializedContexts = await contextManager.serializeForQueue(
         parsed.attachments.map((attachment) => attachment.id)

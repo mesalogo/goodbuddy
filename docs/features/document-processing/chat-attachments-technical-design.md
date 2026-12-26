@@ -35,7 +35,8 @@ conversation-assets/<conversationId>/others/<attachmentId>/
 ```
 
 发送时 `ContextManager.enrichRequest` 在 Prompt 中写入附件 ID、名称、MIME、大小、工作区相对路径和
-绝对路径，不写入原始字节；可用的文字和图片仍走原有字段。Main 随后通过执行空间的
+绝对路径，不写入原始字节；可用的文字和图片仍走原有字段。模型不支持图片输入时不发送图片内容，
+Prompt 另外说明模型没有看到哪些图片。Main 随后通过执行空间的
 `WorkspaceAccess.placeFiles` 投递原件，完成后才启动 Runtime，因此直连模型和 ACP Runtime 使用
 同一路径。远端项目由 gbagent 的工作区管理接口分块写入，不经过 `process_execute`，布局为：
 

@@ -768,7 +768,8 @@ export const settings = {
     },
     capabilityNotice: {
       checking: '正在核对当前模型与 Runtime 的图片输入能力',
-      unconfirmed: '尚未确认图片输入能力；发送前将再次核对'
+      unsupported: '当前模型看不到图片内容，仅提供原文件',
+      unconfirmed: '尚未确认图片输入能力；发送时将再次核对'
     },
     test: {
       run: '测试解析',

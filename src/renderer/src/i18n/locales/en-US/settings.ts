@@ -822,8 +822,10 @@ export const settings = {
     },
     capabilityNotice: {
       checking: 'Checking image input support of the current model and Runtime',
+      unsupported:
+        'The current model cannot see image contents. Only the original files are provided.',
       unconfirmed:
-        'Image input support is not confirmed yet. It is checked again before sending.'
+        'Image input support is not confirmed yet. It is checked again when you send.'
     },
     test: {
       run: 'Test parsing',
