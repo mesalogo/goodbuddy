@@ -5,13 +5,13 @@ import type { HeartbeatScope } from '../../shared/assistant-contracts'
 import { storyGraphContextSchema, storyGraphSearchSchema, storyGraphSourceSchema, type StoryGraphToolName } from '../../shared/story-graph-tools'
 import type { SupervisionEvidence, SupervisionSummaryOutput } from '../../shared/supervision-contracts'
 import type { SupervisionExperience } from '../../shared/supervision-story-contracts'
+import { hasSearchableMessages, readMessageHit, searchMessages, termList, type MessageHit, type MessageSearchScope } from './message-search'
 import { SupervisionExperienceStore } from './supervision-experiences'
 import { SupervisionStoryStore } from './supervision-stories'
 
 type Row = Record<string, unknown>
 type Fact = {
   object_ref: { type: string; id: string }
-  object_revision: string
   result_id: string | null
   scope: HeartbeatScope
   event_time: string | null
@@ -33,26 +33,12 @@ const bounded = (output: Row): Row => {
   return output
 }
 
-/** Words split on spaces and punctuation; CJK runs become overlapping pairs, so "回顾调度" matches "回顾" and "调度". */
-export function queryTerms(query: string): string[] {
-  const terms = new Set<string>()
-  for (const word of query.toLowerCase().split(/[\s\p{P}\p{S}]+/u)) {
-    if (!word) continue
-    for (const run of word.split(/(\p{Script=Han}+)/u)) {
-      if (!run) continue
-      if (/^\p{Script=Han}+$/u.test(run)) {
-        const chars = Array.from(run)
-        if (chars.length === 1) terms.add(run)
-        for (let i = 0; i + 1 < chars.length; i++) terms.add(chars[i]! + chars[i + 1]!)
-      } else if (run.length >= 2 || /\d/.test(run)) terms.add(run)
-    }
-  }
-  return [...terms]
-}
+/** Different search words of a query, split exactly like the message index. */
+export const queryTerms = (query: string): string[] => [...new Set(termList(query))]
 
 // This is a projection of existing storage, not a second graph or a historical state store.
 export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input: unknown, projectId?: string, signal?: AbortSignal,
-  maxFacts = STORY_GRAPH_MAX_FACTS): Record<string, unknown> {
+  conversationId?: string, maxFacts = STORY_GRAPH_MAX_FACTS): Record<string, unknown> {
   signal?.throwIfAborted()
   if (input && typeof input === 'object' && ('as_of' in input || ('mode' in input && input.mode === 'as_of'))) throw new Error('unsupported_mode: as_of is not supported')
   const args = name === 'story_graph_search' ? storyGraphSearchSchema.parse(input)
@@ -81,10 +67,19 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
     const sourceArgs = storyGraphSourceSchema.parse(input)
     const withContext = sourceArgs.before > 0 || sourceArgs.after > 0
     if (withContext && sourceArgs.content_kind !== 'current') throw new Error('context_requires_current: before/after require content_kind=current')
-    const source = db.prepare(`SELECT s.*, sr.scope_json, r.created_at AS generated_at FROM supervision_sources s
-      JOIN supervision_results r ON r.id = s.result_id JOIN supervision_runs sr ON sr.id = r.run_id WHERE s.id = ?`).get(sourceArgs.source_reference_id)
+    const { source_reference_id: sourceId, message_id: messageId } = sourceArgs
+    if ((sourceId === undefined) === (messageId === undefined)) throw new Error('invalid_source: pass exactly one of source_reference_id and message_id')
+    if (messageId !== undefined && sourceArgs.content_kind !== 'current') throw new Error('message_requires_current: message_id supports only content_kind=current')
+    // A message has no saved fragment: describe the live record in the shape of a stored source.
+    const source = messageId !== undefined
+      ? db.prepare(`SELECT 'conversation' AS source_type, occurred AS occurred_at, locator AS locator_json, 'available' AS availability
+        FROM supervision_review_current WHERE type = 'conversation' AND record_id = ?`).get(messageId)
+      : db.prepare(`SELECT s.*, sr.scope_json, r.created_at AS generated_at FROM supervision_sources s
+      JOIN supervision_results r ON r.id = s.result_id JOIN supervision_runs sr ON sr.id = r.run_id WHERE s.id = ?`).get(sourceId!)
+    if (!source && messageId !== undefined) return { ...base, error: 'current_source_unavailable', original_source_availability: 'unavailable' }
     if (!source) {
-      const id = sourceArgs.source_reference_id
+      const id = sourceId!
+      if (db.prepare('SELECT id FROM messages WHERE id = ?').get(id)) throw new Error(`source_not_found: ${id} is a message; pass it as message_id`)
       const kind = db.prepare('SELECT id FROM supervision_events WHERE id = ?').get(id) ? 'an event'
         : db.prepare('SELECT id FROM supervision_stories WHERE id = ?').get(id) ? 'a story'
           : db.prepare('SELECT id FROM supervision_experiences WHERE id = ?').get(id) ? 'an experience' : undefined
@@ -94,7 +89,7 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
     const locator = source.locator_json ? JSON.parse(String(source.locator_json)) as Row : {}
     // Sources belong to the shared timeline: readable from the run's scope, from global,
     // or from a project scope containing the source's own project.
-    const inScope = sameScope(source.scope_json) || scope.kind === 'global'
+    const inScope = scope.kind === 'global' || (messageId === undefined && sameScope(source.scope_json))
       || (typeof locator.projectId === 'string' && scope.projectIds.includes(locator.projectId))
     if (!inScope) throw new Error('scope_mismatch')
     if (withContext && source.source_type !== 'conversation') throw new Error('context_requires_conversation: before/after apply only to conversation messages')
@@ -160,7 +155,7 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
         if (end < text.length) { offset = end; break }
         index++; offset = 0
       }
-      return bounded({ ...base, source_id: source.id, content_kind: 'current',
+      return bounded({ ...base, ...(messageId === undefined ? { source_id: source.id } : { message_id: messageId }), content_kind: 'current',
         conversation: { id: location.conversationId, title: anchor.title, project_id: location.projectId },
         ...(version !== 'unknown' && returnedVersion !== version ? { differs_from_reviewed_version: true } : {}),
         messages: output, page: page(revision, index, offset, index < messages.length, output.length, messages.length) })
@@ -178,15 +173,45 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
       if (location[from] !== undefined && location[from] !== null) where[to] = location[from]
     }
     const more = end < content.length
-    return bounded({ ...base, source_id: source.id, source_type: source.source_type, content_kind: sourceArgs.content_kind,
+    return bounded({ ...base, ...(messageId === undefined ? { source_id: source.id } : { message_id: messageId }), source_type: source.source_type, content_kind: sourceArgs.content_kind,
       time: shortTime(source.occurred_at), location: where, availability: source.availability,
       ...(sourceArgs.content_kind === 'snapshot' ? { note: 'Saved fragment as reviewed; use content_kind=current for the live record.' } : {}),
       source_version: returnedVersion,
       ...(version !== 'unknown' && returnedVersion !== version ? { differs_from_reviewed_version: true } : {}),
-      length: { saved_fragment: Array.from(String(source.content)).length, reviewed_source: locator.length ?? 'unknown', original_source: originalLength,
+      length: { ...(messageId === undefined ? { saved_fragment: Array.from(String(source.content)).length, reviewed_source: locator.length ?? 'unknown' } : {}),
+        original_source: originalLength,
         ...(typeof locator.start === 'number' ? { fragment_start: locator.start, fragment_end: locator.end } : {}) },
       content: content.slice(start, end).join(''), position: { start, end, total: content.length },
       ...(more ? { page: page(revision, 0, end, more, end - start, content.length) } : {}) })
+  }
+  const search = name === 'story_graph_search' ? storyGraphSearchSchema.parse(input) : undefined
+  // Messages have no review time, so filtering by it leaves none.
+  const messageScope: MessageSearchScope | undefined = search && (!search.object_types || search.object_types.includes('message'))
+    && !(search.time_range && search.time_basis === 'review_generated_at')
+    ? { projectIds: scope.kind === 'projects' ? scope.projectIds : undefined, excludeConversationId: conversationId,
+        from: timestamp(search.time_range?.from) ?? undefined, to: timestamp(search.time_range?.to) ?? undefined } : undefined
+  const messageCards = (hits: MessageHit[], words: string[]): Row[] => hits.flatMap(hit => {
+    const message = readMessageHit(db, hit, words)
+    return message ? [{ message_id: hit.id, role: message.role, time: shortTime(message.createdAt), conversation: message.conversation,
+      conversation_id: message.conversationId, project: message.project, excerpt: message.excerpt }] : []
+  })
+  const noContentHint = 'Nothing to search in this scope yet. Do not search again; continue from the current conversation.'
+  const noMatchHint = 'Nothing matched. Try one or two different keywords at most, then continue from the current conversation.'
+  if (search?.object_types?.every(type => type === 'message')) {
+    // Original messages alone need none of the graph projection below.
+    const words = queryTerms(search.query)
+    const hits = messageScope ? searchMessages(db, words, messageScope) : []
+    const revision = digest(hits.map(hit => hit.id))
+    checkRevision(revision)
+    const from = cursor?.index ?? 0
+    if (from > hits.length) throw new Error('invalid_cursor')
+    const next = Math.min(hits.length, from + search.page_size)
+    const messages = messageCards(hits.slice(from, next), words)
+    const status = hits.length ? 'ok' : messageScope && !hasSearchableMessages(db, messageScope) ? 'no_content' : 'no_match'
+    return bounded({ status, ...base,
+      ...(search.time_range ? { time_range: { from: timestamp(search.time_range.from), to: timestamp(search.time_range.to), basis: search.time_basis } } : {}),
+      ...(status === 'ok' ? {} : { hint: status === 'no_content' ? noContentHint : noMatchHint }),
+      ...(messages.length ? { messages } : {}), page: page(revision, next, 0, next < hits.length, messages.length, hits.length) })
   }
   const facts: Fact[] = []
   const results = new Map<string, Row>()
@@ -202,7 +227,7 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
     // Bound the in-memory projection; a scope this large must be narrowed rather than truncated,
     // since a partial projection would yield misleading revisions and cursors.
     if (facts.length >= maxFacts) throw new Error(`scan_limit_exceeded: more than ${maxFacts} stored objects in scope; narrow the scope`)
-    facts.push({ object_ref: { type, id: String(data.id) }, object_revision: digest(data), result_id: result ? String(result.id) : null, scope,
+    facts.push({ object_ref: { type, id: String(data.id) }, result_id: result ? String(result.id) : null, scope,
       event_time: type === 'event' ? timestamp(data.occurred_at) : null,
       review_generated_at: result ? timestamp(result.created_at) : null,
       recorded_at: result ? timestamp(result.created_at) : type === 'story_line' ? timestamp(data.created_at) : null,
@@ -223,12 +248,21 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
       const sources = db.prepare('SELECT * FROM supervision_sources WHERE result_id = ? ORDER BY id').all(String(row.id))
       for (const source of sources) add('source_reference', source, row, [String(source.id)])
       for (const change of db.prepare('SELECT * FROM supervision_entity_changes WHERE result_id = ? ORDER BY id').all(String(row.id))) add('entity_change', change, row)
+      // Look sources up by identity: comparing every leaf's evidence with every source is quadratic.
+      const sourceKey = (type: unknown, id: unknown, locator: unknown) => JSON.stringify([type, id, locator])
+      const sourcesByKey = new Map<string, Row[]>()
+      for (const source of sources) {
+        const key = sourceKey(source.source_type, source.source_id, source.locator_json)
+        const same = sourcesByKey.get(key)
+        if (same) same.push(source)
+        else sourcesByKey.set(key, [source])
+      }
       // Full successful leaves retain descriptions that the navigation summary and identity projection can omit.
       for (const leaf of db.prepare('SELECT id, output_json, evidence_json FROM supervision_review_batches WHERE run_id = ? ORDER BY id').all(String(row.run_id))) {
         const output = JSON.parse(String(leaf.output_json)) as SupervisionSummaryOutput
         const evidence = JSON.parse(String(leaf.evidence_json)) as SupervisionEvidence[]
-        const refs = new Map(evidence.map(item => [item.id, sources.filter(source => source.source_type === item.sourceType &&
-          source.source_id === item.sourceId && source.content === item.content && source.locator_json === (item.locator ? JSON.stringify(item.locator) : null)).map(source => String(source.id))]))
+        const refs = new Map(evidence.map(item => [item.id, (sourcesByKey.get(sourceKey(item.sourceType, item.sourceId, item.locator ? JSON.stringify(item.locator) : null)) ?? [])
+          .filter(source => source.content === item.content).map(source => String(source.id))]))
         const references = (ids: string[]) => [...new Set(ids.flatMap(id => refs.get(id) ?? []))]
         add('summary', { id: `leaf:${leaf.id}`, summary: output.summary, change_digest: output.changeDigest,
           open_items: output.openItems, content_kind: 'successful_leaf' }, row, references(evidence.map(item => item.id)))
@@ -248,13 +282,17 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
   // whichever scope's review extracted them. Re-extracted, superseded events are omitted.
   const projects = scope.kind === 'projects' ? JSON.stringify(scope.projectIds) : null
   const storyIds = JSON.stringify(stories.map(story => String(story.id)))
+  const eventSources = db.prepare('SELECT source_id FROM supervision_event_sources WHERE event_id = ? ORDER BY source_id')
+  const eventEntities = db.prepare('SELECT entity_id FROM supervision_event_entities WHERE event_id = ? ORDER BY entity_id')
+  // Other scopes' results, once each and without their large snapshots: thousands of events share a few results.
+  const resultTimes = new Map(db.prepare('SELECT id, created_at FROM supervision_results').all().map(row => [String(row.id), row]))
   for (const event of db.prepare(`SELECT * FROM supervision_events WHERE superseded_by IS NULL
       AND (? IS NULL OR project_id IN (SELECT value FROM json_each(?))
         OR (COALESCE(project_id, '') = '' AND story_line_id IN (SELECT value FROM json_each(?)))) ORDER BY id`).all(projects, projects, storyIds)) {
     signal?.throwIfAborted()
-    const sources = db.prepare('SELECT source_id FROM supervision_event_sources WHERE event_id = ? ORDER BY source_id').all(String(event.id)).map(row => String(row.source_id))
-    const entities = db.prepare('SELECT entity_id FROM supervision_event_entities WHERE event_id = ? ORDER BY entity_id').all(String(event.id)).map(row => String(row.entity_id))
-    const result = results.get(String(event.result_id)) ?? db.prepare('SELECT * FROM supervision_results WHERE id = ?').get(String(event.result_id))
+    const sources = eventSources.all(String(event.id)).map(row => String(row.source_id))
+    const entities = eventEntities.all(String(event.id)).map(row => String(row.entity_id))
+    const result = results.get(String(event.result_id)) ?? resultTimes.get(String(event.result_id))
     add('event', { ...event, entity_ids: entities }, result, sources)
   }
   // Long-lived stories and experiences of the shared timeline (storyline model). Stories follow the
@@ -363,29 +401,30 @@ export function readStoryGraph(db: DatabaseSync, name: StoryGraphToolName, input
   }
   const timeNote = timed.time_range ? { time_range: { from: timestamp(timed.time_range.from), to: timestamp(timed.time_range.to), basis: timed.time_basis } } : {}
 
-  if (name === 'story_graph_search') {
-    const search = storyGraphSearchSchema.parse(input)
+  if (search) {
     // Default: the objects an Agent works with. Review summaries and per-batch copies stay available on request.
-    const types = search.object_types ?? ['story', 'experience', 'event', 'entity']
+    const types: string[] = search.object_types ?? ['story', 'experience', 'event', 'entity']
     const typeRank = (type: string) => type === 'story' ? 0 : type === 'experience' ? 1 : 2
     const score = (fact: Fact): number => Object.entries(fact.data).reduce((sum, [field, value]) => {
       const text = JSON.stringify(value).toLowerCase()
       const weight = ['title', 'canonical_label', 'summary', 'name', 'statement'].includes(field) ? 3 : 1
       return sum + (text.includes(query) ? weight * (terms.length + 1) : 0) + hits(text) * weight
     }, 0)
-    let selected = facts.filter(fact => types.includes(fact.object_ref.type as typeof types[number])
+    let selected = facts.filter(fact => types.includes(fact.object_ref.type)
       && (search.object_types || fact.data.content_kind !== 'successful_leaf') && matches(fact))
     const unknownExcluded = timed.time_range ? selected.filter(fact => !fact[timed.time_basis]).length : 0
     selected = unique(selected.filter(matchesTime).map(fact => ({ fact, score: score(fact) }))
       .sort((a, b) => typeRank(a.fact.object_ref.type) - typeRank(b.fact.object_ref.type) || b.score - a.score || stable(a.fact, b.fact)).map(item => item.fact))
     const { cards, more, next } = take(selected, args.page_size)
-    const indexed = facts.some(fact => ['story', 'experience', 'event'].includes(fact.object_ref.type))
-    const status = cards.length ? 'ok' : indexed ? 'no_match' : 'no_content'
+    // Original messages accompany the first page and are not part of its paging.
+    const messages = messageScope && !cursor ? messageCards(searchMessages(db, terms, messageScope).slice(0, 10), terms) : []
+    const status = cards.length || messages.length ? 'ok'
+      : facts.some(fact => ['story', 'experience', 'event'].includes(fact.object_ref.type)) || (messageScope && hasSearchableMessages(db, messageScope)) ? 'no_match' : 'no_content'
     return bounded(compact({ status, ...base, ...timeNote,
-      ...(status === 'no_content' ? { hint: 'No reviewed work exists in this scope yet. Do not search again; continue from the current conversation.' } : {}),
-      ...(status === 'no_match' ? { hint: 'Nothing matched. Try one or two different keywords at most, then continue from the current conversation.' } : {}),
+      ...(status === 'no_content' ? { hint: noContentHint } : {}),
+      ...(status === 'no_match' ? { hint: noMatchHint } : {}),
       ...(unknownExcluded ? { excluded_without_time: unknownExcluded } : {}),
-      ...group(cards), page: page(revision, next, 0, more, cards.length, selected.length) }))
+      ...group(cards), messages, page: page(revision, next, 0, more, cards.length, selected.length) }))
   }
 
   const context = storyGraphContextSchema.parse(input)

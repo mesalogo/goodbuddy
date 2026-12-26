@@ -30,7 +30,7 @@ it('migrates activity history and writes only changed records during streaming',
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ALTER TABLE projects ADD COLUMN default_work_mode TEXT NOT NULL DEFAULT 'ask';
       ALTER TABLE conversations ADD COLUMN work_mode TEXT NOT NULL DEFAULT 'ask';

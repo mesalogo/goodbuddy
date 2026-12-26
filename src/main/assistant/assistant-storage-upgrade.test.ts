@@ -190,7 +190,7 @@ describe('subagent progress storage', () => {
       if (sourceVersion === 45) sql.exec(`
         DROP TRIGGER messages_review_insert; DROP TRIGGER messages_review_update;
         DROP TRIGGER messages_review_delete; DROP TRIGGER tasks_review_delete;
-        DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;`)
+        DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;`)
       sql.exec(`ALTER TABLE magic_note_entries DROP COLUMN source_json;
         ${historicalModeColumns} PRAGMA user_version = ${sourceVersion}; PRAGMA wal_checkpoint(TRUNCATE)`)
       expect(sql.prepare('PRAGMA freelist_count').get()!.freelist_count).toBeGreaterThan(0)
@@ -273,7 +273,7 @@ describe('subagent progress storage', () => {
         DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
         ALTER TABLE magic_note_entries DROP COLUMN source_json;
         ${historicalModeColumns} PRAGMA user_version = 37`)
     } finally { legacy.close() }
@@ -593,7 +593,7 @@ describe('subagent progress storage', () => {
         DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
         ALTER TABLE magic_note_entries DROP COLUMN source_json;
         ${historicalModeColumns} PRAGMA user_version = ${sourceVersion}; BEGIN`)
       const insert = legacy.prepare(

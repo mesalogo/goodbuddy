@@ -140,7 +140,8 @@ it('keeps a multi-statement UI read on one WAL snapshot while another connection
 
 it('upgrades schema 61 indexes without changing rows, rowids, source order or reclaiming free pages', () => {
   const f = fixture()
-  const tables = f.sql.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
+  // The full-text index is rebuilt from messages, and its internal tables have no rowid.
+  const tables = f.sql.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'message_search%' ORDER BY name").all()
   const contents = () => tables.map(row => [row.name, f.sql.prepare(`SELECT rowid, * FROM "${row.name}" ORDER BY rowid`).all()])
   const before = contents()
   const sources = f.db.getSupervisionGraph({ resultId: f.result.id }).sources

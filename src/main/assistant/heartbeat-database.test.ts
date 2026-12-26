@@ -94,7 +94,7 @@ describe('AssistantDatabase heartbeat persistence', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 2`)
     raw.close()
@@ -194,7 +194,7 @@ describe('AssistantDatabase heartbeat persistence', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 20`)
     raw.close()

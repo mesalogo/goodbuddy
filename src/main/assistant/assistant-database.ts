@@ -134,7 +134,7 @@ import {
   SUBAGENT_PROGRESS_STORAGE_SCHEMA_VERSION
 } from './subagent-progress-storage'
 
-export const ASSISTANT_DATABASE_SCHEMA_VERSION = 67
+export const ASSISTANT_DATABASE_SCHEMA_VERSION = 68
 const feishuChannelConstraint = "channel IN ('weixin', 'wecom', 'dingtalk', 'telegram', 'feishu')"
 
 function withoutHistoricalWorkMode(value: unknown): unknown {
@@ -8975,8 +8975,14 @@ export class AssistantDatabase {
     }
   }
 
-  readStoryGraph(name: import('../../shared/story-graph-tools').StoryGraphToolName, input: unknown, projectId?: string, signal?: AbortSignal): Record<string, unknown> {
-    return readStoryGraph(this.requireDatabase(), name, input, projectId, signal)
+  readStoryGraph(name: import('../../shared/story-graph-tools').StoryGraphToolName, input: unknown, projectId?: string, signal?: AbortSignal,
+    conversationId?: string): Record<string, unknown> {
+    return readStoryGraph(this.requireDatabase(), name, input, projectId, signal, conversationId)
+  }
+
+  /** Bring the message full-text index up to date; call before a Story Graph search. */
+  syncMessageSearch(signal?: AbortSignal): Promise<void> {
+    return syncMessageSearch(this.requireDatabase(), signal)
   }
 
   getSupervisionResult(id: string): { id: string; summary: string } | undefined {
@@ -12148,6 +12154,17 @@ export class AssistantDatabase {
         throw error
       }
     }
+    if (version.user_version < 68) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        // Schema only. syncMessageSearch fills the index before the first search.
+        database.exec(messageSearchMigration)
+        database.exec('PRAGMA user_version = 68; COMMIT;')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    }
   }
 
   supervisionExperiences(): SupervisionExperienceStore {
@@ -12219,3 +12236,4 @@ import { migrateSupervisionTimeline, placeTimelineEvents, supersedeReextractedEv
 import { SupervisionSuggestionStore } from './supervision-suggestions'
 import type { SupervisionSuggestion } from '../../shared/supervision-contracts'
 import { readStoryGraph } from './story-graph-reader'
+import { messageSearchMigration, syncMessageSearch } from './message-search'

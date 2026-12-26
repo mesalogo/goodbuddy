@@ -236,7 +236,7 @@ it('migrates schema 35 conversations to unpinned while retaining existing data a
     DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
     ALTER TABLE magic_note_entries DROP COLUMN source_json;
     ${historicalModeColumns} PRAGMA user_version = 35;`)
   legacy.close()
@@ -392,7 +392,7 @@ it('preserves existing supervision data when upgrading schema 41 and reopening',
     DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
     ALTER TABLE magic_note_entries DROP COLUMN source_json;
     ${historicalModeColumns} PRAGMA user_version = 41;`)
   legacy.close()
@@ -1404,7 +1404,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 3;
     `)
@@ -1570,7 +1570,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 26;
     `)
@@ -1689,7 +1689,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 30;
     `)
@@ -1770,7 +1770,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 30;
     `)
@@ -1870,7 +1870,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 24;
     `)
@@ -1920,7 +1920,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 24;
     `)
@@ -1970,7 +1970,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 24;
     `)
@@ -2017,7 +2017,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 24;
     `)
@@ -2054,7 +2054,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 24;
     `)
@@ -2088,7 +2088,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 5;
     `)
@@ -2218,7 +2218,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       PRAGMA user_version = 21;
       COMMIT;
@@ -2318,7 +2318,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 9;
     `)
@@ -2380,7 +2380,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 16`)
     legacy.close()
@@ -3467,7 +3467,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 23`)
     legacy.close()
@@ -3635,7 +3635,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 18;
     `)
@@ -4142,7 +4142,7 @@ describe('AssistantDatabase', () => {
       DROP VIEW IF EXISTS supervision_review_current;
       DROP TABLE IF EXISTS supervision_review_navigation; DROP TABLE IF EXISTS supervision_review_batches;
       DROP TABLE IF EXISTS supervision_review_sources; DROP TABLE IF EXISTS supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ${historicalModeColumns} PRAGMA user_version = 31;
     `)

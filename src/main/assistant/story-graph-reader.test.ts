@@ -199,6 +199,6 @@ it('prefilters story lines by scope in SQL with the exact normalized match, and 
   expect(lines({ kind: 'global' })).toEqual(['global'])
   expect(lines({ kind: 'projects', projectIds: [f.project.id, f.other.id] })).toEqual(['superset'])
   expect(all.length).toBeGreaterThanOrEqual(4)
-  expect(() => readStoryGraph(f.sql, 'story_graph_search', { query: 'Decision' }, f.project.id, undefined, 2)).toThrow('scan_limit_exceeded')
+  expect(() => readStoryGraph(f.sql, 'story_graph_search', { query: 'Decision' }, f.project.id, undefined, undefined, 2)).toThrow('scan_limit_exceeded')
   expect(readStoryGraph(f.sql, 'story_graph_search', { query: 'Decision' }, f.project.id)).toMatchObject({ page: { has_more: false } })
 })

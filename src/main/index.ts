@@ -1231,7 +1231,7 @@ if (hasSingleInstanceLock) {
           available: async ({ runtimeTarget, conversationId }) => (await applicationSettingsStore.get()).heartbeatEnabled === true &&
             (!conversationId || await startupAssistantDatabase.isConversationStoryGraphEnabled(conversationId)) &&
             (await capabilityService.getEnabledBuiltinMcpServerIds(runtimeTarget)).includes('story-graph'),
-          read: (name, input, projectId, signal) => storage.call('assistant', 'readStoryGraph', [name, input, projectId], { signal })
+          read: (name, input, projectId, signal, conversationId) => storage.call('assistant', 'readStoryGraph', [name, input, projectId, undefined, conversationId], { signal })
         },
         magicNotesDatabase: startupAssistantDatabase,
         configService: goodbuddyConfigService,
@@ -1658,7 +1658,7 @@ if (hasSingleInstanceLock) {
           available: async ({ runtimeTarget, conversationId }) => (await applicationSettingsStore.get()).heartbeatEnabled === true &&
             (!conversationId || await startupAssistantDatabase.isConversationStoryGraphEnabled(conversationId)) &&
             (await capabilityService.getEnabledBuiltinMcpServerIds(runtimeTarget)).includes('story-graph'),
-          read: (name, input, projectId, signal) => storage.call('assistant', 'readStoryGraph', [name, input, projectId], { signal })
+          read: (name, input, projectId, signal, conversationId) => storage.call('assistant', 'readStoryGraph', [name, input, projectId, undefined, conversationId], { signal })
         },
         magicNotesDatabase: startupAssistantDatabase, configService: goodbuddyConfigService,
         obsidianService, launchEnvironmentProvider: startupLocalToolEnvironmentService.launchEnvironmentProvider,

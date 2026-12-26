@@ -37,7 +37,7 @@
 
 偏好、方案、决定涉及的概念沿用实体及事件表达，不为每个业务名词另建基础设施。业务上的“已决定”（`decided`）与“已完成”（`completed`）是不同状态，这里不声明新增任务状态枚举；运行 `completed` 仅表示整理发布成功。决定采用方案、计划执行、模型写出“已决定”均不能推出任务完成，完成须有任务记录或明确执行证据。
 
-返回对象携带 `object_ref`（类型和稳定 ID）、`object_revision`、`result_id` 及适用 scope。版本可使用已有结果身份与可用修订信息表达；没有可靠对象版本时返回 `unknown`，不把 `updated_at` 伪装成完整版本链。旧文本主键及 Main 精确别名映射继续保留，`candidateRef` 只是一次模型输入内的候选引用，不作为 MCP 持久 ID。跨 scope 身份合并须有明确映射依据，不能因复用叶子事实而自动合并同名实体。
+返回对象携带 `object_ref`（类型和稳定 ID）、`result_id` 及适用 scope。版本可使用已有结果身份与可用修订信息表达；没有可靠对象版本时返回 `unknown`，不把 `updated_at` 伪装成完整版本链。旧文本主键及 Main 精确别名映射继续保留，`candidateRef` 只是一次模型输入内的候选引用，不作为 MCP 持久 ID。跨 scope 身份合并须有明确映射依据，不能因复用叶子事实而自动合并同名实体。
 
 ## 3. 时间、确认与有效性
 
@@ -69,7 +69,7 @@
 
 | 响应部分 | 必须表达的信息 |
 | --- | --- |
-| 状态 | 搜索的 `status`：`ok`、`no_match`（有已整理内容但未命中）、`no_content`（该范围尚无已整理内容）；后两者附 `hint` 说明是否继续搜索 |
+| 状态 | 搜索的 `status`：`ok`、`no_match`（有可搜索内容但未命中）、`no_content`（该范围尚无已整理内容；检索原文时，还须没有其他会话的消息）；后两者附 `hint` 说明是否继续搜索 |
 | 范围 | `scope`（默认当前项目时带 `current_project: true`）；指定时间过滤时附 `time_range` 与时间维度 |
 | 证据 | 事件卡片的 `source_ids`、所属故事、事件类型；经验的形成与应用事件；来源的会话／消息／项目定位 |
 | 分页 `page` | `total`、`has_more`，有后续时给 `next_cursor` |
@@ -91,9 +91,26 @@
 
 ### `story_graph_search`
 
-输入：`query`、可选 `scope`、`object_types`、`time_range`、`time_basis`、`page_size` 和 `cursor`。`object_types` 对应第 2 节的对象类型；省略时检索全部支持类型。默认 scope 及时间规则按第 3、4 节执行。对象页默认 10 项，上限 50 项。匹配为不区分大小写的连续文本匹配，标题、实体标签和摘要字段权重高于其他字段；同分按类型、稳定 ID 和结果 ID 排序。
+输入：`query`、可选 `scope`、`object_types`、`time_range`、`time_basis`、`page_size` 和 `cursor`。`object_types` 对应第 2 节的对象类型；省略时检索全部支持类型。默认 scope 及时间规则按第 3、4 节执行。对象页默认 10 项，上限 50 项。匹配不区分大小写：命中完整查询，或命中至少一半的词（中文按相邻两字切分）；标题、实体标签和摘要字段权重高于其他字段；同分按类型、稳定 ID 和结果 ID 排序。
 
 输出按类型分组的对象卡片：故事优先，其次经验，再次事件和实体；同类型内按相关性排序，以稳定 ID 消除同分歧义。过滤须先于分页。不能只在最近若干摘要中筛选后声称查完历史，也不能将摘要中的命中替代叶子事实。
+
+#### 消息原文命中
+
+搜索同时检索所选范围内的消息原文，不依赖该消息是否已被回顾。命中放在 `messages` 组，每项含 `message_id`、角色、时间、会话、项目和匹配处约 200 码点的摘录；完整正文与前后文用 `story_graph_read_source` 的 `message_id` 读取。索引与同步见[技术设计](./technical-design.md#消息原文全文索引)。
+
+| `object_types` | 行为 |
+| --- | --- |
+| 省略，或包含 `message` 及其他类型 | 图谱卡片照常分页；第一页附带最多 10 条原文命中，不计入 `page.total` |
+| 仅 `["message"]` | 只检索原文并对命中分页，不读取图谱；最多取相关性最高的 200 条消息 |
+| 不含 `message` | 不返回原文命中 |
+
+- 查询的前 64 个词以“或”连接，按 BM25 排序，每条消息取最佳分块。命中只表示用词相同，不表示内容仍然有效。
+- 默认范围仍是当前项目，只含未归档的项目和会话。发起搜索的会话不参与命中，否则用户刚发的问题会排在最前。
+- 编辑消息产生的分支会复制原消息。原消息与副本同时命中时只返回原消息。
+- `event_time` 与 `recorded_at` 过滤都使用消息的创建时间；消息没有回顾时间，按 `review_generated_at` 过滤时不返回原文命中。
+- 范围内没有已整理内容但有原文命中时，`status` 为 `ok`。
+- 不做向量检索。改写后完全没有共同用词的内容可能搜不到。
 
 ### `story_graph_get_context`
 
@@ -107,7 +124,7 @@
 
 ### `story_graph_read_source`
 
-输入：`source_reference_id`、可选 `scope`、明确的读取种类 `snapshot | version | current`、所需 `source_version`（读取指定版本时必填）及片段页位置。默认 `snapshot`，读取该引用实际保存的证据片段；不默认换成当前原文。
+输入：`source_reference_id` 或 `message_id`（必须且只能给一个）、可选 `scope`、读取种类 `snapshot | version | current`、所需 `source_version`（读取指定版本时必填）及片段页位置。默认 `current`，读取来源对应的当前完整正文；`snapshot` 读取该引用实际保存的证据片段。`message_id` 来自搜索的 `messages` 组，只支持 `current`，并按消息当前所属项目校验范围。前后文读取见[从图谱读取会话上下文](./story-graph-source-context.md)。
 
 输出正文页、`content_kind`、返回版本（与回顾时版本不同时标出 `differs_from_reviewed_version`）、`location`（会话、消息、项目、角色、顺序或文档／分块）、已保存片段与整份来源的长度、来源时间，以及有后续时的分页信息。位置用零基、左闭右开的 Unicode 码点 `[start, end)`；消息 locator 尽量保留项目、会话、消息、顺序和角色，本地资料保留文档／分块，外部片段保留已有 locator。缺少位置时明确标记，不伪造链接。
 

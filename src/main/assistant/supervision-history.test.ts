@@ -46,7 +46,7 @@ it('supervision preserves result history and protected identities within scope t
       DROP VIEW supervision_review_current;
       DROP TABLE supervision_review_navigation; DROP TABLE supervision_review_batches;
       DROP TABLE supervision_review_sources; DROP TABLE supervision_review_runs;
-      DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;
+      DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;
       ALTER TABLE magic_note_entries DROP COLUMN source_json;
       ALTER TABLE projects ADD COLUMN default_work_mode TEXT NOT NULL DEFAULT 'ask';
       ALTER TABLE conversations ADD COLUMN work_mode TEXT NOT NULL DEFAULT 'ask';

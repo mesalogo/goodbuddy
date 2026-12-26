@@ -164,7 +164,7 @@ it('preserves schema-45 plans, reports, IDs and foreign keys while extending sta
     DROP TABLE supervision_review_sources; DROP TABLE supervision_review_runs;
     DROP TRIGGER messages_review_insert; DROP TRIGGER messages_review_update;
     DROP TRIGGER messages_review_delete; DROP TRIGGER tasks_review_delete;
-    DROP TABLE review_checkpoints; ALTER TABLE messages DROP COLUMN review_revision;`)
+    DROP TABLE review_checkpoints; DROP INDEX messages_search_current; ALTER TABLE messages DROP COLUMN review_revision;`)
   for (const table of ['heartbeat_configs', 'heartbeat_runs']) {
     const definition = sql.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(table)!.sql as string
     const indexes = sql.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(table)

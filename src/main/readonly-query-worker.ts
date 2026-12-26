@@ -73,8 +73,9 @@ if (kind === 'checkpoint') {
     },
     reviewChangedSource: ([rows], signal) => database.readSnapshot(() =>
       database.supervisionReviewStore(signal).changedSource(rows as ReviewRevisionRow[], signal)),
-    readStoryGraph: ([name, input, projectId], signal) => database.readStoryGraph(
-      name as Parameters<AssistantDatabase['readStoryGraph']>[0], input, projectId as string | undefined, signal),
+    // The fourth argument is the caller's signal position; the shared cancel flag replaces it.
+    readStoryGraph: ([name, input, projectId, , conversationId], signal) => database.readStoryGraph(
+      name as Parameters<AssistantDatabase['readStoryGraph']>[0], input, projectId as string | undefined, signal, conversationId as string | undefined),
     supervisionOverview: ([limit, target, resultId]) => database.readSnapshot(() => database.listSupervisionResults(
       limit as number, target as Parameters<AssistantDatabase['listSupervisionResults']>[1], resultId as string | undefined)),
     supervisionGraph: ([input]) => database.readSnapshot(() => database.getSupervisionGraph(input as Parameters<AssistantDatabase['getSupervisionGraph']>[0])),

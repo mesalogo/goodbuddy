@@ -9,7 +9,7 @@
 | 产品设计 | [监督者应用产品设计](./supervisor-prd.md) |
 | 行为规则 | [监督者逻辑设计](./logic-design.md) |
 | 界面设计 | [监督者 UI 设计](./ui-design.md) |
-| 实施进度 | SQLite schema 62；页面读取与索引见[页面读取与发布](#页面读取与发布2026-10-05)，当前算法、设置和验收边界见[生产接线](./review-scheduling-design.md#0-生产接线与剩余边界) |
+| 实施进度 | SQLite schema 68；页面读取与索引见[页面读取与发布](#页面读取与发布2026-10-05)，当前算法、设置和验收边界见[生产接线](./review-scheduling-design.md#0-生产接线与剩余边界) |
 
 本文回答如何在现有 GoodBuddy 桌面端中实现监督者。它不改变产品范围，也不把模拟 Demo 当作生产数据模型。
 
@@ -259,7 +259,25 @@ erDiagram
 - 关系对 `(from_entity_id, to_entity_id, relation_type)` 建唯一约束，允许同一实体对存在不同关系类型。
 - 删除故事线只删除其组织关系，不删除共享实体、来源或知识库资料；删除知识库资料后来源标为不可用。
 - 整理结果、实体变化、关系变化和来源引用在同一 SQLite 事务中提交，提交失败全部回滚。
-- 只保存整理结果自身的对象内容与有界来源，不建立原会话、记忆或知识库的完整历史快照和独立向量索引。
+- 只保存整理结果自身的对象内容与有界来源，不建立原会话、记忆或知识库的完整历史快照和独立向量索引。会话原文的检索使用下述全文索引。
+
+### 消息原文全文索引
+
+回顾只保存归纳后的事件和有界片段，路径、版本号、报错等细节常不在其中。`story_graph_search` 因此同时检索消息原文，工具行为见 [MCP 设计](./story-graph-mcp-design.md#消息原文命中)。索引可随时由 `messages` 重建，不保存正文副本。
+
+| 对象（schema 68） | 内容 |
+| --- | --- |
+| `message_search` | FTS5 contentless 表（`contentless_delete=1`），只有倒排数据；中文按相邻两字切分，其余按词，保留词频 |
+| `message_search_chunks` | 分块映射：`id`（即 FTS rowid）、`message_id`、`revision`、`start`；每块 800 码点，相邻块重叠 100 |
+| `messages_search_current` | `messages(id, review_revision, conversation_id, created_at, role, state)` 的部分索引，条件为非 `streaming` 的用户和助手消息；对账与过滤不读取正文 |
+| `messages_search_delete` | 删除消息（含随会话级联删除）时清理映射和 FTS 行 |
+
+- **范围**：索引所有非 `streaming` 的用户和助手消息，包括 `error` 消息。归档状态在查询时过滤，只返回未归档项目和会话中的消息，与读取前后文的范围一致；归档或恢复不需要重建索引。
+- **同步**：正文变化时已有触发器会更新 `review_revision`。每次图谱搜索前，存储 owner 比较消息与映射的修订，只重建不一致的消息。首次补建与日常增量走同一路径，没有单独的进度记录；中断后下次搜索从未完成处继续。
+- **批次**：每批约 50 ms，一个事务，批次之间让出存储线程，可取消。只读查询 Worker 不写索引。
+- **升级**：迁移只建表、触发器和部分索引，在升级 Worker 中执行，不补建内容，不触发 `VACUUM`。
+- 重新进入 `streaming` 的消息在完成前不参与搜索。
+- **图谱投影**：事件只需所属结果的 `id` 和 `created_at`，每个结果读取一次，不为每个事件重复读取结果行中的图谱快照。
 
 叶子模型输出使用严格共享契约，包含 `events`、`entities`、`entityChanges`、`relations`、`summary`、`changeDigest`、`openItems`，事实项保留 `sourceReferenceIds`。Main 校验数量、字符、枚举、ID 所属范围和引用存在性，拒绝未知字段后才保存。导航输出另用[导航合同](./review-scheduling-design.md#已接入的调度与存储)，允许省略空事实数组；该规则不适用于叶子。
 

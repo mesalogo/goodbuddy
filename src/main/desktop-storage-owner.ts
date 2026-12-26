@@ -175,6 +175,10 @@ export class DesktopStorageOwner {
       const [projectId, expectedUpdatedAt, write] = args as Parameters<DesktopStorageDomains['assistant']['updateSshProject']>
       return assistant.updateSshProject(projectId, expectedUpdatedAt, { ...write, assertCurrent: () => signal.throwIfAborted() })
     }
+    if (domain === 'assistant' && method === 'readStoryGraph' && args[0] === 'story_graph_search') {
+      // The read worker cannot write, so new and changed messages are indexed here first.
+      return assistant.syncMessageSearch(signal).then(() => this.readers!.assistant.call('readStoryGraph', args, signal))
+    }
     if (domain === 'assistant' && Object.hasOwn(assistantReads, method)) {
       return this.readers!.assistant.call(assistantReads[method]!, args, signal)
     }
