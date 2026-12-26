@@ -96,6 +96,7 @@ import { SpeechTranscriptionService } from './speech/speech-transcription-servic
 import { SpeechSettingsStore } from './speech/speech-settings-store'
 import { RealtimeVoiceService } from './voice/realtime-voice-service'
 import { RealtimeVoiceSettingsStore } from './voice/realtime-voice-settings-store'
+import { VoiceAssistantService } from './voice/voice-assistant-service'
 import { GlobalTlsPolicy } from './global-tls-policy'
 import { FeedbackIdentityStore } from './feedback/feedback-identity-store'
 import {
@@ -166,7 +167,8 @@ import { SshHostDirectoryBrowser } from './ssh/ssh-host-directory-browser'
 import {
   SshHostRemoteEnvironmentInspector
 } from './ssh/ssh-host-remote-environment'
-import { defaultGlobalShortcutSettings } from '../shared/shortcut'
+import { defaultGlobalShortcutSettings, defaultVoiceAssistantShortcutSettings } from '../shared/shortcut'
+import type { VoiceAssistantCommand } from '../shared/voice-assistant-contracts'
 import { requestProcessTreeTermination } from './agent/child-process-termination'
 import { createContinueUtilityProcessChild } from './agent/continue-utility-process-adapter'
 import {
@@ -545,12 +547,15 @@ const launchWechatSidecar: WechatSidecarLauncher = () => {
   return child
 }
 
-function buildTray(): Tray {
-  const nextTray = new Tray(createTrayIcon())
-  const stopFollowingTheme = followTraySystemTheme(nextTray)
-  app.once('will-quit', stopFollowingTheme)
-  nextTray.setToolTip('GoodBuddy')
-  nextTray.setContextMenu(
+/** Shows the window first: the voice conversation ends while it is hidden. */
+function toggleVoiceAssistant(): void {
+  if (!mainWindow) return
+  showWindow(mainWindow)
+  mainWindow.webContents.send(ipcChannels.voiceAssistantCommand, { type: 'toggle' } satisfies VoiceAssistantCommand)
+}
+
+function updateTrayMenu(target: Tray, voiceAssistantActive: boolean): void {
+  target.setContextMenu(
     Menu.buildFromTemplate([
       {
         label: '打开 GoodBuddy',
@@ -564,6 +569,10 @@ function buildTray(): Tray {
             mainWindow.webContents.send(ipcChannels.conversationNew)
           }
         }
+      },
+      {
+        label: voiceAssistantActive ? '结束语音助手' : '开始语音助手',
+        click: toggleVoiceAssistant
       },
       {
         label: '设置',
@@ -584,6 +593,14 @@ function buildTray(): Tray {
       }
     ])
   )
+}
+
+function buildTray(): Tray {
+  const nextTray = new Tray(createTrayIcon())
+  const stopFollowingTheme = followTraySystemTheme(nextTray)
+  app.once('will-quit', stopFollowingTheme)
+  nextTray.setToolTip('GoodBuddy')
+  updateTrayMenu(nextTray, false)
   nextTray.on('click', () => {
     if (mainWindow) {
       toggleWindow(mainWindow)
@@ -1466,6 +1483,15 @@ if (hasSingleInstanceLock) {
     })
     startupContextManager = contextManager
 
+    const voiceAssistantShortcutService = new ShortcutSettingsService(
+      new ShortcutSettingsStore(
+        join(app.getPath('userData'), 'voice-assistant-shortcut-settings.json'),
+        defaultVoiceAssistantShortcutSettings
+      ),
+      globalShortcut,
+      toggleVoiceAssistant,
+      process.platform
+    )
     const shortcutSettingsService = new ShortcutSettingsService(
       new ShortcutSettingsStore(
         join(app.getPath('userData'), 'shortcut-settings.json')
@@ -1479,9 +1505,27 @@ if (hasSingleInstanceLock) {
       process.platform,
       new InAppShortcutSettingsStore(
         join(app.getPath('userData'), 'in-app-shortcut-settings.json')
-      )
+      ),
+      voiceAssistantShortcutService
     )
-    await startupSpan('main:shortcuts-init', () => shortcutSettingsService.initialize())
+    await startupSpan('main:shortcuts-init', async () => {
+      await shortcutSettingsService.initialize()
+      await voiceAssistantShortcutService.initialize()
+    })
+    const realtimeVoiceService = new RealtimeVoiceService(
+      new RealtimeVoiceSettingsStore(join(app.getPath('userData'), 'realtime-voice-settings.json'))
+    )
+    const voiceAssistantService = new VoiceAssistantService(
+      join(app.getPath('userData'), 'voice-assistant.json'),
+      join(app.getPath('userData'), 'voice-assistant'),
+      startupAssistantDatabase
+    )
+    realtimeVoiceService.onSessionChanged = (conversationId) => {
+      void (async () => {
+        const active = conversationId !== undefined && await voiceAssistantService.isAssistantConversation(conversationId)
+        if (tray && !tray.isDestroyed()) updateTrayMenu(tray, active)
+      })()
+    }
 
     let runtimeReconfigurationQueue: Promise<void> = Promise.resolve()
     let runtimeReconfigurationClosing = false
@@ -1736,9 +1780,8 @@ if (hasSingleInstanceLock) {
       () => officeService,
       desktopUpdateService,
       () => deviceSharingService,
-      new RealtimeVoiceService(
-        new RealtimeVoiceSettingsStore(join(app.getPath('userData'), 'realtime-voice-settings.json'))
-      )
+      realtimeVoiceService,
+      voiceAssistantService
     )
     if (storageUpgradeController.signal.aborted) return
     removeFeedbackIpcHandler = registerFeedbackIpcHandler(

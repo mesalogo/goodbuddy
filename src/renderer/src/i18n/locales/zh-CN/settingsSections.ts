@@ -258,8 +258,8 @@ export const settingsSections = {
       invalidUrl: '请填写以 ws:// 或 wss:// 开头的地址，且不含账号密码',
       readFailed: '读取语音助手设置失败',
       saveFailed: '保存语音助手设置失败',
-      options: '实时对话',
-      optionsDescription: '修改后自动保存，下次开始实时对话时生效',
+      options: '听和说',
+      optionsDescription: '用于语音助手和实时对话。修改后自动保存，下次开始时生效',
       speakReplies: '朗读回答',
       speakRepliesHelp: '关闭后仍可用语音提问，回答只以文字显示。',
       voice: '音色',
@@ -275,6 +275,10 @@ export const settingsSections = {
       previewFailed: '试听失败',
       bargeIn: '朗读时可以插话',
       bargeInHelp: '关闭后，朗读期间不听麦克风，用“打断”按钮停止。外放时如果回答被自己的声音打断，可以关闭。',
+      assistant: '语音助手',
+      assistantDescription: '用说话操作 GoodBuddy、其他对话和电脑。从窗口右上角、托盘菜单或快捷键开始',
+      assistantModel: '助手使用的 Agent',
+      assistantModelHelp: '助手读取其他对话时，内容会发送给这里所选的模型。分派到其他对话的任务使用那个对话的设置。在助手对话中另选的模型优先。',
       test: '测试连接',
       testing: '正在测试…',
       testFailed: '测试失败',
@@ -698,6 +702,14 @@ export const settingsSections = {
         saveFailed: '快捷键未能保存，原有可用快捷键已保留，请重试'
       }
     },
+    voiceAssistantShortcut: {
+      title: '语音助手快捷键',
+      help: '在其他应用前台时也可以开始或结束语音助手。点击后按下包含修饰键的组合键，录制后立即保存。按 Esc 退出录制。',
+      toggle: '开始或结束语音助手',
+      unset: '未设置，点击录制',
+      clear: '清除',
+      conflict: '该快捷键已被全局快捷唤起或其他应用占用，请录制其他组合键'
+    },
     inAppShortcuts: {
       title: '应用内快捷键',
       actions: {
@@ -717,7 +729,7 @@ export const settingsSections = {
         modifierRequired: '“{{action}}”需要包含 Ctrl 或 Command，避免与输入冲突',
         reserved: '“{{action}}”占用了文本编辑快捷键（复制、粘贴、剪切、全选、撤销、重做），请换一个组合键',
         duplicate: '“{{action}}”与其他应用内快捷键重复，请换一个组合键',
-        globalConflict: '“{{action}}”与全局快捷唤起相同，请换一个组合键',
+        globalConflict: '“{{action}}”与全局快捷唤起或语音助手快捷键相同，请换一个组合键',
         saveFailed: '应用内快捷键未能保存，原有设置已保留，请重试'
       }
     },

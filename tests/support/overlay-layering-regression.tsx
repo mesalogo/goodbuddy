@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AppNotificationViewport } from '../../src/renderer/src/App'
+import { AppNotificationViewport } from '../../src/renderer/src/AppNotificationViewport'
 import { SettingsPanel } from '../../src/renderer/src/SettingsPanel'
 import { ApplicationCenter } from '../../src/renderer/src/ApplicationCenter'
 import LocalInferencePage from '../../src/renderer/src/LocalInferencePage'

@@ -149,6 +149,8 @@ export type AgentExecutionRequest = AgentRequest & {
   imageContextNotice?: ConversationMessage['imageContextNotice']
   /** Main-process-only recursion guard for direct-model programming delegation. */
   directModelDelegationDepth?: 0 | 1
+  /** Main-process-only: this run gets no Computer Use tools, whatever is enabled. Nothing sets it yet. */
+  excludeComputerUse?: boolean
   /** Main-process-only instructions placed in the model system layer. */
   trustedInstructions?: string
   /** Main-process-only request-scoped authorization for built-in data tools. */

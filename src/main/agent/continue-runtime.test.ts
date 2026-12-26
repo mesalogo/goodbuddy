@@ -16,6 +16,7 @@ import {
   type ContinueHostAdapterOptions
 } from './continue-host-adapter'
 import { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
+import { createComputerUseMcpServer } from '../computer-use/cua-driver'
 
 const mocks = vi.hoisted(() => ({
   detectRuntimeBinary: vi.fn(),
@@ -458,6 +459,33 @@ describe('ContinueAgentRuntime', () => {
     mocks.runHost.mockResolvedValue({ text: 'Continue response' })
     await collectEvents(runtime)
     expect(gateway.grantCustomMcp).toHaveBeenCalledOnce()
+  })
+
+  it('grants no Computer Use server to a request that excludes it', async () => {
+    const gateway = {
+      getEndpoint: () => 'http://127.0.0.1:4567/mcp',
+      grantCustomMcp: vi.fn(() => 'custom-capability'),
+      prepareCustomMcpTools: vi.fn(async () => []),
+      revoke: vi.fn()
+    }
+    const runtime = new ContinueAgentRuntime({
+      binaryPath: '', configPath: 'C:\\safe config\\continue.yaml', defaultWorkspace: process.cwd(),
+      hostCacheRoot: 'C:\\safe\\continue-host',
+      knowledgeGateway: gateway as unknown as KnowledgeMcpGateway,
+      mcpServers: [createComputerUseMcpServer({ executable: 'cua-driver', policyFile: 'policy.rego' }, ['continue'])],
+      createHostAdapter: () => ({ getPreparedHost: mocks.prepareHost, run: mocks.runHost, dispose: mocks.disposeHost })
+    })
+    const run = async (excludeComputerUse: boolean) => {
+      for await (const event of runtime.run({
+        requestId: randomUUID(), conversationId: 'conversation-1', prompt: 'test', excludeComputerUse
+      }, new AbortController().signal)) void event
+    }
+    try {
+      await run(true)
+      expect(gateway.grantCustomMcp).not.toHaveBeenCalled()
+      await run(false)
+      expect(gateway.grantCustomMcp).toHaveBeenCalledOnce()
+    } finally { await runtime.dispose() }
   })
 
   it('completes the Continue run when an assigned custom MCP server returns HTTP 503', async () => {

@@ -1784,6 +1784,7 @@ export class ModelAgentRuntime implements AgentRuntime {
         projectId: input.context.projectId,
         prompt: input.task,
         directModelDelegationDepth: 1,
+        excludeComputerUse: input.requestContext.excludeComputerUse,
         knowledgeCapabilityToken:
           input.requestContext.knowledgeCapabilityToken,
         trustedInstructions: [
@@ -3739,6 +3740,7 @@ export class ModelAgentRuntime implements AgentRuntime {
                 browserTabId: request.browserTabId,
                 browserConversationId:
                   request.browserConversationId ?? request.conversationId,
+                excludeComputerUse: request.excludeComputerUse,
                 knowledgeCapabilityToken:
                   request.knowledgeCapabilityToken,
                 emitEvent: emitNestedEvent
@@ -3746,6 +3748,7 @@ export class ModelAgentRuntime implements AgentRuntime {
             }
           }
         : {}),
+      excludeComputerUse: request.excludeComputerUse,
       knowledgeCapabilityToken: request.knowledgeCapabilityToken
     }
     const callToolAndStreamNestedEvents = async function* (

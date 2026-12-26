@@ -10,6 +10,7 @@ import {
   CUA_DRIVER_VERSION,
   createComputerUseMcpServer,
   isCuaDriverInstalled,
+  requestMcpServers,
   resolveCuaDriverInstallation
 } from './cua-driver'
 import { mcpServerSummarySchema } from '../../shared/capability-contracts'
@@ -75,6 +76,14 @@ describe('Cua Driver installation', () => {
     for (const inherited of ['CUA_DRIVER_PERMISSION_MODE', 'CUA_DRIVER_DANGEROUSLY_BYPASS_APPROVALS']) {
       expect(environment).toHaveProperty(inherited, undefined)
     }
+  })
+
+  it('withholds only Computer Use from a request that excludes it', () => {
+    const computerUse = createComputerUseMcpServer({ executable: 'cua-driver', policyFile: 'policy.rego' }, ['model'])
+    const other = { ...computerUse, id: '00000000-0000-4000-8000-000000000001', name: 'Other' }
+    expect(requestMcpServers([computerUse, other], {})).toEqual([computerUse, other])
+    expect(requestMcpServers([computerUse, other], { excludeComputerUse: true })).toEqual([other])
+    expect(requestMcpServers(undefined, { excludeComputerUse: true })).toEqual([])
   })
 
   it('stays in step with the pinned artifacts', () => {

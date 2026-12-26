@@ -3,12 +3,19 @@ import type {
   RealtimeVoiceNotice,
   RealtimeVoicePhase
 } from '../../shared/realtime-voice-contracts'
+import type { VoiceAssistantCommand } from '../../shared/voice-assistant-contracts'
 import { displayErrorMessage } from './error-message'
 import i18n from './i18n'
 import type { AppNotificationInput } from './notifications'
 import { openVoiceAudio, type VoiceAudio } from './voice-audio'
 
+export type VoiceAssistantAction = Omit<Extract<VoiceAssistantCommand, { type: 'action' }>, 'type'>
+
 export type VoiceSessionSnapshot = {
+  /** Talks to the voice assistant instead of the conversation on screen. */
+  assistant: boolean
+  /** The latest thing the assistant did. */
+  action?: VoiceAssistantAction
   /** Unknown until the conversation is saved. */
   conversationId?: string
   model?: string
@@ -67,15 +74,17 @@ function whenUserIsBack(action: () => void): void {
 
 export async function startVoiceSession(
   prepareConversation: () => Promise<string>,
-  notify: (notification: AppNotificationInput) => void
+  notify: (notification: AppNotificationInput) => void,
+  assistant = false
 ): Promise<void> {
   const api = window.goodbuddy.realtimeVoice
   if (!api || session) return
   const current: Session = session = { id: crypto.randomUUID() }
   const isCurrent = (): boolean => session === current
+  const name = (): string => i18n.t(assistant ? 'app:voiceSession.name.assistant' : 'app:voiceSession.name.conversation')
   const report = (tone: 'error' | 'info', message: string): void =>
     notify({ tone, message, dedupeKey: 'voice-session' })
-  publish({ phase: 'connecting', muted: false })
+  publish({ assistant, phase: 'connecting', muted: false })
 
   const onEvent = (event: RealtimeVoiceEvent): void => {
     if (event.sessionId !== current.id || !isCurrent()) return
@@ -102,9 +111,9 @@ export async function startVoiceSession(
         break
       case 'ended':
         release(current)
-        if (event.reason === 'failed') report('error', event.message ?? i18n.t('app:voiceSession.ended.failed'))
+        if (event.reason === 'failed') report('error', event.message ?? i18n.t('app:voiceSession.ended.failed', { name: name() }))
         else if (event.reason !== 'user') {
-          const message = i18n.t(`app:voiceSession.ended.${event.reason}`)
+          const message = i18n.t(`app:voiceSession.ended.${event.reason}`, { name: name() })
           whenUserIsBack(() => report('info', message))
         }
         break
@@ -121,12 +130,12 @@ export async function startVoiceSession(
       onMicrophoneLost: () => {
         if (!isCurrent()) return
         endVoiceSession(false)
-        report('error', i18n.t('app:voiceSession.ended.microphone'))
+        report('error', i18n.t('app:voiceSession.ended.microphone', { name: name() }))
       },
       onPlaybackFailed: () => {
         if (!isCurrent()) return
         endVoiceSession(false)
-        report('error', i18n.t('app:voiceSession.ended.failed'))
+        report('error', i18n.t('app:voiceSession.ended.failed', { name: name() }))
       }
     })
     if (!isCurrent()) {
@@ -144,13 +153,17 @@ export async function startVoiceSession(
     // Ending a session that is still connecting also rejects its start.
     if (!isCurrent()) return
     release(current)
-    const { name } = reason as Error
-    report('error', name === 'NotAllowedError'
+    const { name: errorName } = reason as Error
+    report('error', errorName === 'NotAllowedError'
       ? i18n.t('app:composer.voice.permissionDenied')
-      : name === 'NotFoundError'
+      : errorName === 'NotFoundError'
         ? i18n.t('app:composer.voice.errors.audioCapture')
-        : displayErrorMessage(reason, i18n.t('app:voiceSession.startFailed')))
+        : displayErrorMessage(reason, i18n.t('app:voiceSession.startFailed', { name: name() })))
   }
+}
+
+export function showVoiceAssistantAction(action: VoiceAssistantAction): void {
+  if (snapshot?.assistant) update({ action })
 }
 
 /** Keeps the running answer as text unless cancelRun is set. */

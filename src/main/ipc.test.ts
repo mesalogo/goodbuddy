@@ -5639,7 +5639,8 @@ describe('registerIpcHandlers agent terminal state', () => {
     channelSettingsStore?: ChannelSettingsStore,
     wecomService?: Parameters<typeof registerIpcHandlers>[46],
     deviceSharing?: Pick<DeviceSharingService, 'chatPersona'>,
-    realtimeVoiceService?: Parameters<typeof registerIpcHandlers>[51]
+    realtimeVoiceService?: Parameters<typeof registerIpcHandlers>[51],
+    voiceAssistantService?: Parameters<typeof registerIpcHandlers>[52]
   ) {
     runtime.getStatus ??= vi.fn(async () => ({
       id: runtime.runtimeId ?? 'model', available: true,
@@ -5885,6 +5886,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     args[46] = wecomService
     if (deviceSharing) args[50] = () => deviceSharing
     if (realtimeVoiceService) args[51] = realtimeVoiceService
+    if (voiceAssistantService) args[52] = voiceAssistantService
     runtimeFactoryMocks.createModelProfileRuntime.mockReturnValue(runtime)
     const dispose = registerIpcHandlers(...args)
     return {
@@ -9912,11 +9914,128 @@ describe('registerIpcHandlers agent terminal state', () => {
       harness.assistantDatabase.createTask.mockImplementationOnce(() => { throw new Error('会话记录不可用') })
       try {
         await expect(start()).rejects.toThrow('会话记录不可用')
-        expect(service.onQueueItemReleased).toHaveBeenCalledWith(itemId)
+        expect(service.onQueueItemReleased).toHaveBeenCalledWith(itemId, '会话记录不可用')
         expect(service.claimRun).not.toHaveBeenCalled()
         harness.assistantDatabase.getConversationQueueItem.mockReturnValue(undefined)
         await expect(electronMocks.handlers.get(ipcChannels.conversationQueueReleaseUser)!(
           trustedEvent(harness.webContents), itemId)).resolves.toBeUndefined()
+      } finally { await harness.dispose() }
+    })
+  })
+
+  describe('voice assistant', () => {
+    const assistantId = '00000000-0000-4000-8000-000000000781'
+    const targetId = '00000000-0000-4000-8000-000000000782'
+    const itemId = '00000000-0000-4000-8000-000000000783'
+    const requestId = '00000000-0000-4000-8000-000000000784'
+
+    const assistantHarness = (
+      runtimeRun: (request: { requestId: string }, signal: AbortSignal) => AsyncGenerator<unknown>,
+      supportsToolExecution = true
+    ) => {
+      const voiceRun = { onEvent: vi.fn(), onEnded: vi.fn() }
+      const service = {
+        bind: vi.fn(), reset: vi.fn(), getProject: vi.fn(), prepare: vi.fn(), setScreen: vi.fn(), onCommandResult: vi.fn(),
+        isAssistantConversation: vi.fn(async (id: string) => id === assistantId),
+        screenNote: vi.fn(async () => 'SCREEN NOTE'), callTool: vi.fn(async () => ({ total: 0 })),
+        claimRun: vi.fn((id?: string) => id ? voiceRun : undefined),
+        onQueueItemFailed: vi.fn(), onQueueItemRemoved: vi.fn()
+      }
+      const gateway = {
+        grant: vi.fn(() => undefined), bindAppTools: vi.fn<(input: unknown) => string>(() => 'app-token'), revoke: vi.fn(),
+        getAvailableToolNames: vi.fn(() => []), drainReferences: vi.fn(() => [])
+      }
+      const runtime = {
+        runtimeId: 'model', capability: 'chat', supportsToolExecution, consumesTrustedInstructions: true, run: vi.fn(runtimeRun)
+      }
+      const harness = createHarness(runtime, undefined, undefined, false, undefined, undefined, gateway,
+        ...Array<undefined>(15).fill(undefined) as [], service as never)
+      const host = service.bind.mock.calls[0]![0] as import('./voice/voice-assistant-service').VoiceAssistantHost
+      const start = (conversationId: string, patch: Record<string, unknown> = {}): Promise<unknown> =>
+        harness.handler!(trustedEvent(harness.webContents), {
+          requestId, conversationId, runtimeSelection: { provider: 'model' }, prompt: '停掉这个', knowledgeLibraryIds: [], ...patch
+        }) as Promise<unknown>
+      return { harness, runtime, service, gateway, voiceRun, host, start }
+    }
+    const reply = async function* (request: { requestId: string }) {
+      yield { requestId: request.requestId, type: 'text', delta: '好的。' }
+      yield { requestId: request.requestId, type: 'done' }
+    }
+
+    it('gives the application tools and the screen only to its own conversation', async () => {
+      const { harness, runtime, service, gateway, start } = assistantHarness(reply)
+      try {
+        await start(targetId)
+        await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledOnce())
+        expect(gateway.bindAppTools).not.toHaveBeenCalled()
+        expect(JSON.stringify(runtime.run.mock.calls[0]![0])).not.toMatch(/SCREEN NOTE|app_\*/u)
+
+        await start(assistantId, { requestId: '00000000-0000-4000-8000-000000000785' })
+        await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledTimes(2))
+        const request = runtime.run.mock.calls[1]![0] as unknown as Record<string, unknown>
+        expect(request.prompt).toBe('SCREEN NOTE\n\n停掉这个')
+        expect(request.trustedInstructions).toContain('app_* tools')
+        expect(request).toMatchObject({ knowledgeCapabilityToken: 'app-token' })
+        expect(request).not.toHaveProperty('excludeComputerUse')
+        expect(harness.assistantDatabase.createTask).toHaveBeenLastCalledWith(expect.objectContaining({ instructions: '停掉这个' }))
+        const binding = gateway.bindAppTools.mock.calls[0]![0] as { call: (name: string, input: unknown) => Promise<unknown> }
+        await binding.call('app_conversation_search', { query: '报价' })
+        expect(service.callTool).toHaveBeenCalledWith('app_conversation_search', { query: '报价' })
+        await vi.waitFor(() => expect(gateway.revoke).toHaveBeenCalledWith('app-token'))
+      } finally { await harness.dispose() }
+    })
+
+    it('refuses a model that cannot use tools', async () => {
+      const { harness, runtime, start } = assistantHarness(reply, false)
+      try {
+        await expect(start(assistantId)).rejects.toThrow('所选模型不能使用工具')
+        expect(runtime.run).not.toHaveBeenCalled()
+      } finally { await harness.dispose() }
+    })
+
+    const dispatch = async ({ harness, host }: ReturnType<typeof assistantHarness>): Promise<void> => {
+      const item = { id: itemId, conversationId: targetId, source: 'user' as const, label: '改短', createdAt: '2026-12-26T00:00:00.000Z' }
+      const input = { conversationId: targetId, prompt: '改短', attachments: [] }
+      harness.assistantDatabase.enqueueConversationUserInput.mockReturnValue(item)
+      harness.assistantDatabase.listConversationQueueItems.mockReturnValueOnce([item])
+      harness.assistantDatabase.claimConversationQueueItem.mockReturnValueOnce({ source: 'user', item, payloadJson: JSON.stringify(input) })
+      harness.assistantDatabase.getConversationQueueItem.mockReturnValue(item)
+      await expect(host.enqueue(targetId, '改短')).resolves.toBe(itemId)
+      await vi.waitFor(() => expect(harness.webContents.send).toHaveBeenCalledWith(
+        ipcChannels.conversationQueueDispatch, expect.objectContaining({ item })))
+    }
+
+    it('follows handed-out work and stops it by conversation', async () => {
+      const setup = assistantHarness(async function* (request, signal) {
+        yield { requestId: request.requestId, type: 'text', delta: '正在改' }
+        await new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('已取消')), { once: true })
+        })
+      })
+      const { harness, service, voiceRun, host, start } = setup
+      try {
+        expect(host.statusOf(targetId)).toBe('idle')
+        expect(host.stop(targetId)).toBe(false)
+        await dispatch(setup)
+        await start(targetId, { queueItemId: itemId, prompt: '改短' })
+        await vi.waitFor(() => expect(voiceRun.onEvent).toHaveBeenCalledWith(expect.objectContaining({ delta: '正在改' })))
+        expect(service.claimRun).toHaveBeenCalledWith(itemId)
+        expect(host.statusOf(targetId)).toBe('running')
+        expect(host.stop(targetId)).toBe(true)
+        await vi.waitFor(() => expect(voiceRun.onEnded).toHaveBeenCalledWith(expect.objectContaining({ cancelled: true })))
+        await vi.waitFor(() => expect(host.statusOf(targetId)).toBe('idle'))
+      } finally { await harness.dispose() }
+    })
+
+    it('hears when handed-out work could not start', async () => {
+      const setup = assistantHarness(reply)
+      const { harness, service, start } = setup
+      try {
+        await dispatch(setup)
+        harness.assistantDatabase.createTask.mockImplementationOnce(() => { throw new Error('会话记录不可用') })
+        await expect(start(targetId, { queueItemId: itemId, prompt: '改短' })).rejects.toThrow('会话记录不可用')
+        expect(service.onQueueItemFailed).toHaveBeenCalledWith(itemId, '会话记录不可用')
+        expect(service.claimRun).not.toHaveBeenCalled()
       } finally { await harness.dispose() }
     })
   })

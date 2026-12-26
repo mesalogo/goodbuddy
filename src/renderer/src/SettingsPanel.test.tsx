@@ -33,8 +33,10 @@ import {
 import type {
   AgentPackageInventory
 } from '../../shared/agent-package-contracts'
+import type { AssistantProject } from '../../shared/assistant-contracts'
 import {
   defaultInAppShortcutSettings,
+  defaultVoiceAssistantShortcutSettings,
   type GlobalShortcutSettingsSnapshot
 } from '../../shared/shortcut'
 import type {
@@ -673,6 +675,15 @@ const updateShortcutSettings = vi.fn<
 const updateInAppShortcutSettings = vi.fn<
   NonNullable<DesktopApi['shortcuts']>['updateInAppSettings']
 >()
+const getVoiceAssistantShortcutSettings = vi.fn(async (): Promise<GlobalShortcutSettingsSnapshot> => ({
+  ...shortcutSettingsSnapshot,
+  settings: { ...defaultVoiceAssistantShortcutSettings },
+  registered: false,
+  status: 'disabled'
+}))
+const updateVoiceAssistantShortcutSettings = vi.fn<
+  NonNullable<DesktopApi['shortcuts']>['updateVoiceAssistantSettings']
+>()
 const speechCatalog: SpeechModelSnapshot['catalog'] = [
   {
     id: 'sensevoice-small-int8',
@@ -1056,7 +1067,9 @@ describe('SettingsPanel runtime files', () => {
         shortcuts: {
           getSettings: getShortcutSettings,
           updateSettings: updateShortcutSettings,
-          updateInAppSettings: updateInAppShortcutSettings
+          updateInAppSettings: updateInAppShortcutSettings,
+          getVoiceAssistantSettings: getVoiceAssistantShortcutSettings,
+          updateVoiceAssistantSettings: updateVoiceAssistantShortcutSettings
         }
       } as unknown as DesktopApi
     })
@@ -2524,6 +2537,81 @@ describe('SettingsPanel runtime files', () => {
     ).toBeInTheDocument()
   })
 
+  it('saves the voice assistant shortcut as soon as it is recorded or cleared', async () => {
+    const saved = (settings: { enabled: boolean; accelerator: string }): GlobalShortcutSettingsSnapshot => ({
+      ...shortcutSettingsSnapshot, settings, status: settings.enabled ? 'registered' : 'disabled'
+    })
+    render(
+      <SettingsPanel {...heartbeatSettingsProps} open onClearLocalData={vi.fn(async () => {})} onClose={vi.fn()} onSaved={vi.fn()} />
+    )
+    await settingsLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
+    fireEvent.click(screen.getByRole('tab', { name: '快捷键' }))
+    const recorder = await screen.findByRole('textbox', { name: '开始或结束语音助手' })
+    expect(recorder).toHaveValue('')
+    expect(recorder).toHaveAttribute('placeholder', '未设置，点击录制')
+    const clear = screen.getByRole('button', { name: '清除' })
+    expect(clear).toBeDisabled()
+
+    updateVoiceAssistantShortcutSettings.mockImplementationOnce(async () => ({
+      ok: false, error: 'conflict', snapshot: saved({ ...defaultVoiceAssistantShortcutSettings })
+    }))
+    fireEvent.focus(recorder)
+    fireEvent.keyDown(recorder, { key: 'k', ctrlKey: true, altKey: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent('已被全局快捷唤起或其他应用占用')
+    expect(recorder).toHaveValue('')
+
+    updateVoiceAssistantShortcutSettings.mockImplementation(async (settings) => ({ ok: true, snapshot: saved(settings) }))
+    fireEvent.click(recorder)
+    fireEvent.keyDown(recorder, { key: 'j', ctrlKey: true, altKey: true })
+    await waitFor(() => expect(recorder).toHaveValue('Ctrl+Alt+J'))
+    expect(updateVoiceAssistantShortcutSettings).toHaveBeenLastCalledWith({ enabled: true, accelerator: 'CommandOrControl+Alt+J' })
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    fireEvent.click(clear)
+    await waitFor(() => expect(recorder).toHaveValue(''))
+    expect(updateVoiceAssistantShortcutSettings).toHaveBeenLastCalledWith({ ...defaultVoiceAssistantShortcutSettings })
+  })
+
+  it('opens on the voice assistant tab and saves its Agent', async () => {
+    const project = {
+      id: 'assistant-project', name: '语音助手', description: '', rootPath: 'C:/voice-assistant'
+    } as AssistantProject
+    const voiceSettings = { gatewayUrl: '', speakReplies: true, voice: '', bargeIn: true }
+    const prepare = vi.fn(async () => ({ project, conversationId: 'assistant-conversation' }))
+    const updateProject = vi.fn(async (_id: string, input: object) => ({ ...project, ...input }))
+    Object.assign(window.goodbuddy, {
+      realtimeVoice: { getSettings: vi.fn(async () => voiceSettings) },
+      voiceAssistant: { getProject: vi.fn(async () => undefined), prepare },
+      projects: { update: updateProject }
+    })
+    const onProjectUpdated = vi.fn()
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        initialCategory="model"
+        initialModelType="voice-assistant"
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onProjectUpdated={onProjectUpdated}
+        onSaved={vi.fn()}
+      />
+    )
+    const agent = within(await screen.findByRole('group', { name: '助手使用的 Agent' }))
+    const [mode] = agent.getAllByRole('combobox')
+    await waitFor(() => expect(mode).toBeEnabled())
+    expect(prepare).not.toHaveBeenCalled()
+    fireEvent.change(mode!, { target: { value: 'continue' } })
+    await waitFor(() => expect(onProjectUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'assistant-project', runtimeSelection: { provider: 'continue' } })
+    ))
+    expect(prepare).toHaveBeenCalledOnce()
+    expect(updateProject).toHaveBeenCalledWith('assistant-project', {
+      name: '语音助手', description: '', rootPath: 'C:/voice-assistant', runtimeSelection: { provider: 'continue' }
+    })
+  })
+
   it('records and saves in-app shortcuts and reports server-side rejections', async () => {
     const onShortcutSettingsChanged = vi.fn()
     render(
@@ -2556,7 +2644,7 @@ describe('SettingsPanel runtime files', () => {
       snapshot: shortcutSettingsSnapshot
     })
     fireEvent.click(save)
-    expect(await screen.findByRole('alert')).toHaveTextContent('“显示或隐藏侧栏”与全局快捷唤起相同')
+    expect(await screen.findByRole('alert')).toHaveTextContent('“显示或隐藏侧栏”与全局快捷唤起或语音助手快捷键相同')
     expect(sidebar).toHaveAttribute('aria-invalid', 'true')
     expect(sidebar).toHaveValue('Ctrl+Shift+J')
 

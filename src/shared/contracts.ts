@@ -2158,6 +2158,11 @@ export type DesktopApi = {
     updateInAppSettings: (
       input: InAppShortcutSettings
     ) => Promise<InAppShortcutSettingsUpdateResult>
+    /** Disabled means that no shortcut is set. */
+    getVoiceAssistantSettings: () => Promise<GlobalShortcutSettingsSnapshot>
+    updateVoiceAssistantSettings: (
+      input: GlobalShortcutSettings
+    ) => Promise<GlobalShortcutSettingsUpdateResult>
   }
   releaseNotes?: {
     getPending: () => Promise<ReleaseNotesSnapshot>
@@ -2191,6 +2196,7 @@ export type DesktopApi = {
     cancel: (requestId: string) => Promise<boolean>
   }
   realtimeVoice?: import('./realtime-voice-contracts').RealtimeVoiceApi
+  voiceAssistant?: import('./voice-assistant-contracts').VoiceAssistantApi
   embeddings?: {
     getSnapshot: () => Promise<EmbeddingSettingsSnapshot>
     getModelProgress: () => Promise<EmbeddingModelProgressSnapshot>

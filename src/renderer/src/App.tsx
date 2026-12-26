@@ -36,13 +36,11 @@ import {
 import type { ImageOperation } from "../../shared/image-generation-contracts";
 import {
   ChartColumn,
-  CheckCircle2,
   ChevronUp,
   CircleAlert,
   Grid2X2,
   HeartPulse,
   History,
-  Info,
   LayoutGrid,
   LoaderCircle,
   Maximize2,
@@ -231,7 +229,7 @@ import {
 } from "./CustomTaskDialog";
 import { ConversationHistorySlot } from "./ConversationHistorySlot";
 import type { SettingsCategoryId } from "./settings-categories";
-import type { SettingsLeaveRequester } from "./SettingsPanel";
+import type { ModelType, SettingsLeaveRequester } from "./SettingsPanel";
 import { formatShortcutForDisplay, type GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
 import goodbuddyDarkIcon from "./assets/goodbuddy-dark.png";
 import goodbuddyLightIcon from "./assets/goodbuddy-light.png";
@@ -250,16 +248,15 @@ import {
   saveInterfaceLayout,
   type InterfaceLayout,
 } from "./interface-layout";
-import type {
-  AppNotificationInput,
-  AppNotificationTone,
-} from "./notifications";
+import { AppNotificationViewport } from "./AppNotificationViewport";
+import { appNotificationReducer } from "./notifications";
 import type { ReleaseNotesSnapshot } from "../../shared/release-notes-contracts";
 import type { RemoteProjectRecoveryState } from "../../shared/remote-project-recovery-contracts";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 import { SpeechTranscriptionPreview } from "./SpeechTranscriptionPreview";
-import { VoiceSessionBar } from "./VoiceSessionBar";
+import { VoiceAssistantButton, VoiceSessionBar } from "./VoiceSessionBar";
 import { startVoiceSession } from "./voice-session-store";
+import { useVoiceAssistant } from "./use-voice-assistant";
 import { scheduleIdleRoutePreload } from "./idle-route-preload";
 import { createPreloadableComponent } from "./preloadable-component";
 import {
@@ -271,7 +268,6 @@ import {
 import type { ReportWorkspaceUnsavedChanges } from "./workspace-unsaved-changes";
 import { KeepAliveRoute } from "./KeepAliveRoute";
 import { trapTabFocus } from "./dialog-focus";
-import { FloatingPortal } from "./FloatingPortal";
 import {
   displayErrorMessage,
   displayNetworkAwareErrorMessage,
@@ -354,50 +350,6 @@ function sameConversationQueueItems(
   );
 }
 
-type AppNotification = {
-  id: string;
-  message: string;
-  tone: AppNotificationTone;
-  revision: number;
-};
-
-type AppNotificationAction = AppNotificationInput | { dismiss: string };
-
-function appNotificationReducer(
-  current: AppNotification[],
-  action: AppNotificationAction,
-): AppNotification[] {
-  if ("dismiss" in action) {
-    return current.filter((notification) => notification.id !== action.dismiss);
-  }
-  const message = action.message.slice(0, 2_000);
-  const id = action.dedupeKey ?? `${action.tone}:${message}`;
-  const existing = current.find((notification) => notification.id === id);
-  if (
-    existing?.tone === "error" &&
-    action.tone === "error" &&
-    existing.message === message
-  ) {
-    return current;
-  }
-  const updated = [
-    ...current.filter((notification) => notification.id !== id),
-    {
-      id,
-      message,
-      tone: action.tone,
-      revision: (existing?.revision ?? 0) + 1,
-    },
-  ];
-  const errors = updated.filter(
-    (notification) => notification.tone === "error",
-  );
-  const transient = updated
-    .filter((notification) => notification.tone !== "error")
-    .slice(-4);
-  return [...errors, ...transient];
-}
-
 function RouteLoadingStatus({ label }: { label: string }): React.JSX.Element {
   return (
     <div
@@ -454,84 +406,6 @@ function LazyRoute({ children, route }: { children: ReactNode; route: string }):
     <RouteErrorBoundary key={route} fallback={<RouteLoadError message={t("route.loadFailed")} reloadLabel={t("route.reload")} />}>
       <Suspense fallback={<RouteLoadingStatus label={t("route.loading")} />}>{children}</Suspense>
     </RouteErrorBoundary>
-  );
-}
-
-function AppNotificationItem({
-  notification,
-  dispatch,
-}: {
-  notification: AppNotification;
-  dispatch: React.Dispatch<AppNotificationAction>;
-}): React.JSX.Element {
-  const { t } = useTranslation("app");
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      dispatch({ dismiss: notification.id });
-    }, notification.tone === "error" ? 5_000 : 3_000);
-    return () => window.clearTimeout(timeout);
-  }, [dispatch, notification.id, notification.revision, notification.tone]);
-
-  const label =
-    notification.tone === "success"
-      ? t("notifications.success")
-      : notification.tone === "error"
-        ? t("notifications.error")
-        : t("notifications.info");
-  const Icon =
-    notification.tone === "success"
-      ? CheckCircle2
-      : notification.tone === "error"
-        ? CircleAlert
-        : Info;
-  return (
-    <div
-      aria-live={notification.tone === "error" ? "assertive" : "polite"}
-      className={`app-notification app-notification--${notification.tone}`}
-      role={notification.tone === "error" ? "alert" : "status"}
-    >
-      <Icon aria-hidden="true" size={17} />
-      <div>
-        <strong>{label}</strong>
-        <span>{notification.message}</span>
-      </div>
-      <button
-        aria-label={t("notifications.close")}
-        onClick={() => dispatch({ dismiss: notification.id })}
-        type="button"
-      >
-        <X aria-hidden="true" size={14} />
-      </button>
-    </div>
-  );
-}
-
-export function AppNotificationViewport({
-  notifications,
-  dispatch,
-}: {
-  notifications: AppNotification[];
-  dispatch: React.Dispatch<AppNotificationAction>;
-}): React.JSX.Element | null {
-  const { t } = useTranslation("app");
-
-  if (notifications.length === 0) {
-    return null;
-  }
-  return (
-    <FloatingPortal><section
-      aria-label={t("notifications.viewport")}
-      className="app-notification-viewport"
-    >
-      {notifications.map((notification) => (
-        <AppNotificationItem
-          dispatch={dispatch}
-          key={`${notification.id}:${notification.revision}`}
-          notification={notification}
-        />
-      ))}
-    </section></FloatingPortal>
   );
 }
 
@@ -1339,6 +1213,9 @@ function App(): React.JSX.Element {
   const settingsOpenRef = useRef(false);
   const [settingsInitialCategory, setSettingsInitialCategory] =
     useState<SettingsCategoryId>();
+  const [settingsInitialModelType, setSettingsInitialModelType] = useState<ModelType>();
+  // Opening a tab of the settings that are already open mounts them anew.
+  const [settingsOpenRequest, setSettingsOpenRequest] = useState(0);
   const [applicationCenterChannel, setApplicationCenterChannel] =
     useState<ProjectChannel>();
   const [applicationCenterRuntime, setApplicationCenterRuntime] = useState<AgentRuntimeProvider>();
@@ -1383,6 +1260,7 @@ function App(): React.JSX.Element {
     settingsOpenRef.current = false;
     setSettingsOpen(false);
     setSettingsInitialCategory(undefined);
+    setSettingsInitialModelType(undefined);
     const now = Date.now();
     const runningConversationIds = new Set(
       [...activeRuns.current.values()].map((run) => run.conversationId),
@@ -2928,6 +2806,14 @@ function App(): React.JSX.Element {
   // Saves, history loading and the save queue live in conversation-persistence.ts.
   const persistLocalConversationChanges = conversationPersistence.persist;
   const ensureConversationHistory = conversationPersistence.ensureHistory;
+  /** Brings a conversation that only Main knows so far into the list. */
+  const loadConversation = useCallback(async (conversationId: string): Promise<void> => {
+    if (conversationStore.getConversation(conversationId)) return;
+    const conversation = await window.goodbuddy.conversations.get(conversationId);
+    setConversations((current) => mergePersistedConversations(
+      current, [conversation], conversationPersistence.acknowledged(),
+    ));
+  }, [conversationPersistence, conversationStore, setConversations]);
   const flushConversationPersistenceAfterCommit = conversationPersistence.flushAfterCommit;
 
   useEffect(() => {
@@ -3724,6 +3610,16 @@ function App(): React.JSX.Element {
     );
     return project;
   };
+
+  /** Adds the voice assistant's project, which Main creates, or replaces it. */
+  const putVoiceAssistantProject = useCallback((project: AssistantProject): void => {
+    // Last, as after a restart: the first ordinary project is the fallback selection.
+    setProjects((current) =>
+      current.some((candidate) => candidate.id === project.id)
+        ? current.map((candidate) => candidate.id === project.id ? project : candidate)
+        : [...current, project],
+    );
+  }, []);
 
   const loadCommittedRemoteProject = async (
     project: AssistantProject,
@@ -4732,7 +4628,16 @@ function App(): React.JSX.Element {
 
   useLayoutEffect(() => {
     conversationQueueDispatchRef.current = (dispatch) => {
-      void submit(dispatch);
+      const { conversationId } = dispatch.input;
+      if (conversationStore.getConversation(conversationId)) {
+        void submit(dispatch);
+        return;
+      }
+      // Main may have just created it, and a hidden window does not refresh its list.
+      // Without the conversation, submit returns the item to the queue.
+      void loadConversation(conversationId)
+        .catch(() => undefined)
+        .then(() => submit(dispatch));
     };
   });
 
@@ -4968,25 +4873,27 @@ function App(): React.JSX.Element {
 
   const clearActivity = activityStore.clear;
 
-  const openActivityConversation = useCallback((conversationId: string): void => {
+  /** Calls settled once the conversation is shown, or with the reason why it is not. */
+  const openConversation = useCallback((conversationId: string, settled?: (error?: string) => void): void => {
     const open = async (): Promise<void> => {
       let conversation = conversationStore.getState().find(
         (candidate) => candidate.id === conversationId,
       );
       if (!conversation) {
         try {
-          conversation = await window.goodbuddy.conversations.get(conversationId);
-          const persisted = [conversation];
-          setConversations((current) => mergePersistedConversations(
-            current, persisted, conversationPersistence.acknowledged(),
-          ));
+          await loadConversation(conversationId);
+          conversation = conversationStore.getConversation(conversationId);
         } catch {
-          notify({ tone: "error", message: t("notices.remoteConversationRefreshFailed") });
+          const message = t("notices.remoteConversationRefreshFailed");
+          notify({ tone: "error", message });
+          settled?.(message);
           return;
         }
       }
       if (!conversation) {
-        notify({ tone: "info", message: t("notices.conversationDeleted") });
+        const message = t("notices.conversationDeleted");
+        notify({ tone: "info", message });
+        settled?.(message);
         return;
       }
       setActiveProjectId(conversation.projectId ?? "");
@@ -5002,9 +4909,79 @@ function App(): React.JSX.Element {
       });
       commitView("chat");
       if (narrowWindow) closeNarrowSidebar();
+      settled?.();
     };
     requestWorkspaceLeave("chat", () => { void open(); });
-  }, [closeNarrowSidebar, commitView, narrowWindow, requestWorkspaceLeave, setActiveId, t, setConversations, conversationStore, conversationPersistence]);
+  }, [closeNarrowSidebar, commitView, narrowWindow, requestWorkspaceLeave, setActiveId, t, loadConversation, conversationStore]);
+  const openActivityConversation = useCallback(
+    (conversationId: string): void => openConversation(conversationId),
+    [openConversation],
+  );
+
+  const closeApplicationLayers = (): void => {
+    setLocalInferenceOpen(false);
+    setApplicationMenuOpen(false);
+    setApplicationCenterOpen(false);
+    setApplicationCenterChannel(undefined);
+    setApplicationCenterRuntime(undefined);
+    setApplicationCenterSettings(false);
+  };
+  const openVoiceSettings = (): void => {
+    closeApplicationLayers();
+    const open = (): void => {
+      setSettingsInitialCategory("model");
+      setSettingsInitialModelType("voice-assistant");
+      setSettingsOpenRequest((value) => value + 1);
+      setView("settings");
+    };
+    if (settingsOpenRef.current && settingsLeaveRequesterRef.current) settingsLeaveRequesterRef.current(open);
+    else open();
+  };
+  const toggleVoiceAssistant = useVoiceAssistant({
+    // The Application Center is not a page of its own; the one below it counts.
+    page: localInferenceOpen ? "local-inference" : settingsOpen ? "settings" : view,
+    conversationId: !localInferenceOpen && !settingsOpen && view === "chat" ? activeId || undefined : undefined,
+    notify,
+    onProject: putVoiceAssistantProject,
+    loadConversation,
+    openConversation: (conversationId, settled) => {
+      closeApplicationLayers();
+      openConversation(conversationId, settled);
+    },
+    openPage: (page, settled) => {
+      const opened = (): void => {
+        if (narrowWindow) closeNarrowSidebar();
+        settled();
+      };
+      if (page === "settings") {
+        closeApplicationLayers();
+        setView("settings");
+        opened();
+        return;
+      }
+      const available = page === "chat" || page === "activity" ||
+        (page === "magic-notes" ? magicNotesEnabled : isApplicationOpenable(applicationSettings, page));
+      if (!available) {
+        settled(t("voiceSession.pageUnavailable"));
+        return;
+      }
+      closeApplicationLayers();
+      if (page === "local-inference") {
+        // Shown above the current page, but below open settings.
+        requestWorkspaceLeave(viewRef.current, () => {
+          commitView(viewRef.current);
+          setLocalInferenceOpen(true);
+          opened();
+        });
+        return;
+      }
+      requestWorkspaceLeave(page, () => {
+        commitView(page);
+        opened();
+      });
+    },
+    openVoiceSettings,
+  });
 
   const openAssistantTask = (task: AssistantTask): void => {
     if (!task.conversationId) {
@@ -5872,6 +5849,7 @@ function App(): React.JSX.Element {
 
   const topbarActions = (
     <div className="topbar__actions">
+      <VoiceAssistantButton onToggle={toggleVoiceAssistant} />
       <button
         aria-controls="assistant-sidebar"
         aria-expanded={assistantSidebarOpen}
@@ -6624,7 +6602,7 @@ function App(): React.JSX.Element {
             )}
             {settingsOpen && (
                 <RouteErrorBoundary
-                  key="settings"
+                  key={`settings-${settingsOpenRequest}`}
                   fallback={
                     <RouteLoadError
                       message={t("route.loadFailed")}
@@ -6648,6 +6626,8 @@ function App(): React.JSX.Element {
                       }
                       brandingPreferences={brandingPreferences}
                       initialCategory={settingsInitialCategory}
+                      initialModelType={settingsInitialModelType}
+                      onProjectUpdated={putVoiceAssistantProject}
                       onConversationHtmlRenderingEnabledChange={
                         setConversationHtmlRenderingEnabled
                       }

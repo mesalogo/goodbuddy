@@ -6,11 +6,12 @@ import type {
   RealtimeVoiceSettings,
   RealtimeVoiceSettingsUpdate
 } from '../../shared/realtime-voice-contracts'
+import type { VoiceAssistantApi } from '../../shared/voice-assistant-contracts'
 import i18n from './i18n'
 import { RealtimeVoiceSettingsSection } from './RealtimeVoiceSettingsSection'
 import { createVoicePlayer, openVoiceAudio, playPcm, type VoiceAudio } from './voice-audio'
-import { VoiceSessionBar } from './VoiceSessionBar'
-import { endVoiceSession, startVoiceSession, voiceSessionStore } from './voice-session-store'
+import { VoiceAssistantButton, VoiceSessionBar } from './VoiceSessionBar'
+import { endVoiceSession, showVoiceAssistantAction, startVoiceSession, voiceSessionStore } from './voice-session-store'
 
 vi.mock('./voice-audio', async (importOriginal) => ({
   ...await importOriginal<typeof import('./voice-audio')>(),
@@ -192,6 +193,35 @@ describe('voice conversation', () => {
     expect(notify).not.toHaveBeenCalled()
   })
 
+  it('names the assistant session and links to what it did last', async () => {
+    const open = vi.fn()
+    const toggle = vi.fn()
+    window.goodbuddy = { ...window.goodbuddy, voiceAssistant: {} as VoiceAssistantApi }
+    render(<>
+      <VoiceAssistantButton onToggle={toggle} />
+      <VoiceSessionBar onOpenConversation={open} visibleConversationId="other" />
+    </>)
+    const button = screen.getByRole('button', { name: '语音助手' })
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(button)
+    expect(toggle).toHaveBeenCalledOnce()
+
+    await act(() => startVoiceSession(async () => 'assistant', notify, true))
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    act(() => showVoiceAssistantAction({ action: 'queued', conversationId: 'conversation-2', title: '周报' }))
+    fireEvent.click(screen.getByRole('button', { name: /已在“周报”中排队/ }))
+    expect(open).toHaveBeenLastCalledWith('conversation-2')
+    fireEvent.click(screen.getByRole('button', { name: '打开助手对话' }))
+    expect(open).toHaveBeenLastCalledWith('assistant')
+    act(() => emit({ type: 'ended', sessionId: sessionId(), reason: 'failed' }))
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ message: '语音助手意外中断' }))
+
+    await act(() => startVoiceSession(async () => 'conversation-1', notify))
+    expect(button).toBeDisabled()
+    act(() => showVoiceAssistantAction({ action: 'sent', conversationId: 'conversation-2', title: '周报' }))
+    expect(screen.queryByRole('button', { name: /已发给/ })).toBeNull()
+  })
+
   it('releases the microphone when the user ends the session while it connects', async () => {
     let connected!: (value: { model: string }) => void
     api.start.mockReturnValue(new Promise((resolve) => { connected = resolve }))
@@ -256,7 +286,7 @@ describe('voice conversation', () => {
       { id: 'connect', ok: true, detail: 'MiniCPM-o 4.5' },
       { id: 'speak', ok: false, detail: '语音服务响应超时' }
     ])
-    render(<RealtimeVoiceSettingsSection />)
+    render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
     const input = screen.getByRole('textbox')
     await waitFor(() => expect(input).toHaveValue('ws://10.0.0.2:8765'))
 
@@ -276,7 +306,7 @@ describe('voice conversation', () => {
   it('saves each option on its own and plays the chosen voice', async () => {
     const stop = vi.fn()
     vi.mocked(playPcm).mockReturnValue(stop)
-    const { unmount } = render(<RealtimeVoiceSettingsSection />)
+    const { unmount } = render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
     await screen.findByRole('option', { name: '默认女声' })
     const voice = screen.getByRole('combobox', { name: '音色' })
     expect(voice).toHaveValue('默认女声')
@@ -305,7 +335,7 @@ describe('voice conversation', () => {
   it('explains a missing voice and a list that could not be read', async () => {
     settings.voice = '旧音色'
     api.listVoices.mockRejectedValueOnce(new Error('无法连接语音服务'))
-    render(<RealtimeVoiceSettingsSection />)
+    render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('无法连接语音服务')
     expect(screen.getByRole('combobox')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
@@ -317,7 +347,7 @@ describe('voice conversation', () => {
   it('reads the voices again once a test reached the service', async () => {
     api.listVoices.mockRejectedValueOnce(new Error('无法连接语音服务'))
     api.test.mockResolvedValue([{ id: 'connect', ok: true, detail: 'MiniCPM-o 4.5' }])
-    render(<RealtimeVoiceSettingsSection />)
+    render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('无法连接语音服务')
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
     expect(await screen.findByRole('option', { name: '男声' })).toBeInTheDocument()

@@ -366,13 +366,19 @@ function proxyToolInputSchema(
     delete scope.anyOf
     return dshCompatibleMainInputSchema(schema)
   }
-  return isMainWebTool(tool) || isMainImageTool(tool.name)
+  return isMainWebTool(tool) || isMainImageTool(tool.name) || isAppTool(tool.name)
     ? dshCompatibleMainInputSchema(tool.inputSchema)
     : tool.inputSchema
 }
 
 function isMainImageTool(name: string): boolean {
   return name === 'generate_image' || name === 'save_image'
+}
+
+/** Tools that Main runs for DeepSeek Harness. */
+function isProxiedTool(tool: ModelToolDefinition): boolean {
+  return tool.source === 'mcp' || isMainWebTool(tool) || isStoryGraphTool(tool.name) ||
+    isMainImageTool(tool.name) || isAppTool(tool.name)
 }
 
 function boundedProxyToolCatalog(
@@ -384,11 +390,7 @@ function boundedProxyToolCatalog(
   description: string
   inputSchema: Record<string, unknown>
 }> {
-  const catalog = tools.filter(
-    (tool) =>
-      isMainWebTool(tool) || isStoryGraphTool(tool.name) ||
-      tool.source === 'mcp' || isMainImageTool(tool.name)
-  )
+  const catalog = tools.filter(isProxiedTool)
   const names = new Set<string>()
   return catalog.map((tool) => {
     if (
@@ -860,6 +862,7 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
                     run?.request.conversationId ??
                     'deepseek-harness-tool-catalog',
                   browserTabId: run?.request.browserTabId,
+                  excludeComputerUse: run?.request.excludeComputerUse,
                   knowledgeCapabilityToken:
                     run?.request.knowledgeCapabilityToken
                 }
@@ -868,9 +871,7 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
                   connection.signal
                 )
                 const catalog = boundedProxyToolCatalog(tools)
-                this.proxyToolCatalogs.set(params.sessionId, tools.filter(
-                  (tool) => tool.source === 'mcp' || isMainWebTool(tool) || isStoryGraphTool(tool.name) || isMainImageTool(tool.name)
-                ))
+                this.proxyToolCatalogs.set(params.sessionId, tools.filter(isProxiedTool))
                 return { tools: catalog }
               }
               if (method === GOODBUDDY_TOOLS_CALL) {
@@ -899,15 +900,13 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
                   ...(name === 'generate_image' ? { toolCallId: typeof params.callId === 'string' ? params.callId : crypto.randomUUID() } : {}),
                   conversationId: run.request.conversationId,
                   browserTabId: run.request.browserTabId,
+                  excludeComputerUse: run.request.excludeComputerUse,
                   knowledgeCapabilityToken:
                     run.request.knowledgeCapabilityToken
                 }
                 const tools = this.proxyToolCatalogs.get(sessionId as string) ?? []
                 const tool = tools.find(
-                  (candidate) =>
-                    candidate.name === name &&
-                    (candidate.source === 'mcp' || isMainImageTool(candidate.name) || isStoryGraphTool(candidate.name) ||
-                      isMainWebTool(candidate))
+                  (candidate) => candidate.name === name && isProxiedTool(candidate)
                 )
                 if (!tool) {
                   throw new Error(
@@ -1745,3 +1744,4 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
 }
 import { imageToolDescriptionLimit } from '../../shared/image-generation-contracts'
 import { isStoryGraphTool } from '../../shared/story-graph-tools'
+import { isAppTool } from '../../shared/app-tools'

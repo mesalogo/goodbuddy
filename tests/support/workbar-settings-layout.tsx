@@ -12,6 +12,7 @@ import type { WorkbarTabInstance } from '../../src/shared/workbar-contracts'
 import type { ApplicationSettingsUpdate, ModelDownloadSource } from '../../src/shared/application-settings-contracts'
 import '../../src/renderer/src/styles.css'
 import { defaultHttpOcrSettings } from '../../src/shared/document-parsing-contracts'
+import { defaultVoiceAssistantShortcutSettings } from '../../src/shared/shortcut'
 
 const query = new URLSearchParams(location.search)
 const locale = query.get('locale') === 'en-US' ? 'en-US' : 'zh-CN'
@@ -49,7 +50,9 @@ Object.defineProperty(window, 'goodbuddy', { value: {
   },
   shortcuts: {
     getSettings: async () => ({ settings: { enabled: true, accelerator: 'Alt+Space' },
-      defaultSettings: { enabled: true, accelerator: 'Alt+Space' }, status: 'registered', displayAccelerator: 'Alt+Space' })
+      defaultSettings: { enabled: true, accelerator: 'Alt+Space' }, status: 'registered', displayAccelerator: 'Alt+Space' }),
+    getVoiceAssistantSettings: async () => ({ settings: { ...defaultVoiceAssistantShortcutSettings },
+      defaultSettings: { ...defaultVoiceAssistantShortcutSettings }, status: 'disabled', displayAccelerator: 'Ctrl+Alt+Space' })
   },
   settings: {
     getRuntime: async () => ({ ...defaultRuntimeSettings, modelProfiles: [{

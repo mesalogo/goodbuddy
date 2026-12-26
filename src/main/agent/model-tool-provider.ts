@@ -10,6 +10,7 @@ import {
   type ScopedDataToolName
 } from '../../shared/scoped-data-tools'
 import type { ResolvedMcpServer } from '../capabilities/capability-service'
+import { COMPUTER_USE_MCP_SERVER_ID } from '../computer-use/cua-driver'
 import type { RuntimeTarget } from '../../shared/capability-contracts'
 import { createMcpTransport } from '../capabilities/mcp-client-transport'
 import {
@@ -273,6 +274,7 @@ export type ModelToolCallContext = {
   executionSpaceIdentity?: string
   delegationDepth?: 0 | 1
   subagentBridge?: ModelSubagentBridge
+  excludeComputerUse?: boolean
   knowledgeCapabilityToken?: string
 }
 
@@ -281,6 +283,7 @@ export type ModelSubagentRequestContext = {
   authorize?: RuntimeAuthorizer
   browserTabId?: BrowserTabId
   browserConversationId?: string
+  excludeComputerUse?: boolean
   knowledgeCapabilityToken?: string
   emitEvent: (event: RuntimeEvent) => void
 }
@@ -343,8 +346,20 @@ export interface ModelToolProviderLike {
 
 type McpToolBinding = {
   client: Client
+  serverId: string
   definition: ModelToolDefinition
   originalName: string
+}
+
+/** Connections are shared by every request, so exclusion is decided per call. */
+function isExcludedBinding(
+  binding: McpToolBinding,
+  context: ModelToolCallContext
+): boolean {
+  return (
+    context.excludeComputerUse === true &&
+    binding.serverId === COMPUTER_USE_MCP_SERVER_ID
+  )
 }
 
 type ConnectedMcp = {
@@ -686,7 +701,9 @@ export class ModelToolProvider implements ModelToolProviderLike {
         context.knowledgeCapabilityToken
       ).filter(
         (name): name is ScopedDataToolName =>
-          scopedDataToolByName.has(name as ScopedDataToolName)
+          scopedDataToolByName.has(name as ScopedDataToolName) &&
+          // A subagent shares the parent's token but must not command other conversations.
+          !(context.delegationDepth && isAppTool(name))
       )
     )
     const tools = [...available].flatMap(
@@ -1044,6 +1061,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
   ): McpToolBinding[] {
     const bindings = tools.map((tool): McpToolBinding => ({
       client,
+      serverId: server.id,
       originalName: tool.name,
       definition: {
         name: createMcpToolName(server.id, tool.name),
@@ -1245,7 +1263,9 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ...outputTools,
       ...browserTools,
       ...webTools,
-      ...[...bindings.values()].map((binding) => binding.definition),
+      ...[...bindings.values()]
+        .filter((binding) => !isExcludedBinding(binding, context))
+        .map((binding) => binding.definition),
       ...scopedTools
     ]
   }
@@ -1457,6 +1477,14 @@ export class ModelToolProvider implements ModelToolProviderLike {
       return createTextToolResult(boundedJson(await this.knowledgeGateway.callFeishuTool(
         context.knowledgeCapabilityToken, name, argumentsValue, signal
       ), '飞书工具结果无法序列化'))
+    }
+    if (isAppTool(name)) {
+      if (!this.knowledgeGateway || !context.knowledgeCapabilityToken || context.delegationDepth) {
+        throw new Error('GoodBuddy 操作工具授权不可用')
+      }
+      return createTextToolResult(boundedJson(await this.knowledgeGateway.callAppTool(
+        context.knowledgeCapabilityToken, name, argumentsValue, signal
+      ), 'GoodBuddy 操作工具结果无法序列化'))
     }
     if (isWecomTool(name)) {
       if (!this.knowledgeGateway || !context.knowledgeCapabilityToken) throw new Error('企业微信工具授权不可用')
@@ -1953,7 +1981,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
 
     // Calls use the discovered catalog; only listTools retries failed servers.
     const binding = this.mcpBindings.get(name)
-    if (!binding) {
+    if (!binding || isExcludedBinding(binding, context)) {
       throw new Error('模型请求了未知工具')
     }
     const params = {
@@ -2115,3 +2143,4 @@ import { imageSaveToolDefinition, imageToolDefinition, type ImageToolBinding } f
 import { imageSaveToolInputSchema } from '../../shared/image-generation-contracts'
 import { isWecomTool } from '../../shared/wecom-tools'
 import { isFeishuTool } from '../../shared/feishu-tools'
+import { isAppTool } from '../../shared/app-tools'

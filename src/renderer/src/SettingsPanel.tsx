@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { InlineHelp } from './InlineHelp'
 import { createPortal } from 'react-dom'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
-import type { AssistantExpert } from '../../shared/assistant-contracts'
+import type { AssistantExpert, AssistantProject } from '../../shared/assistant-contracts'
 import type {
   ContextCompressionSettings,
   RuntimeSettings
@@ -86,7 +86,7 @@ import {
   type BrandingPreferences
 } from './branding'
 
-type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'voice-assistant' | 'document-recognition'
+export type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'voice-assistant' | 'document-recognition'
 type ModelProfileDraft = Omit<
   RuntimeSettings['modelProfiles'][number],
   'requestHeaders' | 'requestBody'
@@ -195,8 +195,12 @@ type SettingsPanelProps = {
   open: boolean
   presentation?: 'modal' | 'page'
   initialCategory?: SettingsCategoryId
+  /** The tab of the model category to show first. */
+  initialModelType?: ModelType
   onClose: () => void
   onSaved: (settings: RuntimeSettings) => void
+  /** The voice assistant's project was created or changed. */
+  onProjectUpdated?: (project: AssistantProject) => void
   onNotify?: (notification: AppNotificationInput) => void
   onExpertsChanged?: (experts: AssistantExpert[]) => void
   onClearLocalData: () => Promise<void>
@@ -408,8 +412,10 @@ function SettingsPanelView({
   open,
   presentation = 'modal',
   initialCategory,
+  initialModelType = 'llm',
   onClose,
   onSaved,
+  onProjectUpdated = () => {},
   onNotify = () => {},
   onClearLocalData,
   onExpertsChanged = () => {},
@@ -530,7 +536,7 @@ function SettingsPanelView({
   const [selectedTab, setActiveTab] =
     useState<SettingsCategoryId>(initialCategory ?? 'appearance')
   const activeTab = selectedTab
-  const [modelType, setModelType] = useState<ModelType>('llm')
+  const [modelType, setModelType] = useState<ModelType>(initialModelType)
   const [modelDownloadSourceOpen, setModelDownloadSourceOpen] = useState(false)
   const [modelDownloadSource, setModelDownloadSource] = useState<ModelDownloadSource>()
   const embeddingModels = embeddingModelSnapshot && modelDownloadSource
@@ -783,7 +789,7 @@ function SettingsPanelView({
         setConfirmingClear(false)
         setClearingLocalData(false)
         setEmbeddingModelPendingOperation(undefined)
-        setModelType('llm')
+        setModelType(initialModelType)
         setSpeechModelDraftId(undefined)
         setPersistedSpeechModelId(undefined)
         setSpeechModelSelectionDirty(false)
@@ -800,7 +806,7 @@ function SettingsPanelView({
           )
         )
       })
-  }, [hydrateSettings, i18n, open])
+  }, [hydrateSettings, i18n, initialModelType, open])
 
   useEffect(() => {
     if (open && settingsBodyRef.current) {
@@ -2919,7 +2925,9 @@ function SettingsPanelView({
               onOpenModelDownloadSourceSettings={openModelDownloadSource}
             />
           )}
-          {modelType === 'voice-assistant' && <RealtimeVoiceSettingsSection />}
+          {modelType === 'voice-assistant' && (
+            <RealtimeVoiceSettingsSection onProjectUpdated={onProjectUpdated} runtimeSettings={settings} />
+          )}
           {modelType === 'speech' && (
             <SpeechConnectionSettings ref={speechConnectionRef} onDirtyChange={setSpeechConnectionDirty} onNotify={onNotify}>
             <SpeechModelSettingsSection

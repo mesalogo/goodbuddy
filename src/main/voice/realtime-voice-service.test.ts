@@ -301,6 +301,75 @@ describe('RealtimeVoiceService', () => {
     expect(gateway.sendAudio).toHaveBeenLastCalledWith(loud)
   })
 
+  describe('task notices', () => {
+    const notice = (name: string) => ({ summary: `“${name}”已完成`, detail: `Conversation ${name} finished.` })
+
+    it('waits until the answer was heard, then tells all of them together', async () => {
+      await hear(1, '介绍一下')
+      const { voiceRun, say } = run('item-1', 'answer-1')
+      say('第一句。')
+      service.announce(conversationId, notice('报价'))
+      service.announce(conversationId, notice('周报'))
+      service.announce('other', notice('其他'))
+      voiceRun.onEnded({ cancelled: false })
+      await settle()
+      expect(host.enqueue).toHaveBeenCalledOnce()
+      play(1)
+      await settle()
+      expect(host.enqueue).toHaveBeenCalledTimes(2)
+      expect(host.enqueue).toHaveBeenLastCalledWith(conversationId, '任务通知：“报价”已完成\n任务通知：“周报”已完成')
+      const prompt = service.promptFor('item-2', '任务通知')
+      expect(prompt).toContain('not from the user')
+      expect(prompt).toContain('Conversation 报价 finished.\n\nConversation 周报 finished.')
+      expect(service.instructionFor('item-2')).toContain('read aloud')
+      expect(service.instructionFor('item-2')).not.toContain('transcript')
+
+      const told = run('item-2', 'answer-2')
+      told.say('都完成了。')
+      told.voiceRun.onEnded({ cancelled: false })
+      play(2)
+      await settle()
+      expect(host.enqueue).toHaveBeenCalledTimes(2)
+      expect(phase()).toBe('listening')
+    })
+
+    it('waits while the user speaks', async () => {
+      handlers.onEvent({ type: 'speech-start', turn: 1 })
+      service.announce(conversationId, notice('报价'))
+      await settle()
+      expect(host.enqueue).not.toHaveBeenCalled()
+      handlers.onEvent({ type: 'speech-end', turn: 1 })
+      handlers.onEvent({ type: 'transcript', turn: 1, text: '', audioMs: 1, computeMs: 1 })
+      await settle()
+      expect(host.enqueue).toHaveBeenCalledOnce()
+    })
+
+    it('tells them later when the user speaks before the Agent took them', async () => {
+      service.announce(conversationId, notice('报价'))
+      await settle()
+      await hear(1, '先说别的')
+      expect(host.enqueue).toHaveBeenLastCalledWith(conversationId, '先说别的')
+      expect(queue).toEqual(['item-2'])
+      run('item-2', 'answer-2').voiceRun.onEnded({ cancelled: false })
+      await settle()
+      expect(host.enqueue).toHaveBeenLastCalledWith(conversationId, '任务通知：“报价”已完成')
+    })
+
+    it('says so when they could not be told, and drops them after the conversation', async () => {
+      service.announce(conversationId, notice('报价'))
+      await settle()
+      await service.onQueueItemReleased('item-1', '模型不可用')
+      expect(events).toContainEqual({
+        type: 'notice', sessionId,
+        notice: { kind: 'error', message: '任务结果没有播报成功，请在对应的对话中查看：模型不可用' }
+      })
+      service.end(sessionId, 'user', true)
+      service.announce(conversationId, notice('周报'))
+      await settle()
+      expect(host.enqueue).toHaveBeenCalledOnce()
+    })
+  })
+
   it('explains an answer that has nothing to read aloud', async () => {
     await hear(1, '写个函数')
     const { voiceRun, say } = run('item-1', 'answer-1')

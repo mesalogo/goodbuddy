@@ -271,8 +271,8 @@ export const settingsSections = {
       invalidUrl: 'Enter an address that starts with ws:// or wss:// and contains no credentials',
       readFailed: 'Could not load the voice assistant settings',
       saveFailed: 'Could not save the voice assistant settings',
-      options: 'Voice conversation',
-      optionsDescription: 'Changes are saved automatically and apply to the next voice conversation',
+      options: 'Listening and speaking',
+      optionsDescription: 'For the voice assistant and voice conversations. Changes are saved automatically and apply from the next start',
       speakReplies: 'Read answers aloud',
       speakRepliesHelp: 'When off, you can still ask by voice, and answers appear as text only.',
       voice: 'Voice',
@@ -288,6 +288,10 @@ export const settingsSections = {
       previewFailed: 'The preview failed',
       bargeIn: 'Interrupt by speaking',
       bargeInHelp: 'When off, the microphone is ignored while an answer is read aloud; use the Interrupt button instead. Turn it off if answers played on speakers interrupt themselves.',
+      assistant: 'Voice assistant',
+      assistantDescription: 'Control GoodBuddy, other conversations and the computer by speaking. Start it at the top right of the window, from the tray menu or with a shortcut',
+      assistantModel: 'Agent used by the assistant',
+      assistantModelHelp: 'When the assistant reads other conversations, their content is sent to the model chosen here. Tasks sent to other conversations use their settings. A model chosen in the assistant conversation takes precedence.',
       test: 'Test connection',
       testing: 'Testing…',
       testFailed: 'The test failed',
@@ -743,6 +747,14 @@ export const settingsSections = {
           'The shortcut could not be saved. The previous working shortcut is still active. Try again.'
       }
     },
+    voiceAssistantShortcut: {
+      title: 'Voice assistant shortcut',
+      help: 'Starts or ends the voice assistant, also while another application is active. Click, then press a combination with a modifier; it is saved at once. Press Esc to leave recording.',
+      toggle: 'Start or end the voice assistant',
+      unset: 'Not set, click to record',
+      clear: 'Clear',
+      conflict: 'This shortcut is used by global quick access or another application. Record a different combination.'
+    },
     inAppShortcuts: {
       title: 'In-app shortcuts',
       actions: {
@@ -762,7 +774,7 @@ export const settingsSections = {
         modifierRequired: '“{{action}}” must include Ctrl or Command so it does not interfere with typing.',
         reserved: '“{{action}}” uses a text-editing shortcut (copy, paste, cut, select all, undo or redo). Choose another combination.',
         duplicate: '“{{action}}” duplicates another in-app shortcut. Choose another combination.',
-        globalConflict: '“{{action}}” is the same as the global quick access shortcut. Choose another combination.',
+        globalConflict: '“{{action}}” is the same as the global quick access or voice assistant shortcut. Choose another combination.',
         saveFailed: 'In-app shortcuts could not be saved. The previous shortcuts are still in use. Try again.'
       }
     },

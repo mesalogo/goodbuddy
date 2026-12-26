@@ -65,6 +65,7 @@ import type {
   ResolvedMcpServer,
   RuntimeSkillPackage,
 } from "../capabilities/capability-service";
+import { requestMcpServers } from "../computer-use/cua-driver";
 import { stageRuntimeSkillPackages } from "./runtime-skill-packages";
 import {
   requestProcessTreeTermination,
@@ -2520,15 +2521,16 @@ export class OpenCodeRuntime implements AgentRuntime {
         const knowledgeEndpoint = this.options.knowledgeGateway.getEndpoint()!;
         knowledgeMcpName = await addMcp(KNOWLEDGE_MCP_PREFIX, knowledgeEndpoint, scopedCapabilityToken, "连接内置只读工具");
       }
+      const mcpServers = requestMcpServers(this.options.mcpServers, request);
       if (
         this.usesEmbeddedPermissionMediation() &&
         this.options.knowledgeGateway?.getEndpoint() &&
-        this.options.mcpServers?.length
+        mcpServers.length
       ) {
         const customMcpEndpoint = this.options.knowledgeGateway.getEndpoint()!;
         customMcpToken = this.options.knowledgeGateway.grantCustomMcp(
           request.requestId,
-          this.options.mcpServers,
+          mcpServers,
           signal,
         );
         if (customMcpToken) {

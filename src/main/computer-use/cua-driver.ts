@@ -9,6 +9,17 @@ export const CUA_DRIVER_VERSION = '0.73.7'
 /** Stable identity of the built-in Computer Use MCP server (tool names derive from it). */
 export const COMPUTER_USE_MCP_SERVER_ID = '7c1f3e2a-5b8d-4c6e-9a1f-2d3b4c5e6f70'
 
+/** The MCP servers one request may use; a request can be barred from Computer Use. */
+export function requestMcpServers(
+  servers: readonly ResolvedMcpServer[] | undefined,
+  request: { excludeComputerUse?: boolean }
+): readonly ResolvedMcpServer[] {
+  if (!servers) return []
+  return request.excludeComputerUse
+    ? servers.filter((server) => server.id !== COMPUTER_USE_MCP_SERVER_ID)
+    : servers
+}
+
 export const CUA_DRIVER_POLICY_FILE_NAME = 'goodbuddy-policy.rego'
 
 /** Driver tools that operate a browser on this computer, as opposed to GoodBuddy's built-in browser. */

@@ -61,6 +61,7 @@ import { wecomCliInputSchema, wecomGuideInputSchema, wecomScriptInputSchema, wec
 import type { WecomToolCategory } from '../../shared/wecom-contracts'
 import type { WecomCliService } from '../wecom/wecom-cli-service'
 import { feishuTools, type FeishuToolName } from '../../shared/feishu-tools'
+import { appToolNames, type AppToolBinding, type AppToolName } from '../../shared/app-tools'
 import type { FeishuToolCategory } from '../../shared/feishu-contracts'
 import type { FeishuToolService } from '../feishu/feishu-tool-service'
 import type {
@@ -223,6 +224,7 @@ export type KnowledgeLibraryListItem = {
 type Capability = {
   storyGraph?: StoryGraphBinding
   imageToolBinding?: ImageToolBinding
+  appTools?: AppToolBinding
   requestId: string
   libraryIds: readonly string[]
   magicNotesAccess: MagicNotesCapabilityAccess
@@ -666,6 +668,21 @@ export class KnowledgeMcpGateway {
     })
   }
 
+  /** Adds the voice assistant's tools to a request, on its existing token when it has one. */
+  bindAppTools(binding: AppToolBinding, signal: AbortSignal, existingToken?: string): string {
+    signal.throwIfAborted()
+    if (existingToken) {
+      const capability = this.getCapability(existingToken)
+      if (capability.requestId !== binding.requestId) throw new Error('App tool capability request does not match')
+      capability.appTools = binding
+      return existingToken
+    }
+    return this.storeCapability({
+      requestId: binding.requestId, libraryIds: [], magicNotesAccess: 'none', configAccess: 'none',
+      customMcpServers: [], signal, appTools: binding
+    })
+  }
+
   grantCustomMcp(
     requestId: string,
     servers: readonly ResolvedMcpServer[],
@@ -933,6 +950,7 @@ export class KnowledgeMcpGateway {
       ...(capability.feishu
         ? feishuTools.filter(tool => capability.feishu!.categories.includes(tool.category)).map(tool => tool.name)
         : []),
+      ...(capability.appTools ? appToolNames : []),
       ...(capability.browserConversationId && capability.browserTabId
         ? browserToolNames
         : [])
@@ -1506,6 +1524,25 @@ export class KnowledgeMcpGateway {
     return result
   }
 
+  async callAppTool(
+    token: string,
+    name: AppToolName,
+    input: unknown,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    const capability = this.getCapability(token)
+    if (!capability.appTools) throw new Error('App tool capability is unavailable')
+    const effectiveSignal = AbortSignal.any([
+      capability.signal,
+      capability.brokerController.signal,
+      ...(signal ? [signal] : [])
+    ])
+    effectiveSignal.throwIfAborted()
+    const result = await capability.appTools.call(name, input)
+    effectiveSignal.throwIfAborted()
+    return result
+  }
+
   private requireConfig(
     token: string,
     requiredAccess: Exclude<MagicNotesCapabilityAccess, 'none'>
@@ -1856,6 +1893,13 @@ export class KnowledgeMcpGateway {
       case 'feishu_perm':
       case 'feishu_app_scopes':
         return this.callFeishuTool(token, name, input, signal)
+      case 'app_conversation_search':
+      case 'app_conversation_read':
+      case 'app_conversation_create':
+      case 'app_conversation_send':
+      case 'app_conversation_stop':
+      case 'app_open':
+        return this.callAppTool(token, name, input, signal)
     }
   }
 
@@ -1937,6 +1981,7 @@ export class KnowledgeMcpGateway {
                       name === 'goodbuddy_config_apply' ||
                       name === 'wecom_cli' ||
                       name === 'feishu_perm' ||
+                      name === 'app_conversation_stop' ||
                       name === 'note_delete' ||
                       name === 'note_entry_delete'
                   }

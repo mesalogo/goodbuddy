@@ -6,6 +6,7 @@ import {
   type AgentRuntimeStatus
 } from '../../shared/contracts'
 import type { ResolvedMcpServer, RuntimeSkillPackage } from '../capabilities/capability-service'
+import { requestMcpServers } from '../computer-use/cua-driver'
 import type { RuntimeInstallationLease } from '../marketplace/runtime-install-manager'
 import type { ResolvedModelProfile } from '../runtime-settings-store'
 import {
@@ -367,8 +368,9 @@ export class PiRuntime implements AgentRuntime {
     if (knowledgeToken) {
       servers.push({ name: KNOWLEDGE_MCP_NAME, url: endpoint, headers: { Authorization: `Bearer ${knowledgeToken}` } })
     }
-    if (this.#options.mcpServers?.length) {
-      const token = gateway.grantCustomMcp(request.requestId, this.#options.mcpServers, signal)
+    const mcpServers = requestMcpServers(this.#options.mcpServers, request)
+    if (mcpServers.length) {
+      const token = gateway.grantCustomMcp(request.requestId, mcpServers, signal)
       if (token) {
         tokens.push(token)
         servers.push({ name: CUSTOM_MCP_NAME, url: endpoint, headers: { Authorization: `Bearer ${token}` } })

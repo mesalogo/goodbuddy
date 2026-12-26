@@ -44,7 +44,9 @@ export class ShortcutSettingsService {
     private readonly registry: GlobalShortcutRegistry,
     private readonly callback: () => void,
     private readonly platform: string,
-    private readonly inAppStore?: InAppShortcutSettingsPersistence
+    private readonly inAppStore?: InAppShortcutSettingsPersistence,
+    /** The second global shortcut; in-app shortcuts are managed here for both. */
+    readonly voiceAssistant?: ShortcutSettingsService
   ) {}
 
   async initialize(): Promise<GlobalShortcutSettingsSnapshot> {
@@ -56,6 +58,7 @@ export class ShortcutSettingsService {
         this.inApp = { ...defaultInAppShortcutSettings }
       }
     }
+    if (this.voiceAssistant) this.voiceAssistant.inApp = this.inApp
     this.settings = await this.store.get()
     if (!this.settings.enabled) {
       this.status = 'disabled'
@@ -214,9 +217,10 @@ export class ShortcutSettingsService {
         if (invalid) {
           return { ok: false, ...invalid, snapshot: this.snapshot() }
         }
-        if (this.settings.enabled) {
+        for (const settings of [this.settings, this.voiceAssistant?.settings]) {
+          if (!settings?.enabled) continue
           const action = inAppShortcutActions.find((candidate) =>
-            areShortcutAcceleratorsEquivalent(next[candidate], this.settings.accelerator, this.platform)
+            areShortcutAcceleratorsEquivalent(next[candidate], settings.accelerator, this.platform)
           )
           if (action) {
             return { ok: false, error: 'global-conflict', action, snapshot: this.snapshot() }
@@ -227,6 +231,7 @@ export class ShortcutSettingsService {
         } catch {
           return { ok: false, error: 'save-failed', snapshot: this.snapshot() }
         }
+        if (this.voiceAssistant) this.voiceAssistant.inApp = this.inApp
         return { ok: true, snapshot: this.snapshot() }
       }
     )

@@ -5,6 +5,12 @@ export const defaultGlobalShortcutSettings = {
   accelerator: 'CommandOrControl+Shift+Space'
 } as const
 
+/** Starts or ends the voice assistant. Not set until the user records one, which enables it. */
+export const defaultVoiceAssistantShortcutSettings = {
+  enabled: false,
+  accelerator: 'CommandOrControl+Alt+Space'
+} as const
+
 // Shortcuts handled inside the GoodBuddy window (see use-global-shortcuts.ts).
 export const inAppShortcutActions = [
   'newConversation',

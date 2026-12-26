@@ -21,7 +21,15 @@ type Utterance = {
   generated: boolean
 }
 
-/** One user utterance and the Agent run that answers it. */
+/** News about handed-out work, told to the user when nobody is speaking. */
+export type VoiceTaskNotice = {
+  /** Shown in the conversation. */
+  summary: string
+  /** Only for the model that tells the user. */
+  detail: string
+}
+
+/** One user utterance, or a batch of task notices, and the Agent run that answers it. */
 export class VoiceTurn {
   queueItemId?: string
   /** Set once agentRun took over the queue item. */
@@ -40,7 +48,8 @@ export class VoiceTurn {
   constructor(
     readonly prompt: string,
     /** What the user heard of the answer they interrupted with this turn. */
-    readonly interrupted?: string
+    readonly interrupted?: string,
+    readonly notices?: readonly VoiceTaskNotice[]
   ) {}
 
   get unheard(): boolean {
@@ -76,6 +85,8 @@ export class VoiceSession {
   private speakingTurn?: number
   private transcript = ''
   private submissions: Promise<void> = Promise.resolve()
+  private submitting = 0
+  private notices: VoiceTaskNotice[] = []
 
   constructor(
     readonly id: string,
@@ -130,6 +141,12 @@ export class VoiceSession {
         if (event.id !== undefined) this.finishUtterance(event.id)
         break
     }
+    this.update()
+  }
+
+  announce(notice: VoiceTaskNotice): void {
+    if (this.closed) return
+    this.notices.push(notice)
     this.update()
   }
 
@@ -195,11 +212,14 @@ export class VoiceSession {
     this.update()
   }
 
-  /** The queue item left the queue without a run. */
-  onTurnDropped(turn: VoiceTurn, failed: boolean): void {
+  /** The queue item left the queue without a run; `failure` is absent when the user removed it. */
+  onTurnDropped(turn: VoiceTurn, failure?: { error?: string }): void {
     if (this.closed || turn !== this.turn || turn.discarded) return
     this.turn = undefined
-    if (failed) this.notice({ kind: 'error', message: '这句话没有发送成功，请再说一次' })
+    if (failure) {
+      const message = turn.notices ? '任务结果没有播报成功，请在对应的对话中查看' : '这句话没有发送成功，请再说一次'
+      this.notice({ kind: 'error', message: failure.error ? `${message}：${failure.error}` : message })
+    }
     this.update()
   }
 
@@ -236,7 +256,26 @@ export class VoiceSession {
     const previous = this.turn
     const interrupted = previous && this.interrupt(previous)
     // Later speech waits for the queue item of this one before replacing it.
-    this.submissions = this.submissions.then(() => this.submit(transcript, previous, interrupted))
+    this.enqueueSubmission(() => this.submit(transcript, previous, interrupted))
+  }
+
+  private enqueueSubmission(submit: () => Promise<void>): void {
+    this.submitting += 1
+    this.submissions = this.submissions.then(submit).finally(() => {
+      this.submitting -= 1
+      this.update()
+    })
+  }
+
+  /** Tells all waiting notices at once, when the user is silent and heard the last answer. */
+  private announceNext(): void {
+    if (this.notices.length === 0 || this.submitting > 0 || this.currentPhase() !== 'listening') return
+    this.enqueueSubmission(async () => {
+      // The user started to speak meanwhile; the notices wait for the next pause.
+      if (this.closed || this.currentPhase() !== 'listening') return
+      const notices = this.notices.splice(0)
+      await this.begin(new VoiceTurn(notices.map(({ summary }) => `任务通知：${summary}`).join('\n'), undefined, notices))
+    })
   }
 
   /** Ends the previous answer and returns the part the user heard, if it was read aloud. */
@@ -260,7 +299,9 @@ export class VoiceSession {
       // The previous words did not reach the Agent yet, so send both together.
       // If a run is just taking the item, it stops when it sees the flag.
       waiting.discarded = true
-      if (await this.host.remove(waiting)) {
+      const removed = await this.host.remove(waiting)
+      if (waiting.notices) this.notices.unshift(...waiting.notices)
+      else if (removed) {
         prompt = `${waiting.prompt}\n${text}`
         heard = waiting.interrupted
       }
@@ -268,7 +309,10 @@ export class VoiceSession {
       heard = this.interrupt(waiting)
     }
     if (this.closed) return
-    const turn = new VoiceTurn(prompt, heard)
+    await this.begin(new VoiceTurn(prompt, heard))
+  }
+
+  private async begin(turn: VoiceTurn): Promise<void> {
     this.turn = turn
     this.update()
     try {
@@ -341,6 +385,7 @@ export class VoiceSession {
   private update(): void {
     if (this.closed) return
     this.speakNext()
+    this.announceNext()
     const phase = this.currentPhase()
     if (phase === this.phase) return
     this.phase = phase

@@ -3614,7 +3614,13 @@
   color: var(--text-secondary);
 }
 
-.shortcut-reference__row > .shortcut-recorder {
+.shortcut-reference__control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.shortcut-reference__row .shortcut-recorder {
   width: 180px;
   flex: 0 0 auto;
   font-family: var(--font-family-mono);

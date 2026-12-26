@@ -948,12 +948,27 @@ export const app = {
     }
   },
   voiceSession: {
-    title: 'Voice conversation',
+    name: {
+      assistant: 'Voice assistant',
+      conversation: 'Voice conversation'
+    },
     start: 'Start voice conversation',
     startDescription: 'Voice conversation: speak and the current Agent answers',
-    running: 'A voice conversation is in progress',
-    startFailed: 'Could not start the voice conversation',
+    startAssistant: 'Start the voice assistant: control GoodBuddy and other conversations by speaking',
+    endAssistant: 'End the voice assistant',
+    running: '{{name}} in progress',
+    conversationRunning: 'A voice conversation is in progress. End it before starting the voice assistant.',
+    startFailed: '{{name}} could not start',
     openConversation: 'Back to conversation',
+    openAssistant: 'Open assistant conversation',
+    openTarget: 'Open “{{title}}”',
+    pageUnavailable: 'This page is not enabled. Enable it in the Application Center or in settings first.',
+    action: {
+      sent: 'Sent to “{{title}}”',
+      queued: 'Queued in “{{title}}”',
+      created: 'Created “{{title}}”',
+      stopped: 'Stopped “{{title}}”'
+    },
     mute: 'Mute',
     unmute: 'Unmute',
     interrupt: 'Interrupt',
@@ -973,11 +988,11 @@ export const app = {
       'nothing-to-speak': 'Nothing in this answer can be read aloud. See the conversation.'
     },
     ended: {
-      hidden: 'The window was hidden, so the voice conversation ended',
-      locked: 'The screen was locked, so the voice conversation ended',
-      suspended: 'The computer went to sleep, so the voice conversation ended',
-      failed: 'The voice conversation was interrupted',
-      microphone: 'The microphone was disconnected, so the voice conversation ended'
+      hidden: '{{name}} ended because the window was hidden',
+      locked: '{{name}} ended because the screen was locked',
+      suspended: '{{name}} ended because the computer went to sleep',
+      failed: '{{name}} was interrupted',
+      microphone: '{{name}} ended because the microphone was disconnected'
     }
   },
   notices: {

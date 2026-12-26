@@ -1,4 +1,4 @@
-import { AudioLines, Hand, LoaderCircle, Mic, MicOff, PhoneOff } from 'lucide-react'
+import { AudioLines, Hand, Headset, LoaderCircle, Mic, MicOff, PhoneOff } from 'lucide-react'
 import { memo, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -21,11 +21,11 @@ export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversati
   const { t } = useTranslation('app')
   const session = useVoiceSession()
   if (!session) return null
-  const { conversationId, model, muted, notice, phase } = session
+  const { action, assistant, conversationId, model, muted, notice, phase } = session
   const answering = phase === 'thinking' || phase === 'speaking' || phase === 'waiting-answer'
   const busy = phase === 'connecting' || phase === 'transcribing' || phase === 'thinking'
   return (
-    <section aria-label={t('voiceSession.title')} className="voice-session" data-phase={phase}>
+    <section aria-label={t(assistant ? 'voiceSession.name.assistant' : 'voiceSession.name.conversation')} className="voice-session" data-phase={phase}>
       <span aria-hidden="true" className="voice-session__indicator">
         {busy ? <LoaderCircle className="context-chip__spinner" size={18} /> : <AudioLines size={18} />}
       </span>
@@ -37,12 +37,21 @@ export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversati
           ? <small role={notice.kind === 'error' ? 'alert' : 'status'}>
               {notice.kind === 'error' ? notice.message : t(`voiceSession.notice.${notice.kind}`)}
             </small>
-          : model && <small>{model}</small>}
+          : action
+            ? <button
+                className="voice-session__action"
+                onClick={() => onOpenConversation(action.conversationId)}
+                title={t('voiceSession.openTarget', { title: action.title })}
+                type="button"
+              >
+                {t(`voiceSession.action.${action.action}`, { title: action.title })}
+              </button>
+            : model && <small>{model}</small>}
       </div>
       <div className="voice-session__actions">
         {conversationId && conversationId !== visibleConversationId && (
           <button className="secondary-button" onClick={() => onOpenConversation(conversationId)} type="button">
-            {t('voiceSession.openConversation')}
+            {t(assistant ? 'voiceSession.openAssistant' : 'voiceSession.openConversation')}
           </button>
         )}
         <button aria-pressed={muted} className="secondary-button" onClick={() => setVoiceMuted(!muted)} type="button">
@@ -67,17 +76,43 @@ export function VoiceSessionButton({ disabled, onStart }: {
   onStart: () => void
 }): React.JSX.Element | null {
   const { t } = useTranslation('app')
-  const active = useVoiceSession() !== undefined
+  const session = useVoiceSession()
   if (!window.goodbuddy.realtimeVoice) return null
   return (
     <button
       aria-label={t('voiceSession.start')}
-      disabled={disabled || active}
+      disabled={disabled || session !== undefined}
       onClick={onStart}
-      title={t(active ? 'voiceSession.running' : 'voiceSession.startDescription')}
+      title={session
+        ? t('voiceSession.running', { name: t(session.assistant ? 'voiceSession.name.assistant' : 'voiceSession.name.conversation') })
+        : t('voiceSession.startDescription')}
       type="button"
     >
       <AudioLines aria-hidden="true" size={18} />
+    </button>
+  )
+}
+
+/** Starts or ends the voice assistant from any page. */
+export function VoiceAssistantButton({ onToggle }: { onToggle: () => void }): React.JSX.Element | null {
+  const { t } = useTranslation('app')
+  const session = useVoiceSession()
+  const active = session?.assistant ?? false
+  const occupied = session !== undefined && !active
+  if (!window.goodbuddy.voiceAssistant || !window.goodbuddy.realtimeVoice) return null
+  return (
+    <button
+      aria-label={t('voiceSession.name.assistant')}
+      aria-pressed={active}
+      className={`icon-button${active ? ' icon-button--active' : ''}`}
+      disabled={occupied}
+      onClick={onToggle}
+      title={t(occupied
+        ? 'voiceSession.conversationRunning'
+        : active ? 'voiceSession.endAssistant' : 'voiceSession.startAssistant')}
+      type="button"
+    >
+      <Headset aria-hidden="true" size={18} />
     </button>
   )
 }

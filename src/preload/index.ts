@@ -876,7 +876,16 @@ const desktopApi: DesktopApi = {
       ipcRenderer.invoke(
         ipcChannels.shortcutInAppSettingsUpdate,
         input
-      ) as Promise<InAppShortcutSettingsUpdateResult>
+      ) as Promise<InAppShortcutSettingsUpdateResult>,
+    getVoiceAssistantSettings: () =>
+      ipcRenderer.invoke(
+        ipcChannels.shortcutVoiceAssistantGet
+      ) as Promise<GlobalShortcutSettingsSnapshot>,
+    updateVoiceAssistantSettings: (input: GlobalShortcutSettings) =>
+      ipcRenderer.invoke(
+        ipcChannels.shortcutVoiceAssistantUpdate,
+        input
+      ) as Promise<GlobalShortcutSettingsUpdateResult>
   },
   releaseNotes: {
     getPending: () =>
@@ -1052,6 +1061,17 @@ const desktopApi: DesktopApi = {
       const handler = (_event: Electron.IpcRendererEvent, payload: import('../shared/realtime-voice-contracts').RealtimeVoiceEvent): void => listener(payload)
       ipcRenderer.on(ipcChannels.realtimeVoiceEvent, handler)
       return () => ipcRenderer.removeListener(ipcChannels.realtimeVoiceEvent, handler)
+    }
+  },
+  voiceAssistant: {
+    getProject: () => ipcRenderer.invoke(ipcChannels.voiceAssistantProjectGet),
+    prepare: () => ipcRenderer.invoke(ipcChannels.voiceAssistantPrepare),
+    reportScreen: screen => ipcRenderer.send(ipcChannels.voiceAssistantScreen, screen),
+    resolveCommand: result => ipcRenderer.send(ipcChannels.voiceAssistantCommandResult, result),
+    onCommand: listener => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: import('../shared/voice-assistant-contracts').VoiceAssistantCommand): void => listener(payload)
+      ipcRenderer.on(ipcChannels.voiceAssistantCommand, handler)
+      return () => ipcRenderer.removeListener(ipcChannels.voiceAssistantCommand, handler)
     }
   },
   embeddings: {

@@ -1,6 +1,8 @@
 import { AudioLines, CircleCheck, CircleX, LoaderCircle, MessagesSquare, Play, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { AssistantProject } from '../../shared/assistant-contracts'
+import type { RuntimeSettings } from '../../shared/contracts'
 import {
   realtimeVoiceSettingsSchema,
   type RealtimeVoiceSettings,
@@ -9,11 +11,16 @@ import {
 } from '../../shared/realtime-voice-contracts'
 import { displayErrorMessage } from './error-message'
 import { playPcm } from './voice-audio'
+import { VoiceAssistantSettingsSection } from './VoiceAssistantSettingsSection'
 
 type Api = NonNullable<typeof window.goodbuddy.realtimeVoice>
 
 /** Every change is saved at once; the address when its field loses focus and before a test. */
-export function RealtimeVoiceSettingsSection(): React.JSX.Element | null {
+export function RealtimeVoiceSettingsSection({ onProjectUpdated, runtimeSettings }: {
+  /** The voice assistant's project was created or changed. */
+  onProjectUpdated: (project: AssistantProject) => void
+  runtimeSettings: RuntimeSettings | undefined
+}): React.JSX.Element | null {
   const { t } = useTranslation('settingsSections')
   const api = window.goodbuddy.realtimeVoice
   const [settings, setSettings] = useState<RealtimeVoiceSettings>()
@@ -180,6 +187,10 @@ export function RealtimeVoiceSettingsSection(): React.JSX.Element | null {
         </div>
         {optionError && <p className="settings-warning" role="alert">{optionError}</p>}
       </section>
+      <VoiceAssistantSettingsSection
+        onProjectUpdated={onProjectUpdated}
+        runtimeSettings={runtimeSettings}
+      />
     </>
   )
 }

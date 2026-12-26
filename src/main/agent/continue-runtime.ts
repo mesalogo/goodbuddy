@@ -21,6 +21,7 @@ import type {
   ResolvedMcpServer,
   RuntimeSkillPackage
 } from '../capabilities/capability-service'
+import { requestMcpServers } from '../computer-use/cua-driver'
 import type { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
 import {
   ContinueHostAdapter,
@@ -492,13 +493,14 @@ export class ContinueAgentRuntime implements AgentRuntime {
     let emittedText = ''
     const requestQuestionIds = new Set<string>()
     try {
+      const mcpServers = requestMcpServers(this.options.mcpServers, request)
       if (
         knowledgeEndpoint &&
-        this.options.mcpServers?.length
+        mcpServers.length
       ) {
         const token = this.options.knowledgeGateway?.grantCustomMcp(
           request.requestId,
-          this.options.mcpServers,
+          mcpServers,
           signal
         )
         if (token) {

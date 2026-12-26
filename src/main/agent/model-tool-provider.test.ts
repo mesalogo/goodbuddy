@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { rgPath } from '@vscode/ripgrep'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ResolvedMcpServer } from '../capabilities/capability-service'
+import { COMPUTER_USE_MCP_SERVER_ID } from '../computer-use/cua-driver'
 import type { BrowserToolService } from '../browser/browser-model-tools'
 import { BrowserService } from '../browser/browser-service'
 import { browserTabIdSchema } from '../../shared/contracts'
@@ -174,6 +175,38 @@ describe('ModelToolProvider', () => {
           rm(directory, { recursive: true, force: true })
         )
     )
+  })
+
+  it('withholds Computer Use per request while other requests share its connection', async () => {
+    mocks.client.listTools.mockResolvedValue({
+      tools: [{ name: 'click', inputSchema: { type: 'object' } }]
+    })
+    const provider = new ModelToolProvider(await createWorkspace(), [
+      createMcpServer(),
+      { ...createMcpServer(), id: COMPUTER_USE_MCP_SERVER_ID, name: 'Computer Use' }
+    ])
+    const signal = new AbortController().signal
+    const excluded = { ...toolContext, excludeComputerUse: true }
+    const mcpServerNames = async (context: ModelToolCallContext) =>
+      (await provider.listTools(context, signal))
+        .filter((tool) => tool.source === 'mcp')
+        .map((tool) => tool.serverName)
+
+    try {
+      expect(await mcpServerNames(toolContext)).toEqual(['Search MCP', 'Computer Use'])
+      expect(await mcpServerNames(excluded)).toEqual(['Search MCP'])
+
+      const click = (await provider.listTools(toolContext, signal))
+        .find((tool) => tool.serverName === 'Computer Use')!.name
+      await expect(provider.callTool(click, {}, signal, excluded))
+        .rejects.toThrow('未知工具')
+      expect(mocks.client.callTool).not.toHaveBeenCalled()
+      await provider.callTool(click, {}, signal, toolContext)
+      expect(mocks.client.callTool).toHaveBeenCalledOnce()
+      expect(mocks.Client).toHaveBeenCalledTimes(2)
+    } finally {
+      await provider.dispose()
+    }
   })
 
   it('passes the launch environment provider to new stdio MCP connections', async () => {

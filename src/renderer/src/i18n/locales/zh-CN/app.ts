@@ -907,12 +907,27 @@ export const app = {
     }
   },
   voiceSession: {
-    title: '实时对话',
+    name: {
+      assistant: '语音助手',
+      conversation: '实时对话'
+    },
     start: '开始实时对话',
     startDescription: '实时对话：直接说话，由当前 Agent 回答',
-    running: '实时对话进行中',
-    startFailed: '无法开始实时对话',
+    startAssistant: '开始语音助手：用说话操作 GoodBuddy 和其他对话',
+    endAssistant: '结束语音助手',
+    running: '{{name}}进行中',
+    conversationRunning: '实时对话进行中，请先结束再开始语音助手',
+    startFailed: '无法开始{{name}}',
     openConversation: '返回对话',
+    openAssistant: '打开助手对话',
+    openTarget: '打开“{{title}}”',
+    pageUnavailable: '此页面未启用，请先在应用中心或设置中启用',
+    action: {
+      sent: '已发给“{{title}}”',
+      queued: '已在“{{title}}”中排队',
+      created: '已新建“{{title}}”',
+      stopped: '已停止“{{title}}”'
+    },
     mute: '静音',
     unmute: '取消静音',
     interrupt: '打断',
@@ -932,11 +947,11 @@ export const app = {
       'nothing-to-speak': '回答没有适合朗读的内容，请在对话中查看'
     },
     ended: {
-      hidden: '窗口已隐藏，实时对话已结束',
-      locked: '屏幕已锁定，实时对话已结束',
-      suspended: '电脑进入睡眠，实时对话已结束',
-      failed: '实时对话意外中断',
-      microphone: '麦克风已断开，实时对话已结束'
+      hidden: '窗口已隐藏，{{name}}已结束',
+      locked: '屏幕已锁定，{{name}}已结束',
+      suspended: '电脑进入睡眠，{{name}}已结束',
+      failed: '{{name}}意外中断',
+      microphone: '麦克风已断开，{{name}}已结束'
     }
   },
   notices: {

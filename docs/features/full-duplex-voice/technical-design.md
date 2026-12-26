@@ -45,6 +45,8 @@ Renderer                      Main                               GPU 主机（�
 | `src/renderer/src/RealtimeVoiceSettingsSection.tsx` | “语音助手”设置页 |
 | `scripts/minicpm-voice-gateway.py` | 网关 |
 
+语音助手在此基础上增加的部分见[语音助手](./voice-assistant.md)的技术方案。
+
 ## 3. 接入 Agent
 
 语音轮次使用现有的对话消息队列，不新增执行路径：

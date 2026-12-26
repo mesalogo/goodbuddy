@@ -22,7 +22,8 @@ import {
   defaultApplicationNavigation,
   type ApplicationSettings,
 } from "../../shared/application-settings-contracts";
-import { defaultInAppShortcutSettings, type GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
+import type { VoiceAssistantCommand } from "../../shared/voice-assistant-contracts";
+import { defaultInAppShortcutSettings, defaultVoiceAssistantShortcutSettings, type GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
 import { cancelledResponseMarker } from "../../shared/runtime-history";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import type { RuntimeNativeClientApi } from "./RuntimeNativeClientActions";
@@ -6807,6 +6808,10 @@ describe("App", () => {
     };
     api.shortcuts = {
       getSettings: vi.fn(async () => shortcutSnapshot),
+      getVoiceAssistantSettings: vi.fn(async () => ({
+        ...shortcutSnapshot, settings: { ...defaultVoiceAssistantShortcutSettings }, status: "disabled" as const,
+      })),
+      updateVoiceAssistantSettings: vi.fn(),
       updateSettings: vi.fn(async (input) => {
         shortcutSnapshot = {
           ...shortcutSnapshot,
@@ -7669,6 +7674,34 @@ describe("App", () => {
       conversationId: targetId, runtimeSelection: { provider: "opencode" },
       history: [], knowledgeLibraryIds: [], contextIds: [],
     });
+  });
+
+  it("loads a conversation that Main just created before it runs its first message", async () => {
+    render(<App />);
+    await screen.findByLabelText("向 GoodBuddy 提问");
+    await waitFor(() => expect(conversationQueueDispatchListener).toBeDefined());
+    const dispatchTo = (conversationId: string): string => {
+      const itemId = crypto.randomUUID();
+      act(() => conversationQueueDispatchListener?.({
+        item: { id: itemId, conversationId, source: "user", label: "写一份报价", createdAt: new Date().toISOString() },
+        input: { conversationId, projectId, prompt: "写一份报价", attachments: [] } as never,
+      }));
+      return itemId;
+    };
+    const created = crypto.randomUUID();
+    vi.mocked(api.conversations.get).mockResolvedValueOnce({
+      id: created, projectId, title: "新报价", updatedAt: Date.now(), messages: [],
+    });
+    const itemId = dispatchTo(created);
+    await waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(api.conversations.get).toHaveBeenCalledWith(created);
+    expect(run.mock.calls[0]![0]).toMatchObject({ conversationId: created, queueItemId: itemId, prompt: "写一份报价" });
+    expect(api.conversationQueue.releaseUser).not.toHaveBeenCalled();
+
+    vi.mocked(api.conversations.get).mockRejectedValueOnce(new Error("对话不存在"));
+    const missingItemId = dispatchTo(crypto.randomUUID());
+    await waitFor(() => expect(api.conversationQueue.releaseUser).toHaveBeenCalledWith(missingItemId));
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("queues another ordinary message while the Conversation is running", async () => {
@@ -14143,6 +14176,48 @@ describe("App", () => {
       ),
     );
     await waitFor(() => expect(apiKeyInput).toHaveValue(""));
+  });
+
+  it("opens pages for the voice assistant and tells it what is visible", async () => {
+    let command!: (value: VoiceAssistantCommand) => void;
+    const voiceAssistant = {
+      getProject: vi.fn(async () => undefined),
+      prepare: vi.fn(),
+      reportScreen: vi.fn(),
+      resolveCommand: vi.fn(),
+      onCommand: vi.fn((listener: typeof command) => {
+        command = listener;
+        return vi.fn();
+      }),
+    };
+    api.voiceAssistant = voiceAssistant;
+    // The button only needs voice conversations to be available; none is started here.
+    api.realtimeVoice = {} as NonNullable<typeof api.realtimeVoice>;
+    try {
+      const { container } = render(<App />);
+      await screen.findByLabelText("向 GoodBuddy 提问");
+      expect(container.querySelector(".topbar__actions")).toContainElement(
+        screen.getByRole("button", { name: "语音助手" }),
+      );
+      expect(voiceAssistant.reportScreen).toHaveBeenLastCalledWith(expect.objectContaining({ page: "chat" }));
+
+      act(() => command({ type: "open", id: "settings", target: { kind: "page", page: "settings" } }));
+      await screen.findByRole("heading", { name: "设置中心" });
+      expect(voiceAssistant.resolveCommand).toHaveBeenLastCalledWith({ id: "settings" });
+      expect(voiceAssistant.reportScreen).toHaveBeenLastCalledWith({ page: "settings" });
+
+      act(() => command({ type: "open", id: "missing", target: { kind: "conversation", conversationId: "missing" } }));
+      await waitFor(() => expect(voiceAssistant.resolveCommand).toHaveBeenLastCalledWith({
+        id: "missing", error: expect.any(String),
+      }));
+
+      act(() => command({ type: "open", id: "chat", target: { kind: "page", page: "chat" } }));
+      await waitFor(() => expect(voiceAssistant.resolveCommand).toHaveBeenLastCalledWith({ id: "chat" }));
+      expect(screen.queryByRole("heading", { name: "设置中心" })).toBeNull();
+    } finally {
+      delete api.voiceAssistant;
+      delete api.realtimeVoice;
+    }
   });
 
   it("opens the global assistant sidebar and switches work tabs", async () => {

@@ -28,7 +28,10 @@ export class ShortcutSettingsStore {
   private loadOperation?: Promise<StoredShortcutSettings>
   private updateQueue: Promise<void> = Promise.resolve()
 
-  constructor(private readonly filePath: string) {}
+  constructor(
+    private readonly filePath: string,
+    private readonly defaults: GlobalShortcutSettings = defaultGlobalShortcutSettings
+  ) {}
 
   private async readStored(): Promise<StoredShortcutSettings> {
     try {
@@ -43,7 +46,7 @@ export class ShortcutSettingsStore {
         )
         return {
           version: CURRENT_SETTINGS_VERSION,
-          ...defaultGlobalShortcutSettings
+          ...this.defaults
         }
       }
       assertSupportedSettingsVersion(
@@ -60,7 +63,7 @@ export class ShortcutSettingsStore {
         )
         return {
           version: CURRENT_SETTINGS_VERSION,
-          ...defaultGlobalShortcutSettings
+          ...this.defaults
         }
       }
       return result.data
@@ -75,7 +78,7 @@ export class ShortcutSettingsStore {
       }
       return {
         version: CURRENT_SETTINGS_VERSION,
-        ...defaultGlobalShortcutSettings
+        ...this.defaults
       }
     }
   }

@@ -4,6 +4,7 @@ import { storyGraphTools } from './story-graph-tools'
 import { obsidianScopedDataTools } from './obsidian-tools'
 import { wecomTools } from './wecom-tools'
 import { feishuTools } from './feishu-tools'
+import { appTools } from './app-tools'
 
 import {
   goodbuddyConfigTools,
@@ -268,7 +269,8 @@ export const scopedDataTools = [
   ...obsidianScopedDataTools,
   ...goodbuddyConfigTools,
   ...wecomTools,
-  ...feishuTools
+  ...feishuTools,
+  ...appTools
 ] as const
 
 export type ScopedDataToolName = (typeof scopedDataTools)[number]['name']

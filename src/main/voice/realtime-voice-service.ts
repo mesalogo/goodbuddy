@@ -10,7 +10,7 @@ import type { AgentRuntimeSelection } from '../../shared/runtime-selection-contr
 import type { RealtimeVoiceSettingsStore } from './realtime-voice-settings-store'
 import { synthesizeSample, testVoiceGateway } from './voice-gateway-test'
 import { connectVoiceGateway, listGatewayVoices } from './voice-gateway-client'
-import { VoiceSession, type VoiceTurn } from './voice-session'
+import { VoiceSession, type VoiceTaskNotice, type VoiceTurn } from './voice-session'
 
 export type RealtimeVoiceHost = {
   send(event: RealtimeVoiceEvent): void
@@ -27,10 +27,7 @@ export type VoiceRun = {
 }
 
 const transcriptInstruction = 'This is a live voice conversation. The user message is an automatic speech transcript and may contain recognition errors, especially in names and code identifiers; infer what was meant and ask briefly when it matters.'
-const readAloudInstruction = [
-  transcriptInstruction,
-  'Your reply is read aloud. Lead with the conclusion and normally stop after one to three sentences; say more only when the user asks for detail. Use short conversational sentences in the user\'s language, and avoid headings, tables and long lists. Put code in fenced blocks, which are shown on screen and not read.'
-].join(' ')
+const speechInstruction = 'Your reply is read aloud. Lead with the conclusion and normally stop after one to three sentences; say more only when the user asks for detail. Use short conversational sentences in the user\'s language, and avoid headings, tables and long lists. Put code in fenced blocks, which are shown on screen and not read.'
 
 const interruptedMarker = '[The user interrupted here and did not hear the rest of this response.]'
 
@@ -42,6 +39,8 @@ export class RealtimeVoiceService {
   // Entries outlive their session: a run may still take an item after it ended.
   private readonly turns = new Map<string, { session: VoiceSession; turn: VoiceTurn }>()
   private readonly heard = new Map<string, string>()
+  /** The conversation of the running session, or undefined after it ended. */
+  onSessionChanged?: (conversationId: string | undefined) => void
 
   constructor(readonly settings: RealtimeVoiceSettingsStore) {}
 
@@ -83,6 +82,7 @@ export class RealtimeVoiceService {
         }
       })
       active.session = session
+      this.onSessionChanged?.(conversationId)
       return { model: gateway.model }
     } catch (error) {
       if (this.active === active) this.active = undefined
@@ -97,6 +97,7 @@ export class RealtimeVoiceService {
     this.active = undefined
     active.connecting.abort()
     active.session?.close(reason, cancelRun, message)
+    if (active.session) this.onSessionChanged?.(undefined)
   }
 
   sendAudio(sessionId: string, pcm: Uint8Array): void {
@@ -109,6 +110,12 @@ export class RealtimeVoiceService {
 
   interrupt(sessionId: string): void {
     if (this.active?.id === sessionId) this.active.session?.stopAnswer()
+  }
+
+  /** Dropped unless a session with that conversation is running. */
+  announce(conversationId: string, notice: VoiceTaskNotice): void {
+    const session = this.active?.session
+    if (session?.conversationId === conversationId) session.announce(notice)
   }
 
   test(): Promise<RealtimeVoiceTestStep[]> {
@@ -129,16 +136,23 @@ export class RealtimeVoiceService {
   instructionFor(queueItemId: string | undefined): string | undefined {
     const entry = queueItemId ? this.turns.get(queueItemId) : undefined
     if (!entry) return undefined
-    return entry.session.settings.speakReplies ? readAloudInstruction : transcriptInstruction
+    const { session, turn } = entry
+    if (turn.notices) return session.settings.speakReplies ? speechInstruction : undefined
+    return session.settings.speakReplies ? `${transcriptInstruction} ${speechInstruction}` : transcriptInstruction
   }
 
   /**
-   * The prompt for a run, after a note on where the user interrupted the previous answer.
+   * The prompt for a run, with the task notices to tell, or after a note on where the user
+   * interrupted the previous answer.
    * Agent Runtimes with their own transcript still hold the full answer, and models
    * overlook the note in the system instructions.
    */
   promptFor(queueItemId: string | undefined, prompt: string): string {
-    const interrupted = queueItemId ? this.turns.get(queueItemId)?.turn.interrupted : undefined
+    const turn = queueItemId ? this.turns.get(queueItemId)?.turn : undefined
+    if (turn?.notices) {
+      return `[Automatic task notice, not from the user. Tell them briefly what happened and do nothing else.]\n\n${turn.notices.map(({ detail }) => detail).join('\n\n')}`
+    }
+    const interrupted = turn?.interrupted
     if (interrupted === undefined) return prompt
     return `[Playback note, not from the user: they interrupted your previous reply while it was read aloud. ${interrupted
       ? `They heard it only up to about: ${JSON.stringify(interrupted.slice(-200))}. That is where you stopped`
@@ -173,19 +187,19 @@ export class RealtimeVoiceService {
   }
 
   /** A dispatched item returned to the queue without a run: do not send stale speech later. */
-  async onQueueItemReleased(queueItemId: string): Promise<void> {
+  async onQueueItemReleased(queueItemId: string, error?: string): Promise<void> {
     const entry = this.turns.get(queueItemId)
     if (!entry) return
     this.turns.delete(queueItemId)
     await this.host?.removeQueueItem(queueItemId)
-    entry.session.onTurnDropped(entry.turn, true)
+    entry.session.onTurnDropped(entry.turn, { error })
   }
 
   onQueueItemRemoved(queueItemId: string): void {
     const entry = this.turns.get(queueItemId)
     if (!entry) return
     this.turns.delete(queueItemId)
-    entry.session.onTurnDropped(entry.turn, false)
+    entry.session.onTurnDropped(entry.turn)
   }
 
   onQuestionAnswered(questionId: string): void {

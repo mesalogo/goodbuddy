@@ -10,6 +10,8 @@ type ShortcutRecorderInputProps = {
   accelerator: string
   platform: string
   placeholder: string
+  /** Shown outside recording while no shortcut is set. */
+  unsetText?: string
   disabled?: boolean
   describedBy?: string
   invalid?: boolean
@@ -26,6 +28,7 @@ export function ShortcutRecorderInput({
   accelerator,
   platform,
   placeholder,
+  unsetText = placeholder,
   disabled = false,
   describedBy,
   invalid = false,
@@ -70,7 +73,7 @@ export function ShortcutRecorderInput({
           onInvalid()
         }
       }}
-      placeholder={placeholder}
+      placeholder={recording ? placeholder : unsetText}
       value={recording ? preview : formatShortcutForDisplay(accelerator, platform)}
     />
   )

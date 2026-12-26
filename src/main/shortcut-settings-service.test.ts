@@ -216,6 +216,30 @@ describe('ShortcutSettingsService', () => {
     expect(fixture.registered).toEqual(new Set())
   })
 
+  it('keeps the voice assistant shortcut and the in-app shortcuts apart', async () => {
+    const assistant = createFixture({ enabled: false, accelerator: 'CommandOrControl+Alt+Space' })
+    const main = createFixture()
+    const service = new ShortcutSettingsService(
+      main.store,
+      main.registry,
+      vi.fn(),
+      'win32',
+      { get: async () => ({ ...defaultInAppShortcutSettings }), update: async (input) => input as InAppShortcutSettings },
+      assistant.service
+    )
+    await service.initialize()
+    await expect(assistant.service.initialize()).resolves.toMatchObject({ registered: false, status: 'disabled' })
+
+    // An in-app shortcut saved later is seen by the assistant shortcut, and the other way round.
+    await service.updateInApp({ ...defaultInAppShortcutSettings, toggleSidebar: 'Control+J' })
+    await expect(assistant.service.update({ enabled: true, accelerator: 'Control+J' }))
+      .resolves.toMatchObject({ ok: false, error: 'in-app-conflict' })
+    await expect(assistant.service.update({ enabled: true, accelerator: 'Control+Alt+V' }))
+      .resolves.toMatchObject({ ok: true, snapshot: { registered: true } })
+    await expect(service.updateInApp({ ...defaultInAppShortcutSettings, openSettings: 'Control+Alt+V' }))
+      .resolves.toMatchObject({ ok: false, error: 'global-conflict', action: 'openSettings' })
+  })
+
   describe('in-app shortcuts', () => {
     function createInAppFixture(platform = 'win32') {
       const fixture = createFixture(undefined, platform)

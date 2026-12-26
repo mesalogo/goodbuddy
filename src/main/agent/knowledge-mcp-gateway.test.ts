@@ -22,6 +22,7 @@ import {
   KnowledgeMcpGateway,
   type MagicNotesDatabase
 } from './knowledge-mcp-gateway'
+import { appToolNames } from '../../shared/app-tools'
 import { browserTabIdSchema } from '../../shared/contracts'
 import { BrowserService } from '../browser/browser-service'
 import { createHash } from 'node:crypto'
@@ -739,6 +740,47 @@ describe('KnowledgeMcpGateway', () => {
     } finally {
       await client.close()
     }
+  })
+
+  it('serves the voice assistant tools only to the request they were bound to', async () => {
+    const gateway = new KnowledgeMcpGateway(createService().service)
+    gateways.push(gateway)
+    const signal = new AbortController().signal
+    const call = vi.fn(async (name: string, input: unknown) => {
+      if (name === 'app_open') throw new Error('该页面未启用')
+      return { name, input }
+    })
+    const ordinary = gateway.grant('ordinary', [firstLibraryId], signal)!
+    expect(gateway.getAvailableToolNames(ordinary)).not.toContain('app_conversation_send')
+    await expect(gateway.callAppTool(ordinary, 'app_conversation_search', {})).rejects.toThrow('unavailable')
+    expect(() => gateway.bindAppTools({ requestId: 'assistant', call }, signal, ordinary)).toThrow('does not match')
+
+    const shared = gateway.grant('assistant', [firstLibraryId], signal)!
+    const knowledgeTools = gateway.getAvailableToolNames(shared)
+    expect(gateway.bindAppTools({ requestId: 'assistant', call }, signal, shared)).toBe(shared)
+    expect(gateway.getAvailableToolNames(shared)).toEqual([...knowledgeTools, ...appToolNames])
+
+    const token = gateway.bindAppTools({ requestId: 'assistant', call }, signal)
+    expect(gateway.getAvailableToolNames(token)).toEqual(appToolNames)
+    await gateway.start()
+    const client = new Client({ name: 'app-tools-test', version: '1.0.0' })
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(gateway.getEndpoint()!), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } }
+      }))
+      const tools = (await client.listTools()).tools
+      expect(tools.map(tool => tool.name)).toEqual(appToolNames)
+      expect(tools.find(tool => tool.name === 'app_conversation_search')!.annotations).toMatchObject({ readOnlyHint: true })
+      expect(tools.find(tool => tool.name === 'app_conversation_stop')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
+      const found = await client.callTool({ name: 'app_conversation_search', arguments: { query: '报价' } })
+      expect((found.content as Array<{ text: string }>)[0]!.text).toContain('报价')
+      expect(call).toHaveBeenCalledWith('app_conversation_search', { query: '报价' })
+      await expect(client.callTool({ name: 'app_open', arguments: { page: 'knowledge' } })).rejects.toThrow('该页面未启用')
+    } finally {
+      await client.close()
+    }
+    gateway.revoke(token)
+    await expect(gateway.callAppTool(token, 'app_conversation_search', {})).rejects.toThrow()
   })
 
   it('applies a real configuration plan over MCP without an authorizer', async () => {
