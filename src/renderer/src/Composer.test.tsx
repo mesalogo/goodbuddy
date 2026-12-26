@@ -87,7 +87,6 @@ function setup() {
 beforeEach(async () => {
   await changeUiLocale("en-US");
   vi.stubGlobal("goodbuddy", {
-    context: { pendingParsing: vi.fn(async () => []) },
   });
 });
 afterEach(() => {

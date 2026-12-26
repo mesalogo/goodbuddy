@@ -30,6 +30,7 @@ export type ComposerActions = {
   removeQueueItem: (itemId: string) => Promise<void>;
   queueError: (message: string) => void;
   toggleVoiceInput: () => void;
+  startVoiceSession: () => void;
   compactRuntimeContext: () => void;
   openImageViewer: (item: ImageViewerItem, trigger: HTMLElement) => void;
   openModelSettings: () => void;

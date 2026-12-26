@@ -92,6 +92,7 @@ function descriptor(): SshExecutionSpaceDescriptor {
     routeIdentity: 'route-1',
     workspaceAccess: {
       manage: vi.fn(),
+      placeFiles: vi.fn(),
       getIdentity: vi.fn(),
       listDirectory: vi.fn(),
       stat: vi.fn(),

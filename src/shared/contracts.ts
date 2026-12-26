@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { maximumContextBytes } from './attachment-limits'
+import { maximumAttachmentTotalBytes } from './attachment-limits'
 import {
   modelRequestBodySchema,
   modelRequestHeadersSchema,
@@ -1215,14 +1215,14 @@ export type RuntimeSettings = {
 export type ContextAttachment = ConversationAttachment
 
 export type ContextFileSelectionProgress = {
-  phase: 'reading' | 'parsing' | 'saving'
+  phase: 'reading' | 'saving'
   operationId?: string
   fileName: string
   fileNumber: number
   fileCount: number
 }
 
-export const maximumPastedImageBytes = maximumContextBytes
+export const maximumPastedImageBytes = maximumAttachmentTotalBytes
 
 export const clipboardTextSchema = z.string()
 
@@ -1238,7 +1238,7 @@ export const pastedImageInputSchema = z
       .refine((value) => value.byteLength > 0, '粘贴图片内容为空')
       .refine(
         (value) => value.byteLength <= maximumPastedImageBytes,
-        '粘贴图片不能超过 12MB'
+        '粘贴图片不能超过 512MB'
       ),
     mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp'])
   })
@@ -1397,6 +1397,15 @@ export type AgentEvent =
       requestId: string
       type: 'status'
       message: string
+    }
+  | {
+      /**
+       * Attachment originals are uploading to the remote workspace. Display
+       * only: never persisted. 100 means every original is in place.
+       */
+      requestId: string
+      type: 'attachment-upload'
+      percent: number
     }
   | {
       /** The decision model picked a role before the runtime started. */
@@ -2181,6 +2190,7 @@ export type DesktopApi = {
     ) => Promise<SpeechTranscriptionResult>
     cancel: (requestId: string) => Promise<boolean>
   }
+  realtimeVoice?: import('./realtime-voice-contracts').RealtimeVoiceApi
   embeddings?: {
     getSnapshot: () => Promise<EmbeddingSettingsSnapshot>
     getModelProgress: () => Promise<EmbeddingModelProgressSnapshot>
@@ -2508,9 +2518,8 @@ export type DesktopApi = {
   context: {
     imageCapability: (conversationId: string, runtimeSelection?: AgentRuntimeSelection) => Promise<{ supported: boolean; reason?: string }>
     copyToDraft: (conversationId: string, id: string, operationId: string) => Promise<ContextAttachment[]>
-    pendingParsing: (conversationId: string) => Promise<ContextAttachment[]>
-    retryParsing: (conversationId: string, id: string, operationId: string) => Promise<ContextAttachment[]>
-    dismissParsing: (conversationId: string, id: string) => Promise<void>
+    skipParsing: (id: string) => Promise<void>
+    retryParsing: (id: string) => Promise<void>
     cancelImport: (operationId?: string) => Promise<void>
     reparseDraft: (conversationId: string, id: string, operationId: string) => Promise<ContextAttachment[]>
     cancelParsing: (operationId: string) => Promise<void>
@@ -2519,6 +2528,7 @@ export type DesktopApi = {
     readOutput: (input: { conversationId: string; handle: string; cursor?: number; limitBytes?: number }) => Promise<import('./conversation-output').ConversationOutputPage>
     addResultImages: (conversationId: string, resultId: string, imageIds: string[]) => Promise<ContextAttachment[]>
     onDraftChanged: (listener: (conversationId: string, attachments: ContextAttachment[]) => void) => () => void
+    onAttachmentChanged: (listener: (attachment: ContextAttachment) => void) => () => void
     getDraft: (conversationId: string) => Promise<ContextAttachment[]>
     saveDraft: (conversationId: string, ids: string[]) => Promise<void>
     selectFiles: (conversationId?: string) => Promise<ContextAttachment[]>

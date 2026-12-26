@@ -721,9 +721,14 @@ export const settings = {
       close: '关闭解析预览'
     },
     attachmentStatus: {
+      parsing: '正在解析',
+      original: '仅提供原件',
+      skipped: '已跳过解析，仅提供原件',
+      failed: '解析失败，仅提供原件',
+      interrupted: '解析已中断，仅提供原件',
       complete: '解析完成',
       partial: '部分解析，请查看警告',
-      'images-only': '仅图片，无可发送正文',
+      'images-only': '没有可提取的文字，仅提供原件',
       textMode: '仅发送提取文字，原图保留',
       imageMode: '图片输入'
     },
@@ -744,6 +749,10 @@ export const settings = {
       copyAndReparse: '添加到当前草稿重新解析：{{name}}',
       copiedToDraft: '已按当前设置解析并添加到目标会话草稿',
       openSettings: '前往文档解析设置',
+      skipParsing: '跳过解析，仅提供原件',
+      skipParsingNamed: '跳过解析：{{name}}',
+      retryParsing: '重新解析',
+      retryParsingNamed: '重新解析：{{name}}',
       processing: '正在处理附件',
       cancelParsing: '取消解析',
       actionFailed: '附件操作失败'
@@ -756,18 +765,6 @@ export const settings = {
       loading: '正在读取附件',
       empty: '此输入没有附件。',
       viewImage: '查看图片 {{name}}'
-    },
-    pendingImports: {
-      regionLabel: '未完成的文件解析',
-      loadFailed: '解析记录读取失败',
-      interrupted: '解析已中断',
-      failed: '解析失败',
-      retryHint: '原文件已保存，可使用当前设置手动重试。',
-      retry: '使用当前设置重试',
-      retryFailed: '重试失败',
-      dismiss: '移除记录与暂存原件',
-      dismissFailed: '移除记录失败',
-      cancelParsing: '取消解析'
     },
     capabilityNotice: {
       checking: '正在核对当前模型与 Runtime 的图片输入能力',
@@ -868,6 +865,10 @@ export const settings = {
         label: '语音输入',
         description:
           '选择已安装模型后保存设置生效；模型可按需下载或通过 ZIP 离线迁移。'
+      },
+      voiceAssistant: {
+        label: '语音助手',
+        description: '配置实时对话使用的语音服务、朗读和音色。'
       }
     },
     profile: {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -57,7 +58,7 @@ it('retains adopted child output through stale and current renderer reference re
   await expect(attachments.reference(branch, 'message', branchMessage, [id], [handle])).rejects.toThrow()
 })
 
-it.each(['draft', 'message', 'queue', 'parsing'] as const)('keeps output refs until authoritative %s cancellation and call settlement', async kind => {
+it.each(['draft', 'message', 'queue'] as const)('keeps output refs until authoritative %s cancellation and call settlement', async kind => {
   const { attachments } = await setup()
   const conversation = randomUUID(), reference = randomUUID(), handle = `process:${randomUUID()}`
   await attachments.outputCreate('call', handle)
@@ -217,7 +218,7 @@ it('writes only manifest content, copies new results without parsed.md, and read
   const database = new DatabaseSync(join(root, 'conversation-attachments.sqlite'))
   database.prepare('UPDATE attachments SET path = ? WHERE id = ?').run(`conversation-assets\\${conversation}\\documents\\${id}`, id)
   database.close()
-  expect((await attachments.original(id)).data).toEqual(Buffer.from('original'))
+  expect(readFileSync((await attachments.original(id)).path)).toEqual(Buffer.from('original'))
   expect((await results.get(id)).content).toBe(parsed.content)
   owner.attachments.reconcile(() => true, true, [copyId])
   expect((await results.get(id)).content).toBe(parsed.content)

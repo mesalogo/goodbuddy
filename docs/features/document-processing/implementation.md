@@ -72,7 +72,7 @@ HTTP OCR、显式图片提取及结果完整程度共用 `hasExtractedDocumentTe
 结果仍可保存为仅图片，不因缺图警告改判为可发送文本。
 
 `ConversationAttachmentStorage` 的专用 SQLite schema 1 保存描述、路径与
-`draft/message/queue/parsing` 引用，不在这些描述字段内存入原图 Base64。纯图片无需解析清单。
+`draft/message/queue` 引用，不在这些描述字段内存入原图 Base64。纯图片无需解析清单。
 Main 先保存资产，再保存草稿或接受队列；消息、分支建立独立引用。无有效引用才回收文件。
 会话删除、项目删除及清空数据均核对引用，启动回收已无归属的记录和孤立 UUID 目录。
 清理失败保留无引用数据库记录供下次重试，不回滚已接受的草稿。
@@ -93,7 +93,9 @@ Renderer 仅在活动会话 ID 非空时读取附件草稿；切换到尚无会�
 会话图片从文档结果复制为独立原图文件，保存文档名、页码、resultId、imageId。
 源文档重解析或删除不影响会话副本。添加批次串行，重复来源在同一草稿内返回已有项；
 提交前重新读取目标草稿，数量/容量不符整批回滚。限额集中在 `attachment-limits.ts`：
-每消息 8 项、内存 context 16 项和 12 MiB；原文件上限仍为图片 12 MiB、文档 20 MiB。
+每消息 8 项、内存 context 16 项；`maximumContextBytes`（12 MiB）只计文字与图片请求副本，
+`maximumAttachmentTotalBytes`（512 MiB）限制全部原件合计，`maximumParseBytes`（20 MiB）是解析和
+图片解码的原件上限，超过时只提供原件。
 
 重解析与发送方式改变采用新文件资源替换草稿位置，旧消息/队列保持原 resourceId。
 `attachmentId` 保留同一草稿附件身份，context 的 `id/resourceId` 随新产物更换，原始名称和来源保持。
@@ -101,10 +103,24 @@ Renderer 仅在活动会话 ID 非空时读取附件草稿；切换到尚无会�
 
 ## 任务与队列
 
-文件导入提供 operationId、读取/解析/保存阶段和取消。HTTP AbortSignal 贯穿页渲染、识别、
-重组与提交检查。首次失败回滚本批附件，已保存原件用独立解析失败记录供重试，不作为可发送
-草稿项。用户取消清理本批暂存；退出或进程中断后，启动将未完成记录标为中断，不自动请求 OCR。
-旧结果重解析失败时保留旧草稿或知识索引。
+文件导入提供 operationId、读取/保存阶段和取消；原件校验或保存失败时回滚本批。保存成功后，
+`ContextManager` 在共享队列中逐个解析文档，AbortSignal 贯穿页渲染、识别、重组与提交检查。
+`parsingState`（`parsing/skipped/failed/interrupted`）与 `parsingError` 随附件持久化，变化经
+`context:attachment-changed` 通知 Renderer。`skipParsing` 和 `retryParsing` 保持附件 ID；
+解析成功后附件转为文本项并清除状态，其余状态以 `kind: 'file'` 发送原件。
+
+启动时未完成的解析标为 `interrupted`，不自动请求 OCR。旧版本遗留的 `parsing` 引用在启动时转为
+会话草稿引用。旧结果重解析失败时保留旧草稿或知识索引。
+
+发送、排队执行和定时任务共用同一投递路径：`enrichRequest` 生成含相对与绝对路径的
+`<attachment-file>` 块，`attachment-delivery.ts` 在启动 Runtime 前通过 `WorkspaceAccess.placeFiles`
+把原件放到 `.goodbuddy/sessions/<conversationId>/attachments/<attachmentId>/original.<ext>`。
+本地直接复制；远端按 256 KiB 分块上传，已有同大小文件跳过，大小不同则重传。原件按路径流式读取，
+不转成整段 Base64。`.goodbuddy/sessions/.gitignore` 不存在时写入 `*`。投递失败则不启动 Runtime。
+
+聊天发送时，远端上传每增加 1% 发出一次 `attachment-upload` 事件，回复消息的状态行显示百分比，
+全部就位后恢复为“正在准备请求”。该事件只推给 Renderer，不写入任务事件，因此重新打开会话不会
+看到旧百分比。本地复制和跳过已有文件不报告进度；定时任务和消息通道在后台执行，也不报告。
 
 队列保存接受时的附件和发送方式。入队、分发、实际执行分别检查图片能力。
 分发失败保留队列及可恢复错误，队列预览只读；“恢复到草稿”先合并并保存附件引用，

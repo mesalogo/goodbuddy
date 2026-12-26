@@ -949,9 +949,9 @@ const api: DesktopApi & RuntimeNativeClientApi = {
   context: {
     imageCapability: vi.fn(async () => ({ supported: true })),
     copyToDraft: vi.fn(async () => []),
-    pendingParsing: vi.fn(async () => []),
-    retryParsing: vi.fn(async () => []),
-    dismissParsing: vi.fn(async () => undefined),
+    skipParsing: vi.fn(async () => undefined),
+    retryParsing: vi.fn(async () => undefined),
+    onAttachmentChanged: vi.fn(() => () => undefined),
     cancelImport: vi.fn(async () => undefined),
     reparseDraft: vi.fn(async () => []),
     cancelParsing: vi.fn(async () => undefined),
@@ -7933,7 +7933,7 @@ describe("App", () => {
     );
   });
 
-  it("shows attachment parsing progress and prevents duplicate selection", async () => {
+  it("shows attachment import progress and prevents duplicate selection", async () => {
     const attachment = {
       id: "00000000-0000-4000-8000-000000000309",
       name: "扫描材料.pdf",
@@ -7958,20 +7958,20 @@ describe("App", () => {
     expect(addButton).toBeDisabled();
     expect(
       screen.getByRole("progressbar", {
-        name: "附件读取与解析进度",
+        name: "附件添加进度",
       }),
     ).toBeInTheDocument();
     expect(screen.getByText("正在添加附件…")).toBeInTheDocument();
 
     act(() => {
       fileSelectionProgressListener?.({
-        phase: "parsing",
+        phase: "saving",
         fileName: "扫描材料.pdf",
         fileNumber: 1,
         fileCount: 1,
       });
     });
-    expect(screen.getByText("正在解析 扫描材料.pdf")).toBeInTheDocument();
+    expect(screen.getByText("正在保存 扫描材料.pdf")).toBeInTheDocument();
     expect(screen.getByText("第 1 / 1 个文件")).toBeInTheDocument();
     const cancelImport = screen.getByRole("button", { name: "取消文件导入" });
     expect(cancelImport).toHaveClass("icon-button", "attachment-action");
@@ -7986,10 +7986,46 @@ describe("App", () => {
       expect(addButton).toBeEnabled();
       expect(
         screen.queryByRole("progressbar", {
-          name: "附件读取与解析进度",
+          name: "附件添加进度",
         }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("blocks sending while an attachment is parsed, and sends its original after the user skips parsing", async () => {
+    const attachment: ContextAttachment = {
+      id: "00000000-0000-4000-8000-000000000310",
+      resourceId: "00000000-0000-4000-8000-000000000310",
+      name: "扫描材料.pdf", originalName: "扫描材料.pdf", originalSize: 2_048,
+      size: 2_048, preview: "2048 bytes", kind: "file", parsingState: "parsing",
+    };
+    let changed: ((attachment: ContextAttachment) => void) | undefined;
+    vi.mocked(api.context.onAttachmentChanged).mockImplementationOnce((listener) => {
+      changed = listener;
+      return () => undefined;
+    });
+    vi.mocked(api.context.selectFiles).mockResolvedValueOnce([attachment]);
+    render(<App />);
+    const input = await screen.findByLabelText("向 GoodBuddy 提问");
+    fireEvent.click(screen.getByLabelText("添加附件"));
+    fireEvent.click(screen.getByText("添加文件"));
+    expect(await screen.findByText("正在解析")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "Read the original" } });
+    expect(screen.getByLabelText("发送")).toBeDisabled();
+    expect(screen.getByLabelText("添加附件")).toBeEnabled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(run).not.toHaveBeenCalled();
+    expect(input).toHaveValue("Read the original");
+
+    fireEvent.click(screen.getByRole("button", { name: "跳过解析：扫描材料.pdf" }));
+    expect(api.context.skipParsing).toHaveBeenCalledExactlyOnceWith(attachment.id);
+    act(() => changed?.({ ...attachment, parsingState: "skipped" }));
+    expect(screen.getByText("已跳过解析，仅提供原件")).toBeInTheDocument();
+    expect(screen.getByLabelText("发送")).toBeEnabled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: "Read the original", contextIds: [attachment.id],
+    })));
   });
 
   it("shows attachment selection failures in application notifications and preserves the draft", async () => {
@@ -8106,9 +8142,9 @@ describe("App", () => {
     await waitFor(() => expect(api.context.importFiles).toHaveBeenCalledExactlyOnceWith(["C:\\notes.txt", "C:\\report.docx"], expect.any(String)));
     expect(screen.getByLabelText("添加附件")).toBeDisabled();
     act(() => fileSelectionProgressListener?.({
-      phase: "parsing", fileName: "report.docx", fileNumber: 2, fileCount: 2,
+      phase: "saving", fileName: "report.docx", fileNumber: 2, fileCount: 2,
     }));
-    expect(screen.getByText("正在解析 report.docx")).toBeInTheDocument();
+    expect(screen.getByText("正在保存 report.docx")).toBeInTheDocument();
     fireEvent.paste(input, { clipboardData: { files } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(api.context.importFiles).toHaveBeenCalledOnce();

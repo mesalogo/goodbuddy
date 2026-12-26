@@ -168,7 +168,7 @@ app.whenReady().then(async () => {
           for (const [width, height] of [[640, 600], [960, 720], [1280, 800]]) {
             win.setContentSize(width, height)
             await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=settings&locale=${locale}&theme=${theme}`)
-            await wait('document.querySelectorAll(".model-type-navigation [role=tab]").length===5')
+            await wait('document.querySelectorAll(".model-type-navigation [role=tab]").length===6')
             await click('.model-type-navigation [role=tab]:first-of-type')
             await key('End')
             await wait('!!document.querySelector(".document-ocr-model")')

@@ -258,6 +258,8 @@ import type { ReleaseNotesSnapshot } from "../../shared/release-notes-contracts"
 import type { RemoteProjectRecoveryState } from "../../shared/remote-project-recovery-contracts";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 import { SpeechTranscriptionPreview } from "./SpeechTranscriptionPreview";
+import { VoiceSessionBar } from "./VoiceSessionBar";
+import { startVoiceSession } from "./voice-session-store";
 import { scheduleIdleRoutePreload } from "./idle-route-preload";
 import { createPreloadableComponent } from "./preloadable-component";
 import {
@@ -1680,10 +1682,19 @@ function App(): React.JSX.Element {
   const imageReferences = imageReferencesByConversation[activeId] ?? emptyImageReferences;
   const attachmentsRef = useRef(new Map<string, ContextAttachment[]>());
   const attachmentSaveQueue = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => window.goodbuddy.context.onDraftChanged((conversationId, saved) => {
-    attachmentsRef.current.set(conversationId, saved);
-    setAttachmentsByConversation((current) => ({ ...current, [conversationId]: saved }));
-  }), []);
+  useEffect(() => {
+    const update = (conversationId: string, saved: ContextAttachment[]): void => {
+      attachmentsRef.current.set(conversationId, saved);
+      setAttachmentsByConversation((current) => ({ ...current, [conversationId]: saved }));
+    };
+    const stopDrafts = window.goodbuddy.context.onDraftChanged(update);
+    const stopAttachments = window.goodbuddy.context.onAttachmentChanged((changed) => {
+      for (const [conversationId, saved] of attachmentsRef.current) {
+        if (saved.some((item) => item.id === changed.id)) update(conversationId, saved.map((item) => item.id === changed.id ? changed : item));
+      }
+    });
+    return () => { stopDrafts(); stopAttachments(); };
+  }, []);
   useEffect(() => {
     let active = true;
     if (!activeId || attachmentsRef.current.has(activeId) || conversationStore.getState().find((conversation) => conversation.id === activeId)?.remote) return;
@@ -4337,7 +4348,8 @@ function App(): React.JSX.Element {
       return;
     }
     const persona = personaMessage(prompt);
-    if (!queuedInput && (selectingContextFilesRef.current || attachmentOperationsRef.current > 0)) {
+    if (!queuedInput && (selectingContextFilesRef.current || attachmentOperationsRef.current > 0 ||
+      attachmentsRef.current.get(activeId)?.some((attachment) => attachment.parsingState === "parsing"))) {
       notify({
         tone: "info",
         message: t("composer.attachmentProgress.waitBeforeSending"),
@@ -5428,6 +5440,7 @@ function App(): React.JSX.Element {
     removeQueueItem: removeConversationQueueItem,
     queueError: handleConversationQueueError,
     toggleVoiceInput,
+    startVoiceSession: () => void startVoiceSession(prepareNativeClientConversation, notify),
     compactRuntimeContext: () => void compactRuntimeContext(),
     openImageViewer,
     openModelSettings: openImageModelSettings,
@@ -6671,6 +6684,10 @@ function App(): React.JSX.Element {
                 </PageShell>
               </KeepAliveRoute>
             )}
+            <VoiceSessionBar
+              onOpenConversation={openActivityConversation}
+              visibleConversationId={view === "chat" ? activeId : undefined}
+            />
           </main>
           <AppNotificationViewport
             dispatch={notify}

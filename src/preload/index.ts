@@ -1037,6 +1037,23 @@ const desktopApi: DesktopApi = {
         requestId
       ) as Promise<boolean>
   },
+  realtimeVoice: {
+    getSettings: () => ipcRenderer.invoke(ipcChannels.realtimeVoiceSettingsGet),
+    updateSettings: input => ipcRenderer.invoke(ipcChannels.realtimeVoiceSettingsUpdate, input),
+    listVoices: () => ipcRenderer.invoke(ipcChannels.realtimeVoiceVoicesList),
+    previewVoice: voice => ipcRenderer.invoke(ipcChannels.realtimeVoiceVoicePreview, voice),
+    test: () => ipcRenderer.invoke(ipcChannels.realtimeVoiceTest),
+    start: input => ipcRenderer.invoke(ipcChannels.realtimeVoiceStart, input),
+    stop: (sessionId, cancelRun) => ipcRenderer.invoke(ipcChannels.realtimeVoiceStop, { sessionId, cancelRun }),
+    interrupt: sessionId => ipcRenderer.invoke(ipcChannels.realtimeVoiceInterrupt, sessionId),
+    sendAudio: (sessionId, pcm) => ipcRenderer.send(ipcChannels.realtimeVoiceAudio, sessionId, pcm),
+    reportPlayed: (sessionId, utteranceId) => ipcRenderer.send(ipcChannels.realtimeVoicePlayed, sessionId, utteranceId),
+    onEvent: listener => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: import('../shared/realtime-voice-contracts').RealtimeVoiceEvent): void => listener(payload)
+      ipcRenderer.on(ipcChannels.realtimeVoiceEvent, handler)
+      return () => ipcRenderer.removeListener(ipcChannels.realtimeVoiceEvent, handler)
+    }
+  },
   embeddings: {
     getSnapshot: () =>
       ipcRenderer.invoke(
@@ -1760,9 +1777,8 @@ const desktopApi: DesktopApi = {
   context: {
     imageCapability: (conversationId, runtimeSelection) => ipcRenderer.invoke(ipcChannels.contextImageCapability, { conversationId, runtimeSelection }),
     copyToDraft: (conversationId, id, operationId) => ipcRenderer.invoke(ipcChannels.contextCopyToDraft, { conversationId, id, operationId }),
-    pendingParsing: (conversationId) => ipcRenderer.invoke(ipcChannels.contextPendingParsing, conversationId),
-    retryParsing: (conversationId, id, operationId) => ipcRenderer.invoke(ipcChannels.contextRetryParsing, { conversationId, id, operationId }),
-    dismissParsing: (conversationId, id) => ipcRenderer.invoke(ipcChannels.contextDismissParsing, { conversationId, id }),
+    skipParsing: (id) => ipcRenderer.invoke(ipcChannels.contextSkipParsing, id),
+    retryParsing: (id) => ipcRenderer.invoke(ipcChannels.contextRetryParsing, id),
     cancelImport: (operationId) => ipcRenderer.invoke(ipcChannels.contextCancelImport, operationId),
     reparseDraft: (conversationId, id, operationId) => ipcRenderer.invoke(ipcChannels.contextReparse, { conversationId, id, operationId }),
     cancelParsing: (operationId) => ipcRenderer.invoke(ipcChannels.contextCancelParsing, operationId),
@@ -1774,6 +1790,11 @@ const desktopApi: DesktopApi = {
       const handler = (_event: Electron.IpcRendererEvent, conversationId: string, attachments: ContextAttachment[]): void => listener(conversationId, attachments)
       ipcRenderer.on(ipcChannels.contextDraftChanged, handler)
       return () => ipcRenderer.removeListener(ipcChannels.contextDraftChanged, handler)
+    },
+    onAttachmentChanged: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, attachment: ContextAttachment): void => listener(attachment)
+      ipcRenderer.on(ipcChannels.contextAttachmentChanged, handler)
+      return () => ipcRenderer.removeListener(ipcChannels.contextAttachmentChanged, handler)
     },
     getDraft: (conversationId) => ipcRenderer.invoke(ipcChannels.contextGetDraft, { conversationId }),
     saveDraft: (conversationId, ids) => ipcRenderer.invoke(ipcChannels.contextSaveDraft, { conversationId, ids }),

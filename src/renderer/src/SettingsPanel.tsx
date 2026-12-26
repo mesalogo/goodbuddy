@@ -49,6 +49,7 @@ import { PlatformFeaturesSettingsSection } from './PlatformFeaturesSettingsSecti
 import { ModelDownloadSourceSettings } from './ModelDownloadSourceSettings'
 import type { ModelDownloadSource } from '../../shared/application-settings-contracts'
 import { SpeechModelSettingsSection } from './SpeechModelSettingsSection'
+import { RealtimeVoiceSettingsSection } from './RealtimeVoiceSettingsSection'
 import { SpeechConnectionSettings, type SpeechConnectionSettingsHandle } from './SpeechConnectionSettings'
 import { DocumentParsingSettingsSection } from './DocumentParsingSettingsSection'
 import { displayErrorMessage } from './error-message'
@@ -85,7 +86,7 @@ import {
   type BrandingPreferences
 } from './branding'
 
-type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'document-recognition'
+type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'voice-assistant' | 'document-recognition'
 type ModelProfileDraft = Omit<
   RuntimeSettings['modelProfiles'][number],
   'requestHeaders' | 'requestBody'
@@ -1743,7 +1744,7 @@ function SettingsPanelView({
           {!categoryRendersOwnHeader && (
             <SettingsCategoryHeader
               actions={
-                configurationTab && !(activeTab === 'model' && modelType === 'document-recognition') ? (
+                configurationTab && !(activeTab === 'model' && (modelType === 'document-recognition' || modelType === 'voice-assistant')) ? (
                   <>
                     {activeTab === 'model' && modelType === 'llm' && (
                       <button
@@ -1793,6 +1794,7 @@ function SettingsPanelView({
                       { label: t('model.types.embedding.label'), id: 'embedding' },
                       { label: t('model.types.rerank.label'), id: 'rerank' },
                       { label: t('model.types.speech.label'), id: 'speech' },
+                      { label: t('model.types.voiceAssistant.label'), id: 'voice-assistant' },
                       { label: t('documentParsing.recognition.title'), id: 'document-recognition' }
                     ]}
                     value={modelType}
@@ -2917,6 +2919,7 @@ function SettingsPanelView({
               onOpenModelDownloadSourceSettings={openModelDownloadSource}
             />
           )}
+          {modelType === 'voice-assistant' && <RealtimeVoiceSettingsSection />}
           {modelType === 'speech' && (
             <SpeechConnectionSettings ref={speechConnectionRef} onDirtyChange={setSpeechConnectionDirty} onNotify={onNotify}>
             <SpeechModelSettingsSection

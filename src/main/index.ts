@@ -94,6 +94,8 @@ import { finishDesktopUpdateShutdown, launchDesktopUpdateInstaller } from './des
 import { SpeechModelManager } from './speech/speech-model-manager'
 import { SpeechTranscriptionService } from './speech/speech-transcription-service'
 import { SpeechSettingsStore } from './speech/speech-settings-store'
+import { RealtimeVoiceService } from './voice/realtime-voice-service'
+import { RealtimeVoiceSettingsStore } from './voice/realtime-voice-settings-store'
 import { GlobalTlsPolicy } from './global-tls-policy'
 import { FeedbackIdentityStore } from './feedback/feedback-identity-store'
 import {
@@ -1733,7 +1735,10 @@ if (hasSingleInstanceLock) {
       startupFeishuService,
       () => officeService,
       desktopUpdateService,
-      () => deviceSharingService
+      () => deviceSharingService,
+      new RealtimeVoiceService(
+        new RealtimeVoiceSettingsStore(join(app.getPath('userData'), 'realtime-voice-settings.json'))
+      )
     )
     if (storageUpgradeController.signal.aborted) return
     removeFeedbackIpcHandler = registerFeedbackIpcHandler(

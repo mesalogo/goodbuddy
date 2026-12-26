@@ -772,9 +772,14 @@ export const settings = {
       close: 'Close parse preview'
     },
     attachmentStatus: {
+      parsing: 'Parsing',
+      original: 'Original file only',
+      skipped: 'Parsing skipped. Original file only.',
+      failed: 'Parsing failed. Original file only.',
+      interrupted: 'Parsing interrupted. Original file only.',
       complete: 'Parsed',
       partial: 'Partially parsed. Check the warnings.',
-      'images-only': 'Images only, no text to send',
+      'images-only': 'No text to extract. Original file only.',
       textMode: 'Sends extracted text only. The original image is kept.',
       imageMode: 'Image input'
     },
@@ -797,6 +802,10 @@ export const settings = {
       copiedToDraft:
         'Parsed with current settings and added to the target conversation draft',
       openSettings: 'Open document parsing settings',
+      skipParsing: 'Skip parsing and send the original only',
+      skipParsingNamed: 'Skip parsing: {{name}}',
+      retryParsing: 'Parse again',
+      retryParsingNamed: 'Parse again: {{name}}',
       processing: 'Processing attachment',
       cancelParsing: 'Cancel parsing',
       actionFailed: 'Attachment action failed'
@@ -810,19 +819,6 @@ export const settings = {
       loading: 'Loading attachments',
       empty: 'This input has no attachments.',
       viewImage: 'View image {{name}}'
-    },
-    pendingImports: {
-      regionLabel: 'Unfinished file parsing',
-      loadFailed: 'Failed to load parsing records',
-      interrupted: 'Parsing interrupted',
-      failed: 'Parsing failed',
-      retryHint:
-        'The original file is saved. Retry manually with the current settings.',
-      retry: 'Retry with current settings',
-      retryFailed: 'Retry failed',
-      dismiss: 'Remove record and staged original',
-      dismissFailed: 'Failed to remove the record',
-      cancelParsing: 'Cancel parsing'
     },
     capabilityNotice: {
       checking: 'Checking image input support of the current model and Runtime',
@@ -935,6 +931,10 @@ export const settings = {
         label: 'Voice input',
         description:
           'Select an installed model and save Settings to apply it; models can be downloaded or moved offline with ZIP archives.'
+      },
+      voiceAssistant: {
+        label: 'Voice assistant',
+        description: 'Configure the voice service, reading aloud, and voice of voice conversations.'
       }
     },
     profile: {

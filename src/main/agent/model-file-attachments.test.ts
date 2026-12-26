@@ -4,10 +4,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { ContextManager } from '../context-manager'
+import { placeAttachments } from '../attachment-delivery'
 import { ConversationAttachmentStorage } from '../conversation-attachment-storage'
 import { DocumentResultStorage } from '../document-result-storage'
 import { ModelAgentRuntime } from './model-runtime'
 import { ModelToolProvider } from './model-tool-provider'
+import { LocalWorkspaceAccess } from '../workspace'
 
 vi.mock('electron', () => ({
   clipboard: {}, desktopCapturer: {}, dialog: {}, nativeImage: {}
@@ -26,11 +28,16 @@ async function fixture() {
   const bytes = Buffer.from('attachment-token\n'.repeat(8_000))
   await writeFile(source, bytes)
   const [attachment] = await manager.importFiles([source])
-  const request = await manager.enrichRequest({
+  const { originals, ...request } = await manager.enrichRequest({
     requestId: randomUUID(), conversationId: randomUUID(),
     prompt: 'Read the attached file with workspace_read_text.',
     contextIds: [attachment!.id]
-  })
+  }, { kind: 'local', rootPath: workspace })
+  const access = new LocalWorkspaceAccess(workspace)
+  const sources = await manager.originalSources(originals!)
+  await placeAttachments(access, sources, AbortSignal.timeout(10_000))
+  await placeAttachments(access, sources, AbortSignal.timeout(10_000))
+  await access.dispose()
   return { root, workspace, bytes, request, close: async () => {
     await manager.dispose()
     assets.close()
@@ -39,11 +46,13 @@ async function fixture() {
   } }
 }
 
-it('keeps raw attachment bytes out of prompts while retaining transfer data', async () => {
+it('places originals in an ignored session folder and keeps their bytes out of prompts', async () => {
   const test = await fixture()
   try {
-    expect(test.request.files?.[0]?.dataBase64).toBe(test.bytes.toString('base64'))
-    expect(test.request.prompt).not.toContain('dataBase64')
+    const file = JSON.parse(test.request.prompt.match(/<attachment-file>(.*?)<\/attachment-file>/u)![1]!)
+    expect(file.absolutePath).toBe(join(test.workspace, file.path))
+    expect(await readFile(file.absolutePath)).toEqual(test.bytes)
+    expect(await readFile(join(test.workspace, '.goodbuddy/sessions/.gitignore'), 'utf8')).toBe('*\n')
     expect(test.request.prompt).not.toContain(test.bytes.toString('base64'))
     expect(test.request.prompt.length).toBeLessThan(2_000)
     expect(test.request.prompt).toContain('"name":"payload.bin"')
@@ -61,7 +70,6 @@ it('reads a local raw attachment through the production direct-model tool path',
     defaultWorkspace: test.workspace, toolProvider: provider,
     fetcher: async (_url, init) => {
       const body = String(init?.body)
-      expect(body).not.toContain('dataBase64')
       expect(body).not.toContain(test.bytes.toString('base64'))
       calls++
       if (calls === 1) {
@@ -84,6 +92,5 @@ it('reads a local raw attachment through the production direct-model tool path',
     expect(events.filter(event => event.type === 'error' || event.type === 'tool' && event.state === 'failed')).toEqual([])
     expect(calls).toBe(2)
     expect(await readFile(join(test.workspace, attachmentPath))).toEqual(test.bytes)
-    expect(await readFile(test.request.files![0]!.path)).toEqual(test.bytes)
   } finally { await runtime.dispose(); await test.close() }
 })

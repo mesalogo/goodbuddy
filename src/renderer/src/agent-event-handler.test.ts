@@ -79,6 +79,12 @@ it('keeps the System One role selection on the message through completion and pe
     setConversationActivity: vi.fn(), releaseConversationQueueAfterRun: vi.fn()
   }
   vi.stubGlobal('window', { goodbuddy: { artifacts: { list: vi.fn(async () => []) } } })
+  handleAgentEvent({ requestId, type: 'attachment-upload', percent: 42 }, deps)
+  const uploading = store.getState()[0]!.messages[0]!
+  expect(uploading).toMatchObject({ status: 'chat.status.uploadingAttachments', uploadPercent: 42 })
+  expect(toConversationMessage(uploading)).not.toHaveProperty('uploadPercent')
+  handleAgentEvent({ requestId, type: 'attachment-upload', percent: 100 }, deps)
+  expect(store.getState()[0]!.messages[0]).toMatchObject({ status: 'chat.status.preparingRequest', uploadPercent: undefined })
   handleAgentEvent({ requestId, type: 'role-selecting', modelName: 'd3' }, deps)
   expect(store.getState()[0]!.messages[0]!.expert).toEqual({ kind: 'general', selection: { mode: 'system-one', modelName: 'd3', outcome: 'selecting' } })
   handleAgentEvent({ requestId, type: 'role-selected', expertId, expertName: '文档专家', modelName: 'd3' }, deps)

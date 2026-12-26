@@ -167,24 +167,6 @@ describe('RemoteModelTools', () => {
     await tools.dispose()
   })
 
-  it('creates the attachment once and streams its bytes through workspace import', async () => {
-    const test = fixture(async action => action.kind === 'call'
-      ? { kind: 'result', result: { parts: [{ type: 'text', text: 'ok' }], contextBytes: 2 } }
-      : { kind: 'done' })
-    const tools = new RemoteModelTools(test.workspace, {})
-    try {
-      const file = { attachmentId: 'attachment', name: 'archive.zip', mimeType: 'application/zip', size: 700_000, path: 'C:\\local\\archive.zip', dataBase64: Buffer.alloc(700_000, 7).toString('base64') }
-      const paths = await tools.prepareFiles([file], context, new AbortController().signal)
-      expect(paths[file.path]).toBe('.goodbuddy/sessions/conversation/attachments/attachment/original.zip')
-      const commands = test.modelTools.mock.calls
-        .map(([action]) => action)
-        .filter((action): action is Extract<RemoteModelToolsAction, { kind: 'call' }> => action.kind === 'call')
-        .map(action => String(action.arguments.command))
-      expect(commands).toEqual(['mkdir -p .goodbuddy/sessions/conversation/attachments/attachment && : > .goodbuddy/sessions/conversation/attachments/attachment/original.zip'])
-      expect(test.importFile).toHaveBeenCalledExactlyOnceWith(paths[file.path], Buffer.alloc(700_000, 7), expect.any(AbortSignal))
-    } finally { await tools.dispose() }
-  })
-
   it('saves images only inside the remote project and reports the remote path', async () => {
     const writeFile = vi.fn(async () => undefined)
     const workspace = { remoteRootPath: '/srv/project', writeFile } as unknown as RemoteWorkspaceAccess

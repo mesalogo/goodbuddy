@@ -7,6 +7,7 @@ import {
   type AgentRuntimeSelection
 } from './runtime-selection-contracts'
 import { sshHostIdSchema } from './ssh-host-contracts'
+import { maximumAttachmentTotalBytes } from './attachment-limits'
 
 export const assistantIdSchema = z.string().uuid()
 export const executionStatsInputSchema = z.union([
@@ -285,17 +286,17 @@ export const conversationAttachmentSchema = z
   .object({
     id: assistantIdSchema,
     name: z.string().trim().min(1).max(500),
-    size: z.number().int().nonnegative().max(12 * 1024 * 1024),
+    size: z.number().int().nonnegative().max(maximumAttachmentTotalBytes),
     preview: z.string().max(500),
     kind: z.enum(['text', 'image', 'file']),
     resourceId: z.string().uuid().optional(),
     attachmentId: z.string().uuid().optional(),
     resultId: z.string().uuid().optional(),
     completeness: z.enum(['complete', 'partial', 'images-only']).optional(),
-    parsingState: z.enum(['parsing', 'failed', 'interrupted']).optional(),
+    parsingState: z.enum(['parsing', 'failed', 'interrupted', 'skipped']).optional(),
     parsingError: z.string().max(1000).optional(),
     originalName: z.string().max(500).optional(),
-    originalSize: z.number().int().nonnegative().max(20 * 1024 * 1024).optional(),
+    originalSize: z.number().int().nonnegative().max(maximumAttachmentTotalBytes).optional(),
     originalMime: z.string().max(128).optional(),
     imageWidth: z.number().int().positive().optional(),
     imageHeight: z.number().int().positive().optional(),

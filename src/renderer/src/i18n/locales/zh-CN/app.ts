@@ -612,6 +612,7 @@ export const app = {
     minimap: '对话缩略图',
     status: {
       preparingRequest: '正在准备请求',
+      uploadingAttachments: '正在上传附件到远程主机',
       waitingForProgress: '等待后续进展',
       waitingForAnswer: '等待你的回答',
       waitingForApproval: '等待你的确认',
@@ -742,12 +743,11 @@ export const app = {
     attachmentProgress: {
       selecting: '正在添加附件…',
       reading: '正在读取 {{name}}',
-      parsing: '正在解析 {{name}}',
       saving: '正在保存 {{name}}',
-      waiting: '选择文件后将自动读取并解析',
+      waiting: '选择文件后将自动保存',
       fileCount: '第 {{current}} / {{total}} 个文件',
-      progressLabel: '附件读取与解析进度',
-      waitBeforeSending: '附件仍在解析，请等待完成后再发送',
+      progressLabel: '附件添加进度',
+      waitBeforeSending: '附件仍在处理，请等待完成或跳过解析后再发送',
       cancelImport: '取消文件导入'
     },
     removeAttachment: '移除 {{name}}',
@@ -902,8 +902,41 @@ export const app = {
     errors: {
       pasteImageType: '仅支持粘贴 JPEG、PNG 或 WebP 图片',
       pasteFilePath: '无法读取此剪贴板文件，请保存到本地后通过附件按钮添加',
-      pasteImageSize: '粘贴图片不能超过 12MB',
+      pasteImageSize: '粘贴图片不能超过 512MB',
       addContext: '添加上下文失败'
+    }
+  },
+  voiceSession: {
+    title: '实时对话',
+    start: '开始实时对话',
+    startDescription: '实时对话：直接说话，由当前 Agent 回答',
+    running: '实时对话进行中',
+    startFailed: '无法开始实时对话',
+    openConversation: '返回对话',
+    mute: '静音',
+    unmute: '取消静音',
+    interrupt: '打断',
+    end: '结束',
+    phase: {
+      connecting: '正在连接…',
+      listening: '请说话',
+      muted: '麦克风已静音',
+      hearing: '正在听…',
+      transcribing: '正在识别…',
+      thinking: '正在思考…',
+      speaking: '正在回答',
+      'waiting-answer': '等待你在屏幕上选择'
+    },
+    notice: {
+      'answer-on-screen': 'Agent 的提问需要在对话中点选或填写',
+      'nothing-to-speak': '回答没有适合朗读的内容，请在对话中查看'
+    },
+    ended: {
+      hidden: '窗口已隐藏，实时对话已结束',
+      locked: '屏幕已锁定，实时对话已结束',
+      suspended: '电脑进入睡眠，实时对话已结束',
+      failed: '实时对话意外中断',
+      microphone: '麦克风已断开，实时对话已结束'
     }
   },
   notices: {

@@ -78,6 +78,8 @@ export type Message = {
   state: 'streaming' | 'complete' | 'error'
   terminalStatus?: ConversationMessage['terminalStatus']
   status?: string
+  /** Remote attachment upload in progress. Renderer only, never persisted. */
+  uploadPercent?: number
   runtimeChecklist?: RuntimeChecklist
   contextCompression?: ConversationMessage['contextCompression']
   contextCompressions?: ConversationMessage['contextCompressions']
@@ -1419,6 +1421,10 @@ function ChatMessageRowView({
               className="message__status-dot"
             />
             <span className="message__status-label">{statusText}</span>
+            {message.state === 'streaming' && message.uploadPercent !== undefined && (
+              // Hidden from the live region so each percentage is not announced.
+              <span aria-hidden="true">{message.uploadPercent}%</span>
+            )}
           </div>
         )}
         {canRetry && Boolean(retryContent?.trim()) && (

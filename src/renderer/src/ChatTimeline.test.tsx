@@ -665,6 +665,13 @@ describe('ChatTimeline', () => {
       createdAt: Date.now(), state: 'streaming'
     }
     const { rerender } = render(<ChatTimeline {...props} messages={[message]} />)
+    rerender(<ChatTimeline {...props} messages={[{ ...message, status: '正在上传附件到远程主机', uploadPercent: 42 }]} />)
+    const upload = screen.getByRole('status', { name: '正在上传附件到远程主机' })
+    expect(upload).toHaveTextContent('42%')
+    expect(screen.getByText('42%')).toHaveAttribute('aria-hidden', 'true')
+    rerender(<ChatTimeline {...props} messages={[{ ...message, state: 'error', status: '已取消', uploadPercent: 42 }]} />)
+    expect(screen.queryByText('42%')).toBeNull()
+    rerender(<ChatTimeline {...props} messages={[message]} />)
     expect(screen.getByRole('status', { name: '等待后续进展' })).toBeVisible()
     expect(screen.getByRole('status', { name: '等待后续进展' })).toHaveClass('message__status--active')
     expect(document.querySelector('.message__status-dot--active')).toBeNull()

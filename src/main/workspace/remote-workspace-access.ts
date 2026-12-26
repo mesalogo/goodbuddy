@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { open } from 'node:fs/promises'
 import {
   REMOTE_WORKSPACE_READ_CAPABILITIES,
   REMOTE_WORKSPACE_LIMITS,
@@ -52,6 +53,7 @@ import type {
   WorkspaceEntry,
   WorkspaceIdentity,
   WorkspacePathInput,
+  WorkspacePlacedFile,
   WorkspaceReadInput,
   WorkspaceSearchInput,
   WorkspaceWriteInput,
@@ -273,17 +275,70 @@ function formatChangedFiles(files: WorkspaceChangedFile[]): string {
     .join('\n')
 }
 
+type ManageWorkspace = (input: WorkspaceManagementAction) => Promise<WorkspaceManagementResult>
+
+/** Creates each missing folder. `known` skips folders this grant already confirmed. */
+async function ensureFolders(manage: ManageWorkspace, segments: readonly string[], known = new Set<string>()): Promise<void> {
+  let folder = ''
+  for (const segment of segments) {
+    folder = folder ? `${folder}/${segment}` : segment
+    if (known.has(folder)) continue
+    try {
+      await manage({ kind: 'createDirectory', path: folder })
+    } catch (error) {
+      const entry = await manage({ kind: 'properties', path: folder }).catch(() => undefined)
+      if (entry?.kind !== 'properties' || entry.type !== 'directory') throw error
+    }
+    known.add(folder)
+  }
+}
+
 export class RemoteWorkspaceAccess implements WorkspaceAccess {
   async manage(action: WorkspaceManagementAction, signal?: AbortSignal): Promise<WorkspaceManagementResult> {
     return await this.withWritableHandle(signal, async (manage) => await manage(action))
   }
 
-  /** Appends bytes to an existing empty workspace file using one write grant. */
-  async importFile(path: string, data: Buffer, signal?: AbortSignal): Promise<void> {
+  /**
+   * Streams Desktop files under one write grant. An interrupted upload leaves a
+   * file of another size, so only files that already match in size are kept.
+   */
+  async placeFiles(files: readonly WorkspacePlacedFile[], signal?: AbortSignal, onProgress?: (placedBytes: number) => void): Promise<void> {
+    if (files.length === 0) return
     await this.withWritableHandle(signal, async (manage) => {
-      for (let offset = 0; offset < data.length; offset += IMPORT_CHUNK_BYTES) {
+      const folders = new Set<string>()
+      let placedBytes = 0
+      for (const file of files) {
         signal?.throwIfAborted()
-        await manage({ kind: 'importFile', path, offset, data: data.subarray(offset, offset + IMPORT_CHUNK_BYTES).toString('base64') })
+        await ensureFolders(manage, file.path.split('/').slice(0, -1), folders)
+        const existing = await manage({ kind: 'properties', path: file.path }).catch(() => undefined)
+        if (existing?.kind === 'properties') {
+          if (existing.type !== 'file') throw new Error('Destination is not a regular file')
+          if (existing.size === file.size) {
+            placedBytes += file.size
+            continue
+          }
+          await manage({ kind: 'delete', path: file.path })
+        }
+        onProgress?.(placedBytes)
+        const source = await open(file.source, 'r')
+        try {
+          await manage({ kind: 'createFile', path: file.path })
+          const buffer = Buffer.alloc(Math.min(IMPORT_CHUNK_BYTES, Math.max(file.size, 1)))
+          let offset = 0
+          for (;;) {
+            signal?.throwIfAborted()
+            const { bytesRead } = await source.read(buffer, 0, buffer.length, offset)
+            if (!bytesRead) break
+            await manage({ kind: 'importFile', path: file.path, offset, data: buffer.subarray(0, bytesRead).toString('base64') })
+            offset += bytesRead
+            placedBytes += bytesRead
+            onProgress?.(placedBytes)
+          }
+          if (offset !== file.size) {
+            await manage({ kind: 'delete', path: file.path })
+            throw new Error('附件原件在上传期间发生变化，请重新添加')
+          }
+        } finally { await source.close() }
       }
     })
   }
@@ -311,16 +366,7 @@ export class RemoteWorkspaceAccess implements WorkspaceAccess {
     }
     const staging = [...segments, `.${name}.goodbuddy-save-${randomUUID()}`].join('/')
     await this.withWritableHandle(signal, async (manage) => {
-      let parent = ''
-      for (const segment of segments) {
-        parent = parent ? `${parent}/${segment}` : segment
-        try {
-          await manage({ kind: 'createDirectory', path: parent })
-        } catch (error) {
-          const entry = await manage({ kind: 'properties', path: parent }).catch(() => undefined)
-          if (entry?.kind !== 'properties' || entry.type !== 'directory') throw error
-        }
-      }
+      await ensureFolders(manage, segments)
       signal?.throwIfAborted()
       const existing = await manage({ kind: 'properties', path }).catch(() => undefined)
       if (existing?.kind === 'properties') {
@@ -345,7 +391,7 @@ export class RemoteWorkspaceAccess implements WorkspaceAccess {
     })
   }
 
-  private async withWritableHandle<T>(signal: AbortSignal | undefined, action: (manage: (input: WorkspaceManagementAction) => Promise<WorkspaceManagementResult>) => Promise<T>): Promise<T> {
+  private async withWritableHandle<T>(signal: AbortSignal | undefined, action: (manage: ManageWorkspace) => Promise<T>): Promise<T> {
     const opened = await this.open(signal)
     const validation = remoteWorkspaceValidateResultSchema.parse(await opened.lease.validateWorkspace({ remoteRootPath: this.binding.remoteRootPath, requestedAccess: 'read-write', requiredCapabilities: [] }, signal))
     const handle = validation.handle

@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { createHash, randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { connectDirectModelTestHost } from './support/remote-direct-model-connection'
+import { attachmentWorkspacePath, placeAttachments } from '../src/main/attachment-delivery'
 import { RemoteModelTools } from '../src/main/remote-agent/remote-model-tools'
 import { createAgentRuntime } from '../src/main/agent/create-runtime'
 import { defaultRuntimeSettings } from '../src/shared/contracts'
@@ -29,11 +32,14 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
     const run = (name: string, args: Record<string, unknown>, signal = new AbortController().signal) => remoteTools.callTool(name, args, signal, context)
     const text = (result: Awaited<ReturnType<typeof run>>) => result.parts.map(part => part.type === 'text' ? part.text : '').join('\n')
     const attachmentBytes = Buffer.alloc(700_000, 7)
-    const attachment = { attachmentId: randomUUID(), name: 'attachment.bin',
-      mimeType: 'application/octet-stream', size: attachmentBytes.length,
-      path: 'desktop-only-original.bin', dataBase64: attachmentBytes.toString('base64') }
-    const paths = await remoteTools.prepareFiles([attachment], context, AbortSignal.timeout(30000))
-    const uploaded = JSON.parse(text(await run('process_execute', { command: `sha256sum ${paths[attachment.path]}` })))
+    const attachmentSource = join(local, 'attachment.bin')
+    await writeFile(attachmentSource, attachmentBytes)
+    const attachmentPath = attachmentWorkspacePath(context.conversationId, randomUUID(), 'attachment.bin')
+    const uploadPercents: number[] = []
+    await placeAttachments(workspace, [{ source: attachmentSource, path: attachmentPath, size: attachmentBytes.length }], AbortSignal.timeout(30000),
+      percent => uploadPercents.push(percent))
+    expect(uploadPercents).toEqual([0, 37, 74, 99, 100])
+    const uploaded = JSON.parse(text(await run('process_execute', { command: `sha256sum ${attachmentPath}` })))
     expect(uploaded.exitCode).toBe(0)
     expect(uploaded.stdout).toContain(createHash('sha256').update(attachmentBytes).digest('hex'))
     const tool = (name: string, args: unknown) => ({ choices: [{ message: { role: 'assistant', content: null,

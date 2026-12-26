@@ -11,28 +11,11 @@ import { PagedOutputStore } from '../agent/paged-output-store'
 import type { RemoteWorkspaceAccess } from '../workspace/remote-workspace-access'
 import { AgentProtocolClientError } from './agent-protocol-client'
 import { ProtocolRemoteWorkspaceTransportError } from './protocol-remote-workspace-transport'
-import type { AgentFile } from '../agent/runtime'
 
 export class RemoteModelTools {
   private readonly outputs: PagedOutputStore
   constructor(private readonly workspace: RemoteWorkspaceAccess, private readonly options: Pick<ModelToolProviderProgrammingOptions, 'outputStore' | 'outputAdopt'>) {
     this.outputs = new PagedOutputStore('remote', options.outputStore)
-  }
-
-  async prepareFiles(files: AgentFile[], context: ModelToolCallContext, signal: AbortSignal): Promise<Record<string, string>> {
-    const paths: Record<string, string> = {}
-    for (const file of files) {
-      if (!file.dataBase64) throw new Error(`附件 ${file.name} 的原始内容不可用`)
-      const raw = Buffer.from(file.dataBase64, 'base64')
-      if (raw.byteLength !== file.size) throw new Error(`附件 ${file.name} 的大小校验失败`)
-      const extension = file.name.match(/\.[a-z0-9]{1,16}$/iu)?.[0]?.toLowerCase() ?? '.bin'
-      const remotePath = `.goodbuddy/sessions/${context.conversationId}/attachments/${file.attachmentId}/original${extension}`
-      // importFile only appends to an existing regular file inside the workspace.
-      await this.callTool('process_execute', { command: `mkdir -p .goodbuddy/sessions/${shellPath(context.conversationId)}/attachments/${shellPath(file.attachmentId)} && : > ${shellPath(remotePath)}` }, signal, context)
-      await this.workspace.importFile(remotePath, raw, signal)
-      paths[file.path] = remotePath
-    }
-    return paths
   }
 
   owns(name: string, args: Record<string, unknown>): boolean {
@@ -149,9 +132,4 @@ export class RemoteModelTools {
     await this.workspace.writeFile(relativePath, bytes, { overwrite: input.overwrite }, signal)
     return { artifactId: input.artifactId, path: posix.join(root, relativePath), mimeType, byteSize: bytes.byteLength }
   }
-}
-
-function shellPath(value: string): string {
-  if (!/^[A-Za-z0-9._:/-]+$/u.test(value)) throw new Error('远端附件路径包含无效字符')
-  return value
 }

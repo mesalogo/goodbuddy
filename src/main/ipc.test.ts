@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {} from '@testing-library/jest-dom/vitest'
 import { EventEmitter } from 'node:events'
@@ -56,7 +57,7 @@ import * as desktopNotification from './desktop-notification'
 import type { AgentExecutionRequest } from './agent/runtime'
 import type { SelectedRuntimeResolver } from './agent/selected-runtime-manager'
 import { ExecutionSpaceResolver, type ExecutionSpaceDescriptor } from './execution-space'
-import type { WorkspaceAccess } from './workspace'
+import { LocalWorkspaceAccess, type WorkspaceAccess } from './workspace'
 import { KnowledgeDatabase } from './knowledge/knowledge-database'
 import { BrowserNavigationStoppedError } from './browser/browser-service'
 import { RemoteChannelClosedError, RemotePromptCancelledError } from './agent/acp-remote-runtime'
@@ -537,14 +538,14 @@ describe('registerIpcHandlers computer capabilities', () => {
       async (
         _window: unknown,
         onProgress: (progress: {
-          phase: 'parsing'
+          phase: 'saving'
           fileName: string
           fileNumber: number
           fileCount: number
         }) => void
       ) => {
         onProgress({
-          phase: 'parsing',
+          phase: 'saving',
           fileName: 'scan.pdf',
           fileNumber: 1,
           fileCount: 1
@@ -583,13 +584,19 @@ describe('registerIpcHandlers computer capabilities', () => {
         snapshot: shortcutSnapshot
       }))
     }
+    const attachmentParsing: {
+      skipParsing: ReturnType<typeof vi.fn>
+      retryParsing: ReturnType<typeof vi.fn>
+      onAttachmentChanged?: (attachment: unknown) => void
+    } = { skipParsing: vi.fn(async () => {}), retryParsing: vi.fn(async () => {}) }
+    const contextManager = Object.assign(attachmentParsing, { clear: vi.fn(), selectFiles, importFiles: selectFiles })
     const dispose = registerIpcHandlers(
       window as never,
       { capability: 'text' } as never,
       'CommandOrControl+Shift+Space',
       {} as never,
       capabilityService as never,
-      { clear: vi.fn(), selectFiles, importFiles: selectFiles } as never,
+      contextManager as never,
       {} as never,
       {
         queueDueSchedules: vi.fn(() => []),
@@ -712,12 +719,26 @@ describe('registerIpcHandlers computer capabilities', () => {
     expect(webContents.send).toHaveBeenCalledWith(
       ipcChannels.contextFileSelectionProgress,
       {
-        phase: 'parsing',
+        phase: 'saving',
         fileName: 'scan.pdf',
         fileNumber: 1,
         fileCount: 1
       }
     )
+    const attachmentId = '00000000-0000-4000-8000-000000000311'
+    for (const [channel, method] of [
+      [ipcChannels.contextSkipParsing, contextManager.skipParsing],
+      [ipcChannels.contextRetryParsing, contextManager.retryParsing]
+    ] as const) {
+      const invoke = async (from: unknown, id: unknown) => electronMocks.handlers.get(channel)!(from as never, id)
+      await expect(invoke(event, 'not-an-id')).rejects.toThrow()
+      await expect(invoke({ ...event, senderFrame: {} }, attachmentId)).rejects.toThrow()
+      expect(method).not.toHaveBeenCalled()
+      await invoke(event, attachmentId)
+      expect(method).toHaveBeenCalledExactlyOnceWith(attachmentId)
+    }
+    contextManager.onAttachmentChanged!({ id: attachmentId })
+    expect(webContents.send).toHaveBeenLastCalledWith(ipcChannels.contextAttachmentChanged, { id: attachmentId })
 
     await expect(
       electronMocks.handlers.get(
@@ -1443,8 +1464,11 @@ vi.mock('electron', () => ({
   },
   ipcMain: {
     handle: electronMocks.handle,
-    removeHandler: electronMocks.removeHandler
+    removeHandler: electronMocks.removeHandler,
+    on: vi.fn(),
+    removeListener: vi.fn()
   },
+  powerMonitor: { on: vi.fn(), removeListener: vi.fn() },
   Notification: class {
     static isSupported(): boolean {
       return false
@@ -4698,7 +4722,9 @@ describe('registerIpcHandlers local conversation persistence', () => {
         header: { id: conversationId, title: 'Pin regression', updatedAt: 1 },
         messages: [{ id: messageId, role: 'user', content: 'Keep this message', createdAt: 1, state: 'complete' }]
       }])
-      const assetId = assets.beginParsing(conversationId, 'pending.pdf', Buffer.from('original'))
+      const assetId = '00000000-0000-4000-8000-000000000303'
+      const pending = { id: assetId, name: 'pending.pdf', kind: 'file' as const, size: 8, preview: '8 bytes', parsingState: 'parsing' as const }
+      assets.save(pending, JSON.stringify(pending), Buffer.from('original'))
       assets.reference(conversationId, 'draft', conversationId, [assetId])
       assets.reference(conversationId, 'message', messageId, [assetId])
       const before = database.getConversation(conversationId)
@@ -4749,7 +4775,7 @@ describe('registerIpcHandlers local conversation persistence', () => {
       }).toEqual({ reconciliations: 0, ownerChecks: 0, collections: 0, activeContextReads: 0, importChecks: 0 })
       expect(assets.draft(conversationId).map((asset) => asset.id)).toEqual([assetId])
       expect(assets.get(assetId).parsingState).toBe('parsing')
-      expect(assets.original(assetId).data).toEqual(Buffer.from('original'))
+      expect(readFileSync(assets.original(assetId).path)).toEqual(Buffer.from('original'))
 
       webContents.send.mockClear()
       await expect(Promise.resolve().then(() => pin(event, { conversationId, pinned: 'yes' }))).rejects.toThrow()
@@ -5612,7 +5638,8 @@ describe('registerIpcHandlers agent terminal state', () => {
     applicationSettingsStore?: ApplicationSettingsStore,
     channelSettingsStore?: ChannelSettingsStore,
     wecomService?: Parameters<typeof registerIpcHandlers>[46],
-    deviceSharing?: Pick<DeviceSharingService, 'chatPersona'>
+    deviceSharing?: Pick<DeviceSharingService, 'chatPersona'>,
+    realtimeVoiceService?: Parameters<typeof registerIpcHandlers>[51]
   ) {
     runtime.getStatus ??= vi.fn(async () => ({
       id: runtime.runtimeId ?? 'model', available: true,
@@ -5857,6 +5884,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     args[13] = channelSettingsStore
     args[46] = wecomService
     if (deviceSharing) args[50] = () => deviceSharing
+    if (realtimeVoiceService) args[51] = realtimeVoiceService
     runtimeFactoryMocks.createModelProfileRuntime.mockReturnValue(runtime)
     const dispose = registerIpcHandlers(...args)
     return {
@@ -9801,6 +9829,93 @@ describe('registerIpcHandlers agent terminal state', () => {
     })
   })
 
+  describe('realtime voice turns', () => {
+    const conversationId = '00000000-0000-4000-8000-000000000771'
+    const itemId = '00000000-0000-4000-8000-000000000772'
+    const messageId = '00000000-0000-4000-8000-000000000773'
+    const heardId = '00000000-0000-4000-8000-000000000774'
+
+    const dispatchedVoiceTurn = async (runtimeRun: (request: { requestId: string }) => AsyncGenerator<unknown>) => {
+      const voiceRun = { onEvent: vi.fn(), onEnded: vi.fn() }
+      const claimRun = vi.fn((...input: [string | undefined, string | undefined, () => void]) => input[0] ? voiceRun : undefined)
+      const pinned = { provider: 'model', model: { kind: 'profile', profileId: defaultModelProfileId } }
+      const service = {
+        settings: {}, bind: vi.fn(), end: vi.fn(), reset: vi.fn(), claimRun,
+        instructionFor: vi.fn((id?: string) => id ? 'VOICE INSTRUCTION' : undefined),
+        promptFor: vi.fn((_id: string | undefined, prompt: string) => `HEARD NOTE ${prompt}`),
+        pinRuntimeSelection: vi.fn(() => pinned),
+        withHeardHistory: vi.fn(<T extends object>(request: T) => ({ ...request, history: [{ role: 'assistant', content: 'heard part' }] })),
+        onQueueItemReleased: vi.fn(async () => {}), onQueueItemRemoved: vi.fn(), onQuestionAnswered: vi.fn()
+      }
+      const runtime = { runtimeId: 'model', capability: 'chat', supportsToolExecution: false, run: vi.fn(runtimeRun) }
+      const harness = createHarness(runtime, ...Array<undefined>(20).fill(undefined) as [], service as never)
+      const item = { id: itemId, conversationId, source: 'user' as const, label: '你好', createdAt: '2026-08-21T00:02:00.000Z' }
+      const input = { conversationId, prompt: '你好', attachments: [] }
+      harness.assistantDatabase.enqueueConversationUserInput.mockReturnValue(item)
+      harness.assistantDatabase.listConversationQueueItems.mockReturnValueOnce([item])
+      harness.assistantDatabase.claimConversationQueueItem.mockReturnValueOnce({ source: 'user', item, payloadJson: JSON.stringify(input) })
+      harness.assistantDatabase.getConversationQueueItem.mockReturnValue(item)
+      const host = service.bind.mock.calls[0]![0] as import('./voice/realtime-voice-service').RealtimeVoiceHost
+      await expect(host.enqueue(conversationId, '你好')).resolves.toBe(itemId)
+      await vi.waitFor(() => expect(harness.webContents.send).toHaveBeenCalledWith(
+        ipcChannels.conversationQueueDispatch, expect.objectContaining({ item })))
+      const start = (): unknown => harness.handler!(trustedEvent(harness.webContents), {
+        requestId: '00000000-0000-4000-8000-000000000775', conversationId, queueItemId: itemId,
+        runtimeSelection: { provider: 'model' }, prompt: '你好', knowledgeLibraryIds: [],
+        history: [{ role: 'assistant', content: 'full answer' }], historyMessageIds: [heardId],
+        currentAssistantMessageId: messageId
+      })
+      return { harness, runtime, service, voiceRun, start }
+    }
+
+    it('gives the run its voice context and reports text and completion', async () => {
+      const { harness, runtime, service, voiceRun, start } = await dispatchedVoiceTurn(async function* (request) {
+        yield { requestId: request.requestId, type: 'text', delta: '你好。' }
+        yield { requestId: request.requestId, type: 'done' }
+      })
+      try {
+        await start()
+        await vi.waitFor(() => expect(voiceRun.onEnded).toHaveBeenCalledWith({ cancelled: false }))
+        expect(service.claimRun).toHaveBeenCalledWith(itemId, messageId, expect.any(Function))
+        expect(voiceRun.onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'text', delta: '你好。' }))
+        const request = JSON.stringify(runtime.run.mock.calls[0]![0])
+        expect(request).toContain('VOICE INSTRUCTION')
+        expect(request).toContain('heard part')
+        expect(request).toContain('HEARD NOTE 你好')
+        expect(harness.assistantDatabase.createTask).toHaveBeenCalledWith(expect.objectContaining({ instructions: '你好' }))
+        expect(request).not.toContain('full answer')
+        expect(service.pinRuntimeSelection).toHaveBeenCalledWith(itemId, { provider: 'model' })
+      } finally { await harness.dispose() }
+    })
+
+    it.each(['cancelled', 'failed'] as const)('reports a %s run', async (outcome) => {
+      const { harness, service, voiceRun, start } = await dispatchedVoiceTurn(async function* () {
+        yield* []
+        throw new Error('连接中断')
+      })
+      if (outcome === 'cancelled') service.claimRun.mockImplementation((_item, _message, abort) => { abort(); return voiceRun })
+      try {
+        await start()
+        await vi.waitFor(() => expect(voiceRun.onEnded).toHaveBeenCalledWith({
+          cancelled: outcome === 'cancelled', error: expect.any(String)
+        }))
+      } finally { await harness.dispose() }
+    })
+
+    it('hands back speech whose run could not start', async () => {
+      const { harness, service, start } = await dispatchedVoiceTurn(async function* () { yield* [] })
+      harness.assistantDatabase.createTask.mockImplementationOnce(() => { throw new Error('会话记录不可用') })
+      try {
+        await expect(start()).rejects.toThrow('会话记录不可用')
+        expect(service.onQueueItemReleased).toHaveBeenCalledWith(itemId)
+        expect(service.claimRun).not.toHaveBeenCalled()
+        harness.assistantDatabase.getConversationQueueItem.mockReturnValue(undefined)
+        await expect(electronMocks.handlers.get(ipcChannels.conversationQueueReleaseUser)!(
+          trustedEvent(harness.webContents), itemId)).resolves.toBeUndefined()
+      } finally { await harness.dispose() }
+    })
+  })
+
   it('releases the queue reservation when a dispatched run cannot start', async () => {
     const runtime = {
       runtimeId: 'model',
@@ -13652,6 +13767,68 @@ describe('registerIpcHandlers agent terminal state', () => {
     await harness.dispose()
   })
 
+  it.each(['chat', 'channel', 'changed original'] as const)('places attachment originals before the Runtime starts: %s', async (origin) => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-attachment-delivery-'))
+    const workspace = join(directory, 'workspace')
+    const source = join(directory, 'original.zip')
+    const path = '.goodbuddy/sessions/one/attachments/two/original.zip'
+    const contextId = '00000000-0000-4000-8000-000000000498'
+    await mkdir(workspace)
+    await writeFile(source, 'archive')
+    let placed: string | undefined
+    const run = vi.fn(async function* (request: { requestId: string }) {
+      placed = readFileSync(join(workspace, path), 'utf8')
+      expect(request).not.toHaveProperty('originals')
+      yield { requestId: request.requestId, type: 'done' }
+    })
+    const harness = createHarness({ capability: 'chat', run })
+    // Stands in for a network upload, which is the only delivery that reports progress.
+    const placeFiles = LocalWorkspaceAccess.prototype.placeFiles
+    const upload = vi.spyOn(LocalWorkspaceAccess.prototype as WorkspaceAccess, 'placeFiles').mockImplementation(async function (this: WorkspaceAccess, files, signal, onProgress) {
+      onProgress?.(0)
+      onProgress?.(3)
+      await placeFiles.call(this, files, signal)
+      onProgress?.(7)
+    })
+    try {
+      const project = harness.assistantDatabase.listProjects()[0]!
+      const localProject = { ...project, rootPath: workspace, executionSpace: { kind: 'local' as const, rootPath: workspace } }
+      harness.assistantDatabase.listProjects.mockReturnValue([localProject])
+      harness.assistantDatabase.getProject.mockReturnValue(localProject)
+      harness.contextManager.enrichRequest.mockImplementation((request) => ({ ...request, originals: [{ contextId, path }] }))
+      Object.assign(harness.contextManager, {
+        originalSources: vi.fn(async () => [{ source, path, size: origin === 'changed original' ? 99 : 7 }])
+      })
+      if (origin === 'channel') {
+        await expect(channelMocks.executor!({
+          channel: 'wecom', eventId: 'event-delivery', senderId: 'user-1', conversationId: 'conversation-delivery',
+          conversationType: 'direct', text: '', mentioned: false,
+          attachments: [{ name: 'a.zip', mimeType: 'application/zip', size: 7, kind: 'file', dataBase64: 'YXJjaGl2ZQ==' }]
+        }, new AbortController().signal)).resolves.toMatchObject({ status: 'completed' })
+      } else {
+        const requestId = crypto.randomUUID()
+        await harness.handler!(trustedEvent(harness.webContents), {
+          requestId, conversationId: crypto.randomUUID(), projectId: project.id, prompt: 'Read', contextIds: [contextId]
+        })
+        await vi.waitFor(() => expect(harness.webContents.send).toHaveBeenCalledWith(
+          ipcChannels.agentEvent, expect.objectContaining({ requestId, type: origin === 'chat' ? 'done' : 'error' })))
+      }
+      expect(harness.contextManager.enrichRequest).toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ kind: 'local', rootPath: workspace }))
+      expect(run).toHaveBeenCalledTimes(origin === 'changed original' ? 0 : 1)
+      expect(placed).toBe(origin === 'changed original' ? undefined : 'archive')
+      const percents = harness.webContents.send.mock.calls.flatMap(([, event]) =>
+        event?.type === 'attachment-upload' ? [event.percent] : [])
+      expect(percents).toEqual(origin === 'chat' ? [0, 42, 99, 100] : origin === 'channel' ? [] : [0, 3])
+      expect(harness.assistantDatabase.appendTaskEvent).not.toHaveBeenCalledWith(
+        expect.anything(), 'attachment-upload', expect.anything())
+    } finally {
+      upload.mockRestore()
+      await harness.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('returns a generated image only as a current-task channel attachment', async () => {
     const image = Buffer.from([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
@@ -14198,6 +14375,7 @@ describe('registerIpcHandlers agent terminal state', () => {
         remoteRootPath: '/srv/project'
       })
     )
+    await vi.waitFor(() => expect(receivedRequest).toBeDefined())
     expect(receivedRequest).not.toHaveProperty('workMode')
     expect(receivedRequest?.trustedInstructions).toContain(
       'enabled capabilities'

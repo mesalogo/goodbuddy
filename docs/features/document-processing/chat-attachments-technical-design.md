@@ -15,26 +15,18 @@ Main。IPC 先验证可信 sender，再使用共享 `contextImportFilesSchema` �
 的本地文件批次显示可处理的错误，不静默丢弃项目。
 
 `ContextManager.selectFiles` 打开不按文件类型过滤的多选文件对话框，再调用与粘贴共用的 `importFiles`。
-这个方法完成路径规范化、格式及大小检查、文本读取、图片转换、文档解析与上下文暂存。
-任一文件失败时删除本批次已经暂存的项目，保留之前的附件。文件系统错误不向 Renderer
-暴露绝对路径。
+这个方法先检查整批路径、大小和 512 MiB 合计上限，再逐个保存原件；任一原件保存失败时删除本批次
+已暂存的项目，保留之前的附件。文件系统错误不向 Renderer 暴露绝对路径。
 
-两种文件入口均发送 `context:file-selection-progress`。Renderer 共用正在导入状态、
-附件上限处理和附件清理逻辑，解析期间禁用附件按钮并阻止发送。成功结果加入发起操作的
-会话草稿；发送时通过已有 `contextIds` 和 `ContextManager.enrichRequest` 生成请求上下文。
-附件添加的异步失败通过右上角应用错误通知显示，使用共享 `displayErrorMessage` 去除
-Electron IPC 错误前缀，保留文字草稿和已有附件，不重复显示为输入框错误。
-附件数量限制等就地校验仍在输入区提示。
-文本、图片和文档附件沿用已有模型上下文路径；通用原始文件附件使用会话资产的 `others`
-目录。执行空间映射和远端会话上传目录在 Runtime 请求开始前完成，只有路径可读后才提交模型
-请求。远端项目的直连模型路径使用 gbagent 的 direct model tools 写入文件，再由同一 Agent
-的 `process_execute`、搜索和读取工具处理；ACP 托管 Runtime 不承担这类原始文件上传。
+两种文件入口均发送 `context:file-selection-progress`，阶段为 `reading` 和 `saving`。原件保存后附件
+立即加入发起操作的会话草稿，文档在后台解析，状态变化由 `context:attachment-changed` 通知。解析中
+禁止发送，但可以继续添加附件，也可以跳过解析。添加附件的异步失败通过右上角应用错误通知显示，
+使用共享 `displayErrorMessage` 去除 Electron IPC 错误前缀，保留文字草稿和已有附件。
+解析失败就地显示在附件上，附件数量限制等就地校验仍在输入区提示。
 
-## 通用原始文件附件
+## 原件投递
 
-`ContextManager.importFiles` 对文本、图片和文档使用现有解析分支；其他受支持的文件读取
-原始字节并创建 `kind: 'file'` 的会话附件。原始文件不进入 `enrichRequest` 的文本或图片
-字段，附件描述以执行空间相对路径加入请求上下文。桌面资产 owner 将这类文件保存到：
+文本、图片、文档和其他文件都保存原件。无法内联或没有解析结果的附件以 `kind: 'file'` 保存在：
 
 ```text
 conversation-assets/<conversationId>/others/<attachmentId>/
@@ -42,29 +34,18 @@ conversation-assets/<conversationId>/others/<attachmentId>/
 └─ request.json
 ```
 
-附件加入草稿、队列或消息前仍使用已有引用事务。Main 只负责请求校验和 Runtime 编排；原始
-字节的保存、读取、引用转移和回收继续由附件 storage owner 完成。
-
-本地直连 Runtime 在请求开始前异步复制所选原件到当前执行空间的会话附件目录，
-不把工作区文件编辑直接作用于会话资产，并向模型提供工作区相对路径。
-远端直连 Runtime 使用 gbagent 的 `process_execute` 分块
-写入远端会话目录，再以远端工作区相对路径提交模型请求。上传采用附件 ID 分目录；请求失败
-或取消时，保留仍有会话引用的原件。工作区副本属于执行空间文件，不随释放草稿引用删除。
-`ContextManager.enrichRequest` 只把附件 ID、名称、MIME、大小和路径写入 Prompt；
-Base64 仅留在 Main 的 `files` 传输字段，不能进入模型请求或会话提示词。
-
-生产实现已完成 `file` 附件的导入、持久化、草稿引用、队列恢复、gbagent 直连上传和请求
-路径替换。上传通过现有 `process_execute` 工具完成，不要求 OpenCode ACP 的
-`runtime/uploadAttachment` 操作，也不会把 Desktop 上的绝对附件路径传给远端模型。
-
-远端目录位于当前远端项目工作区下，布局为：
+发送时 `ContextManager.enrichRequest` 在 Prompt 中写入附件 ID、名称、MIME、大小、工作区相对路径和
+绝对路径，不写入原始字节；可用的文字和图片仍走原有字段。Main 随后通过执行空间的
+`WorkspaceAccess.placeFiles` 投递原件，完成后才启动 Runtime，因此直连模型和 ACP Runtime 使用
+同一路径。远端项目由 gbagent 的工作区管理接口分块写入，不经过 `process_execute`，布局为：
 
 ```text
-<remote-workspace>/.goodbuddy/sessions/<conversationId>/attachments/<attachmentId>/original.<扩展名>
+<workspace>/.goodbuddy/sessions/<conversationId>/attachments/<attachmentId>/original.<扩展名>
 ```
 
-Agent 通过 `process_execute`、压缩包工具、媒体工具或其他已安装能力处理原始文件。GoodBuddy
-只传递路径和元数据，不假设所有模型直接支持音频、视频或压缩包。
+工作区文件是副本，编辑它不影响会话资产，也不随释放草稿引用删除。请求失败或取消时，仍有会话引用的
+原件继续保留。Agent 用已安装的工具处理原件，GoodBuddy 不假设模型直接支持音频、视频或压缩包。
+限制、状态和投递细节见[生产实现说明](./implementation.md#任务与队列)。
 
 ## 2026-09-19 生产更新
 
@@ -165,7 +146,7 @@ macOS、Linux 文件管理器的实际剪贴板行为尚未在本次环境验证
 聚焦用例位于 `src/main/context-manager.test.ts`、`src/main/ipc.test.ts`、
 `src/preload/context-files.test.ts`、`src/shared/context-contracts.test.ts` 和
 `src/renderer/src/App.test.tsx`，覆盖多文件、进度、重复粘贴、发送上下文、错误与草稿保留、
-大小及数量限制、批次回滚、可信 sender、输入契约和截图/文本回归。
+大小及数量限制、原件保存回滚、跳过与重试解析、可信 sender、输入契约和截图/文本回归。
 
 ```text
 npx vitest run src/main/context-manager.test.ts src/main/ipc.test.ts src/preload/context-files.test.ts src/shared/context-contracts.test.ts src/renderer/src/App.test.tsx

@@ -32,7 +32,8 @@ describe('context contracts', () => {
     ).toBe(false)
     expect(
       pastedImageInputSchema.safeParse({
-        data: new Uint8Array(maximumPastedImageBytes + 1),
+        // Reports the size without allocating the full limit.
+        data: Object.defineProperty(new Uint8Array(1), 'byteLength', { value: maximumPastedImageBytes + 1 }),
         mimeType: 'image/png'
       }).success
     ).toBe(false)

@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { constants as fileSystemConstants } from 'node:fs'
 import {
   access,
+  copyFile,
   lstat,
+  mkdir,
   open,
   realpath,
   rename,
@@ -38,6 +40,7 @@ import type {
   WorkspaceEntry,
   WorkspaceIdentity,
   WorkspacePathInput,
+  WorkspacePlacedFile,
   WorkspaceReadInput,
   WorkspaceSearchInput,
   WorkspaceWriteInput,
@@ -663,6 +666,22 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
       throw new Error('无法安全写入工作区文件', { cause: error })
     }
     return { path: file.path, bytesWritten }
+  }
+
+  async placeFiles(files: readonly WorkspacePlacedFile[], signal?: AbortSignal): Promise<void> {
+    const root = await this.getWorkspace()
+    for (const file of files) {
+      signal?.throwIfAborted()
+      const { segments } = normalizeRelativePath(file.path, false)
+      await mkdir(dirname(resolve(root, ...segments)), { recursive: true })
+      const target = await this.resolveWritable(file.path)
+      await copyFile(file.source, target.canonicalPath)
+      if ((await stat(target.canonicalPath)).size !== file.size) {
+        await rm(target.canonicalPath, { force: true })
+        throw new Error('附件原件在复制期间发生变化，请重新添加')
+      }
+    }
+    signal?.throwIfAborted()
   }
 
   async search(input: WorkspaceSearchInput): Promise<SearchPage> {

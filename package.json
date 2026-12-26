@@ -389,7 +389,7 @@
       "gatekeeperAssess": false,
       "notarize": true,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "GoodBuddy 需要访问麦克风，将语音转换为可编辑文字。"
+        "NSMicrophoneUsageDescription": "GoodBuddy 需要访问麦克风，用于语音输入和实时对话。"
       }
     },
     "linux": {

@@ -97,7 +97,19 @@ export type WorkspaceChangesInput = {
 
 export type { WorkspaceChanges, WorkspaceChangedFile }
 
+/** A Desktop file to place at a workspace-relative path. */
+export type WorkspacePlacedFile = {
+  source: string
+  path: string
+  size: number
+}
+
 export interface WorkspaceAccess {
+  /**
+   * Copies Desktop files into the workspace without loading them whole, creating parent folders.
+   * Only network uploads call `onProgress`, with the bytes in place out of the total of `files`.
+   */
+  placeFiles(files: readonly WorkspacePlacedFile[], signal?: AbortSignal, onProgress?: (placedBytes: number) => void): Promise<void>
   manage(action: import('../../shared/workspace-management-contracts').WorkspaceManagementAction, signal?: AbortSignal): Promise<import('../../shared/workspace-management-contracts').WorkspaceManagementResult>
   getIdentity(): Promise<WorkspaceIdentity>
   listDirectory(input: WorkspaceDirectoryInput): Promise<DirectoryPage>

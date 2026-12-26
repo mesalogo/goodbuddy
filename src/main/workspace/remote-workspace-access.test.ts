@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -572,25 +572,54 @@ describe('RemoteWorkspaceAccess', () => {
     expect(closeWorkspace).toHaveBeenCalledOnce()
     expect(release).toHaveBeenCalledOnce()
   })
-  it('imports a file through one write grant in bounded chunks', async () => {
-    const writable = { ...handle, workspaceId: 'workspace-write', access: 'read-write' as const, generation: 9 }
-    const manageWorkspace = vi.fn<RemoteWorkspaceTransportLease['manageWorkspace']>(async () => ({ kind: 'done' }))
-    const validateWorkspace = vi.fn(async (request: { requestedAccess: string }) => ({
-      handle: request.requestedAccess === 'read-write' ? writable : handle,
-      validatedAt: '2026-08-21T00:00:00.000Z'
-    }))
-    const lease = createLease({ manageWorkspace, validateWorkspace })
-    const { access } = createAccess(lease)
-    const data = Buffer.alloc(600 * 1024, 1)
+  it('streams files through one write grant, keeps complete copies and replaces partial ones', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'goodbuddy-remote-place-'))
+    try {
+      const workspace = join(root, 'workspace')
+      await mkdir(workspace)
+      const source = join(root, 'source.bin')
+      const data = Buffer.alloc(600 * 1024, 1)
+      await writeFile(source, data)
+      const writable = { ...handle, workspaceId: 'workspace-write', access: 'read-write' as const, generation: 9 }
+      const manageWorkspace = vi.fn<RemoteWorkspaceTransportLease['manageWorkspace']>(
+        async ({ action }, signal) => await manageWorkspaceOnHost(workspace, action, signal)
+      )
+      const validateWorkspace = vi.fn(async (request: { requestedAccess: string }) => ({
+        handle: request.requestedAccess === 'read-write' ? writable : handle,
+        validatedAt: '2026-08-21T00:00:00.000Z'
+      }))
+      const lease = createLease({ manageWorkspace, validateWorkspace })
+      const { access } = createAccess(lease)
+      const path = '.goodbuddy/sessions/one/original.bin'
+      const file = { source, path, size: data.length }
+      const chunks = (): number[][] => manageWorkspace.mock.calls.flatMap(([{ action }]) =>
+        action.kind === 'importFile' ? [[action.offset, Buffer.from(action.data, 'base64').length]] : [])
 
-    await access.importFile('dir/file.bin', data)
+      const progress = vi.fn()
+      await access.placeFiles([file], undefined, progress)
+      expect(progress.mock.calls.flat()).toEqual([0, 262144, 524288, data.length])
+      expect(await readFile(join(workspace, path))).toEqual(data)
+      expect(validateWorkspace).toHaveBeenCalledTimes(2)
+      expect(chunks()).toEqual([[0, 262144], [262144, 262144], [524288, 90112]])
+      expect(lease.closeWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-write', generation: 9 })
 
-    expect(validateWorkspace).toHaveBeenCalledTimes(2)
-    expect(manageWorkspace.mock.calls.map(([{ action }]) =>
-      action.kind === 'importFile' ? [action.offset, Buffer.from(action.data, 'base64').length] : []
-    )).toEqual([[0, 262144], [262144, 262144], [524288, 90112]])
-    expect(manageWorkspace).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'workspace-write', generation: 9 }), undefined)
-    expect(lease.closeWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-write', generation: 9 })
+      progress.mockClear()
+      await access.placeFiles([file], undefined, progress)
+      expect(chunks()).toHaveLength(3)
+      expect(progress).not.toHaveBeenCalled()
+
+      const small = join(root, 'small.bin')
+      await writeFile(small, 'four')
+      await access.placeFiles([file, { source: small, path: '.goodbuddy/sessions/one/small.bin', size: 4 }], undefined, progress)
+      expect(progress.mock.calls.flat()).toEqual([data.length, data.length + 4])
+
+      await writeFile(join(workspace, path), 'partial')
+      await access.placeFiles([file])
+      expect(await readFile(join(workspace, path))).toEqual(data)
+
+      await expect(access.placeFiles([{ ...file, path: 'changed.bin', size: data.length + 1 }])).rejects.toThrow('附件原件')
+      await expect(readFile(join(workspace, 'changed.bin'))).rejects.toThrow()
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 
   it('writes a file through the Host workspace actions without leaving staging files', async () => {

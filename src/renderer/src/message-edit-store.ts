@@ -28,12 +28,18 @@ export type MessageEditHost = {
   fallbackError: () => string
 }
 
+export function hasParsingAttachment(state: MessageEditState): boolean {
+  return state.attachments.some(item => item.parsingState === 'parsing')
+}
+
 export function createMessageEditStore(getHost: () => MessageEditHost) {
   let state: MessageEditState | undefined
   const listeners = new Set<() => void>()
   const ownedAttachments = new Set<string>()
+  let stopAttachmentChanges: (() => void) | undefined
   const publish = (next: MessageEditState | undefined): void => {
     state = next
+    if (!next) { stopAttachmentChanges?.(); stopAttachmentChanges = undefined }
     for (const listener of listeners) listener()
   }
   const errorText = (error: unknown): string => error instanceof Error ? error.message : getHost().fallbackError()
@@ -51,6 +57,11 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
       const message = source?.messages.find(item => item.id === messageId)
       if (!source || source.remote || message?.role !== 'user') return
       publish({ conversationId, messageId, content: message.content, attachments: [...(message.attachments ?? [])], workingDirectories: message.workingDirectories, submitting: false, addingFiles: false })
+      stopAttachmentChanges = window.goodbuddy.context.onAttachmentChanged(changed => {
+        if (state?.attachments.some(item => item.id === changed.id)) {
+          publish({ ...state, attachments: state.attachments.map(item => item.id === changed.id ? changed : item) })
+        }
+      })
     },
     setContent(content: string): void { if (state && !state.submitting) publish({ ...state, content }) },
     removeAttachment(id: string): void {
@@ -78,7 +89,7 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
       } catch (error) { publish({ ...current, error: errorText(error) }) }
     },
     async submit(): Promise<void> {
-      if (!state || state.submitting || state.addingFiles || !state.content.trim() || state.content.trim().length > 100_000) return
+      if (!state || state.submitting || state.addingFiles || hasParsingAttachment(state) || !state.content.trim() || state.content.trim().length > 100_000) return
       const host = getHost()
       const blocked = host.unavailable(state.branch?.id ?? state.conversationId)
       if (blocked) { publish({ ...state, error: blocked }); return }

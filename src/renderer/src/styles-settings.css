@@ -2106,6 +2106,63 @@
   white-space: nowrap;
 }
 
+/* Help grouped with its switch sits closer to it than to the next field. */
+.settings-section > div > .toggle-row + .settings-panel__description {
+  margin-top: 0;
+}
+
+.voice-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.voice-select > select {
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-select > button {
+  flex: 0 0 auto;
+}
+
+.voice-select__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.voice-test-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: var(--space-2);
+  font-size: var(--font-body);
+  list-style: none;
+}
+
+.voice-test-steps li {
+  display: grid;
+  align-items: start;
+  grid-template-columns: 16px 72px minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.voice-test-steps svg {
+  margin-top: 2px;
+  color: var(--success);
+}
+
+.voice-test-steps [data-ok='false'] svg {
+  color: var(--danger);
+}
+
+.voice-test-steps span {
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
 .speech-model-settings .settings-section__title--actions > button {
   display: flex;
   align-items: center;

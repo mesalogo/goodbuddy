@@ -1,17 +1,42 @@
 import { useContext, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Ellipsis } from 'lucide-react'
+import { Ellipsis, LoaderCircle, RotateCcw, SkipForward } from 'lucide-react'
+import { maximumParseBytes } from '../../shared/attachment-limits'
 import type { ContextAttachment } from '../../shared/contracts'
 import { AnchoredMenu } from './AnchoredMenu'
 import { DocumentConversationContext } from './DocumentConversationContext'
 import { officeStore } from './office-store'
 import { isOfficeFile } from '../../shared/office-contracts'
 
+function canParse(attachment: ContextAttachment): boolean {
+  return (attachment.kind !== 'file' || Boolean(attachment.parsingState)) && (attachment.originalSize ?? attachment.size) <= maximumParseBytes
+}
+
 export function AttachmentStatus({ attachment }: { attachment: ContextAttachment }): React.JSX.Element {
   const { t } = useTranslation('settings')
   return <>
+    {attachment.parsingState === 'parsing' && <small className="attachment-parsing" role="status"><LoaderCircle aria-hidden="true" className="context-chip__spinner" size={12} />{t('documentParsing.attachmentStatus.parsing')}</small>}
+    {attachment.kind === 'file' && attachment.parsingState !== 'parsing' && <small>{t(`documentParsing.attachmentStatus.${attachment.parsingState ?? 'original'}`)}</small>}
+    {attachment.parsingState === 'failed' && attachment.parsingError && <small className="attachment-parsing-error" title={attachment.parsingError}>{attachment.parsingError}</small>}
     {attachment.completeness && <small>{t(`documentParsing.attachmentStatus.${attachment.completeness}`)}</small>}
     {attachment.sendMode && <small>{attachment.sendMode === 'text' ? t('documentParsing.attachmentStatus.textMode') : t('documentParsing.attachmentStatus.imageMode')}</small>}
+  </>
+}
+
+/** Skips a running parse, or parses again after it was skipped, failed or interrupted. */
+export function AttachmentParsingControl({ attachment }: { attachment: ContextAttachment }): React.JSX.Element | null {
+  const { t } = useTranslation('settings')
+  const [error, setError] = useState('')
+  if (!attachment.parsingState || !canParse(attachment)) return null
+  const action = attachment.parsingState === 'parsing' ? 'skipParsing' : 'retryParsing'
+  const label = t(`documentParsing.attachmentActions.${action}`)
+  return <>
+    <button type="button" className="icon-button attachment-action" title={label} data-tooltip={label}
+      aria-label={t(`documentParsing.attachmentActions.${action}Named`, { name: attachment.name })} onClick={() => {
+        setError('')
+        void window.goodbuddy.context[action](attachment.id).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : t('documentParsing.attachmentActions.actionFailed')))
+      }}>{action === 'skipParsing' ? <SkipForward size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}</button>
+    {error && <span role="alert">{error}</span>}
   </>
 }
 
@@ -35,6 +60,7 @@ export function AttachmentActions({ attachment, conversationId, onBusyChange, re
   }
   const more = t('documentParsing.attachmentActions.more')
   return <>
+    {!readOnly && conversationId && <AttachmentParsingControl attachment={attachment} />}
     <button type="button" className="icon-button attachment-action" title={more} data-tooltip={more} ref={anchor} aria-haspopup="menu" aria-expanded={menu} aria-controls={menu ? id : undefined}
       aria-label={t('documentParsing.attachmentActions.moreNamed', { name: attachment.name })} disabled={Boolean(operation)} onClick={() => {
         if (!menu && !readOnly) {
@@ -49,11 +75,11 @@ export function AttachmentActions({ attachment, conversationId, onBusyChange, re
       {isOfficeFile(attachment.originalName ?? attachment.name) && <button type="button" role="menuitem" onClick={() => {
         setMenu(false); officeStore.requestOpen({ kind: 'attachment', resourceId: attachment.resourceId! }, attachment.originalName ?? attachment.name)
       }}>{t('documentParsing.attachmentActions.editInDocumentTab')}</button>}
-      {!readOnly && conversationId && <button type="button" role="menuitem" onClick={() => run((operationId) => window.goodbuddy.context.reparseDraft(conversationId, attachment.id, operationId))}>
+      {!readOnly && conversationId && attachment.kind !== 'file' && <button type="button" role="menuitem" onClick={() => run((operationId) => window.goodbuddy.context.reparseDraft(conversationId, attachment.id, operationId))}>
         {t(attachment.sendMode ? 'documentParsing.attachmentActions.extractText' : 'documentParsing.attachmentActions.reparse', { name: attachment.originalName ?? attachment.name })}
       </button>}
       {!readOnly && conversationId && attachment.sendMode === 'text' && <button type="button" role="menuitem" onClick={() => run(() => window.goodbuddy.context.sendOriginal(conversationId, attachment.id))}>{t('documentParsing.attachmentActions.sendOriginal', { name: attachment.originalName ?? '' })}</button>}
-      {!readOnly && !conversationId && target?.activeId && <button type="button" role="menuitem" onClick={() => run(async (operationId) => {
+      {!readOnly && !conversationId && target?.activeId && canParse(attachment) && <button type="button" role="menuitem" onClick={() => run(async (operationId) => {
         await window.goodbuddy.context.copyToDraft(target.activeId!, attachment.resourceId!, operationId)
         target.notify(t('documentParsing.attachmentActions.copiedToDraft'))
       })}>{t(attachment.sendMode ? 'documentParsing.attachmentActions.copyAndExtract' : 'documentParsing.attachmentActions.copyAndReparse', { name: attachment.originalName ?? attachment.name })}</button>}

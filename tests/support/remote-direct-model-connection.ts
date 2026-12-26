@@ -14,6 +14,7 @@ import { verifyAgentInstallationId } from '../../src/main/ssh/ssh-agent-command'
 import { RemoteWorkspaceAccess } from '../../src/main/workspace/remote-workspace-access'
 import { AGENT_PROTOCOL_VERSION } from '../../src/shared/agent-protocol'
 
+// One-shot ssh commands need -n: Windows OpenSSH can hang on exit while its stdin pipe stays open.
 const exec = promisify(execFile)
 export async function connectDirectModelTestHost(host: string, node: string) {
   const parent = resolve('temp/remote-direct-model')
@@ -32,13 +33,13 @@ export async function connectDirectModelTestHost(host: string, node: string) {
       child!.once('exit', () => resolve())
       setTimeout(() => { child!.kill(); resolve() }, 5000).unref()
     })
-    await exec('ssh', ['-o', 'BatchMode=yes', host, `rm -rf -- '${remote}'`])
+    await exec('ssh', ['-n', '-o', 'BatchMode=yes', host, `rm -rf -- '${remote}'`])
     await rm(local, { recursive: true, force: true })
   }
   try {
     const script = join(local, 'host.cjs')
     await build({ entryPoints: ['src/agent-daemon/direct-model-tools.live-fixture.ts'], outfile: script, bundle: true, platform: 'node', format: 'cjs', external: ['electron'] })
-    await exec('ssh', ['-o', 'BatchMode=yes', host, `test -d /root/tmp && mkdir -m 700 '${remote}'`])
+    await exec('ssh', ['-n', '-o', 'BatchMode=yes', host, `test -d /root/tmp && mkdir -m 700 '${remote}'`])
     await exec('scp', [script, `${host}:${remote}/host.cjs`])
     child = spawn('ssh', ['-o', 'BatchMode=yes', host, `'${node}' '${remote}/host.cjs' '${remote}'`], { stdio: ['pipe', 'pipe', 'pipe'] })
     child.stderr!.on('data', data => { stderr += String(data) })

@@ -383,3 +383,21 @@ describe('UnsupportedRemoteWorkspaceAccess', () => {
     await expect(access.dispose()).resolves.toBeUndefined()
   })
 })
+
+describe('LocalWorkspaceAccess.placeFiles', () => {
+  it('creates folders, replaces earlier copies and rejects changed or escaping files', async () => {
+    const root = await createWorkspace()
+    const source = join(await createWorkspace(), 'source.bin')
+    await writeFile(source, 'original')
+    const access = new LocalWorkspaceAccess(root)
+    const path = '.goodbuddy/sessions/one/original.bin'
+    await access.placeFiles([{ source, path, size: 8 }])
+    await writeFile(join(root, path), 'edited by the agent')
+    await access.placeFiles([{ source, path, size: 8 }])
+    expect(await readFile(join(root, path), 'utf8')).toBe('original')
+    await expect(access.placeFiles([{ source, path: 'changed.bin', size: 9 }])).rejects.toThrow('附件原件')
+    await expect(readFile(join(root, 'changed.bin'))).rejects.toThrow()
+    await expect(access.placeFiles([{ source, path: '../outside.bin', size: 8 }])).rejects.toThrow()
+    await access.dispose()
+  })
+})

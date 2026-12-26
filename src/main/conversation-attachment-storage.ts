@@ -1,8 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
-import { randomUUID } from 'node:crypto'
-import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join, relative } from 'node:path'
-import { appendFile, open, stat } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, open, rm, stat } from 'node:fs/promises'
 import type { ContextAttachment } from '../shared/contracts'
 import type { ParsedDocument } from './knowledge/document-parser'
 import type { DocumentResultStorage } from './document-result-storage'
@@ -11,7 +10,7 @@ type AssetRow = { id: string; path: string; name: string; result_id: string | nu
 
 // Released databases contain both Windows and POSIX relative paths.
 function portablePath(path: string): string { return path.replaceAll('\\', '/') }
-export type AttachmentReferenceKind = 'draft' | 'message' | 'queue' | 'parsing'
+export type AttachmentReferenceKind = 'draft' | 'message' | 'queue'
 
 function metadata(context: ContextAttachment): string {
   const { thumbnailUrl: _thumbnail, contentUrl: _content, ...descriptor } = context
@@ -76,7 +75,24 @@ export class ConversationAttachmentStorage {
     } catch (error) { rmSync(directory, { recursive: true, force: true }); throw error }
   }
 
-  async saveDocument(name: string, original: Buffer, parsed: ParsedDocument): Promise<string> {
+  /** Copies the original on disk, so its size is not limited by memory or the storage transport. */
+  async saveFile(context: ContextAttachment, source: string): Promise<void> {
+    if (this.has(context.id)) throw new Error('Attachment already exists')
+    const path = portablePath(join('temp', 'document-parsing', context.id))
+    const directory = join(this.root, path)
+    const name = context.originalName ?? context.name
+    try {
+      await mkdir(directory, { recursive: true })
+      const target = join(directory, originalFileName({ ...context, name }))
+      await copyFile(source, target)
+      if ((await stat(target)).size !== context.originalSize) throw new Error('文件在添加期间发生变化，请重新添加')
+      writeFileSync(join(directory, 'request.json'), JSON.stringify(context))
+      this.database.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?, ?)').run(context.id, path, name, null, metadata(context))
+    } catch (error) { await rm(directory, { recursive: true, force: true }); throw error }
+  }
+
+  /** Without `original`, the result only carries parsed content for `applyParsed`. */
+  async saveDocument(name: string, original: Buffer | undefined, parsed: ParsedDocument): Promise<string> {
     if (!parsed.parsingSettings) throw new Error('解析结果缺少生效配置')
     const result = await this.results.save(name, original, parsed, parsed.parsingSettings, parsed.parsingDurationMs ?? 0)
     return result.id
@@ -93,6 +109,24 @@ export class ConversationAttachmentStorage {
       context.resultId!, metadata(context)
     )
     this.results.detach(context.resultId!)
+  }
+
+  /** Moves a parsed result into its existing attachment. Returns false when the attachment is gone. */
+  async applyParsed(context: ContextAttachment, serialized: string, resultId: string): Promise<boolean> {
+    const applied = this.has(context.id)
+    if (applied) {
+      // Synchronous, so a draft save cannot move the directory in between.
+      const source = this.results.location(resultId).directory
+      const target = join(this.root, this.row(context.id).path)
+      rmSync(join(target, 'images'), { recursive: true, force: true })
+      renameSync(join(source, 'images'), join(target, 'images'))
+      const manifest = JSON.parse(readFileSync(join(source, 'manifest.json'), 'utf8'))
+      writeFileSync(join(target, 'manifest.json'), JSON.stringify({ ...manifest, id: context.id }))
+      writeFileSync(join(target, 'request.json'), serialized)
+      this.database.prepare('UPDATE attachments SET result_id = ?, metadata = ? WHERE id = ?').run(context.id, metadata(context), context.id)
+    }
+    await this.results.release(resultId)
+    return applied
   }
 
   get(id: string): ContextAttachment {
@@ -118,10 +152,17 @@ export class ConversationAttachmentStorage {
     return true
   }
   request(id: string): string { return readFileSync(join(this.root, this.row(id).path, 'request.json'), 'utf8') }
-  original(id: string): { name: string; data: Buffer; path: string } {
+  original(id: string): { name: string; path: string; size: number } {
     const row = this.row(id)
     const path = join(this.root, row.path, originalFileName({ ...JSON.parse(row.metadata), name: row.name }))
-    return { name: row.name, data: readFileSync(path), path }
+    return { name: row.name, path, size: statSync(path).size }
+  }
+
+  /** Synchronous, so a draft save cannot move the file while it is read. */
+  readOriginal(id: string, maximumBytes: number): Uint8Array {
+    const { path, size } = this.original(id)
+    if (size > maximumBytes) throw new Error(`文件超过 ${maximumBytes / 1024 / 1024}MB，无法解析`)
+    return readFileSync(path)
   }
 
   reference(conversationId: string, kind: AttachmentReferenceKind, ownerId: string, ids: string[], outputHandles: string[] = []): void {
@@ -184,7 +225,7 @@ export class ConversationAttachmentStorage {
       .map((row) => this.get(row.id))
   }
 
-  release(kind: 'draft' | 'message' | 'queue' | 'parsing', ownerId: string): void {
+  release(kind: AttachmentReferenceKind, ownerId: string): void {
     // Authoritative owner deletion/cancellation, including adopted full outputs.
     this.database.prepare('DELETE FROM attachment_refs WHERE kind = ? AND owner_id = ?').run(kind, ownerId)
   }
@@ -243,6 +284,7 @@ export class ConversationAttachmentStorage {
   }
 
   reconcile(hasOwner: (conversationId: string, kind: string, ownerId: string) => boolean, startup = false, protectedIds: readonly string[] = []): void {
+    if (startup) this.adoptPendingParsing()
     const owners = this.database.prepare('SELECT DISTINCT conversation_id, kind, owner_id FROM attachment_refs').all() as { conversation_id: string; kind: string; owner_id: string }[]
     for (const owner of owners) {
       if (owner.kind === 'output-call' ? startup : !hasOwner(owner.conversation_id, owner.kind, owner.owner_id)) {
@@ -254,22 +296,14 @@ export class ConversationAttachmentStorage {
     if (startup) this.collectOrphanDirectories()
   }
 
-  beginParsing(conversationId: string, name: string, original: Buffer): string {
-    const id = randomUUID()
-    const context: ContextAttachment = { id, resourceId: id, name, originalName: name, originalSize: original.length, kind: 'text', size: 0, preview: '', parsingState: 'parsing' }
-    this.save(context, JSON.stringify(context), original)
-    this.reference(conversationId, 'parsing', id, [id])
-    return id
-  }
-
-  parsingFailed(id: string, interrupted: boolean, error: string): void {
-    const context = this.get(id)
-    this.update({ ...context, parsingState: interrupted ? 'interrupted' : 'failed', parsingError: error.slice(0, 1000) }, this.request(id))
-  }
-
-  pendingParsing(conversationId: string): ContextAttachment[] {
-    return (this.database.prepare(`SELECT a.id FROM attachments a JOIN attachment_refs r ON r.attachment_id = a.id
-      WHERE r.kind = 'parsing' AND r.conversation_id = ? AND json_extract(a.metadata, '$.parsingState') IN ('failed', 'interrupted')`).all(conversationId) as { id: string }[]).map((row) => this.get(row.id))
+  /** Earlier releases kept unparsed documents under `parsing` references, outside the draft. */
+  private adoptPendingParsing(): void {
+    this.database.exec(`BEGIN IMMEDIATE;
+      UPDATE attachments SET metadata = json_set(metadata, '$.kind', 'file', '$.attachmentId', id,
+        '$.size', json_extract(metadata, '$.originalSize'), '$.preview', json_extract(metadata, '$.originalSize') || ' bytes')
+        WHERE id IN (SELECT attachment_id FROM attachment_refs WHERE kind = 'parsing');
+      UPDATE OR IGNORE attachment_refs SET kind = 'draft', owner_id = conversation_id WHERE kind = 'parsing';
+      DELETE FROM attachment_refs WHERE kind = 'parsing'; COMMIT;`)
   }
 
   private output(ownerId: string, handle: string, requireCall = true): AssetRow {

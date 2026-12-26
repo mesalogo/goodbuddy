@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -29,7 +30,10 @@ import { ContextManager } from './context-manager'
 import { ConversationAttachmentStorage } from './conversation-attachment-storage'
 import { DocumentResultStorage } from './document-result-storage'
 import { defaultDocumentParsingSettings } from './document-parsing-settings-store'
-import { createDesktopStorageFiles, DesktopStorageFilesOwner, type DesktopFilesCaller } from './desktop-storage-files'
+import { createDesktopStorageFiles, DesktopStorageFilesOwner, type AttachmentStorageAccess, type DesktopFilesCaller } from './desktop-storage-files'
+import type { ParsedDocument } from './knowledge/document-parser'
+import type { ContextAttachment } from '../shared/contracts'
+import { maximumAttachmentTotalBytes } from '../shared/attachment-limits'
 
 const temporaryDirectories: string[] = []
 const tmpdir = () => resolve('temp/goodbuddy-files-upgrade')
@@ -48,39 +52,131 @@ afterEach(async () => {
   )
 })
 
+/** Resolves with the attachment once background parsing has ended. */
+function parsingEnd(manager: ContextManager): Promise<ContextAttachment> {
+  return new Promise((resolve) => {
+    manager.onAttachmentChanged = (attachment) => { if (attachment.parsingState !== 'parsing') resolve(attachment) }
+  })
+}
+
+function parsedDocument(content: string): ParsedDocument {
+  return { title: 'Source', sourceFormat: '.pdf', content, sections: [{ locator: 'Page 1', content }], warnings: [], parsingSettings: defaultDocumentParsingSettings }
+}
+
+/** A stored PDF in a conversation draft, with every parser call under the test's control. */
+async function parsingFixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-parsing-'))
+  temporaryDirectories.push(directory)
+  const path = join(directory, 'source.pdf')
+  await writeFile(path, 'original document')
+  const results = new DocumentResultStorage(join(directory, 'temp', 'document-parsing'))
+  const assets = new ConversationAttachmentStorage(directory, results)
+  const calls: { name: string; data: string; signal?: AbortSignal; resolve: (value: ParsedDocument) => void; reject: (error: Error) => void }[] = []
+  const manager = new ContextManager({ assets, parseDocument: (name, data, _purpose, signal) =>
+    new Promise((resolve, reject) => { calls.push({ name, data: data.toString(), signal, resolve, reject }) }) })
+  const changed = vi.fn<(attachment: ContextAttachment) => void>()
+  manager.onAttachmentChanged = changed
+  const conversation = crypto.randomUUID()
+  const [attachment] = await manager.importFiles([path], undefined, conversation)
+  await manager.saveDraft(conversation, [attachment!.id])
+  await vi.waitFor(() => expect(calls).toHaveLength(1))
+  const send = () => manager.enrichRequest(
+    { requestId: crypto.randomUUID(), conversationId: conversation, prompt: 'read', contextIds: [attachment!.id] },
+    { kind: 'ssh', remoteRootPath: '/srv/project' })
+  return { path, assets, calls, manager, changed, conversation, id: attachment!.id, attachment: attachment!, send,
+    close: async () => { assets.close(); await results.close() } }
+}
+
 describe('ContextManager', () => {
-  it('drains a cancelled import before disposal and preserves its interrupted original', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-import-close-'))
-    temporaryDirectories.push(directory)
-    const path = join(directory, 'source.pdf')
-    await writeFile(path, 'original document')
-    const results = new DocumentResultStorage(join(directory, 'temp', 'document-parsing'))
-    const assets = new ConversationAttachmentStorage(directory, results)
-    let started!: () => void, finish!: () => void
-    const parsing = new Promise<void>(resolve => { started = resolve })
-    const pending = new Promise<void>(resolve => { finish = resolve })
-    const manager = new ContextManager({ assets, parseDocument: async (_name, _bytes, _purpose, signal) => {
-      started()
-      await pending
-      signal?.throwIfAborted()
-      throw new Error('Import should have been cancelled')
-    } })
-    const conversation = crypto.randomUUID()
+  it('waits for a running parser on disposal and keeps the drafted original for a retry after restart', async () => {
+    const f = await parsingFixture()
     try {
-      const importing = manager.importFiles([path], undefined, conversation)
-      const rejection = expect(importing).rejects.toThrow()
-      await parsing
       let disposed = false
-      const disposing = manager.dispose().then(() => { disposed = true })
+      const disposing = f.manager.dispose().then(() => { disposed = true })
+      await vi.waitFor(() => expect(f.calls[0]!.signal?.aborted).toBe(true))
       expect(disposed).toBe(false)
-      finish()
-      await rejection
+      f.calls[0]!.resolve(parsedDocument('late result'))
       await disposing
-      expect(manager.activeContextIds()).toEqual([])
-      const interrupted = assets.pendingParsing(conversation)
-      expect(interrupted).toMatchObject([{ parsingState: 'interrupted' }])
-      expect(assets.original(interrupted[0]!.id).data.toString()).toBe('original document')
-    } finally { assets.close(); await results.close() }
+      expect(f.manager.activeContextIds()).toEqual([])
+      f.assets.reconcile((owner) => owner === f.conversation, true)
+      expect(f.assets.draft(f.conversation)).toMatchObject([{ id: f.id, kind: 'file', parsingState: 'interrupted' }])
+      expect(readFileSync(f.assets.original(f.id).path).toString()).toBe('original document')
+    } finally { await f.close() }
+  })
+
+  it('parses a document in the background under the same attachment and blocks sending until it ends', async () => {
+    const f = await parsingFixture()
+    try {
+      expect(f.attachment).toMatchObject({ kind: 'file', originalName: 'source.pdf', originalSize: 17, parsingState: 'parsing' })
+      expect(f.calls[0]).toMatchObject({ name: 'source.pdf', data: 'original document' })
+      await expect(f.send()).rejects.toThrow('附件仍在解析')
+      f.calls[0]!.resolve(parsedDocument('Parsed text'))
+      await vi.waitFor(() => expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ id: f.id, kind: 'text' })))
+      const [draft] = await f.manager.getDraft(f.conversation)
+      expect(draft).toMatchObject({ id: f.id, kind: 'text', resultId: f.id, originalSize: 17 })
+      expect(draft).not.toHaveProperty('parsingState')
+      const sent = await f.send()
+      expect(sent.prompt).toContain('Parsed text')
+      expect(sent.originals).toHaveLength(1)
+    } finally { await f.manager.dispose(); await f.close() }
+  })
+
+  it('sends only the original once parsing is skipped, ignoring the late result', async () => {
+    const f = await parsingFixture()
+    try {
+      await f.manager.skipParsing(f.id)
+      expect(f.calls[0]!.signal?.aborted).toBe(true)
+      expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ id: f.id, kind: 'file', parsingState: 'skipped' }))
+      const sent = await f.send()
+      expect(sent.originals).toHaveLength(1)
+      expect(sent.prompt).toContain('<attachment-file>')
+      f.calls[0]!.resolve(parsedDocument('Late text'))
+      await f.manager.dispose()
+      expect(f.assets.draft(f.conversation)).toMatchObject([{ id: f.id, kind: 'file', parsingState: 'skipped' }])
+      expect(f.changed).toHaveBeenCalledOnce()
+    } finally { await f.close() }
+  })
+
+  it.each([
+    ['a parser error', (call: { reject: (error: Error) => void }) => call.reject(new Error('文档已加密')), '文档已加密'],
+    ['a filesystem error', (call: { reject: (error: Error) => void }) => call.reject(Object.assign(new Error('EACCES D:\\private\\file'), { code: 'EACCES' })), '文档读取或保存失败，请检查文件权限与磁盘空间'],
+    ['no text', (call: { resolve: (value: ParsedDocument) => void }) => call.resolve({ ...parsedDocument(''), sections: [] }), '文档中没有可提取的文字']
+  ] as const)('keeps the original sendable after %s, and parses it again on retry', async (_case, fail, parsingError) => {
+    const f = await parsingFixture()
+    try {
+      fail(f.calls[0]!)
+      await vi.waitFor(() => expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'file', parsingState: 'failed', parsingError })))
+      expect((await f.send()).originals).toHaveLength(1)
+
+      await Promise.all([f.manager.retryParsing(f.id), f.manager.retryParsing(f.id)])
+      expect((await f.manager.getDraft(f.conversation))[0]).toMatchObject({ id: f.id, parsingState: 'parsing' })
+      await vi.waitFor(() => expect(f.calls).toHaveLength(2))
+      expect(f.calls[1]!.data).toBe('original document')
+      f.calls[1]!.resolve(parsedDocument('Second try'))
+      await vi.waitFor(() => expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ id: f.id, kind: 'text' })))
+      expect((await f.send()).prompt).toContain('Second try')
+      await f.manager.retryParsing(f.id)
+      await f.manager.dispose()
+      expect(f.calls).toHaveLength(2)
+    } finally { await f.close() }
+  })
+
+  it('stops parsing a removed attachment and still parses the next one', async () => {
+    const f = await parsingFixture()
+    try {
+      const [next] = await f.manager.importFiles([f.path], undefined, f.conversation)
+      await f.manager.saveDraft(f.conversation, [next!.id])
+      await f.manager.remove(f.id)
+      expect(f.calls[0]!.signal?.aborted).toBe(true)
+      expect(f.assets.has(f.id)).toBe(false)
+      expect(f.calls).toHaveLength(1)
+      f.calls[0]!.resolve(parsedDocument('Removed text'))
+      await vi.waitFor(() => expect(f.calls).toHaveLength(2))
+      f.calls[1]!.resolve(parsedDocument('Next text'))
+      await vi.waitFor(() => expect(f.changed).toHaveBeenCalled())
+      expect(f.changed.mock.calls.map(([attachment]) => attachment.id)).toEqual([next!.id])
+      expect(await f.manager.getDraft(f.conversation)).toMatchObject([{ id: next!.id, kind: 'text' }])
+    } finally { await f.manager.dispose(); await f.close() }
   })
 
   it('awaits clipboard text and prefers it over images', async () => {
@@ -157,14 +253,15 @@ describe('ContextManager', () => {
     }))
     const manager = new ContextManager()
     const progress = vi.fn()
+    const parsed = parsingEnd(manager)
     const attachments = await manager.importFiles(paths, progress)
     expect(attachments.map(item => item.name)).toEqual(['notes.txt', 'report.docx'])
     expect(showOpenDialog).not.toHaveBeenCalled()
     expect(progress.mock.calls.map(([value]) => { const { operationId, ...rest } = value; expect(operationId).toEqual(expect.any(String)); return rest })).toEqual([
       { phase: 'reading', fileName: 'notes.txt', fileNumber: 1, fileCount: 2 },
-      { phase: 'reading', fileName: 'report.docx', fileNumber: 2, fileCount: 2 },
-      { phase: 'parsing', fileName: 'report.docx', fileNumber: 2, fileCount: 2 }
+      { phase: 'saving', fileName: 'report.docx', fileNumber: 2, fileCount: 2 }
     ])
+    expect((await parsed).id).toBe(attachments[1]!.id)
     const request = await manager.enrichRequest({
       requestId: crypto.randomUUID(), conversationId: 'pasted-files', prompt: 'Read',
       contextIds: attachments.map(item => item.id)
@@ -188,34 +285,70 @@ describe('ContextManager', () => {
       await manager.saveDraft(conversation, [attachment!.id])
       const original = assets.original(attachment!.id)
       expect(original.path.replaceAll('\\', '/')).toContain(`/conversation-assets/${conversation}/others/${attachment!.id}/`)
-      const request = await manager.enrichRequest({ requestId: crypto.randomUUID(), conversationId: conversation, prompt: 'inspect', contextIds: [attachment!.id] })
+      const request = await manager.enrichRequest({ requestId: crypto.randomUUID(), conversationId: conversation, prompt: 'inspect', contextIds: [attachment!.id] }, { kind: 'ssh', remoteRootPath: '/srv/project' })
       expect(request.prompt).toContain('<attachment-file>')
-      expect(request.prompt).toContain(original.path.replaceAll('\\', '\\\\'))
+      const path = `.goodbuddy/sessions/${conversation}/attachments/${attachment!.id}/original.mp3`
+      expect(request.originals).toEqual([{ contextId: attachment!.id, path }])
+      expect(request.prompt).toContain(JSON.stringify(`/srv/project/${path}`))
+      expect(request.prompt).not.toContain('conversation-assets')
     } finally { manager.clear(); assets.close(); await results.close() }
   })
 
   it.each([
-    ['large.zip', 12 * 1024 * 1024 + 1, /12MB/],
-    ['large.txt', 256 * 1024 + 1, /256KB/],
-    ['large.pdf', 20 * 1024 * 1024 + 1, /20MB/],
-    ['large.png', 12 * 1024 * 1024 + 1, /12MB/]
-  ] as const)('rolls back a pasted batch containing %s and preserves earlier attachments', async (name, size, error) => {
+    ['large.zip', 12 * 1024 * 1024 + 1, undefined],
+    ['large.txt', 256 * 1024 + 1, undefined],
+    ['large.pdf', 20 * 1024 * 1024 + 1, 'failed'],
+    ['large.png', 20 * 1024 * 1024 + 1, undefined]
+  ] as const)('attaches %s as an original only, next to readable files', async (name, size, parsingState) => {
     const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-pasted-files-'))
     temporaryDirectories.push(directory)
     const good = join(directory, 'notes.txt')
-    const bad = join(directory, name)
+    const large = join(directory, name)
     await writeFile(good, 'Retained text')
-    await writeFile(bad, Buffer.alloc(size))
+    await writeFile(large, Buffer.alloc(size))
+    const attachments = await new ContextManager().importFiles([good, large])
+    expect(attachments).toMatchObject([{ kind: 'text' }, { name, kind: 'file', originalSize: size }])
+    expect(attachments[1]!.parsingState).toBe(parsingState)
+  })
+
+  it('attaches text and images it cannot decode as originals', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-pasted-files-'))
+    temporaryDirectories.push(directory)
+    const paths = [join(directory, 'gbk.txt'), join(directory, 'broken.png')]
+    await writeFile(paths[0]!, Buffer.from([0xd6, 0xd0, 0xce, 0xc4]))
+    await writeFile(paths[1]!, 'not an image')
+    createFromBuffer.mockReturnValue({ isEmpty: () => true })
+    expect(await new ContextManager().importFiles(paths)).toMatchObject([
+      { name: 'gbk.txt', kind: 'file', size: 4 }, { name: 'broken.png', kind: 'file', size: 12 }
+    ])
+  })
+
+  it('stores nothing from a batch with an unreadable file and preserves earlier attachments', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-pasted-files-'))
+    temporaryDirectories.push(directory)
+    const good = join(directory, 'notes.txt'), empty = join(directory, 'empty.txt')
+    await writeFile(good, 'Retained text')
+    await writeFile(empty, '')
     const manager = new ContextManager()
     const [existing] = await manager.importFiles([good])
-    const remove = vi.spyOn(manager, 'remove')
-    await expect(manager.importFiles([good, bad])).rejects.toThrow(error)
-    expect(remove).toHaveBeenCalledOnce()
-    expect(remove).not.toHaveBeenCalledWith(existing!.id)
-    expect((await manager.enrichRequest({
-      requestId: crypto.randomUUID(), conversationId: 'pasted-files', prompt: 'Read',
-      contextIds: [existing!.id]
-    })).prompt).toContain('Retained text')
+    await expect(manager.importFiles([good, empty])).rejects.toThrow('所选文件为空')
+    expect(manager.activeContextIds()).toEqual([existing!.id])
+  })
+
+  it('limits the originals of a draft and of a message to 512MB in total', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'goodbuddy-pasted-files-'))
+    temporaryDirectories.push(directory)
+    const path = join(directory, 'notes.txt')
+    await writeFile(path, 'Text')
+    const large = { id: 'large', name: 'large.zip', originalName: 'large.zip', kind: 'file' as const, preview: '', size: maximumAttachmentTotalBytes, originalSize: maximumAttachmentTotalBytes }
+    const drafted = new ContextManager({ assets: { draft: async () => [large] } as unknown as AttachmentStorageAccess })
+    await expect(drafted.importFiles([path], undefined, crypto.randomUUID())).rejects.toThrow('附件总大小不能超过 512MB')
+
+    const manager = new ContextManager()
+    await manager.restoreFromQueue(JSON.stringify([large]))
+    const [small] = await manager.importFiles([path])
+    await expect(manager.validateForSend(['large'])).resolves.toBeUndefined()
+    await expect(manager.validateForSend(['large', small!.id])).rejects.toThrow('附件总大小不能超过 512MB')
   })
 
   it('imports batches larger than the former count cap and hides filesystem paths in paste failures', async () => {
@@ -264,7 +397,9 @@ describe('ContextManager', () => {
     const data = Buffer.from('parser fixture')
     await writeFile(filePath, data)
     showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [filePath] })
-    const [local] = await manager.selectFiles({} as BrowserWindow)
+    const parsed = parsingEnd(manager)
+    await manager.selectFiles({} as BrowserWindow)
+    const local = await parsed
     const channel = await manager.ingestRemoteAttachment({
       name,
       mimeType: 'application/octet-stream',
@@ -272,7 +407,7 @@ describe('ContextManager', () => {
       kind: 'file',
       dataBase64: data.toString('base64')
     })
-    for (const attachment of [local!, channel]) {
+    for (const attachment of [local, channel]) {
       expect(attachment.size).toBe(Buffer.byteLength(`[page 1]\n${content}`))
       const enriched = await manager.enrichRequest({
         requestId: crypto.randomUUID(),
@@ -559,13 +694,15 @@ describe('ContextManager', () => {
     })
     const manager = new ContextManager()
     const onProgress = vi.fn()
+    const parsed = parsingEnd(manager)
 
     const [attachment] = await manager.selectFiles(
       {} as BrowserWindow,
       onProgress
     )
 
-    expect(attachment).toMatchObject({
+    expect(await parsed).toMatchObject({
+      id: attachment!.id,
       name: '需求说明.docx',
       kind: 'text',
       preview: '[正文 · 段落 1] Word 需求正文'
@@ -576,13 +713,7 @@ describe('ContextManager', () => {
     )
     expect(onProgress.mock.calls.map(([progress]) => { const { operationId, ...rest } = progress; expect(operationId).toEqual(expect.any(String)); return rest })).toEqual([
       {
-        phase: 'reading',
-        fileName: '需求说明.docx',
-        fileNumber: 1,
-        fileCount: 1
-      },
-      {
-        phase: 'parsing',
+        phase: 'saving',
         fileName: '需求说明.docx',
         fileNumber: 1,
         fileCount: 1

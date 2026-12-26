@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Object.defineProperty(window, 'goodbuddy', { configurable: true, value: {
     documentParsing: { getSnapshot: vi.fn(async () => ({ settings: { ocrProvider: 'paddleocr-vl' } })) },
-    context: { openOriginal: vi.fn(async () => undefined) }
+    context: { openOriginal: vi.fn(async () => undefined), skipParsing: vi.fn(async () => undefined), retryParsing: vi.fn(async () => undefined) }
   } })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -88,4 +88,35 @@ it('names the attachment actions in English when the UI language is English', as
     cleanup()
     await changeUiLocale('zh-CN')
   }
+})
+
+it('shows the parsing state of an original and lets a draft skip or retry parsing', async () => {
+  const file: ContextAttachment = { ...attachment, resultId: undefined, completeness: undefined, kind: 'file', originalSize: 1024, parsingState: 'parsing' }
+  const view = (value: ContextAttachment, conversationId?: string) => <><AttachmentStatus attachment={value} /><AttachmentActions attachment={value} conversationId={conversationId} /></>
+  const { rerender } = render(view(file, 'conversation'))
+  expect(screen.getByRole('status')).toHaveTextContent('正在解析')
+  const skip = screen.getByRole('button', { name: `跳过解析：${file.name}` })
+  expect(skip).toHaveClass('icon-button', 'attachment-action')
+  expect(skip).toHaveAttribute('title', '跳过解析，仅提供原件')
+  fireEvent.click(skip)
+  expect(window.goodbuddy.context.skipParsing).toHaveBeenCalledExactlyOnceWith(file.id)
+
+  rerender(view({ ...file, parsingState: 'failed', parsingError: '文档已加密' }, 'conversation'))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByText('解析失败，仅提供原件')).toBeVisible()
+  expect(screen.getByText('文档已加密')).toHaveAttribute('title', '文档已加密')
+  vi.mocked(window.goodbuddy.context.retryParsing).mockRejectedValueOnce(new Error('附件资源存储不可用'))
+  fireEvent.click(screen.getByRole('button', { name: `重新解析：${file.name}` }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('附件资源存储不可用')
+
+  // A sent message, a file too large to parse, and a type without a parser offer no parsing control.
+  for (const [value, conversationId] of [
+    [{ ...file, parsingState: 'failed' }, undefined],
+    [{ ...file, parsingState: 'failed', originalSize: 21 * 1024 * 1024 }, 'conversation'],
+    [{ ...file, parsingState: undefined }, 'conversation']
+  ] as const) {
+    rerender(view(value, conversationId))
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  }
+  expect(screen.getByText('仅提供原件')).toBeVisible()
 })

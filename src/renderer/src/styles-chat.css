@@ -2822,6 +2822,51 @@
   font-weight: 650;
 }
 
+/* Last row of the workspace grid, so it stays visible on every page. */
+.voice-session {
+  display: flex;
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+}
+
+.voice-session__indicator {
+  display: flex;
+  flex: none;
+  color: var(--accent);
+}
+
+.voice-session[data-phase='hearing'] .voice-session__indicator {
+  color: var(--success);
+}
+
+.voice-session__text {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 160px;
+  font-size: var(--font-body);
+}
+
+.voice-session__text small {
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+}
+
+.voice-session__text small[role='alert'] {
+  color: var(--danger);
+}
+
+.voice-session__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .composer-wrap {
   --composer-fade-color: var(--surface-raised);
   position: relative;
@@ -3009,6 +3054,20 @@
   min-height: 32px;
   flex: 0 0 32px;
   padding: 0;
+}
+
+.attachment-parsing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.attachment-parsing-error {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 /* Native title covers hover; keyboard users also get a visible hint. */

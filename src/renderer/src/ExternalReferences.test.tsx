@@ -93,7 +93,6 @@ beforeEach(async () => {
   getPersonas.mockClear();
   vi.stubGlobal("goodbuddy", {
     sharing: { getPersonas },
-    context: { pendingParsing: vi.fn(async () => []) },
     knowledge: { searchDocuments: searchLocal },
     feishu: { searchDocuments: searchFeishu },
     wecom: { searchDocuments: searchWecom },

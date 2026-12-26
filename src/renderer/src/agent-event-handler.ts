@@ -615,6 +615,13 @@ export function handleAgentEvent(event: AgentEvent, deps: AgentEventDependencies
       ...message,
       status: event.message,
     }));
+  } else if (event.type === "attachment-upload") {
+    const uploading = event.percent < 100;
+    updateMessage(run.conversationId, run.messageId, (message) => ({
+      ...message,
+      status: tRef.current(uploading ? "chat.status.uploadingAttachments" : "chat.status.preparingRequest"),
+      uploadPercent: uploading ? event.percent : undefined,
+    }));
   } else if (event.type === "role-selected") {
     updateMessage(run.conversationId, run.messageId, (message) => ({
       ...message,

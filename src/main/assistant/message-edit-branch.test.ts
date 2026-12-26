@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -90,7 +91,7 @@ it('preserves attachments, child output references and image IDs across deletion
     expect(branch.messages[1]!.artifactIds).toEqual(source.messages[1]!.artifactIds)
     db.deleteLocalConversation(source.id)
     assets.deleteConversation(source.id)
-    expect(assets.original(id).data.toString()).toBe('source')
+    expect(readFileSync(assets.original(id).path).toString()).toBe('source')
     expect(db.getConversation(branch.id).messages[0]!.attachments).toEqual([attachment])
   } finally { assets.close(); await results.close() }
 })

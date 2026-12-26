@@ -95,10 +95,10 @@ import { useComposerConversationView } from "./conversation-selectors";
 import type { ConversationStore } from "./conversation-store";
 import { ConversationInputQueue } from "./ConversationInputQueue";
 import { ImageCapabilityNotice } from "./ImageCapabilityNotice";
-import { PendingDocumentImports } from "./PendingDocumentImports";
 import { RuntimeModelPicker } from "./RuntimeModelPicker";
 import { RuntimeNativeClientActions } from "./RuntimeNativeClientActions";
 import { formatCompactTokens } from "./token-format";
+import { VoiceSessionButton } from "./VoiceSessionBar";
 import type { ComposerActions } from "./use-composer-actions";
 import { SegmentedControl } from "./WorkspacePrimitives";
 
@@ -628,6 +628,7 @@ export const Composer = memo(function Composer({
     };
   }, [view, activeRuntimeSelection, runtimeSettings]);
 
+  const parsingAttachments = attachments.some((attachment) => attachment.parsingState === "parsing");
   const runtimeState =
     runtimeSwitching ||
     !runtime ||
@@ -664,7 +665,6 @@ export const Composer = memo(function Composer({
             {composerOptionSummary}
           </div>
         )}
-        <PendingDocumentImports key={conversationId} conversationId={conversationId} refreshing={selectingContextFiles} onBusyChange={updateAttachmentBusy} />
         {attachments.some((attachment) => attachment.kind === 'image') && <AttachmentCapabilityNotice key={`${conversationId}:${activeRuntimeSelectionKey}`} conversationId={conversationId} selection={activeRuntimeSelection} revision={`${attachments.map((item) => item.id).join(',')}:${runtimeSettings?.defaultModelProfileId}:${runtimeStatusKey}`} />}
         {(attachments.length > 0 || imageReferences.length > 0 ||
           selectingContextFiles) && (
@@ -1025,6 +1025,7 @@ export const Composer = memo(function Composer({
               >
                 <Mic aria-hidden="true" size={18} />
               </button>
+              <VoiceSessionButton disabled={executionRunning} onStart={actions.startVoiceSession} />
             </div>
             <div className="composer__configuration" role="group" aria-label={t("composer.settings")}>
               {composerContextAvailable && (
@@ -1450,7 +1451,7 @@ export const Composer = memo(function Composer({
                         command.id === selectedRuntimeCommand,
                     )
                   )) ||
-                selectingContextFiles || attachmentOperations > 0 ||
+                selectingContextFiles || attachmentOperations > 0 || parsingAttachments ||
                 projectRecoveryBlocked ||
                 !runtime?.available ||
                 runtimeSwitching ||
@@ -1458,9 +1459,11 @@ export const Composer = memo(function Composer({
               }
               onClick={() => actions.submit()}
               title={
-                executionRunning
-                  ? t("composer.queueMessageTitle")
-                  : t("composer.sendTitle")
+                parsingAttachments
+                  ? t("composer.attachmentProgress.waitBeforeSending")
+                  : executionRunning
+                    ? t("composer.queueMessageTitle")
+                    : t("composer.sendTitle")
               }
             >
               <Send aria-hidden="true" size={17} />

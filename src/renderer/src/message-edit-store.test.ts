@@ -4,6 +4,7 @@ import { createLiveMessageStore } from './live-message-store'
 import { createConversationPersistence } from './conversation-persistence'
 import { createMessageEditStore } from './message-edit-store'
 import type { Conversation } from './chat-conversation'
+import type { ContextAttachment } from '../../shared/contracts'
 
 afterEach(() => vi.unstubAllGlobals())
 function fixture() {
@@ -20,14 +21,16 @@ function fixture() {
   const branchLocal = vi.fn(async () => branch)
   const enqueueUser = vi.fn(async () => ({}))
   const saveDraft = vi.fn(async () => [])
-  const selectFiles = vi.fn(async () => [{ id: 'added', name: 'added.txt', size: 1, preview: 'new', kind: 'text' as const }])
+  const selectFiles = vi.fn(async (): Promise<ContextAttachment[]> => [{ id: 'added', name: 'added.txt', size: 1, preview: 'new', kind: 'text' }])
   const remove = vi.fn(async () => undefined)
+  const attachmentListeners = new Set<(attachment: ContextAttachment) => void>()
+  const onAttachmentChanged = (listener: (attachment: ContextAttachment) => void) => { attachmentListeners.add(listener); return () => { attachmentListeners.delete(listener) } }
   vi.stubGlobal('goodbuddy', undefined)
-  Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { conversations: { branchLocal }, conversationQueue: { enqueueUser }, context: { remove, saveDraft, selectFiles } } })
+  Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { conversations: { branchLocal }, conversationQueue: { enqueueUser }, context: { remove, saveDraft, selectFiles, onAttachmentChanged } } })
   const openConversation = vi.fn(), setDraft = vi.fn(), unavailable = vi.fn<() => string | undefined>(() => undefined)
   const store = createMessageEditStore(() => ({ conversations, persistence, flush: () => persistence.persist(), unavailable,
     queueDefaults: () => ({ knowledgeLibraryIds: [] }), openConversation, setDraft, branchTitle: () => 'branch', fallbackError: () => 'failed' }))
-  return { source, conversations, branchLocal, enqueueUser, saveDraft, selectFiles, remove, openConversation, setDraft, unavailable, store }
+  return { source, conversations, branchLocal, enqueueUser, saveDraft, selectFiles, remove, attachmentListeners, openConversation, setDraft, unavailable, store }
 }
 
 it('opens only user messages and cancels without writes or touching the composer', async () => {
@@ -124,4 +127,20 @@ it('hands imported attachments to the accepted queue without removing an in-flig
   await f.store.submit()
   expect(f.enqueueUser).toHaveBeenCalledWith(expect.objectContaining({ attachments: expect.arrayContaining([expect.objectContaining({ id: 'added' })]) }))
   expect(f.remove).not.toHaveBeenCalled()
+})
+
+it('follows parsing of added files, blocks submission until it ends, and stops listening when closed', async () => {
+  const f = fixture()
+  const parsing: ContextAttachment = { id: 'added', name: 'added.pdf', size: 9, preview: '9 bytes', kind: 'file', parsingState: 'parsing' }
+  f.selectFiles.mockResolvedValueOnce([parsing])
+  f.store.open('source', 'edit')
+  await f.store.addFiles()
+  await f.store.submit()
+  expect(f.branchLocal).not.toHaveBeenCalled()
+  const parsed: ContextAttachment = { id: 'added', name: 'added.pdf', size: 4, preview: 'text', kind: 'text' }
+  for (const listener of f.attachmentListeners) { listener({ ...parsed, id: 'unrelated' }); listener(parsed) }
+  expect(f.store.getState()?.attachments).toEqual([expect.objectContaining({ id: 'asset' }), parsed])
+  await f.store.submit()
+  expect(f.enqueueUser).toHaveBeenCalledWith(expect.objectContaining({ attachments: expect.arrayContaining([parsed]) }))
+  expect(f.attachmentListeners.size).toBe(0)
 })

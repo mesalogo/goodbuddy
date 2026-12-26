@@ -632,6 +632,7 @@ export const app = {
     minimap: 'Conversation minimap',
     status: {
       preparingRequest: 'Preparing request',
+      uploadingAttachments: 'Uploading attachments to the remote host',
       waitingForProgress: 'Waiting for further progress',
       waitingForAnswer: 'Waiting for your answer',
       waitingForApproval: 'Waiting for your confirmation',
@@ -764,13 +765,12 @@ export const app = {
     attachmentProgress: {
       selecting: 'Adding attachments…',
       reading: 'Reading {{name}}',
-      parsing: 'Parsing {{name}}',
       saving: 'Saving {{name}}',
-      waiting: 'Files will be read and parsed after selection',
+      waiting: 'Files are saved after selection',
       fileCount: 'File {{current}} of {{total}}',
-      progressLabel: 'Attachment reading and parsing progress',
+      progressLabel: 'Attachment import progress',
       waitBeforeSending:
-        'Attachments are still being parsed. Wait for them to finish before sending.',
+        'Attachments are still being processed. Wait for them to finish or skip parsing before sending.',
       cancelImport: 'Cancel file import'
     },
     removeAttachment: 'Remove {{name}}',
@@ -943,8 +943,41 @@ export const app = {
     errors: {
       pasteImageType: 'Only JPEG, PNG, or WebP images can be pasted',
       pasteFilePath: 'Cannot read this clipboard file. Save it locally, then use Add attachment.',
-      pasteImageSize: 'Pasted images cannot exceed 12 MB',
+      pasteImageSize: 'Pasted images cannot exceed 512 MB',
       addContext: 'Failed to add context'
+    }
+  },
+  voiceSession: {
+    title: 'Voice conversation',
+    start: 'Start voice conversation',
+    startDescription: 'Voice conversation: speak and the current Agent answers',
+    running: 'A voice conversation is in progress',
+    startFailed: 'Could not start the voice conversation',
+    openConversation: 'Back to conversation',
+    mute: 'Mute',
+    unmute: 'Unmute',
+    interrupt: 'Interrupt',
+    end: 'End',
+    phase: {
+      connecting: 'Connecting…',
+      listening: 'Go ahead, speak',
+      muted: 'Microphone muted',
+      hearing: 'Listening…',
+      transcribing: 'Transcribing…',
+      thinking: 'Thinking…',
+      speaking: 'Answering',
+      'waiting-answer': 'Waiting for your answer on screen'
+    },
+    notice: {
+      'answer-on-screen': 'Answer the Agent’s question in the conversation',
+      'nothing-to-speak': 'Nothing in this answer can be read aloud. See the conversation.'
+    },
+    ended: {
+      hidden: 'The window was hidden, so the voice conversation ended',
+      locked: 'The screen was locked, so the voice conversation ended',
+      suspended: 'The computer went to sleep, so the voice conversation ended',
+      failed: 'The voice conversation was interrupted',
+      microphone: 'The microphone was disconnected, so the voice conversation ended'
     }
   },
   notices: {

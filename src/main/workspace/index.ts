@@ -23,6 +23,7 @@ export type {
   WorkspaceEntry,
   WorkspaceIdentity,
   WorkspacePathInput,
+  WorkspacePlacedFile,
   WorkspaceReadInput,
   WorkspaceSearchInput,
   WorkspaceSearchMatch,

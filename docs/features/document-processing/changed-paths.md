@@ -65,7 +65,6 @@ src/renderer/src/DocumentResultPreview.test.tsx
 src/renderer/src/HttpOcrSettings.tsx
 src/renderer/src/KnowledgeWorkspace.tsx
 src/renderer/src/LocalInferencePage.tsx
-src/renderer/src/PendingDocumentImports.tsx
 src/renderer/src/QueuedAttachmentsDialog.tsx
 src/renderer/src/SettingsPanel.tsx
 src/renderer/src/styles.css

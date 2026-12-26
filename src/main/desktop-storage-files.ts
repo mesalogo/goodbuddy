@@ -5,9 +5,9 @@ import type { PagedOutputBackingStore } from './agent/paged-output-store'
 import type { StorageArgs, StorageResult } from './desktop-storage-contracts'
 
 export const attachmentStorageMethods = [
-  'has', 'save', 'saveDocument', 'discardResult', 'adoptDocument', 'get', 'update',
-  'copyResult', 'request', 'original', 'reference', 'draft', 'release',
-  'deleteConversation', 'deleteProject', 'collect', 'beginParsing', 'parsingFailed', 'pendingParsing',
+  'has', 'save', 'saveFile', 'saveDocument', 'applyParsed', 'discardResult', 'adoptDocument', 'get', 'update',
+  'copyResult', 'request', 'original', 'readOriginal', 'reference', 'draft', 'release',
+  'deleteConversation', 'deleteProject', 'collect',
   'outputCreate', 'outputAppend', 'outputFinish', 'outputRead', 'outputAdopt', 'outputRelease'
 ] as const satisfies readonly (keyof ConversationAttachmentStorage)[]
 export const documentResultStorageMethods = [
@@ -49,15 +49,11 @@ export function createDesktopStorageFiles(client: DesktopFilesCaller): {
   const r = <K extends keyof DesktopFileStorageDomains['documentResults']>(method: K) =>
     (...args: FileArgs<'documentResults', K>) => client.call('documentResults', method, args)
   const attachments = {
-    has: a('has'), save: a('save'), saveDocument: a('saveDocument'), discardResult: a('discardResult'),
+    has: a('has'), save: a('save'), saveFile: a('saveFile'), applyParsed: a('applyParsed'), saveDocument: a('saveDocument'), discardResult: a('discardResult'),
     adoptDocument: a('adoptDocument'), get: a('get'), update: a('update'), copyResult: a('copyResult'),
-    request: a('request'), original: async (id: string) => {
-      const value = await client.call('attachments', 'original', [id])
-      return { ...value, data: Buffer.from(value.data) }
-    },
+    request: a('request'), original: a('original'), readOriginal: a('readOriginal'),
     reference: a('reference'), draft: a('draft'), release: a('release'), deleteConversation: a('deleteConversation'),
-    deleteProject: a('deleteProject'), collect: a('collect'), beginParsing: a('beginParsing'),
-    parsingFailed: a('parsingFailed'), pendingParsing: a('pendingParsing'), reconcile: a('reconcile'),
+    deleteProject: a('deleteProject'), collect: a('collect'), reconcile: a('reconcile'),
     outputCreate: a('outputCreate'), outputAppend: a('outputAppend'), outputFinish: a('outputFinish'),
     outputRead: a('outputRead'), outputAdopt: a('outputAdopt'), outputRelease: a('outputRelease')
   }
@@ -116,7 +112,7 @@ export class DesktopStorageFilesOwner {
     }
     if (domain === 'attachments' && method === 'saveDocument') {
       const [name, original, parsed] = args as Parameters<ConversationAttachmentStorage['saveDocument']>
-      return this.attachments.saveDocument(name, Buffer.from(original), parsed)
+      return this.attachments.saveDocument(name, original === undefined ? undefined : Buffer.from(original), parsed)
     }
     const target = domain === 'attachments' ? this.attachments : domain === 'documentResults' ? this.results : undefined
     const allowed: readonly string[] = domain === 'attachments' ? attachmentStorageMethods : documentResultStorageMethods

@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync, StatementSync } from 'node:sqlite'
@@ -46,7 +47,7 @@ describe('conversation attachment files and references', () => {
     } finally { storage.close(); await results.close(); await rm(root, { recursive: true, force: true }) }
   })
 
-  it.each(['draft', 'message', 'queue', 'parsing'] as const)('preserves ordered replacement, ownership and cleanup for %s references', async (kind) => {
+  it.each(['draft', 'message', 'queue'] as const)('preserves ordered replacement, ownership and cleanup for %s references', async (kind) => {
     const root = await mkdtemp(join(tmpdir(), 'goodbuddy-attachment-'))
     const results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
     const storage = new ConversationAttachmentStorage(root, results)
@@ -88,7 +89,7 @@ describe('conversation attachment files and references', () => {
       storage.collect()
       expect(storage.has(ids[0])).toBe(true)
       expect(storage.has(ids[1])).toBe(false)
-      expect(storage.original(ids[2]).data).toEqual(Buffer.from(ids[2]))
+      expect(readFileSync(storage.original(ids[2]).path)).toEqual(Buffer.from(ids[2]))
       storage.reference(otherConversation, kind, owner, ['missing'])
       expect(refs()).toEqual([])
       const emptyRun = vi.spyOn(StatementSync.prototype, 'run')
@@ -122,11 +123,11 @@ describe('conversation attachment files and references', () => {
         BEGIN SELECT RAISE(ABORT, 'promotion failed'); END`)
       expect(() => storage.reference(conversation, 'draft', conversation, [first])).toThrow('promotion failed')
       expect(storage.original(first).path).toContain(join('temp', 'document-parsing', first))
-      expect(storage.original(first).data).toEqual(Buffer.from(first))
+      expect(readFileSync(storage.original(first).path)).toEqual(Buffer.from(first))
       database.exec('DROP TRIGGER reject_promotion')
       storage.reference(conversation, 'draft', conversation, [first, first])
       expect(storage.original(first).path).toContain(join('conversation-assets', conversation, 'images', first))
-      expect(storage.original(first).data).toEqual(Buffer.from(first))
+      expect(readFileSync(storage.original(first).path)).toEqual(Buffer.from(first))
       await expect(readFile(join(root, 'temp', 'document-parsing', first, 'original.png'))).rejects.toThrow()
 
       database.exec(`CREATE TRIGGER reject_reference BEFORE INSERT ON attachment_refs
@@ -135,7 +136,7 @@ describe('conversation attachment files and references', () => {
       expect(storage.draft(conversation).map(({ id }) => id)).toEqual([first])
       // Promotion precedes the reference transaction and remains durable after its rollback.
       expect(storage.original(second).path).toContain(join('conversation-assets', conversation, 'images', second))
-      expect(storage.original(second).data).toEqual(Buffer.from(second))
+      expect(readFileSync(storage.original(second).path)).toEqual(Buffer.from(second))
       database.exec('DROP TRIGGER reject_reference')
       storage.reference(conversation, 'draft', conversation, [second, first])
       expect(storage.draft(conversation).map(({ id }) => id)).toEqual([second, first])
@@ -144,26 +145,83 @@ describe('conversation attachment files and references', () => {
     } finally { database.close(); storage.close(); await results.close(); await rm(root, { recursive: true, force: true }) }
   })
 
-  it('retains interrupted originals without turning them into sendable draft attachments', async () => {
+  it('moves unparsed documents of earlier releases into their conversation draft on startup', async () => {
     const root = await mkdtemp(join(tmpdir(), 'goodbuddy-attachment-'))
-    let results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
-    let storage = new ConversationAttachmentStorage(root, results)
+    const results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
+    const storage = new ConversationAttachmentStorage(root, results)
+    const database = new DatabaseSync(join(root, 'conversation-attachments.sqlite'))
     try {
-      const conversation = randomUUID()
+      const conversation = randomUUID(), deleted = randomUUID()
       const bytes = Buffer.from('synthetic pending source')
-      const id = storage.beginParsing(conversation, 'pending.pdf', bytes)
-      storage.close()
-      results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
-      storage = new ConversationAttachmentStorage(root, results)
-      storage.reconcile((owner) => owner === conversation, true)
-      expect(storage.pendingParsing(conversation)).toMatchObject([{ id, parsingState: 'interrupted' }])
-      expect(storage.draft(conversation)).toEqual([])
-      expect(storage.original(id).data).toEqual(bytes)
-      storage.release('parsing', id)
-      storage.collect()
-      expect(storage.has(id)).toBe(false)
+      const add = (owner: string, parsingState: 'parsing' | 'failed'): string => {
+        const id = randomUUID()
+        const context = { id, resourceId: id, name: 'pending.pdf', originalName: 'pending.pdf', originalSize: bytes.length, kind: 'text' as const, size: 0, preview: '', parsingState }
+        storage.save(context, JSON.stringify(context), bytes)
+        database.prepare('INSERT INTO attachment_refs VALUES (?, ?, ?, ?)').run(id, owner, 'parsing', id)
+        return id
+      }
+      const running = add(conversation, 'parsing'), failed = add(conversation, 'failed'), orphan = add(deleted, 'failed')
+      storage.reconcile((owner, kind, ownerId) => kind === 'draft' && owner === conversation && ownerId === conversation, true)
+      expect(storage.draft(conversation)).toMatchObject([
+        { id: running, attachmentId: running, kind: 'file', size: bytes.length, parsingState: 'interrupted' },
+        { id: failed, attachmentId: failed, kind: 'file', size: bytes.length, parsingState: 'failed' }
+      ])
+      expect(readFileSync(storage.original(running).path)).toEqual(bytes)
+      expect(storage.has(orphan)).toBe(false)
+      expect(database.prepare("SELECT 1 FROM attachment_refs WHERE kind = 'parsing'").all()).toEqual([])
+    } finally { database.close(); storage.close(); await results.close(); await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('stores an original by path and rejects a source that changed size, leaving no partial files', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'goodbuddy-attachment-'))
+    const results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
+    const storage = new ConversationAttachmentStorage(root, results)
+    try {
+      const source = join(root, 'source.zip'), id = randomUUID(), changed = randomUUID()
+      await writeFile(source, 'archive bytes')
+      const context = { id, name: 'source.zip', originalName: 'source.zip', originalSize: 13, kind: 'file' as const, size: 13, preview: '13 bytes' }
+      await storage.saveFile(context, source)
+      expect(readFileSync(storage.original(id).path, 'utf8')).toBe('archive bytes')
+      expect(Buffer.from(storage.readOriginal(id, 13)).toString()).toBe('archive bytes')
+      expect(() => storage.readOriginal(id, 12)).toThrow('无法解析')
+      await expect(storage.saveFile({ ...context, id: changed, originalSize: 12 }, source)).rejects.toThrow('发生变化')
+      expect(storage.has(changed)).toBe(false)
+      expect(await readdir(join(root, 'temp', 'document-parsing'))).toEqual([id])
+      expect(readFileSync(source, 'utf8')).toBe('archive bytes')
     } finally { storage.close(); await results.close(); await rm(root, { recursive: true, force: true }) }
   })
+
+  it('applies a parsed result to its attachment in place, and discards it when the attachment is gone', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'goodbuddy-attachment-'))
+    const results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
+    const storage = new ConversationAttachmentStorage(root, results)
+    try {
+      const source = join(root, 'source.pdf'), id = randomUUID(), conversation = randomUUID()
+      await writeFile(source, 'original bytes')
+      const file = { id, name: 'source.pdf', originalName: 'source.pdf', originalSize: 14, kind: 'file' as const, size: 14, preview: '14 bytes', parsingState: 'parsing' as const }
+      await storage.saveFile(file, source)
+      storage.reference(conversation, 'draft', conversation, [id])
+      const parsed = {
+        title: 'Source', sourceFormat: '.pdf', content: 'Parsed content', sections: [{ locator: 'Page 1', content: 'Parsed content' }],
+        warnings: [], parsingSettings: defaultDocumentParsingSettings
+      }
+      const context = { id, name: 'source.pdf', originalName: 'source.pdf', originalSize: 14, resultId: id, kind: 'text' as const, size: 14, preview: 'Parsed content' }
+      const serialized = JSON.stringify({ ...context, content: 'Parsed content' })
+      expect(await storage.applyParsed(context, serialized, await storage.saveDocument('source.pdf', undefined, parsed))).toBe(true)
+      expect(storage.draft(conversation)).toEqual([context])
+      expect(storage.request(id)).toBe(serialized)
+      expect((await results.get(id)).content).toBe('Parsed content')
+      expect(readFileSync(storage.original(id).path, 'utf8')).toBe('original bytes')
+      expect(await readdir(join(root, 'temp', 'document-parsing'))).toEqual([])
+
+      storage.deleteConversation(conversation)
+      const late = await storage.saveDocument('source.pdf', undefined, parsed)
+      expect(await storage.applyParsed(context, serialized, late)).toBe(false)
+      expect(storage.has(id)).toBe(false)
+      expect(await readdir(join(root, 'temp', 'document-parsing'))).toEqual([])
+    } finally { storage.close(); await results.close(); await rm(root, { recursive: true, force: true }) }
+  })
+
   it('reopens originals and parsed documents after restart and retains shared references on deletion', async () => {
     const root = await mkdtemp(join(tmpdir(), 'goodbuddy-attachment-'))
     let results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
@@ -184,10 +242,10 @@ describe('conversation attachment files and references', () => {
       results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
       storage = new ConversationAttachmentStorage(root, results)
       expect(storage.draft(first)).toEqual([context])
-      expect(storage.original(id).data.equals(source)).toBe(true)
+      expect(readFileSync(storage.original(id).path).equals(source)).toBe(true)
       expect((await results.get(id)).content).toBe('Parsed content')
       storage.deleteConversation(first)
-      expect(storage.original(id).data.equals(source)).toBe(true)
+      expect(readFileSync(storage.original(id).path).equals(source)).toBe(true)
       const originalPath = storage.original(id).path
       storage.deleteConversation(second)
       expect(storage.has(id)).toBe(false)
@@ -208,7 +266,7 @@ describe('conversation attachment files and references', () => {
       storage.reference(conversation, 'queue', queue, [id])
       storage.release('draft', conversation)
       storage.collect()
-      expect(storage.original(id).data.equals(image)).toBe(true)
+      expect(readFileSync(storage.original(id).path).equals(image)).toBe(true)
       const database = new DatabaseSync(join(root, 'conversation-attachments.sqlite'))
       try {
         const row = database.prepare('SELECT metadata FROM attachments WHERE id = ?').get(id) as { metadata: string }

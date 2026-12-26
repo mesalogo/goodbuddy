@@ -89,15 +89,16 @@ records are listed separately and do not introduce another feature status.
 - [x] **File, screenshot, window, and clipboard context**: Added to model
   context only after explicit user selection. Paste one or more supported local
   files into the chat composer with `Ctrl+V` to add attachments, using the same
-  parsing progress and limits as the attachment button. Text and screenshot
+  progress and limits as the attachment button. Text and screenshot
   paste remain available. See [attachment rules](./docs/features/document-processing/prd.md#321-聊天附件入口).
-- [x] **Raw file attachments for direct models**: Attach other file types, up to
-  12 MiB within the existing attachment budget. Local direct models receive a
-  workspace copy; SSH direct models upload to the Host before execution.
-  Prompts contain file metadata and paths, not Base64 payloads. Processing
-  depends on available tools; this is not native audio/video understanding or
-  raw-file upload support for remote ACP Runtimes. See
-  [validation](./docs/features/document-processing/progress.md#2026-11-03-通用附件与直连模型修复).
+- [x] **Original files for every attachment**: Attach any file type, up to
+  512 MiB in total per message. GoodBuddy places the originals in the
+  conversation folder of the local or SSH workspace before execution and gives
+  the AI their paths, for every Runtime. Documents are parsed in the background
+  to add their text; parsing can be skipped or retried, and a failed parse still
+  sends the original. Processing depends on available tools; this is not native
+  audio/video understanding. See
+  [validation](./docs/features/document-processing/progress.md#2026-12-26-全类型原件投递与可跳过解析).
 - [x] **Text recognition in image-based PPTX files**: With local OCR configured
   and an OCR-enabled parsing workflow, embedded PNG, JPEG, and WebP images are
   recognized alongside native text, retaining slide locations. OCR releases
