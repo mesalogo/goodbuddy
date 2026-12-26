@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MagicNoteCanvasContent, MagicNoteContent } from '../../shared/magic-notes-contracts'
+import { parseMagicNoteAssetReference, type MagicNoteCanvasContent, type MagicNoteContent } from '../../shared/magic-notes-contracts'
 import { AssistantDatabase, ASSISTANT_DATABASE_SCHEMA_VERSION } from '../assistant/assistant-database'
 import { getPendingAssistantStorageUpgrade, upgradeAssistantStorage } from '../assistant/assistant-storage-upgrade'
 
@@ -57,6 +57,19 @@ function canvas(size = 40): MagicNoteCanvasContent {
       dataUrl: `data:application/pdf;base64,${Buffer.from(`%PDF-${'x'.repeat(size)}`).toString('base64')}` }],
     preview: png
   }
+}
+
+/** Saved canvas PDFs come back as references; this restores the bytes they point at. */
+function inline(database: AssistantDatabase, content: MagicNoteContent): MagicNoteContent {
+  if (content.version !== 2) return content
+  return { ...content, assets: content.assets.map(asset => parseMagicNoteAssetReference(asset.dataUrl)
+    ? { ...asset, dataUrl: `data:application/pdf;base64,${Buffer.from(database.getMagicNoteAsset(asset.dataUrl)).toString('base64')}` }
+    : asset) }
+}
+
+function pdfReference(content: MagicNoteContent): string {
+  if (content.version !== 2) throw new Error('Expected a canvas')
+  return content.assets[0]!.dataUrl
 }
 
 describe('Magic note SQLite and filesystem storage', () => {
@@ -132,7 +145,7 @@ describe('Magic note SQLite and filesystem storage', () => {
     const note = database.createMagicNote({ title: 'Canvas attachment', content })
     const root = join(directory, 'notes', note.id, 'assets')
     expect(readdirSync(root)).toEqual(expect.arrayContaining([expect.stringMatching(/^[a-f0-9]{64}\.custom$/)]))
-    expect(database.getMagicNote(note.id).entries[0]?.content).toEqual(content)
+    expect(inline(database, database.getMagicNote(note.id).entries[0]!.content)).toEqual(content)
   })
 
   it('measures current entry startup body reads on real SQLite and filesystem fixtures', () => {
@@ -258,13 +271,13 @@ describe('Magic note SQLite and filesystem storage', () => {
     drawing.pages[0]!.objects.push({ type: 'IText', ...custom }, { type: 'Group', objects: [{ type: 'Image', src: png, name: text, custom }] })
     drawing.flow!.ops.push({ insert: text }, { insert: { image: png } }, { insert: { custom } })
     const notes = [richText, drawing].map((content) => database.getMagicNote(database.createMagicNote({ title: 'Literal URLs', content }).id))
-    for (const [index, note] of notes.entries()) expect(note.entries[0]!.content).toEqual([richText, drawing][index])
+    for (const [index, note] of notes.entries()) expect(inline(database, note.entries[0]!.content)).toEqual([richText, drawing][index])
     const disk = JSON.parse(readFileSync(join(directory, 'notes', notes[1]!.id, 'entries', `${notes[1]!.entries[0]!.id}.json`), 'utf8'))
     expect(disk.content.pages[0].objects[2]).toEqual({ type: 'IText', ...custom })
     expect(disk.content.flow.ops.at(-2).insert.image).toHaveProperty('$asset')
     expect(existsSync(join(directory, 'notes', notes[0]!.id, 'assets'))).toBe(false)
     database.close()
-    for (const note of notes) sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(note.entries[0]!.content), note.entries[0]!.id)
+    for (const note of notes) sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(inline(database, note.entries[0]!.content)), note.entries[0]!.id)
     rmSync(join(directory, 'notes'), { recursive: true })
     upgradeAssistantStorage(path, () => undefined)
     database.initialize(directory)
@@ -291,7 +304,7 @@ describe('Magic note SQLite and filesystem storage', () => {
     const first = appended.entries[0]!
     const saved = database.updateMagicNoteEntry({ entryId: first.id, expectedRevision: first.revision, content: canvas(), plainText: '' })
     expect(saved.entries).toHaveLength(2)
-    expect(saved.entries[0]!.content).toEqual(canvas())
+    expect(inline(database, saved.entries[0]!.content)).toEqual(canvas())
     expect(changed).toHaveBeenCalledTimes(3)
     expect(logged).toHaveBeenCalledWith('Magic note file cleanup deferred', expect.objectContaining({ noteId: note.id, error: expect.any(Error) }))
     database.close()
@@ -344,7 +357,7 @@ describe('Magic note SQLite and filesystem storage', () => {
     const { database, sql, path } = setup()
     const note = database.createMagicNote({ title: 'Migration retry', content: canvas(1024 * 1024) })
     database.close()
-    sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(note.entries[0]!.content), note.entries[0]!.id)
+    sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(inline(database, note.entries[0]!.content)), note.entries[0]!.id)
     sql.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     const confirmedUpgrade = getPendingAssistantStorageUpgrade(path)!
     let cancelled = false
@@ -414,7 +427,7 @@ describe('Magic note SQLite and filesystem storage', () => {
     database.close()
     for (const note of before) {
       const entry = note.entries[0]!
-      sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(entry.content), entry.id)
+      sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(inline(database, entry.content)), entry.id)
     }
     sql.exec(`ALTER TABLE supervision_results DROP COLUMN graph_snapshot_json;
       DROP TABLE activity_history_records;
@@ -451,7 +464,7 @@ describe('Magic note SQLite and filesystem storage', () => {
     database.createMagicNoteEntry({ noteId: note.id, content: canvas(), plainText: '' })
     const entries = database.getMagicNote(note.id).entries
     database.close()
-    for (const entry of entries) sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(entry.content), entry.id)
+    for (const entry of entries) sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(inline(database, entry.content)), entry.id)
     rmSync(join(directory, 'notes'), { recursive: true })
     sql.exec(`CREATE TRIGGER fail_note_migration BEFORE UPDATE OF content_json ON magic_note_entries
       BEGIN SELECT RAISE(ABORT, 'migration index failure'); END`)
@@ -473,7 +486,7 @@ describe('Magic note SQLite and filesystem storage', () => {
     const note = database.getMagicNote(database.createMagicNote({ title: 'Large legacy PDF', content: canvas(2 * 1024 * 1024) }).id)
     const entry = note.entries[0]!
     database.close()
-    sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(entry.content), entry.id)
+    sql.prepare('UPDATE magic_note_entries SET content_json = ? WHERE id = ?').run(JSON.stringify(inline(database, entry.content)), entry.id)
     sql.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     const bytesBefore = statSync(path).size
     const stages: string[] = []
@@ -524,7 +537,9 @@ describe('Magic note SQLite and filesystem storage', () => {
     sql.exec('DROP TRIGGER fail_note_update')
     if (reopen) { database.close(); database.initialize(directory) }
     expect(database.searchMagicNotes('PDF text', 10)).toHaveLength(1)
-    expect(database.getMagicNoteEntry(entry.id)).toMatchObject({ content: canvas(), revision: analyzed.revision + 1, comments: [], analyzedAt: undefined })
+    const repaired = database.getMagicNoteEntry(entry.id)
+    expect(repaired).toMatchObject({ revision: analyzed.revision + 1, comments: [], analyzedAt: undefined })
+    expect(inline(database, repaired.content)).toEqual(canvas())
     const assetNames = readdirSync(join(directory, 'notes', note.id, 'assets'))
     expect(assetNames).toHaveLength(2)
     expect(assetNames.some((name) => name.endsWith('.pdf'))).toBe(true)
@@ -604,6 +619,91 @@ describe('Magic note SQLite and filesystem storage', () => {
     expect(database.getMagicNoteEntry(entry.id)).toEqual(saved)
     database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: saved.revision, content: { version: 1, ops: [{ insert: 'No PDF\n' }] }, plainText: '' })
     expect(readdirSync(join(root, 'assets'))).toEqual([])
+  })
+
+  it('returns canvas PDFs as references without reading their files, and reads one on request', () => {
+    const { database, sql, directory } = setup()
+    const content = canvas(1024 * 1024)
+    const note = database.createMagicNote({ title: 'Book', content })
+    vi.mocked(readFileSync).mockClear()
+    const entry = database.getMagicNote(note.id).entries[0]!
+    expect(vi.mocked(readFileSync).mock.calls.some(([path]) => String(path).endsWith('.pdf'))).toBe(false)
+    const reference = pdfReference(entry.content)
+    expect(reference).toMatch(new RegExp(`^goodbuddy-asset:${note.id}/[a-f0-9]{64}\\.pdf$`))
+    expect(Buffer.from(database.getMagicNoteAsset(reference)).toString('base64')).toBe(content.assets[0]!.dataUrl.split(',')[1])
+    const bytes = () => sql.prepare('SELECT image_bytes FROM magic_note_entries').get()!.image_bytes
+    const before = bytes()
+    expect(before).toBeGreaterThan(1024 * 1024)
+    // Saving the reference keeps the file, the stored form and the size accounting.
+    const path = join(directory, 'notes', note.id, 'entries', `${entry.id}.json`)
+    const assets = JSON.parse(readFileSync(path, 'utf8')).content.assets
+    const edited = structuredClone(entry.content) as MagicNoteCanvasContent
+    edited.pages[0]!.objects.push({ type: 'IText', text: 'More' })
+    const saved = database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: entry.revision, content: edited, plainText: '' }).entries[0]!
+    expect(saved.content).toEqual(edited)
+    expect(JSON.parse(readFileSync(path, 'utf8')).content.assets).toEqual(assets)
+    expect(bytes()).toBe(before)
+  })
+
+  it('rejects references to another note or a file that does not exist', () => {
+    const { database } = setup()
+    const owner = database.createMagicNote({ title: 'Owner', content: canvas() })
+    const other = database.createMagicNote({ title: 'Other', content: rich })
+    const withReference = (reference: string): MagicNoteCanvasContent => {
+      const content = canvas()
+      content.assets[0]!.dataUrl = reference
+      return content
+    }
+    const reference = pdfReference(owner.entries[0]!.content)
+    expect(() => database.createMagicNoteEntry({ noteId: other.id, content: withReference(reference), plainText: '' })).toThrow('另一篇笔记')
+    expect(() => database.createMagicNoteEntry({ noteId: owner.id, content: withReference(`goodbuddy-asset:${owner.id}/${'0'.repeat(64)}.pdf`), plainText: '' })).toThrow('不存在')
+    expect(() => database.getMagicNoteAsset(`goodbuddy-asset:${owner.id}/../note.json`)).toThrow()
+    expect(database.getMagicNote(other.id).entries).toHaveLength(1)
+    // The same note may use one saved book in several records.
+    expect(database.createMagicNoteEntry({ noteId: owner.id, content: withReference(reference), plainText: '' }).entries).toHaveLength(2)
+  })
+
+  it('opens and edits a note whose PDF file is missing, and a new import restores it', () => {
+    const { database, directory } = setup()
+    const note = database.createMagicNote({ title: 'Missing book', content: canvas() })
+    let entry = note.entries[0]!
+    const reference = pdfReference(entry.content)
+    const file = join(directory, 'notes', note.id, 'assets', parseMagicNoteAssetReference(reference)!.fileName)
+    rmSync(file)
+    expect(database.getMagicNote(note.id).entries).toEqual(note.entries)
+    expect(() => database.getMagicNoteAsset(reference)).toThrow('不存在')
+    const edited = structuredClone(entry.content) as MagicNoteCanvasContent
+    edited.pages[0]!.objects.push({ type: 'IText', text: 'Still editable' })
+    entry = database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: entry.revision, content: edited, plainText: '' }).entries[0]!
+    expect(entry.content).toEqual(edited)
+    database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: entry.revision, content: canvas(), plainText: '' })
+    expect(existsSync(file)).toBe(true)
+  })
+
+  it('treats a draft holding the whole saved PDF as unchanged content', () => {
+    const { database } = setup()
+    const note = database.createMagicNote({ title: 'Old draft', content: canvas() })
+    const entry = note.entries[0]!
+    database.saveMagicNoteAnalysis({ entryId: entry.id, expectedRevision: entry.revision,
+      comments: [{ id: randomUUID(), kind: 'summary', content: 'Keep comment' }] })
+    const saved = database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: database.getMagicNoteEntry(entry.id).revision, content: canvas(), plainText: '' }).entries[0]!
+    expect(saved.content).toEqual(entry.content)
+    expect(saved.comments).toEqual([expect.objectContaining({ content: 'Keep comment' })])
+  })
+
+  it('keeps a PDF only an unsaved draft still uses until that draft is gone', () => {
+    const { database, directory } = setup()
+    const note = database.createMagicNote({ title: 'Draft book', content: canvas() })
+    const entry = note.entries[0]!
+    const reference = pdfReference(entry.content)
+    const file = join(directory, 'notes', note.id, 'assets', parseMagicNoteAssetReference(reference)!.fileName)
+    database.saveMagicNoteDraft(`workspace-${note.id}`, { noteId: note.id, content: entry.content })
+    const updated = database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: entry.revision, content: { version: 1, ops: [{ insert: 'No PDF\n' }] }, plainText: '' }).entries[0]!
+    expect(existsSync(file)).toBe(true)
+    expect(database.getMagicNoteDraft(`workspace-${note.id}`)?.content).toEqual(entry.content)
+    database.saveMagicNoteDraft(`workspace-${note.id}`, null)
+    database.updateMagicNoteEntry({ entryId: entry.id, expectedRevision: updated.revision, content: { version: 1, ops: [{ insert: 'Still none\n' }] }, plainText: '' })
+    expect(existsSync(file)).toBe(false)
   })
 
   it('cleans orphan files on reopening without removing another persisted record', () => {

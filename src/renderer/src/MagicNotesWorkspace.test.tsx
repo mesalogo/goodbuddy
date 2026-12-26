@@ -37,7 +37,7 @@ vi.mock('./MagicCanvasEditor', async () => {
   const model = await import('./magic-canvas/model')
   return { ...model, MagicCanvasEditor: forwardRef<MagicCanvasEditorHandle, MagicCanvasEditorProps>(function Editor({ onChange, onReady, disabled }, ref) {
     useLayoutEffect(() => { canvas.ready = onReady }, [onReady])
-    useImperativeHandle(ref, () => ({ flush: canvas.flush, capturePages: canvas.capture, focus: canvas.focus, activePage: async () => 1, visiblePage: () => 1, visibleArea: () => 0, showPage: async () => {}, pageElement: async () => document.body }))
+    useImperativeHandle(ref, () => ({ flush: canvas.flush, capturePages: canvas.capture, focus: canvas.focus, activePage: async () => 1, visiblePage: () => 1, visibleArea: () => 0, showPage: async () => {}, view: () => undefined, restoreView: async () => {}, pageElement: async () => document.body }))
     return <button data-testid="canvas-editor" disabled={disabled} onClick={() => onChange(canvasContent)}>Draw</button>
   }) }
 })

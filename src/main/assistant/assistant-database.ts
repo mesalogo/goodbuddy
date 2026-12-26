@@ -2159,6 +2159,10 @@ export class AssistantDatabase {
     return toMagicNoteEntry(row, this.noteStorage.read(row.note_id, row.id).content)
   }
 
+  private magicNoteBytes(content: MagicNoteContent): number {
+    return magicNoteEmbeddedBytes(content, (reference) => this.noteStorage.assetBytes(reference))
+  }
+
   private writeMagicNoteBody(noteId: string, id: string, content: MagicNoteContent, revision: number, updatedAt: string, previousContent?: MagicNoteContent): string {
     this.dirtyMagicNotes.add(noteId)
     this.noteStorage.write({ noteId, id, content, revision, updatedAt }, previousContent)
@@ -2219,7 +2223,7 @@ export class AssistantDatabase {
           if (pointer.storage !== 'file') {
             const content = JSON.parse(row.content_json) as MagicNoteContent
             this.noteStorage.write({ noteId: note.id, id, content, revision: row.revision, updatedAt: row.updated_at })
-            if (JSON.stringify(this.noteStorage.read(note.id, id).content) !== JSON.stringify(content)) {
+            if (JSON.stringify(this.noteStorage.read(note.id, id, 'inline').content) !== JSON.stringify(content)) {
               throw new Error(`Note migration verification failed: ${id}`)
             }
             database.prepare('UPDATE magic_note_entries SET content_json = ?, plain_text = ?, image_bytes = ? WHERE id = ?').run(
@@ -2232,7 +2236,7 @@ export class AssistantDatabase {
             database.prepare(`UPDATE magic_note_entries SET content_json = ?, plain_text = ?, image_bytes = ?,
               revision = MAX(revision, ?), updated_at = ?, comments_json = '[]', analyzed_at = NULL WHERE id = ?`).run(
               JSON.stringify({ storage: 'file', version: saved.content.version, revision: saved.revision }),
-              magicNotePlainText(saved.content), magicNoteEmbeddedBytes(saved.content), saved.revision, saved.updatedAt, id
+              magicNotePlainText(saved.content), this.magicNoteBytes(saved.content), saved.revision, saved.updatedAt, id
             )
             database.prepare('UPDATE magic_notes SET revision = revision + 1, updated_at = ? WHERE id = ?').run(saved.updatedAt, note.id)
             this.syncMagicNoteTodos(database, note.id, id, saved.content, saved.updatedAt)
@@ -4141,6 +4145,11 @@ export class AssistantDatabase {
     this.noteStorage.writeDraft(key, draft)
   }
 
+  /** Bytes of one saved canvas PDF, read only when a canvas actually shows it. */
+  getMagicNoteAsset(reference: string): Uint8Array {
+    return this.noteStorage.readAsset(reference)
+  }
+
   /**
    * Lists notes, pinned first. `tags` keeps only notes carrying every listed tag
    * (compared by key), so selecting more tags narrows the result. Without an
@@ -4543,7 +4552,7 @@ export class AssistantDatabase {
           input.plainText,
           now,
           now,
-          magicNoteEmbeddedBytes(input.content),
+          this.magicNoteBytes(input.content),
           source ? JSON.stringify(source) : null
         )
       this.syncMagicNoteTodos(
@@ -4582,8 +4591,8 @@ export class AssistantDatabase {
     }
     if (existing.revision !== input.expectedRevision) throw new Error('记录已被更新，请刷新后重试')
     const previous = this.hydrateMagicNoteEntry(existing)
-    const content = validateMagicNoteContent(input.reusedMedia
-      ? restoreNoteMedia(input.content, previous.content, input.reusedMedia) : input.content)
+    const content = this.noteStorage.referenceSavedPdfs(existing.note_id, validateMagicNoteContent(input.reusedMedia
+      ? restoreNoteMedia(input.content, previous.content, input.reusedMedia) : input.content), previous.content)
     input = { ...input, content, plainText: magicNotePlainText(content) }
     const preserveComments = content.version === 2 && previous.content.version === 2 && (
       JSON.stringify(content) === JSON.stringify(previous.content) ||
@@ -4610,7 +4619,7 @@ export class AssistantDatabase {
           preserveComments ? existing.comments_json : '[]',
           preserveComments ? existing.analyzed_at : null,
           now,
-          magicNoteEmbeddedBytes(input.content),
+          this.magicNoteBytes(input.content),
           input.entryId,
           input.expectedRevision
         )
@@ -4866,7 +4875,7 @@ export class AssistantDatabase {
         existing.source_index,
         input.completed
       )
-      const pointer = this.writeMagicNoteBody(existing.note_id, existing.entry_id, content, existing.entry_revision + 1, now)
+      const pointer = this.writeMagicNoteBody(existing.note_id, existing.entry_id, content, existing.entry_revision + 1, now, previousContent)
       const result = database
         .prepare(
           `UPDATE magic_note_entries

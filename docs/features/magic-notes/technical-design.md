@@ -41,6 +41,13 @@ PDF render promises; export and analysis retain their logical output dimensions.
 PeopleLib's original intermediate DPR render followed by logical-size downsampling
 is no longer used for display.
 
+Saved canvases mount only near the visible area (600px margin). A placeholder
+reserves the first page's aspect ratio, or the last measured height. Records
+scrolled past within 150 ms are not loaded; a canvas unmounts 3 s after leaving
+the area unless it holds focus, a region selection or a pending handle call.
+Remounting restores page, layout, zoom and scroll position. Handle calls such as
+page capture mount an offscreen canvas on demand.
+
 Entry saves accept optional `knownEntries` (ID/revision pairs). The storage owner
 returns changed entries and an `entryOrder`; the workspace merges those with the
 exact acknowledged caller snapshot. Changed revisions and newly created entries
@@ -365,9 +372,18 @@ image objects reference stable asset IDs; image objects can also embed raster
 data directly. Main validates data encoding, image/PDF signatures and references.
 Canvas has no v1 resource-size budget. `image_bytes` counts decoded embedded
 resource bytes for new entries. Bodies and binary assets use the file storage
-contract below; there is no separate resource table, resource staging or extra
-resource IPC. Renderer, preload and IPC continue to exchange hydrated v1/v2
-content with data URLs.
+contract below; there is no separate resource table or resource staging.
+
+Saved canvas PDFs are exchanged as references instead of data URLs:
+`goodbuddy-asset:<noteId>/<sha256>.pdf`. A reference is valid only as the
+`dataUrl` of an `application/pdf` canvas asset; the same text elsewhere is user
+content. `magicNotes.getAsset(reference)` reads the bytes when a canvas, thumbnail,
+capture or export needs them. Images and rich-text/flow attachments remain inline,
+as does a newly imported PDF until its entry is saved. A write accepts a reference
+to an existing file of the same note, or one the previous revision already held,
+so a missing file fails only that book and leaves the note editable. Importing the
+same file again restores it. Drafts store references too; older drafts holding
+whole PDFs still load, and saving converts PDFs that are already stored.
 
 Schema 38 replaces SQLite body payloads with file markers. Schema 37 was the
 earlier canvas compatibility marker; its embedded-payload layout is historical.
@@ -401,7 +417,8 @@ optimistic revisions, todos and comments. Entry `content_json` contains only
 Comment-only revision increments do not change the indexed body revision.
 
 Known media fields become `{$asset: "assets/<sha256>[.<ext>]", mimeType: "..."}`
-on disk and hydrate back to data URLs on API reads. These fields are v1
+on disk. API reads return canvas PDFs as references and hydrate other fields back
+to data URLs. The disk format is the same as before references. These fields are v1
 `insert.image`, `localVideo.dataUrl` and `attachment.dataUrl`; canvas
 `assets[].dataUrl`, `preview`, flow embeds and image-object `src`, including
 nested objects. Canvas attachment objects render as selectable, transformable
@@ -423,7 +440,8 @@ empty content. Failed creates leave no accepted database membership; their
 unaccepted files are removed on the next access or reopen.
 
 After commit, reconciliation derives `note.json` from database membership and
-inspects all retained entry files before removing unreferenced assets. Startup
+inspects all retained entry files before removing unreferenced assets. A PDF that
+only an unsaved draft still references is kept until that draft is gone. Startup
 repair reads each current body once to inspect its revision and collect asset
 references, then passes the complete per-note reference set to reconciliation.
 If media inspection fails, cleanup uses its existing deferred retry path rather

@@ -1,8 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import i18n from './i18n'
-import { mountCanvasNote, type CanvasController } from './magic-canvas/canvas-note.mjs'
+import { mountCanvasNote, type CanvasController, type CanvasView } from './magic-canvas/canvas-note.mjs'
 import { createEmptyCanvasContent, fromCoreContent, toCoreContent, type MagicNoteCanvasContent } from './magic-canvas/model'
+import { findPdfAsset, readPdfAsset } from './magic-canvas/pdf-asset'
 import { readFileAsDataUrl } from './file-data-url'
 import 'quill/dist/quill.snow.css'
 import './magic-canvas.css'
@@ -19,6 +20,9 @@ export type MagicCanvasEditorHandle = {
   /** Visible on-screen area of the canvas in CSS pixels. */
   visibleArea(): number
   showPage(page: number): Promise<void>
+  /** Layout, zoom and scroll position, so a remounted canvas can look the same. */
+  view(): CanvasView | undefined
+  restoreView(view: CanvasView): Promise<void>
   pageElement(): Promise<HTMLElement>
   capturePages(pageLimit?: number, includeImages?: boolean, pageStart?: number): Promise<{ pageId: string; dataUrl: string; text?: string }[]>
 }
@@ -63,6 +67,11 @@ export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvas
       await ready.current
       await controller.current?.showPage(page)
     },
+    view() { return controller.current?.view() },
+    async restoreView(view) {
+      await ready.current
+      await controller.current?.restoreView(view)
+    },
     async pageElement() {
       await ready.current
       if (!controller.current) throw new Error(i18n.t('magicNotes:canvas.notLoaded'))
@@ -99,7 +108,8 @@ export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvas
         void (async () => {
           const dataUrl = await readFileAsDataUrl(file, 'application/pdf', abort.signal)
           if (abort.signal.aborted) { finish(null); return }
-          let asset = assets.find((candidate) => candidate.dataUrl === dataUrl)
+          let asset = await findPdfAsset(assets, file, dataUrl)
+          if (abort.signal.aborted) { finish(null); return }
           if (!asset) {
             asset = { id: crypto.randomUUID(), name: file.name, mimeType: 'application/pdf', dataUrl }
             assets.push(asset)
@@ -123,12 +133,7 @@ export const MagicCanvasEditor = forwardRef<MagicCanvasEditorHandle, MagicCanvas
         onError: (message) => { if (!abort.signal.aborted) callbacks.current.onError(message) },
         onVisiblePage: (page) => { if (!abort.signal.aborted) callbacks.current.onVisiblePage?.(page) },
         pickPdf,
-        async readPdf({ assetId }) {
-          const asset = assets.find((candidate) => candidate.id === assetId)
-          if (!asset) throw new Error(i18n.t('magicNotes:canvas.pdfAssetUnavailable'))
-          const binary = atob(asset.dataUrl.slice(asset.dataUrl.indexOf(',') + 1))
-          return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-        },
+        readPdf: ({ assetId }) => readPdfAsset(assets, assetId),
         onPdfText(assetId, pageNumber, text) {
           const previous = pdfText.find((item) => item.assetId === assetId && item.pageNumber === pageNumber)
           if (previous) previous.text = text

@@ -93,14 +93,32 @@ const embeddedMimeTypeSchema = z
     '附件类型无效'
   )
 
+const embeddedDataUrlPattern =
+  /^data:[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*;base64,[A-Za-z0-9+/]+={0,2}$/u
+
 function embeddedDataUrlSchema(): z.ZodString {
-  return z
-    .string()
-    .regex(
-      /^data:[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*;base64,[A-Za-z0-9+/]+={0,2}$/u,
-      '只支持本地附件数据'
-    )
+  return z.string().regex(embeddedDataUrlPattern, '只支持本地附件数据')
 }
+
+const assetReferencePattern =
+  /^goodbuddy-asset:([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([a-f0-9]{64}\.pdf)$/
+
+/**
+ * A saved canvas PDF is passed around as a reference to its file in the owning
+ * note, so opening a note never copies whole books. Only `content.assets` may
+ * hold references; the same text anywhere else is ordinary user content.
+ */
+export function magicNoteAssetReference(noteId: string, fileName: string): string | undefined {
+  const reference = `goodbuddy-asset:${noteId}/${fileName}`
+  return assetReferencePattern.test(reference) ? reference : undefined
+}
+
+export function parseMagicNoteAssetReference(value: unknown): { noteId: string; fileName: string } | undefined {
+  const match = typeof value === 'string' ? assetReferencePattern.exec(value) : null
+  return match ? { noteId: match[1]!, fileName: match[2]! } : undefined
+}
+
+export const magicNoteAssetReferenceSchema = z.string().regex(assetReferencePattern, 'PDF 引用无效')
 
 const embeddedFileFields = {
   name: embeddedFileNameSchema,
@@ -169,7 +187,10 @@ export type MagicNoteRichContent = z.infer<
   typeof magicNoteRichContentSchema
 >
 
-const canvasDataUrlSchema = embeddedDataUrlSchema()
+const canvasDataUrlSchema = z.string().refine(
+  (value) => assetReferencePattern.test(value) || embeddedDataUrlPattern.test(value),
+  { message: '只支持本地附件数据' }
+)
 export const magicNoteCanvasContentSchema = z.object({
   version: z.literal(2),
   kind: z.literal('paged-canvas'),
@@ -191,7 +212,9 @@ export const magicNoteCanvasContentSchema = z.object({
   assets: z.array(z.object({
     id: z.string().min(1), name: embeddedFileNameSchema,
     mimeType: embeddedMimeTypeSchema, dataUrl: canvasDataUrlSchema
-  }).strict()),
+  }).strict().refine((asset) => asset.mimeType === 'application/pdf' || !assetReferencePattern.test(asset.dataUrl), {
+    path: ['dataUrl'], message: '只有 PDF 可以使用资源引用'
+  })),
   preview: z.string().optional()
 }).strict()
 

@@ -25,8 +25,11 @@ afterEach(async () => { vi.restoreAllMocks(); database.close(); await rm(directo
 function pdfContent(): MagicNoteCanvasContent {
   const bytes = Buffer.alloc(2 * 1024 * 1024, 32)
   bytes.write('%PDF-1.7\n')
+  const image = Buffer.alloc(2 * 1024 * 1024)
+  Buffer.from('iVBORw0KGgo=', 'base64').copy(image)
   return { version: 2, kind: 'paged-canvas', pages: [{ id: 'page', width: 794, height: 1123, background: { type: 'pdf', assetId: 'pdf', pageNumber: 1 }, objects: [] }],
-    assets: [{ id: 'pdf', name: 'document.pdf', mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,' + bytes.toString('base64') }] }
+    assets: [{ id: 'pdf', name: 'document.pdf', mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,' + bytes.toString('base64') },
+      { id: 'image', name: 'image.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,' + image.toString('base64') }] }
 }
 
 it('reuses media through the save handler, omits unchanged records, and reopens complete content', async () => {
@@ -34,7 +37,9 @@ it('reuses media through the save handler, omits unchanged records, and reopens 
   let note = database.createMagicNote({ title: 'Media save', content })
   note = database.createMagicNoteEntry({ noteId: note.id, content, plainText: '' })
   const entry = note.entries[0]!
-  const edited = { ...content, pages: content.pages.map(page => ({ ...page, objects: [{ type: 'IText', text: 'New annotation', left: 20, top: 20 }] })) }
+  const saved = entry.content as MagicNoteCanvasContent
+  expect(saved.assets[0]!.dataUrl).toMatch(/^goodbuddy-asset:/)
+  const edited = { ...saved, pages: content.pages.map(page => ({ ...page, objects: [{ type: 'IText', text: 'New annotation', left: 20, top: 20 }] })) }
   const compact = compactNoteMedia(edited, entry.content)
   const input = { entryId: entry.id, expectedRevision: entry.revision, ...compact, knownEntries: note.entries.map(({ id, revision }) => ({ id, revision })) }
   expect(JSON.stringify(input).length).toBeLessThan(2000)

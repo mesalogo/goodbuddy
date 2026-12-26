@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { mountCanvasNote } from './magic-canvas/canvas-note.mjs'
 import { toCoreContent, type MagicNoteCanvasContent } from './magic-canvas/model'
+import { readPdfAsset } from './magic-canvas/pdf-asset'
 
 // Serialize temporary renderers so a long record list never mounts many Fabric editors.
 let renders = Promise.resolve()
@@ -30,12 +31,7 @@ export function MagicCanvasThumbnail({ content }: { content: MagicNoteCanvasCont
         try {
           controller = mountCanvasNote(surface, toCoreContent(content), {
             disabled: true, signal: abort.signal,
-            async readPdf({ assetId }) {
-              const asset = content.assets.find((item) => item.id === assetId)
-              if (!asset) throw new Error('Missing PDF asset')
-              const binary = atob(asset.dataUrl.slice(asset.dataUrl.indexOf(',') + 1))
-              return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-            }
+            readPdf: ({ assetId }) => readPdfAsset(content.assets, assetId)
           })
           abort.signal.addEventListener('abort', cancel, { once: true })
           const [image] = await controller.capturePages({ firstPageOnly: true, thumbnailWidth: 240 })

@@ -3,6 +3,7 @@ import {
   magicNoteDataBytes,
   magicNoteRichContentSchema,
   magicNoteContentSchema,
+  parseMagicNoteAssetReference,
   type MagicNoteContent,
   type MagicNoteRichContent
 } from '../../shared/magic-notes-contracts'
@@ -175,10 +176,17 @@ export function magicNoteImageBytes(
   }, 0)
 }
 
+/** `referenceBytes` supplies the stored size of PDFs that are only referenced. */
 export function magicNoteEmbeddedBytes(
-  content: MagicNoteContent
+  content: MagicNoteContent,
+  referenceBytes: (reference: string) => number = () => 0
 ): number {
-  if (content.version === 2) return canvasResourceBytes(content, false)
+  if (content.version === 2) {
+    return content.assets.reduce(
+      (total, asset) => total + (parseMagicNoteAssetReference(asset.dataUrl) ? referenceBytes(asset.dataUrl) : 0),
+      canvasResourceBytes(content, false)
+    )
+  }
   return content.ops.reduce((total, operation) => {
     if (typeof operation.insert === 'string') {
       return total
@@ -323,6 +331,8 @@ export function validateMagicNoteContent(input: unknown): MagicNoteContent {
   if (assets.size !== content.assets.length) throw new Error('画布资源 ID 重复')
   if (new Set(content.pages.map((page) => page.id)).size !== content.pages.length) throw new Error('画布页面 ID 重复')
   for (const asset of content.assets) {
+    // Bytes were checked when first saved; storage verifies the owner and file on write.
+    if (parseMagicNoteAssetReference(asset.dataUrl)) continue
     const bytes = decodeEmbeddedFile({ ...asset, size: magicNoteDataBytes(asset.dataUrl) })
     if (asset.mimeType.startsWith('image/')) validateImage(asset.dataUrl)
     if (asset.mimeType === 'application/pdf' && bytes.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('PDF 内容与声明的格式不一致')

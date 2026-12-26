@@ -759,12 +759,13 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     activate: index => { if (!busy) enqueueBusy(() => switchPage(index)); },
     onError: error => { if (!isCancellation(error)) reportError(error?.message || '页面预览失败'); }
   });
-  layoutSelect.addEventListener('change', () => {
+  function applyLayout() {
     continuousPages.update(pages, currentIndex, zoom);
     continuousPages.setEnabled(layoutSelect.value === 'continuous');
     fabricCanvas.calcOffset?.();
     reportVisiblePage();
-  }, { signal: uiAbort.signal });
+  }
+  layoutSelect.addEventListener('change', applyLayout, { signal: uiAbort.signal });
 
   function currentPage() {
     return pages[currentIndex];
@@ -2081,6 +2082,8 @@ export function mountCanvasNote(host, initialContent, options = {}) {
       visibleFrame = 0;
       if (destroyed) return;
       const page = visiblePage();
+      // Nothing is being read off screen; report again once the canvas is back in view.
+      if (!visibleRect(viewport)) { reportedVisiblePage = 0; return; }
       if (page === reportedVisiblePage) return;
       reportedVisiblePage = page;
       try { options.onVisiblePage(page); } catch { /* Consumer callbacks must not break the editor. */ }
@@ -2199,6 +2202,19 @@ export function mountCanvasNote(host, initialContent, options = {}) {
     visibleArea() {
       const clip = destroyed ? null : visibleRect(viewport);
       return clip ? (clip.bottom - clip.top) * (clip.right - clip.left) : 0;
+    },
+    view() {
+      return { layout: layoutSelect.value, fitWidth, zoom, scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft };
+    },
+    async restoreView(view) {
+      await operationQueue;
+      if (destroyed) return;
+      fitWidth = view.fitWidth;
+      zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, view.zoom));
+      applyZoom();
+      if (layoutSelect.value !== view.layout) { layoutSelect.value = view.layout; applyLayout(); }
+      viewport.scrollTop = view.scrollTop;
+      viewport.scrollLeft = view.scrollLeft;
     },
     async showPage(page) {
       await operationQueue;

@@ -2540,6 +2540,8 @@ export type DesktopApi = {
   magicNotes: {
     getDraft: (key: string) => Promise<import('./magic-note-drafts').MagicNoteLocalDraft | null>
     saveDraft: (key: string, draft: import('./magic-note-drafts').MagicNoteLocalDraft | null) => Promise<void>
+    /** Bytes of a saved canvas PDF, addressed by the reference found in its content. */
+    getAsset: (reference: string) => Promise<Uint8Array>
     list: () => Promise<MagicNotesSnapshot>
     search: (input: MagicNoteSearchInput) => Promise<MagicNoteSummary[]>
     get: (noteId: string) => Promise<MagicNoteDetail>

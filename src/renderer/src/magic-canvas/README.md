@@ -26,6 +26,8 @@ type MagicCanvasEditorHandle = {
   visiblePage(): number
   visibleArea(): number
   showPage(page: number): Promise<void>
+  view(): CanvasView | undefined
+  restoreView(view: CanvasView): Promise<void>
   capturePages(pageLimit?: number, includeImages?: boolean, pageStart?: number): Promise<{ pageId: string; dataUrl: string; text?: string }[]>
 }
 ```
@@ -85,8 +87,14 @@ type MagicCanvasContentProps = {
 ```
 
 The viewer supports previous/next page and the same zoom controls as the editor. When `onEdit` is supplied, it displays
-an edit action for the workspace to open the editor. Passing a new content
-reference refreshes the viewer. It does not own a modal or persistence.
+an edit action for the workspace to open the editor. Passing content that differs
+from the current content reloads the viewer; an equal copy does not. It does not own a modal or persistence.
+
+The viewer mounts its editor, and so loads its PDFs, only within 600px of the visible
+area. Three seconds after leaving that range it unmounts, unless it has focus, a region
+selection is open, or a handle method is running. The page, layout, zoom and scroll position
+come back when it mounts again. Handle methods mount the canvas on demand, so capture and
+questions work for records that are off screen. Without `IntersectionObserver` it mounts at once.
 
 ## Editing And Assets
 

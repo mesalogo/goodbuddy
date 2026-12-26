@@ -84,6 +84,11 @@ describe('production preload -> registered IPC -> SQLite canvas persistence', ()
     database.close()
     open()
   }
+  /** Reads referenced PDFs through the production API, as an opened canvas does. */
+  async function inline(content: MagicNoteCanvasContent): Promise<MagicNoteCanvasContent> {
+    return { ...content, assets: await Promise.all(content.assets.map(async asset => asset.mimeType === 'application/pdf'
+      ? { ...asset, dataUrl: `data:application/pdf;base64,${Buffer.from(await api.getAsset(asset.dataUrl)).toString('base64')}` } : asset)) }
+  }
   beforeEach(async () => {
     getResolvedSettings.mockReset()
     modelFactory.mockReset()
@@ -424,7 +429,7 @@ describe('production preload -> registered IPC -> SQLite canvas persistence', ()
     const created = await api.createEntry({ noteId: note.id, content })
     await reopen()
     const entry = (await api.get(note.id)).entries.find(item => item.id === created.createdEntryId)!
-    expect(entry.content).toEqual(content)
+    expect(await inline(entry.content as MagicNoteCanvasContent)).toEqual(content)
   }, 60_000)
 
   it('preserves a real generated PDF and all page references through three reopen/save cycles', async () => {
@@ -449,7 +454,7 @@ describe('production preload -> registered IPC -> SQLite canvas persistence', ()
       const next = structuredClone(entry.content) as MagicNoteCanvasContent
       next.pages[0]!.objects.push({ type: 'IText', text: `Edit ${cycle}`, left: cycle * 10 })
       saved = await api.updateEntry({ entryId: entry.id, expectedRevision: entry.revision, content: next })
-      expect((saved.entries[0]!.content as MagicNoteCanvasContent).assets).toEqual(content.assets)
+      expect((await inline(saved.entries[0]!.content as MagicNoteCanvasContent)).assets).toEqual(content.assets)
     }
     await reopen()
     expect(await api.get(note.id)).toEqual(saved)

@@ -2,6 +2,7 @@ import type { BrowserWindow, ipcMain } from 'electron'
 import { MAGIC_NOTE_NOT_FOUND_CODE, withIpcNotFound } from '../../shared/error-codes'
 import { ipcChannels } from '../../shared/ipc-channels'
 import {
+  magicNoteAssetReferenceSchema,
   magicNoteCreateSchema,
   magicNoteSearchSchema,
   type MagicNoteSource,
@@ -32,6 +33,10 @@ export function registerMagicNotesIpcHandlers(
     assertTrustedSender(event, window)
     const { key, draft } = magicNoteDraftWriteSchema.parse(input)
     return assistantDatabase.saveMagicNoteDraft(key, draft)
+  })
+  registerHandler(ipcChannels.magicNotesGetAsset, (event, input: unknown) => {
+    assertTrustedSender(event, window)
+    return assistantDatabase.getMagicNoteAsset(magicNoteAssetReferenceSchema.parse(input))
   })
   const resolveMagicNoteSource = async (source?: MagicNoteSource): Promise<MagicNoteSource | undefined> => {
     if (!source) return undefined

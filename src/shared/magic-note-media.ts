@@ -1,4 +1,4 @@
-import type { MagicNoteContent, MagicNoteDetail } from './magic-notes-contracts'
+import { parseMagicNoteAssetReference, type MagicNoteContent, type MagicNoteDetail } from './magic-notes-contracts'
 
 // Copy containers only: immutable Base64 strings need no serialization round trip.
 export function copyNoteValue<T>(value: T): T {
@@ -61,6 +61,8 @@ export function compactNoteMedia(content: MagicNoteContent, previous: MagicNoteC
     const slot = index++
     const previousSlot = typeof value === 'string' ? previousSlots.get(value) : undefined
     if (previousSlot === undefined || typeof value !== 'string') return value
+    // References are already tiny and must stay valid for the transport schema.
+    if (parseMagicNoteAssetReference(value)) return value
     reusedMedia.push({ slot, previousSlot })
     // A valid transport placeholder; the owner restores it before content validation.
     return value.slice(0, value.indexOf(',') + 1) + 'AA=='

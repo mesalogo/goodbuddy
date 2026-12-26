@@ -990,6 +990,7 @@ const api: DesktopApi & RuntimeNativeClientApi = {
   magicNotes: {
     getDraft: vi.fn(async () => null),
     saveDraft: vi.fn(async () => undefined),
+    getAsset: vi.fn(async () => new Uint8Array()),
     search: vi.fn(async () => []),
     list: vi.fn(async () => ({ notes: [], tags: [] })),
     createTag: vi.fn(async () => ({ id: 'unused-tag', name: 'unused', noteCount: 0 })),

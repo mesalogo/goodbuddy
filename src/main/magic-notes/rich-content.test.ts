@@ -47,6 +47,25 @@ describe('magic note rich content', () => {
     expect(() => validateMagicNoteContent({ ...content, pages: [{ ...content.pages[0], objects: [{ type: 'Image', src: 'https://example.com/image.png' }] }] })).toThrow('只支持本地')
     expect(validateMagicNoteContent({ ...content, pages: [{ ...content.pages[0], objects: [{ type: 'Image', src: pngDataUrl }] }] })).toMatchObject({ version: 2 })
   })
+  it('accepts saved PDF references only as canvas PDF assets and counts their file size', () => {
+    const reference = `goodbuddy-asset:00000000-0000-4000-8000-000000000001/${'a'.repeat(64)}.pdf`
+    const canvas = (mimeType: string, dataUrl: string): unknown => ({
+      version: 2, kind: 'paged-canvas', flow: { version: 1, ops: [{ insert: `${reference}\n` }] },
+      pages: [{ id: 'page-1', width: 794, height: 1123, objects: [],
+        background: mimeType === 'application/pdf' ? { type: 'pdf', assetId: 'asset', pageNumber: 1 } : { type: 'template', template: 'blank' } }],
+      assets: [{ id: 'asset', name: 'asset', mimeType, dataUrl }]
+    })
+    const content = validateMagicNoteContent(canvas('application/pdf', reference))
+    expect(content).toMatchObject({ assets: [{ dataUrl: reference }] })
+    expect(magicNotePlainText(content)).toContain(reference)
+    expect(magicNoteEmbeddedBytes(content, (value) => value === reference ? 42 : 0)).toBe(42)
+    expect(() => validateMagicNoteContent(canvas('image/png', reference))).toThrow()
+    for (const invalid of [reference.replace('a.pdf', '/../a.pdf'), reference.replace('.pdf', '.png'), 'goodbuddy-asset:note/file.pdf']) {
+      expect(() => validateMagicNoteContent(canvas('application/pdf', invalid))).toThrow()
+    }
+    expect(() => validateMagicNoteRichContent({ version: 1, ops: [{ insert: { image: reference } }] })).toThrow()
+  })
+
   it('accepts bounded text formats and signature-checked local images', () => {
     const content = validateMagicNoteRichContent({
       version: 1,

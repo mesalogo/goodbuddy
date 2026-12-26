@@ -21,7 +21,7 @@ export const assistantStorageMethods = [
   'appendRemoteConversationMessage', 'claimChannelEvent', 'releaseChannelEvent',
   'enqueueChannelResult', 'markChannelResult', 'listUndeliveredChannelResults',
   'listMagicNotes', 'listMagicNoteTags', 'createMagicNoteTag', 'renameMagicNoteTag', 'deleteMagicNoteTag',
-  'getMagicNote', 'getMagicNoteContext', 'createMagicNote', 'updateMagicNote', 'getMagicNoteDraft', 'saveMagicNoteDraft',
+  'getMagicNote', 'getMagicNoteContext', 'createMagicNote', 'updateMagicNote', 'getMagicNoteDraft', 'saveMagicNoteDraft', 'getMagicNoteAsset',
   'deleteMagicNote', 'createMagicNoteEntry', 'updateMagicNoteEntry', 'deleteMagicNoteEntry',
   'getMagicNoteEntry', 'saveMagicNoteAnalysis', 'listMagicTodos', 'getMagicTodoStatus',
   'searchMagicNoteSummaries', 'searchMagicNotes', 'getMagicTodo', 'updateMagicTodo',

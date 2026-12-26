@@ -1,5 +1,42 @@
 # Magic Notes Progress
 
+## 2026-12-26: On-demand PDFs for Notes Holding Several Books
+
+Saved canvas PDFs are returned as references and read when needed, canvases mount
+only near the visible area, and drafts store references. Behavior is in
+[Canvas Views and Media Saves](./technical-design.md#canvas-views-and-media-saves)
+and the [storage contract](./technical-design.md#canvas-storage-contract). There is
+no database or note-file migration. An earlier application version cannot read
+drafts that contain references.
+
+Validation on Windows:
+
+- New regressions cover reference validation, foreign/missing files, a missing book
+  that leaves its note editable, repair by re-import, old inline drafts, draft-only
+  PDFs, size accounting, mounting, view restoration and offscreen handle calls.
+- Seven Electron suites passed (canvas core, questions, layout, navigation,
+  analysis, capture and footer).
+- Comparison with commit `ada28bc5`: one note with five 300-page PDFs of about
+  19 MB each, real SQLite/files, Electron IPC and canvas rendering, three
+  alternating rounds with a fresh process and warm file cache. Medians:
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Open the note until the first book is painted | 4,549 ms | 366 ms |
+| Longest main-thread block while opening | 3,832 ms | none over 50 ms |
+| Read the note | 282 ms | 7 ms |
+| Rename the note | 363 ms | 21 ms |
+| Renderer memory, peak | 1,752 MB | 399 MB |
+| Renderer memory, 12 s after opening | 682 MB | 353 MB |
+| Scroll to the last book until painted | already loaded | 385 ms |
+
+The fixture mounts the production reader in a bare page and calls the database in
+the Electron main process. It excludes the workspace UI and the storage process
+hop, and uses synthetic books, not a user's library.
+
+Remaining: a PDF imported during editing stays inline, including in the draft,
+until the entry is saved. Thumbnails still load the whole PDF for its first page.
+
 ## 2026-11-24: Draft-preserving Navigation and Workbar Editing
 
 FR-19 and FR-20 are implemented through the production UI, Preload, trusted IPC

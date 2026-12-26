@@ -19,6 +19,15 @@
   border-radius: var(--radius-control);
   background: var(--surface-raised);
 }
+.magic-canvas-placeholder {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  color: var(--text-secondary);
+  font-size: var(--font-body);
+}
 .magic-canvas-editor .canvas-note-toolbar {
   display: flex;
   flex: 0 0 auto;
