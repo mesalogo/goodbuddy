@@ -197,7 +197,12 @@ type ModelToolResponse = {
 
 const maxGeneratedImageBytes = 3_900_000
 const maxImageResponseBytes = 5_300_000
-const defaultModelRequestTimeoutMs = 10 * 60_000
+// Total limit for one model request, matching the ShareServer gateway's
+// 30-minute total; long reasoning and agent replies can stream for a while.
+const defaultModelRequestTimeoutMs = 30 * 60_000
+// Longest wait for a streaming request to answer, and then for each next chunk.
+// Image generation answers only when finished, so just the total limit applies.
+const defaultModelStreamIdleTimeoutMs = 5 * 60_000
 const defaultModelConnectionTestTimeoutMs = 120_000
 const defaultImageConnectionTestTimeoutMs = 180_000
 const modelConnectionTestPrompt = 'Hi'
@@ -318,6 +323,7 @@ export type ModelRuntimeOptions = {
   toolProvider?: ModelToolProviderLike
   fetcher?: typeof fetch
   requestTimeoutMs?: number
+  streamIdleTimeoutMs?: number
   contextCompression?: {
     settings: ContextCompressionSettings
     contextWindowTokens?: number
@@ -635,26 +641,46 @@ function createUsageEvent(
   }
 }
 
-function createRequestSignal(
-  signal: AbortSignal,
-  timeoutMs: number
-): {
+const modelRequestTimeoutMessage = '模型接口请求超时'
+
+type RequestSignal = {
   signal: AbortSignal
   clear: () => void
   timedOut: () => boolean
-} {
+  timeoutMessage: () => string
+  startIdleWait: (waitingFor: string) => void
+  stopIdleWait: () => void
+}
+
+function createRequestSignal(
+  signal: AbortSignal,
+  timeoutMs: number,
+  idleTimeoutMs: number
+): RequestSignal {
   const controller = new AbortController()
   let timedOut = false
+  let timeoutMessage = modelRequestTimeoutMessage
+  let idleTimeout: ReturnType<typeof setTimeout> | undefined
+  const expire = (message: string): void => {
+    if (controller.signal.aborted) {
+      return
+    }
+    timedOut = true
+    timeoutMessage = message
+    controller.abort(new Error(message))
+  }
+  const stopIdleWait = (): void => {
+    if (idleTimeout !== undefined) {
+      clearTimeout(idleTimeout)
+      idleTimeout = undefined
+    }
+  }
   const abortFromCaller = (): void => {
     controller.abort(signal.reason)
   }
   signal.addEventListener('abort', abortFromCaller, { once: true })
   const timeout = setTimeout(() => {
-    if (controller.signal.aborted) {
-      return
-    }
-    timedOut = true
-    controller.abort(new Error('模型接口请求超时'))
+    expire(modelRequestTimeoutMessage)
   }, timeoutMs)
   if (signal.aborted) {
     abortFromCaller()
@@ -663,18 +689,89 @@ function createRequestSignal(
     signal: controller.signal,
     clear: () => {
       clearTimeout(timeout)
+      stopIdleWait()
       signal.removeEventListener('abort', abortFromCaller)
     },
-    timedOut: () => timedOut
+    timedOut: () => timedOut,
+    timeoutMessage: () => timeoutMessage,
+    startIdleWait: (waitingFor) => {
+      stopIdleWait()
+      idleTimeout = setTimeout(() => {
+        idleTimeout = undefined
+        expire(
+          `${modelRequestTimeoutMessage}：${Math.round(
+            idleTimeoutMs / 1_000
+          )} 秒内未收到${waitingFor}`
+        )
+      }, idleTimeoutMs)
+    },
+    stopIdleWait
   }
+}
+
+// Re-wraps the response body so the idle limit only counts time spent
+// waiting on the network. With highWaterMark 0 the source is read only when
+// the caller asks for data, so a slow consumer never trips the idle timer.
+function monitorResponseBody(
+  response: Response,
+  request: RequestSignal
+): Response {
+  const body = response.body
+  if (!body) {
+    return response
+  }
+  const reader = body.getReader()
+  let released = false
+  const release = (): void => {
+    if (!released) {
+      released = true
+      reader.releaseLock()
+    }
+  }
+  const monitored = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        request.startIdleWait('新的响应数据')
+        let result: Awaited<ReturnType<typeof reader.read>>
+        try {
+          result = await reader.read()
+        } catch (error) {
+          release()
+          throw error
+        } finally {
+          request.stopIdleWait()
+        }
+        if (result.done) {
+          release()
+          controller.close()
+        } else {
+          controller.enqueue(result.value)
+        }
+      },
+      async cancel(reason) {
+        try {
+          await reader.cancel(reason)
+        } finally {
+          release()
+        }
+      }
+    },
+    { highWaterMark: 0 }
+  )
+  return new Response(monitored, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+  })
 }
 
 function normalizeRequestError(
   error: unknown,
-  timedOut: boolean
+  timedOut: boolean,
+  message = modelRequestTimeoutMessage
 ): never {
   if (timedOut) {
-    throw new Error('模型接口请求超时', { cause: error })
+    throw new Error(message, { cause: error })
   }
   throw error
 }
@@ -1707,6 +1804,7 @@ export class ModelAgentRuntime implements AgentRuntime {
   private readonly workspaceAccess?: WorkspaceAccess
   private readonly directModelSubagentEnabled: boolean
   private readonly requestTimeoutMs: number
+  private readonly streamIdleTimeoutMs: number
 
   constructor(private readonly options: ModelRuntimeOptions) {
     this.fetcher = options.fetcher ?? fetch
@@ -1717,6 +1815,14 @@ export class ModelAgentRuntime implements AgentRuntime {
       this.requestTimeoutMs < 1
     ) {
       throw new Error('模型接口请求超时设置无效')
+    }
+    this.streamIdleTimeoutMs =
+      options.streamIdleTimeoutMs ?? defaultModelStreamIdleTimeoutMs
+    if (
+      !Number.isSafeInteger(this.streamIdleTimeoutMs) ||
+      this.streamIdleTimeoutMs < 1
+    ) {
+      throw new Error('模型接口流式空闲超时设置无效')
     }
     if (options.toolProvider) {
       this.toolProvider = options.toolProvider
@@ -1932,25 +2038,43 @@ export class ModelAgentRuntime implements AgentRuntime {
   private async fetchWithTimeout(
     input: URL,
     init: RequestInit,
-    signal: AbortSignal
+    signal: AbortSignal,
+    streaming = true
   ): Promise<{
     response: Response
     clear: () => void
     timedOut: () => boolean
+    timeoutMessage: () => string
   }> {
-    const request = createRequestSignal(signal, this.requestTimeoutMs)
+    const request = createRequestSignal(
+      signal,
+      this.requestTimeoutMs,
+      this.streamIdleTimeoutMs
+    )
     try {
+      if (streaming) {
+        request.startIdleWait('响应')
+      }
+      const response = await this.fetcher(input, {
+        ...init,
+        signal: request.signal
+      })
+      request.stopIdleWait()
       return {
-        response: await this.fetcher(input, {
-          ...init,
-          signal: request.signal
-        }),
+        response: streaming
+          ? monitorResponseBody(response, request)
+          : response,
         clear: request.clear,
-        timedOut: request.timedOut
+        timedOut: request.timedOut,
+        timeoutMessage: request.timeoutMessage
       }
     } catch (error) {
       request.clear()
-      return normalizeRequestError(error, request.timedOut())
+      return normalizeRequestError(
+        error,
+        request.timedOut(),
+        request.timeoutMessage()
+      )
     }
   }
 
@@ -2491,7 +2615,8 @@ export class ModelAgentRuntime implements AgentRuntime {
       supportsImageInput: false,
       toolProvider: noModelTools,
       fetcher: this.fetcher,
-      requestTimeoutMs: this.requestTimeoutMs
+      requestTimeoutMs: this.requestTimeoutMs,
+      streamIdleTimeoutMs: this.streamIdleTimeoutMs
     })
     const summaryRequest: AgentExecutionRequest = {
       requestId: request.requestId,
@@ -2992,7 +3117,8 @@ export class ModelAgentRuntime implements AgentRuntime {
         headers: this.getHeaders(images.length === 0),
         body
       },
-      signal
+      signal,
+      false
     )
     const response = modelRequest.response
     let responseText: string
@@ -3005,7 +3131,7 @@ export class ModelAgentRuntime implements AgentRuntime {
           })
         : await readResponseText(response)
     } catch (error) {
-      return normalizeRequestError(error, modelRequest.timedOut())
+      return normalizeRequestError(error, modelRequest.timedOut(), modelRequest.timeoutMessage())
     } finally {
       modelRequest.clear()
     }
@@ -3206,9 +3332,12 @@ export class ModelAgentRuntime implements AgentRuntime {
         } catch {
           detail = undefined
         }
-        throw new Error(
-          detail ?? `模型接口请求失败（HTTP ${response.status}）`
-        )
+        const message = detail ?? `模型接口请求失败（HTTP ${response.status}）`
+        throw Object.assign(new Error(
+          response.status === 413
+            ? `${message}${/HTTP 413/u.test(message) ? '' : '（HTTP 413）'}\n建议：请尝试压缩上下文后重试`
+            : message
+        ), { status: response.status })
       }
       const isEventStream = response.headers
         .get('content-type')
@@ -3387,7 +3516,7 @@ export class ModelAgentRuntime implements AgentRuntime {
             : 'openai'
       )
     } catch (error) {
-      return normalizeRequestError(error, request.timedOut())
+      return normalizeRequestError(error, request.timedOut(), request.timeoutMessage())
     } finally {
       request.clear()
     }
@@ -3511,7 +3640,7 @@ export class ModelAgentRuntime implements AgentRuntime {
     } catch (error) {
       const usageEvent = createUsageEvent(request.requestId, anthropic ? 'anthropic' : 'openai', this.options.model, usage)
       if (usageEvent) yield usageEvent
-      return normalizeRequestError(error, modelRequest.timedOut())
+      return normalizeRequestError(error, modelRequest.timedOut(), modelRequest.timeoutMessage())
     } finally {
       modelRequest.clear()
     }

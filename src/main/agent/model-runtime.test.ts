@@ -2171,6 +2171,307 @@ describe('ModelAgentRuntime', () => {
     }
   })
 
+  it('aborts a stream that stops sending data before the total limit', async () => {
+    vi.useFakeTimers()
+    try {
+      let responseSignal: AbortSignal | null | undefined
+      const stream = createEventStream('reply')
+      const runtime = new ModelAgentRuntime({
+        toolProvider: noModelTools,
+        apiKey: 'test-key',
+        baseUrl: 'https://bigtoken.ai',
+        model: 'sonnet-5',
+        protocol: 'anthropic-messages',
+        authentication: 'api-key',
+        requestTimeoutMs: 60_000,
+        streamIdleTimeoutMs: 50,
+        fetcher: vi.fn<typeof fetch>(async (_input, init) => {
+          responseSignal = init?.signal
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode(stream.slice(0, 40))
+                )
+                init?.signal?.addEventListener(
+                  'abort',
+                  () => controller.error(init.signal?.reason),
+                  { once: true }
+                )
+              }
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' }
+            }
+          )
+        })
+      })
+      const consume = async (): Promise<void> => {
+        for await (const _event of runtime.run(
+          {
+            requestId: crypto.randomUUID(),
+            conversationId: crypto.randomUUID(),
+            prompt: 'test'
+          },
+          new AbortController().signal
+        )) {
+          void _event
+        }
+      }
+      const assertion = expect(consume()).rejects.toThrow(
+        '未收到新的响应数据'
+      )
+
+      await vi.advanceTimersByTimeAsync(100)
+      await assertion
+      expect(responseSignal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a stream alive past the idle limit while data keeps arriving', async () => {
+    const stream = new TextEncoder().encode(createEventStream('reply'))
+    const pieces = 6
+    const pieceSize = Math.ceil(stream.length / pieces)
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://bigtoken.ai',
+      model: 'sonnet-5',
+      protocol: 'anthropic-messages',
+      authentication: 'api-key',
+      requestTimeoutMs: 10_000,
+      streamIdleTimeoutMs: 150,
+      fetcher: vi.fn<typeof fetch>(async () => {
+        let sent = 0
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              await new Promise((resolve) => setTimeout(resolve, 50))
+              if (sent >= pieces) {
+                controller.close()
+                return
+              }
+              controller.enqueue(
+                stream.slice(sent * pieceSize, (sent + 1) * pieceSize)
+              )
+              sent += 1
+            }
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' }
+          }
+        )
+      })
+    })
+
+    let text = ''
+    for await (const event of runtime.run(
+      {
+        requestId: crypto.randomUUID(),
+        conversationId: crypto.randomUUID(),
+        prompt: 'test'
+      },
+      new AbortController().signal
+    )) {
+      if (event.type === 'text') {
+        text += event.delta
+      }
+    }
+    expect(text).toBe('reply')
+  })
+
+  it('does not count a slow consumer against the stream idle limit', async () => {
+    const encoder = new TextEncoder()
+    const chunks = createEventStream('reply', 'thinking')
+      .split(/(?<=\n\n)/u)
+      .map((chunk) => encoder.encode(chunk))
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://bigtoken.ai',
+      model: 'sonnet-5',
+      protocol: 'anthropic-messages',
+      authentication: 'api-key',
+      requestTimeoutMs: 10_000,
+      streamIdleTimeoutMs: 50,
+      // Fails on abort like a real network body, so a timer left running
+      // while the consumer works would end the reply.
+      fetcher: vi.fn<typeof fetch>(async (_input, init) => new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener(
+              'abort',
+              () => controller.error(init.signal?.reason),
+              { once: true }
+            )
+          },
+          pull(controller) {
+            const chunk = chunks.shift()
+            if (chunk) {
+              controller.enqueue(chunk)
+            } else {
+              controller.close()
+            }
+          }
+        }, { highWaterMark: 0 }),
+        { headers: { 'content-type': 'text/event-stream' } }
+      ))
+    })
+
+    let text = ''
+    for await (const event of runtime.run(
+      {
+        requestId: crypto.randomUUID(),
+        conversationId: crypto.randomUUID(),
+        prompt: 'test'
+      },
+      new AbortController().signal
+    )) {
+      if (event.type === 'reasoning') {
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      if (event.type === 'text') {
+        text += event.delta
+      }
+    }
+    expect(text).toBe('reply')
+  })
+
+  it('stops waiting for a streaming request that is never answered', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetcher = vi.fn<typeof fetch>((_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(init.signal?.reason),
+            { once: true }
+          )
+        }))
+      const runtime = new ModelAgentRuntime({
+        toolProvider: noModelTools,
+        apiKey: 'test-key',
+        baseUrl: 'https://bigtoken.ai',
+        model: 'sonnet-5',
+        protocol: 'anthropic-messages',
+        authentication: 'api-key',
+        fetcher
+      })
+      const consume = async (): Promise<void> => {
+        for await (const _event of runtime.run(
+          {
+            requestId: crypto.randomUUID(),
+            conversationId: crypto.randomUUID(),
+            prompt: 'test'
+          },
+          new AbortController().signal
+        )) {
+          void _event
+        }
+      }
+      const assertion = expect(consume()).rejects.toThrow(
+        '模型接口请求超时：300 秒内未收到响应'
+      )
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await assertion
+      expect(fetcher).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets image generation run past the streaming idle limit', async () => {
+    vi.useFakeTimers()
+    try {
+      const png =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+      const wait = (milliseconds: number): Promise<void> =>
+        new Promise((resolve) => setTimeout(resolve, milliseconds))
+      const runtime = new ModelAgentRuntime({
+        toolProvider: noModelTools,
+        apiKey: 'test-key',
+        baseUrl: 'https://bigtoken.ai',
+        model: 'image-1',
+        protocol: 'openai-images-generations',
+        authentication: 'api-key',
+        // Six minutes before the headers and six more before the body.
+        fetcher: vi.fn<typeof fetch>(async (_input, init) => {
+          await wait(6 * 60_000)
+          init?.signal?.throwIfAborted()
+          return new Response(new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              await wait(6 * 60_000)
+              init?.signal?.throwIfAborted()
+              controller.enqueue(new TextEncoder().encode(
+                JSON.stringify({ data: [{ b64_json: png }] })
+              ))
+              controller.close()
+            }
+          }), { headers: { 'content-type': 'application/json' } })
+        })
+      })
+      const consume = async (): Promise<string[]> => {
+        const types: string[] = []
+        for await (const event of runtime.run(
+          {
+            requestId: crypto.randomUUID(),
+            conversationId: crypto.randomUUID(),
+            prompt: 'test'
+          },
+          new AbortController().signal
+        )) {
+          types.push(event.type)
+        }
+        return types
+      }
+      const result = consume()
+      await vi.advanceTimersByTimeAsync(13 * 60_000)
+      expect(await result).toContain('generated-image')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('suggests compressing context after a 413 on the tool path', async () => {
+    const runtime = new ModelAgentRuntime({
+      toolProvider: createToolProvider(),
+      apiKey: 'test-key',
+      baseUrl: 'https://bigtoken.ai',
+      model: 'sonnet-5',
+      protocol: 'anthropic-messages',
+      authentication: 'api-key',
+      fetcher: vi.fn<typeof fetch>(async () =>
+        Response.json(
+          { error: { message: '请求体过大' } },
+          { status: 413 }
+        )
+      )
+    })
+
+    const consume = async (): Promise<void> => {
+      for await (const _event of runtime.run(
+        {
+          requestId: crypto.randomUUID(),
+          conversationId: crypto.randomUUID(),
+          prompt: '触发请求体过大'
+        },
+        new AbortController().signal
+      )) {
+        void _event
+      }
+    }
+
+    await expect(consume()).rejects.toThrow(
+      '请求体过大（HTTP 413）\n建议：请尝试压缩上下文后重试'
+    )
+  })
+
   it('streams long ordinary responses without a size limit', async () => {
     const encoder = new TextEncoder()
     const deltaChunks = 48
