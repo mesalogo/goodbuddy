@@ -10,15 +10,16 @@
 | 内容 | 依据 |
 | --- | --- |
 | 网关启动参数、音色规则、协议 | 网关源码 `scripts/minicpm-voice-gateway.py` |
-| 显存、首声延迟 | 在 DGX（GB10，ARM64）上实测，见[进度](./progress.md) |
-| 依赖版本 | 以模型官方说明为准，并确认 Python 3.10 在 x86_64 和 ARM64 上都能解析出一组预编译包 |
-| 从零按本文安装并启动 | **尚未验证**。现有 DGX 环境的实际版本也没有与本文核对 |
+| 显存、启动时间、首声延迟 | 在 DGX（GB10，ARM64，Ubuntu 24.04）上实测，见[进度](./progress.md) |
+| 依赖和语音检测模型的版本 | 与 DGX 上正在运行的网关一致；x86_64 只确认了同一组版本都有预编译包 |
+| 从零按本文安装并启动、开机自启 | **尚未验证**。DGX 上的依赖分散在多个目录中，用 `--site` 拼接，没有配置自启 |
 
 首次按本文部署后，请把实际结果补到[进度](./progress.md)。
 
 ## 2. 硬件和系统
 
-- Linux，x86_64 或 ARM64，NVIDIA GPU 和可用的驱动。网关固定使用 CUDA，不能只用 CPU 运行。
+- Linux，x86_64 或 ARM64，NVIDIA GPU。网关固定使用 CUDA，不能只用 CPU 运行。
+- 显卡驱动 580 或更高版本，下面安装的 PyTorch 使用 CUDA 13.0。DGX 上为 580.126.09。
 - 显存：实测启动后约 26.8 GB，6 个音色轮流朗读一轮后约 28.3 GB。24 GB 显卡放不下，建议至少
   留出 32 GB。
 - 磁盘：权重约 20 GB，另需给 Python 依赖留出空间。
@@ -26,45 +27,31 @@
 
 ## 3. 安装依赖
 
-模型官方在 Python 3.10 上测试，并要求 `transformers==4.51.0`，其他版本可能不兼容。系统自带的
-Python 往往更新，因此用 [uv](https://docs.astral.sh/uv/) 建立独立环境：
+使用 Python 3.12，用 [uv](https://docs.astral.sh/uv/) 建立独立环境：
 
 ```bash
 sudo mkdir -p /opt/goodbuddy-voice
 sudo chown "$USER" /opt/goodbuddy-voice
 cd /opt/goodbuddy-voice
-uv venv --python 3.10 venv
+uv venv --python 3.12 venv
 ```
 
-安装 PyTorch。x86_64：
-
-```bash
-uv pip install --python venv/bin/python torch==2.8.0 torchaudio==2.8.0
-```
-
-ARM64 改用 PyTorch 的 CUDA 源，并安装系统的 libsndfile，因为 `soundfile` 0.12.1 没有自带该库的
-ARM64 包：
-
-```bash
-sudo apt install libsndfile1
-uv pip install --python venv/bin/python torch==2.8.0 torchaudio==2.8.0 \
-  --index-url https://download.pytorch.org/whl/cu129
-```
-
-然后安装其余依赖，两种架构相同：
+安装依赖，x86_64 和 ARM64 相同：
 
 ```bash
 uv pip install --python venv/bin/python \
-  transformers==4.51.0 accelerate 'numpy>=1.24.0' pillow==10.4.0 librosa==0.9.0 \
-  'onnxruntime>=1.18.0,<=1.21.0' onnx hyperpyyaml 'tqdm>=4.66.0' einops==0.8.1 \
-  'scipy>=1.10.0' soundfile==0.12.1 av 'websockets>=14' 'setuptools<81'
+  torch==2.11.0 torchaudio==2.11.0 transformers==4.51.0 accelerate==1.16.0 \
+  numpy==2.5.5 scipy==1.18.1 librosa==1.0.1 soundfile==0.14.0 pillow==10.4.0 \
+  onnxruntime==1.32.0 onnx==1.24.0 hyperpyyaml==1.2.3 einops==0.8.2 tqdm==4.70.2 \
+  av==19.1.0 websockets==17.0.1
 uv pip install --python venv/bin/python --no-deps minicpmo-utils==1.0.6
 ```
 
+- 模型官方要求 `transformers==4.51.0`，不要升级。官方在 Python 3.10 和 PyTorch 2.8 以内测试；
+  这里的版本比官方范围新，但在 DGX 上实际运行正常。
 - `minicpmo-utils` 自带 `s3tokenizer` 和 `stepaudio2`，不要另外安装同名包。
-- 使用 `--no-deps` 是因为它依赖的 `decord` 没有 ARM64 Linux 包。`decord` 和 `moviepy` 只用于处理
-  视频，网关不会用到；需要的依赖已在上一条命令中列出。
-- `librosa` 0.9.0 需要 `pkg_resources`，新版 `setuptools` 已将其移除，因此限制版本。
+- `minicpmo-utils` 必须使用 `--no-deps`：它声明的旧版本会与上面的版本冲突，其中 `decord` 也没有
+  ARM64 Linux 包。`decord` 和 `moviepy` 只用于处理视频，网关不会用到。
 
 确认 PyTorch 能使用 GPU，应输出 `True` 和显卡名称：
 
@@ -90,14 +77,14 @@ uvx modelscope download --model OpenBMB/MiniCPM-o-4_5 --local_dir model
 需要完整下载：`assets/token2wav` 是朗读用的模型，`assets/HT_ref_audio.wav` 是默认女声。启动网关
 会执行权重目录中的 Python 代码，因此只使用上述官方仓库。
 
-语音检测模型来自 [Silero VAD](https://github.com/snakers4/silero-vad)，约 2.2 MB：
+语音检测模型来自 [Silero VAD](https://github.com/snakers4/silero-vad)，约 2.3 MB：
 
 ```bash
 curl -fL -o silero_vad.onnx \
-  https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx
+  https://raw.githubusercontent.com/snakers4/silero-vad/v6.0/src/silero_vad/data/silero_vad.onnx
 ```
 
-使用 `silero_vad.onnx`，不要换成同目录的其他 ONNX 文件，网关没有用它们测试过。
+网关只用 v6.0 的 `silero_vad.onnx` 测试过，不要换成其他版本或同目录的其他 ONNX 文件。
 
 ## 5. 准备音色（可选）
 
@@ -113,6 +100,8 @@ curl -fL -o silero_vad.onnx \
 - 文件名去掉 `.wav` 就是 GoodBuddy 中显示的音色名。
 - 采样率不限，多声道会混成单声道。
 - 增删文件后要重启网关。
+- 权重目录的 `assets/` 中有几段官方示例音，可以复制过来改名使用。DGX 上的 5 个附加音色就来自
+  这里，例如“男声”是 `system_ref_audio_2.wav`。
 - 参考音的使用授权由部署者负责。
 
 ## 6. 启动
@@ -138,7 +127,8 @@ venv/bin/python -I minicpm-voice-gateway.py \
 
 保留 `-I`：它避免当前目录中的同名文件被当作依赖导入。
 
-启动时会加载权重、准备全部音色，并各试跑一次朗读和转写。看到下面两行后才能连接，在此之前端口不会打开：
+启动时会加载权重、准备全部音色，并各试跑一次朗读和转写，DGX 上 6 个音色约需 1 分半钟。看到下面
+两行后才能连接，在此之前端口不会打开：
 
 ```text
 model ready in …s
@@ -218,7 +208,5 @@ DGX 实测首声约 1.1～2.1 秒，可用来判断自己的部署是否明显�
 | “语音服务没有提供音色列表，请更新网关” | 网关脚本是旧版，按第 6 节更新 |
 | “此地址运行的是 …，不是所选的 …” | 地址指向了其他模型的网关，检查地址和提供方 |
 | 新放入的音色没有出现 | 确认扩展名是小写 `.wav`，重启网关后点击“重新读取” |
-| 启动时报 `No module named 'pkg_resources'` | `setuptools` 版本过新，重新安装 `'setuptools<81'` |
-| 启动时提示找不到 sndfile 库 | ARM64 上安装系统包 `libsndfile1` |
 | 启动时报 CUDA 显存不足 | 用 `nvidia-smi` 查看占用，停止其他使用 GPU 的程序 |
 | 会话中途断开 | 跨 VPN 时出现过，原因未确认。先检查网络，再查看网关日志是否重启过 |
