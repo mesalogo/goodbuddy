@@ -56,7 +56,7 @@ import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import { AttachmentActions, AttachmentStatus } from "./AttachmentActions";
 import { directoryStorageKey, readDirectories, mergeDirectories } from './conversation-directories';
 import { AttachmentPicker } from './AttachmentPicker';
-import { AttachmentCapabilityNotice } from "./AttachmentCapabilityNotice";
+import { useImageInputCapability } from "./use-image-input-capability";
 import { AttachmentResultButton } from "./AttachmentResultButton";
 import {
   ComposerDraftEffect,
@@ -402,6 +402,12 @@ export const Composer = memo(function Composer({
   const activeRuntimeSelectionKey = activeRuntimeSelection
     ? agentRuntimeSelectionKey(activeRuntimeSelection)
     : "";
+  const imageInput = useImageInputCapability({
+    enabled: attachments.some((attachment) => attachment.kind === "image"),
+    conversationId,
+    selection: activeRuntimeSelection,
+    revision: `${attachments.map((item) => item.id).join(",")}:${runtimeSettings?.defaultModelProfileId}:${runtimeStatusKey}`,
+  });
   const enabledKnowledgeLibraryIds = view?.knowledgeLibraryIds ?? emptyLibraryIds;
   const localReferenceLibraryIds = useMemo(() => knowledgeLibraries
     .filter(library => library.kind !== 'external' && enabledKnowledgeLibraryIds.includes(library.id))
@@ -665,7 +671,6 @@ export const Composer = memo(function Composer({
             {composerOptionSummary}
           </div>
         )}
-        {attachments.some((attachment) => attachment.kind === 'image') && <AttachmentCapabilityNotice key={`${conversationId}:${activeRuntimeSelectionKey}`} conversationId={conversationId} selection={activeRuntimeSelection} revision={`${attachments.map((item) => item.id).join(',')}:${runtimeSettings?.defaultModelProfileId}:${runtimeStatusKey}`} />}
         {(attachments.length > 0 || imageReferences.length > 0 ||
           selectingContextFiles) && (
           <div
@@ -710,7 +715,7 @@ export const Composer = memo(function Composer({
                 <span>
                   <strong title={attachment.name}>{attachment.name}</strong>
                   <span className="attachment-metadata">
-                    <AttachmentStatus attachment={attachment} />
+                    <AttachmentStatus attachment={attachment} imageInput={imageInput ?? "checking"} />
                     <small>
                       {formatAttachmentSize(attachment.size)}
                     </small>

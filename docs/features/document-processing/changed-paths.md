@@ -53,7 +53,8 @@ src/renderer/src/App.tsx
 src/renderer/src/App.test.tsx
 src/renderer/src/AttachmentActions.tsx
 src/renderer/src/AttachmentActions.test.tsx
-src/renderer/src/AttachmentCapabilityNotice.tsx
+src/renderer/src/use-image-input-capability.ts
+src/renderer/src/use-image-input-capability.test.tsx
 src/renderer/src/AttachmentResultButton.tsx
 src/renderer/src/ChatTimeline.tsx
 src/renderer/src/ConversationInputQueue.tsx

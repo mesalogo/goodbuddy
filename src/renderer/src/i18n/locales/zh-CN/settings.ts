@@ -730,7 +730,9 @@ export const settings = {
       partial: '部分解析，请查看警告',
       'images-only': '没有可提取的文字，仅提供原件',
       textMode: '仅发送提取文字，原图保留',
-      imageMode: '图片输入'
+      imageMode: '图片输入',
+      imageUnsupported: '仅提供原件 · 模型看不到图片',
+      imageUnconfirmed: '图片输入待确认'
     },
     attachmentActions: {
       more: '更多附件操作',
@@ -765,11 +767,6 @@ export const settings = {
       loading: '正在读取附件',
       empty: '此输入没有附件。',
       viewImage: '查看图片 {{name}}'
-    },
-    capabilityNotice: {
-      checking: '正在核对当前模型与 Runtime 的图片输入能力',
-      unsupported: '当前模型看不到图片内容，仅提供原文件',
-      unconfirmed: '尚未确认图片输入能力；发送时将再次核对'
     },
     test: {
       run: '测试解析',

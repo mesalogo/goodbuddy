@@ -6,20 +6,26 @@ import type { ContextAttachment } from '../../shared/contracts'
 import { AnchoredMenu } from './AnchoredMenu'
 import { DocumentConversationContext } from './DocumentConversationContext'
 import { officeStore } from './office-store'
+import type { ImageInputCapability } from './use-image-input-capability'
 import { isOfficeFile } from '../../shared/office-contracts'
 
 function canParse(attachment: ContextAttachment): boolean {
   return (attachment.kind !== 'file' || Boolean(attachment.parsingState)) && (attachment.originalSize ?? attachment.size) <= maximumParseBytes
 }
 
-export function AttachmentStatus({ attachment }: { attachment: ContextAttachment }): React.JSX.Element {
+const imageModeLabels = { supported: 'imageMode', unsupported: 'imageUnsupported', unconfirmed: 'imageUnconfirmed', checking: undefined } as const
+
+/** `imageInput` is the draft's image capability; sent and queued attachments omit it. */
+export function AttachmentStatus({ attachment, imageInput = 'supported' }: { attachment: ContextAttachment; imageInput?: ImageInputCapability | 'checking' }): React.JSX.Element {
   const { t } = useTranslation('settings')
+  const imageModeLabel = imageModeLabels[imageInput]
   return <>
     {attachment.parsingState === 'parsing' && <small className="attachment-parsing" role="status"><LoaderCircle aria-hidden="true" className="context-chip__spinner" size={12} />{t('documentParsing.attachmentStatus.parsing')}</small>}
     {attachment.kind === 'file' && attachment.parsingState !== 'parsing' && <small>{t(`documentParsing.attachmentStatus.${attachment.parsingState ?? 'original'}`)}</small>}
     {attachment.parsingState === 'failed' && attachment.parsingError && <small className="attachment-parsing-error" title={attachment.parsingError}>{attachment.parsingError}</small>}
     {attachment.completeness && <small>{t(`documentParsing.attachmentStatus.${attachment.completeness}`)}</small>}
-    {attachment.sendMode && <small>{attachment.sendMode === 'text' ? t('documentParsing.attachmentStatus.textMode') : t('documentParsing.attachmentStatus.imageMode')}</small>}
+    {attachment.sendMode === 'text' && <small>{t('documentParsing.attachmentStatus.textMode')}</small>}
+    {attachment.sendMode === 'image' && imageModeLabel && <small role={imageInput === 'supported' ? undefined : 'status'}>{t(`documentParsing.attachmentStatus.${imageModeLabel}`)}</small>}
   </>
 }
 

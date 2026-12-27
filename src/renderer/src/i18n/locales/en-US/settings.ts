@@ -781,7 +781,9 @@ export const settings = {
       partial: 'Partially parsed. Check the warnings.',
       'images-only': 'No text to extract. Original file only.',
       textMode: 'Sends extracted text only. The original image is kept.',
-      imageMode: 'Image input'
+      imageMode: 'Image input',
+      imageUnsupported: 'Original only · Model can’t see it',
+      imageUnconfirmed: 'Image input unconfirmed'
     },
     attachmentActions: {
       more: 'More attachment actions',
@@ -819,13 +821,6 @@ export const settings = {
       loading: 'Loading attachments',
       empty: 'This input has no attachments.',
       viewImage: 'View image {{name}}'
-    },
-    capabilityNotice: {
-      checking: 'Checking image input support of the current model and Runtime',
-      unsupported:
-        'The current model cannot see image contents. Only the original files are provided.',
-      unconfirmed:
-        'Image input support is not confirmed yet. It is checked again when you send.'
     },
     test: {
       run: 'Test parsing',
