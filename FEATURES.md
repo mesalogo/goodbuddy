@@ -207,7 +207,8 @@ records are listed separately and do not introduce another feature status.
   update, and replacing an imported configuration requires deleting it first.
 - [x] **Member registration and server-hosted personas**: Register anonymously
   or with a member account, then configure a persona's model, instructions,
-  available server knowledge and member/group access on a compatible ShareServer.
+  several instruction Skills, available server knowledge, server-side external
+  knowledge bases and member/group access on a compatible ShareServer.
   Edit, pause or withdraw published personas; server-hosted execution remains
   available while the publishing device is offline. Publishing does not
   automatically upload local projects, memories, files or credentials.
@@ -1218,15 +1219,20 @@ records are listed separately and do not introduce another feature status.
 - Desktop `0.20.0-rc.0` is a candidate based on stable `0.19.0`, using the
   cumulative range through the current commit. It adds realtime voice
   conversations, a separate Voice Assistant, original-file delivery for every
-  attachment, original-message search in Story Graph, browser-tab recovery and
-  on-demand canvas PDF loading. It also carries forward the Pi/DeepSeek Harness
+  attachment, original-message search in Story Graph, browser-tab recovery,
+  on-demand canvas PDF loading, and multiple instruction Skills and external
+  knowledge bases in server-hosted personas. It adds clearer streaming limits
+  and HTTP 413 compaction guidance, and keeps Office close confirmation
+  reachable in narrow panels. It also carries forward the Pi/DeepSeek Harness
   package management, shared compression, compact composer, Windows update,
   Host navigation, remote stale-request, and direct-model tool-catalog fixes.
   The RC does not replace GitHub Latest or the website's stable download index.
-  It requires a configured voice gateway; voice weights are not bundled.
-  Agent `0.15.18` and database schema 68 remain unchanged, and LoongArch is not
-  part of this candidate. Full installer, upgrade, physical-microphone, and
-  cross-platform voice validation remain partially unverified.
+  Voice requires a configured voice gateway, and voice weights are not bundled;
+  the persona additions require a compatible ShareServer. The database schema
+  moves from 67 to 68, Agent `0.15.18` remains unchanged, and LoongArch is not
+  part of this candidate. Full installer, upgrade, physical-microphone,
+  cross-platform voice, and real external knowledge-base validation remain
+  partially unverified.
 - Desktop `0.18.3` and Agent `0.15.16` are published. See [release preparation](./docs/development/release-preparation-0.18.3.md).
   The Windows installer trims duplicated runtime libraries and development
   files and ships the Simplified Chinese and US English Electron locales.

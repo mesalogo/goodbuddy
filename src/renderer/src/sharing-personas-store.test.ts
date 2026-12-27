@@ -10,7 +10,7 @@ it('cancels the actual IPC operation and discards its late answer', async () => 
   await vi.waitFor(() => expect(api.chatPersona).toHaveBeenCalledOnce())
   await store.cancel()
   expect(api.cancelPersonaChat).toHaveBeenCalledWith(expect.any(String))
-  resolve({ answer: 'Late answer', model: 'test', aiGenerated: true, sources: [] })
+  resolve({ answer: 'Late answer', model: 'test', aiGenerated: true, sources: [], skills: [], citations: [], knowledge: [] })
   await pending
   expect(store.getState()).toMatchObject({ asking: false, answer: undefined })
 })

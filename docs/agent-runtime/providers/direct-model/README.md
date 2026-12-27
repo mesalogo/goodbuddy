@@ -40,8 +40,8 @@ Task、Job、Subjob、Run 和 Subagent 的对象关系以
 
 - `workspace_rg`、`workspace_read_text`、`workspace_apply_patch`、`process_execute`、
   `subagent_delegate` 和 `output_read` 是 GoodBuddy 直连模型内置工具，不是外部 MCP。
-- 直连文本模型的普通问答、工具轮次和上下文摘要会在尚无可见输出时，对瞬时网络错误或
-  单次请求超时最多自动重试 3 次。
+- 直连文本模型的普通问答、工具轮次和上下文摘要会在尚无可见输出时，对可确认请求尚未发出的
+  网络错误最多自动重试 3 次；请求超时不重试。
 - OpenCode、Continue 和 DeepSeek Harness 继续使用各自原生执行与委派能力。
 - 正常请求可使用已注册的搜索、读取、补丁与进程工具；Subagent 继承父请求能力范围。
 - 搜索、进程和 Subagent 的长输出返回预览与续读位置，完整内容保留到所属会话或 Runtime 释放。
