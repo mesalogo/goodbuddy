@@ -192,8 +192,7 @@
 ### 开源、构建与发布
 
 - Desktop `0.15.3` 修复本地直连手动压缩和请求有效期间的工具授权，区分取消与失败并去除重复提示，优化侧栏搜索、注册成功后的快捷键提示及笔记操作布局，减少启动和存储中的重复处理，并精简重复依赖及开发文件。不宣称整体渲染性能已显著提升；Office 实时编辑仍为设计。证据见[0.15.3 发布准备](./docs/development/release-preparation-0.15.3.md)。
-- Desktop `0.19.1-rc.0` 是基于稳定版 `0.19.0` 的候选版。Pi 和 DS Web 分别随包提供一个压缩包和一份清单。主机管理默认固定到导航栏，远程能力仍默认关闭。Windows NSIS 重启更新不再等待任务或草稿，请提前保存重要内容。Runtime 设置从 22 升至 23，即使曾自定义也会开启自动压缩并将阈值重设为 200,000 Token。`0.19.0` 无法读取新版设置，如需回退请在升级前备份用户数据。Agent `0.15.18` 和数据库 schema 67 不变。RC 不切换 GitHub Latest 和官网稳定下载入口。安装与升级耗时、macOS 上解压后原生模块的启动尚未验证，见 [DS Web 打包说明](./docs/agent-runtime/design/native-client.md)。
-  聊天和消息通道不再向模型重复列出部分工具，运行时原有的工具和权限不变。
+- Desktop `0.20.0-rc.0` 是基于稳定版 `0.19.0`、覆盖截至 `2f51f8bd` 累计范围的候选版。承接 Pi/DeepSeek Harness 按需安装、统一压缩、紧凑输入框、Windows 更新、主机导航、远程旧请求和直连工具目录修复，新增流式请求时限与 HTTP 413 压缩提示、窄小 Office 面板关闭确认修复，以及服务器数字分身的多个说明型 Skill 和外部知识库。RC 不切换 GitHub Latest 和官网稳定下载入口。Agent `0.15.18` 和数据库 schema 67 不变，本候选不构建 LoongArch。数字分身功能需要兼容的 ShareServer，完整安装包、升级和真实外部知识库验收仍有未覆盖范围。
 - Desktop `0.18.3` 与 Agent `0.15.16` 已发布，见[发布准备](./docs/development/release-preparation-0.18.3.md)。
   Windows 安装包精简重复运行库和开发文件，随包提供简体中文及美式英语 Electron 语言资源。分段控件跟随系统动态效果设置，定制任务标题旁可打开帮助。[Pi 评估记录](./docs/agent-runtime/providers/pi/README.md)包含 SDK 探针结果及后续集成计划。
 - Desktop `0.19.0` 与 `0.19.0-rc.2` 使用相同的产品代码。本地 OpenCode 的压缩摘要不再混入回复，分隔线显示在压缩开始的位置。Pi 长对话回复不再因预设的上下文窗口而被限制到 128 tokens，达到输出上限被截断时会提示失败。Agent `0.15.18` 已在 GitHub 和 OSS 以非 Latest 形式公开，本次不变。`0.19.0` 承接从未作为稳定版发布的 `0.18.5` 范围（只有 `0.18.5-rc.0` 以预发布形式发布）。schema 为 67；远程要求 runtime/acp 7，需 Agent `0.15.17` 或更高版本；Agent `0.15.18` 需要 Desktop `0.19.0-rc.0` 或更高版本。Desktop DeepSeek Harness 升级至 `0.3.0-rc.2`（Cordis `4.2.0`，上游仍为 RC），并支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 连接；OpenCode `1.19.3`、Continue `1.5.47`、Agent Node `24.19.0` 及协议 `2.0` 不变。Desktop 只构建标准六目标，不构建 LoongArch。国内镜像、托管 Python 和 Agent 包改由 `goodbuddy-releases` OSS Bucket 提供。正式发布需核验主分支 CI、标签打包、GitHub Latest 和官网 `releases/latest.json` 指向。

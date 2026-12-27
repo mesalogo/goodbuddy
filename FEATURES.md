@@ -1214,18 +1214,18 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.19.1-rc.0` is a candidate based on stable `0.19.0`. Pi and DS Web
-  each ship as an archive and manifest. Windows NSIS updates no longer wait for
-  tasks or drafts; save important work before restarting. Runtime settings
-  migrate from 22 to 23, enabling automatic compression and resetting the
-  threshold to 200,000 tokens even for custom settings. Chats and messaging
-  channels no longer repeat a partial tool list in the model instructions;
-  tool access and permissions are unchanged. Back up user data before
-  upgrading if you may revert to `0.19.0`, which cannot read version 23.
-  Agent `0.15.18` and database schema 67 are unchanged. The RC does not
-  replace GitHub Latest or the website's stable download index.
-  Installer and upgrade timings and macOS startup with extracted native modules
-  remain unverified. See the [DS Web packaging notes](./docs/agent-runtime/design/native-client.md).
+- Desktop `0.20.0-rc.0` is a candidate based on stable `0.19.0`, using the
+  cumulative range through `2f51f8bd`. It carries forward the Pi/DeepSeek
+  Harness package management, shared compression, compact composer, Windows
+  update, Host navigation, remote stale-request, and direct-model tool-catalog
+  fixes. It adds clearer streaming limits and HTTP 413 compaction guidance,
+  keeps Office close confirmation reachable in narrow panels, and supports
+  multiple instruction Skills and external knowledge bases in server-hosted
+  personas. The RC does not replace GitHub Latest or the website's stable
+  download index. Agent `0.15.18` and database schema 67 remain unchanged;
+  LoongArch is not part of this candidate. The persona additions require a
+  compatible ShareServer, and full installer, upgrade, and real external
+  knowledge-base validation remain partially unverified.
 - Desktop `0.18.3` and Agent `0.15.16` are published. See [release preparation](./docs/development/release-preparation-0.18.3.md).
   The Windows installer trims duplicated runtime libraries and development
   files and ships the Simplified Chinese and US English Electron locales.
