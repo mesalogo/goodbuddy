@@ -43,7 +43,7 @@ Renderer                      Main                               GPU 主机（�
 | `src/renderer/src/voice-session-store.ts` | 模块级会话状态，切换页面不中断 |
 | `src/renderer/src/voice-audio.ts` | 采集和播放 |
 | `src/renderer/src/VoiceServiceSection.tsx` | 提供方、语音服务地址、连接测试和音色 |
-| `src/renderer/src/VoiceAssistantSettings.tsx` | 朗读和插话开关，以及语音助手的其他设置 |
+| `src/renderer/src/VoiceAssistantSettings.tsx` | 朗读、插话和边说边转写开关，以及语音助手的其他设置 |
 | `scripts/minicpm-voice-gateway.py` | 网关 |
 
 语音助手在此基础上增加的部分见[语音助手](./voice-assistant.md)的技术方案。
@@ -107,6 +107,7 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 - `{"type":"speak","id":1,"text":"…","voice":"…"}`：朗读；`voice` 省略或为空时使用默认音色，
   未知音色返回 `error`。`"format":"pcm"` 时返回 24 kHz PCM16，供连接测试和试听使用。
 - `{"type":"cancel"}`：取消全部正在进行和排队的朗读。
+- `{"type":"transcribe-early"}`：本次连接边说边转写，连接后发送一次。旧网关忽略它，仍在说完后整段转写。
 
 下行：
 
@@ -128,6 +129,15 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 语音检测使用 Silero ONNX，每帧 32 ms：最近 10 帧中 7 帧达到 0.5 视为开始，连续 22 帧低于
 0.35（约 0.7 秒）视为结束，并保留开始前 16 帧。超过 28 秒的语音在最安静处切段转写。
 静音和噪声会让模型编造句子，因此只转写检测到的语音。
+
+边说边转写时，连续 7 帧低于 0.35（约 0.2 秒）就切出一段并立即转写，说完的判断不变。每句话说完都有
+停顿，所以没有句中停顿的短句也能提前开始。说完后各段文字合并为一条 `transcript`，客户端不会收到中间
+结果：
+
+- 上一段不足 2 秒时，与当前段合并重新转写，避免片段太短而认错。
+- 上次停顿后只有不到 3 帧人声时视为噪声，不成段。
+- 提前转写失败的段在说完后重试，仍失败才报错。
+- 两段相接处都是 ASCII 字符时加空格。
 
 模型操作在一个工作线程上执行，转写优先于排队的朗读。工作线程崩溃时进程退出，避免留下
 能连接但不响应的服务。每个任务后释放 PyTorch 缓存的空闲显存，否则不同音色和句长会使
@@ -157,6 +167,7 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 | `providers['minicpm-o-4.5'].voice` | 空 | 音色名称，空表示网关的默认音色 |
 | `speakReplies` | `true` | 朗读回答 |
 | `bargeIn` | `true` | 朗读时可以插话；关闭时 Main 在 `speaking` 阶段向网关发送静音 |
+| `earlyTranscription` | `true` | 边说边转写；开启时 Main 在会话开始时发送 `transcribe-early` |
 
 新增提供方时，在 `realtimeVoiceProviders` 和 `providers` 中加入它自己的字段，并实现它的连接；
 不为尚未接入的提供方预留接口。

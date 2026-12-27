@@ -319,6 +319,8 @@ export const settingsSections = {
       previewFailed: 'The preview failed',
       bargeIn: 'Interrupt by speaking',
       bargeInHelp: 'When off, the microphone is ignored while an answer is read aloud; use the Interrupt button instead. Turn it off if answers played on speakers interrupt themselves.',
+      earlyTranscription: 'Transcribe while you speak',
+      earlyTranscriptionHelp: 'Each part is transcribed as soon as you pause, so the answer starts sooner. Older voice services ignore this. Turn it off if words around pauses are often misheard.',
       assistantModel: 'Agent used by the assistant',
       assistantModelHelp: 'When the assistant reads other conversations, their content is sent to the model chosen here. Tasks sent to other conversations use their settings. A model chosen in the assistant conversation takes precedence.',
       test: 'Test connection',

@@ -59,6 +59,9 @@ SPEECH_ON, SPEECH_OFF = 0.5, 0.35
 START_WINDOW, START_FRAMES = 10, 7  # speech starts once 7 of the last 10 frames are voiced
 PRE_ROLL_FRAMES = 16
 END_FRAMES = 22  # about 0.7 s of silence ends the turn
+PAUSE_FRAMES = 7  # about 0.2 s of silence ends a piece that is transcribed early
+MIN_VOICED_FRAMES = 3  # fewer than this since the last pause is noise
+KEEP_FRAMES = 2 * INPUT_RATE // FRAME  # shorter pieces are transcribed again together with the next one
 MAX_SEGMENT_FRAMES = 28 * INPUT_RATE // FRAME  # the audio encoder works on windows up to 30 s
 
 
@@ -128,11 +131,20 @@ class Speech:
             stream.close()
 
 
+class Piece:
+    """A part of a turn, and its text once transcribed."""
+
+    def __init__(self, frames, probabilities):
+        self.frames, self.probabilities, self.text = frames, probabilities, None
+
+
 class TurnDetector:
     """Splits the microphone stream into user turns with Silero VAD."""
 
     def __init__(self, session):
         self.session = session
+        self.early = False  # also cut turns into pieces at pauses
+        self.pieces = []
         self.state = np.zeros((2, 1, 128), np.float32)
         self.context = np.zeros(64, np.float32)
         self.pending = np.zeros(0, np.float32)
@@ -147,7 +159,7 @@ class TurnDetector:
         return float(output.reshape(-1)[0])
 
     def feed(self, samples):
-        """Yields ('start', None) and ('end', (frames, probabilities))."""
+        """Yields ('start', None), ('pause', piece) and ('end', pieces)."""
         self.pending = np.concatenate([self.pending, samples])
         while len(self.pending) >= FRAME:
             frame, self.pending = self.pending[:FRAME], self.pending[FRAME:]
@@ -162,10 +174,24 @@ class TurnDetector:
                     yield 'start', None
                 continue
             self.silent = self.silent + 1 if probability < SPEECH_OFF else 0
+            if self.early and self.silent == PAUSE_FRAMES and sum(
+                    p >= SPEECH_ON for p in self.probabilities) >= MIN_VOICED_FRAMES:
+                yield 'pause', self.cut()
             if self.silent >= END_FRAMES:
-                turn = (self.frames, self.probabilities)
+                # What follows the last pause of a turn is silence or noise.
+                if not self.pieces:
+                    self.cut()
+                pieces, self.pieces = self.pieces, []
                 self.frames, self.probabilities, self.speaking = [], [], False
-                yield 'end', turn
+                yield 'end', pieces
+
+    def cut(self):
+        if self.pieces and len(self.pieces[-1].frames) < KEEP_FRAMES:
+            short = self.pieces.pop()
+            self.frames, self.probabilities = short.frames + self.frames, short.probabilities + self.probabilities
+        self.pieces.append(Piece(self.frames, self.probabilities))
+        self.frames, self.probabilities = [], []
+        return self.pieces[-1]
 
 
 def split_turn(frames, probabilities):
@@ -227,20 +253,42 @@ def submit(priority, run):
     jobs.put((priority, next(job_order), run))
 
 
-def transcribe_job(speech, connection, turn_id, frames, probabilities):
+def transcribe_piece(speech, piece):
+    if piece.text is None:
+        text = ''.join(speech.transcribe(part).strip() for part in split_turn(piece.frames, piece.probabilities))
+        piece.text = text if re.search(r'\w', text) else ''
+    return piece.text
+
+
+def join_texts(texts):
+    joined = ''
+    for text in texts:
+        # English needs a space between two pieces, Chinese does not.
+        joined += ' ' + text if joined and text and joined[-1].isascii() and text[0].isascii() else text
+    return joined
+
+
+def early_job(speech, connection, piece):
+    if connection.closed:
+        return
+    try:
+        transcribe_piece(speech, piece)
+    except Exception as error:  # noqa: BLE001 - tried again when the turn ends
+        print(f'early transcribe failed: {error!r}', flush=True)
+
+
+def transcribe_job(speech, connection, turn_id, pieces):
     if connection.closed:
         return
     started = time.perf_counter()
     try:
-        text = ''.join(speech.transcribe(part).strip() for part in split_turn(frames, probabilities))
+        text = join_texts([transcribe_piece(speech, piece) for piece in pieces])
     except Exception as error:  # noqa: BLE001 - reported to the client
         print(f'transcribe failed: {error!r}', flush=True)
         connection.send({'type': 'error', 'turn': turn_id, 'message': f'转写失败：{error}'})
         return
-    if not re.search(r'\w', text):
-        text = ''
     connection.send({'type': 'transcript', 'turn': turn_id, 'text': text,
-                     'audioMs': len(frames) * FRAME * 1000 // INPUT_RATE,
+                     'audioMs': sum(len(piece.frames) for piece in pieces) * FRAME * 1000 // INPUT_RATE,
                      'computeMs': round((time.perf_counter() - started) * 1000)})
 
 
@@ -307,13 +355,16 @@ async def handle(ws):
         async for message in ws:
             if isinstance(message, bytes):
                 samples = np.frombuffer(message, dtype='<i2').astype(np.float32) / 32768.0
-                for kind, turn in detector.feed(samples):
+                for kind, value in detector.feed(samples):
                     if kind == 'start':
                         turn_id += 1
                         connection.send({'type': 'speech-start', 'turn': turn_id})
+                    elif kind == 'pause':
+                        submit(TRANSCRIBE, lambda speech, piece=value: early_job(speech, connection, piece))
                     else:
                         connection.send({'type': 'speech-end', 'turn': turn_id})
-                        submit(TRANSCRIBE, lambda speech, t=turn_id, u=turn: transcribe_job(speech, connection, t, *u))
+                        submit(TRANSCRIBE, lambda speech, t=turn_id, pieces=value: transcribe_job(
+                            speech, connection, t, pieces))
                 continue
             command = json.loads(message)
             if command['type'] == 'speak':
@@ -322,6 +373,8 @@ async def handle(ws):
                        raw=command.get('format') == 'pcm': speak_job(speech, connection, e, i, t, v, raw))
             elif command['type'] == 'cancel':
                 connection.speech_epoch += 1
+            elif command['type'] == 'transcribe-early':
+                detector.early = True
     except websockets.ConnectionClosed:
         pass
     finally:

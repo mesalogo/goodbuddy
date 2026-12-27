@@ -29,7 +29,7 @@ export type VoiceRun = {
 }
 
 /** The options together with the settings of the selected provider. */
-type ActiveVoiceSettings = Pick<RealtimeVoiceSettings, 'provider' | 'speakReplies' | 'bargeIn'> &
+type ActiveVoiceSettings = Pick<RealtimeVoiceSettings, 'provider' | 'speakReplies' | 'bargeIn' | 'earlyTranscription'> &
   ReturnType<typeof selectedVoiceProvider>
 
 const transcriptInstruction = 'This is a live voice conversation. The user message is an automatic speech transcript and may contain recognition errors, especially in names and code identifiers; infer what was meant and ask briefly when it matters.'
@@ -72,6 +72,7 @@ export class RealtimeVoiceService {
         gateway.close()
         throw new Error(`语音服务上没有音色“${settings.voice}”，请在“应用中心 → 语音助手 → 设置 → 模型设置”中重新选择`)
       }
+      if (settings.earlyTranscription) gateway.transcribeEarly()
       const session = new VoiceSession(sessionId, conversationId, settings, gateway, {
         emit: (event) => host.send(event),
         enqueue: async (turn) => {

@@ -31,7 +31,9 @@ const optionFields = {
   /** Off: answers appear as text only. */
   speakReplies: z.boolean(),
   /** Off: the microphone is ignored while an answer is read aloud. */
-  bargeIn: z.boolean()
+  bargeIn: z.boolean(),
+  /** On: the gateway transcribes at every pause instead of only after the last word. */
+  earlyTranscription: z.boolean()
 }
 export const { gatewayUrl: realtimeVoiceGatewayUrlSchema, voice: realtimeVoiceNameSchema } = gatewayFields
 const gatewaySettingsSchema = z.object({
@@ -43,7 +45,8 @@ export const realtimeVoiceSettingsSchema = z.object({
   /** Every provider keeps its own settings while another one is selected. */
   providers: z.object({ 'minicpm-o-4.5': gatewaySettingsSchema.prefault({}) }).strict().prefault({}),
   speakReplies: optionFields.speakReplies.default(true),
-  bargeIn: optionFields.bargeIn.default(true)
+  bargeIn: optionFields.bargeIn.default(true),
+  earlyTranscription: optionFields.earlyTranscription.default(true)
 }).strict()
 export type RealtimeVoiceSettings = z.infer<typeof realtimeVoiceSettingsSchema>
 

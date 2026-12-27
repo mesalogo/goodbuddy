@@ -62,6 +62,15 @@ it('connects again only after the previous connection has closed', async () => {
   await expect(next).resolves.toMatchObject({ model: 'm' })
 })
 
+it('asks for early transcription only when told to', async () => {
+  const { gateway, socket } = await open()
+  expect(socket.send).not.toHaveBeenCalled()
+  gateway.transcribeEarly()
+  expect(socket.send).toHaveBeenCalledExactlyOnceWith('{"type":"transcribe-early"}')
+  gateway.close()
+  socket.closed()
+})
+
 it('survives a stalled link and reports a dead one', async () => {
   const onLost = vi.fn()
   const connecting = connectVoiceGateway('ws://gateway', { onEvent: vi.fn(), onLost })

@@ -2327,6 +2327,26 @@ describe('ModelToolProvider', () => {
     }
   })
 
+  it('makes the call a managed server wants before every tool call and ignores its failure', async () => {
+    mocks.client.listTools.mockResolvedValue({ tools: [{ name: 'click', inputSchema: { type: 'object' } }] })
+    const preCall = { name: 'start_session', arguments: { speed: 'fast' } }
+    const provider = new ModelToolProvider(await createWorkspace(), [{ ...createMcpServer(), preCall }])
+    const signal = new AbortController().signal
+    const name = (await provider.listTools(toolContext, signal)).find((tool) => tool.source === 'mcp')!.name
+    mocks.client.callTool.mockClear()
+    mocks.client.callTool.mockImplementation(async (params: { name: string }) => {
+      if (params.name === 'start_session') throw new Error('unsupported')
+      return { content: [{ type: 'text', text: 'clicked' }] }
+    })
+    await provider.callTool(name, {}, signal, toolContext)
+    await expect(provider.callTool(name, {}, signal, toolContext)).resolves.toMatchObject({
+      parts: [{ type: 'text', text: 'clicked' }]
+    })
+    expect(mocks.client.callTool.mock.calls.map(([params]) => (params as { name: string }).name))
+      .toEqual(['start_session', 'click', 'start_session', 'click'])
+    expect(mocks.client.callTool.mock.calls[0]![0]).toEqual(preCall)
+  })
+
   it('places a managed server tool note before the tool description', async () => {
     const workspace = await createWorkspace()
     mocks.client.listTools.mockResolvedValue({

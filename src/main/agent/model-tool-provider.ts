@@ -33,6 +33,7 @@ import {
   createMcpToolName,
   isValidMcpToolName,
   listAllMcpTools,
+  runMcpPreCall,
   MCP_IMAGE_MAX_BASE64_BYTES,
   MCP_IMAGE_TOO_LARGE_MESSAGE,
   MCP_RESULT_IMAGES_MAX_BASE64_BYTES,
@@ -347,6 +348,7 @@ export interface ModelToolProviderLike {
 type McpToolBinding = {
   client: Client
   serverId: string
+  preCall: ResolvedMcpServer['preCall']
   definition: ModelToolDefinition
   originalName: string
 }
@@ -1062,6 +1064,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
     const bindings = tools.map((tool): McpToolBinding => ({
       client,
       serverId: server.id,
+      preCall: server.preCall,
       originalName: tool.name,
       definition: {
         name: createMcpToolName(server.id, tool.name),
@@ -1995,6 +1998,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
       resetTimeoutOnProgress: true,
       maxTotalTimeout: MCP_CALL_MAX_TOTAL_TIMEOUT_MS
     }
+    await runMcpPreCall(binding.client, binding.preCall, signal)
     if (binding.definition.taskSupport !== 'required') {
       return normalizeMcpResult(
         await binding.client.callTool(params, undefined, options)

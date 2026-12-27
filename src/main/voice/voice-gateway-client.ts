@@ -44,6 +44,8 @@ export type VoiceGatewayHandlers = {
 export type VoiceGateway = {
   readonly model: string
   readonly voices: string[]
+  /** Transcribes at every pause; each turn still has one transcript. Older gateways ignore it. */
+  transcribeEarly(): void
   sendAudio(pcm: Uint8Array): void
   /** An empty voice means the default one. */
   speak(id: number, text: string, voice: string, format?: 'pcm'): void
@@ -153,6 +155,7 @@ export async function connectVoiceGateway(
         resolve({
           model: message.model,
           voices: message.voices,
+          transcribeEarly: () => send(JSON.stringify({ type: 'transcribe-early' })),
           sendAudio: (pcm) => send(new Uint8Array(pcm)),
           speak: (id, text, voice, format) => send(JSON.stringify({ type: 'speak', id, text, voice, format })),
           cancel: () => send(JSON.stringify({ type: 'cancel' })),

@@ -52,7 +52,7 @@ describe('voice assistant settings', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('zh-CN')
     vi.resetAllMocks()
-    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
     savedProject = undefined
     voice.getSettings.mockImplementation(async () => settings)
     voice.updateSettings.mockImplementation(async (update: RealtimeVoiceSettingsUpdate) => settings = {
@@ -149,6 +149,10 @@ describe('voice assistant settings', () => {
     fireEvent.click(screen.getByRole('switch', { name: '朗读回答' }))
     await waitFor(() => expect(bargeIn).toBeDisabled())
     expect(settings).toMatchObject({ speakReplies: false, bargeIn: false })
+    const early = screen.getByRole('switch', { name: '边说边转写' })
+    fireEvent.click(early)
+    await waitFor(() => expect(early).not.toBeChecked())
+    expect(settings).toMatchObject({ earlyTranscription: false })
     // The voice service is only contacted for the model settings.
     expect(voice.listVoices).not.toHaveBeenCalled()
 

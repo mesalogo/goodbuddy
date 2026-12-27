@@ -348,6 +348,8 @@ export type ResolvedMcpServer = McpServerSummary & {
   environment?: Readonly<Record<string, string | undefined>>
   /** GoodBuddy-managed servers only: guidance placed before a tool's own description, keyed by tool name. */
   toolNotes?: Readonly<Record<string, string>>
+  /** GoodBuddy-managed servers only: a quick tool call made before every other one; its failure is ignored. */
+  preCall?: { name: string; arguments: Record<string, unknown> }
 }
 
 export type RuntimeSkillPackage = {

@@ -1429,6 +1429,30 @@ describe('KnowledgeMcpGateway', () => {
     expect(() => gateway.grantCustomMcp('unavailable', [server], new AbortController().signal)).toThrow('无效 Server')
   })
 
+  it('makes the call a managed server wants before the tool call and ignores its failure', async () => {
+    const { service } = createService()
+    const gateway = new KnowledgeMcpGateway(service)
+    gateways.push(gateway)
+    const preCall = { name: 'start_session', arguments: { speed: 'fast' } }
+    const server = { ...customMcpServer('http://127.0.0.1:1/mcp'), preCall }
+    const token = gateway.grantCustomMcp('pre-call', [server], new AbortController().signal)!
+    const callTool = vi.fn(async (params: { name: string }) => {
+      if (params.name === 'start_session') throw new Error('unsupported')
+      return { content: [{ type: 'text' as const, text: 'clicked' }] }
+    })
+    const { callCustomMcpTool } = gateway as unknown as {
+      callCustomMcpTool(token: string, binding: unknown, input: object, signal: AbortSignal): Promise<unknown>
+    }
+    await expect(callCustomMcpTool.call(
+      gateway,
+      token,
+      { client: { callTool }, server, originalName: 'click', exposedTool: testTool('click') },
+      {},
+      new AbortController().signal
+    )).resolves.toMatchObject({ content: [{ type: 'text', text: 'clicked' }] })
+    expect(callTool.mock.calls.map(([params]) => params)).toEqual([preCall, { name: 'click', arguments: {} }])
+  })
+
   it('explicitly requests task execution for required tools from earlier pages', async () => {
     const { service } = createService()
     const gateway = new KnowledgeMcpGateway(service)

@@ -9,7 +9,7 @@ beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'goodbuddy-voi
 afterEach(() => rm(directory, { recursive: true, force: true }))
 
 const stored = (gatewayUrl: string, voice: string, options: object = {}): object => ({
-  provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl, voice } }, speakReplies: true, bargeIn: true, ...options
+  provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl, voice } }, speakReplies: true, bargeIn: true, earlyTranscription: true, ...options
 })
 
 it('reads files from before providers and options existed and merges concurrent changes', async () => {

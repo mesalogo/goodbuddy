@@ -21,6 +21,15 @@ export const MCP_RESULT_IMAGES_TOO_LARGE_MESSAGE =
 type ListedMcpTool =
   Awaited<ReturnType<Client['listTools']>>['tools'][number]
 
+/** Makes the call a GoodBuddy-managed server wants before every other one; tools also work without it. */
+export async function runMcpPreCall(
+  client: Pick<Client, 'callTool'>,
+  preCall: { name: string; arguments: Record<string, unknown> } | undefined,
+  signal: AbortSignal
+): Promise<void> {
+  if (preCall) await client.callTool(preCall, undefined, { timeout: 5_000, signal }).catch(() => undefined)
+}
+
 // Tool count is not capped: the total timeout and cursor-loop detection
 // already bound a misbehaving server.
 export async function listAllMcpTools(

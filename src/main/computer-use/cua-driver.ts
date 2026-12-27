@@ -123,6 +123,13 @@ export function createComputerUseMcpServer(
     },
     toolNotes: Object.fromEntries(
       COMPUTER_USE_BROWSER_TOOL_NAMES.map((name) => [name, COMPUTER_USE_BROWSER_TOOL_NOTE])
-    )
+    ),
+    // The default cursor glide delays every action by at least 0.6 s. Without a session name
+    // this applies to the calls that name none, as models normally do. The driver forgets it
+    // after 5 idle minutes; setting it again takes about 3 ms.
+    preCall: {
+      name: 'start_session',
+      arguments: { cursor_motion: { timing: 'fixed', glide_duration_ms: 100, dwell_after_click_ms: 0 } }
+    }
   }
 }

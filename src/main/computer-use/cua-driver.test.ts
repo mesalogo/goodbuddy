@@ -58,7 +58,8 @@ describe('Cua Driver installation', () => {
       { executable: '/opt/goodbuddy/cua-driver', policyFile: '/opt/goodbuddy/goodbuddy-policy.rego' },
       ['model', 'pi']
     )
-    const { environment, toolNotes, ...summary } = server
+    const { environment, toolNotes, preCall, ...summary } = server
+    expect(preCall?.name).toBe('start_session')
     expect(mcpServerSummarySchema.parse(summary)).toEqual(summary)
     expect(Object.keys(toolNotes ?? {})).toEqual([...COMPUTER_USE_BROWSER_TOOL_NAMES])
     expect(server).toMatchObject({

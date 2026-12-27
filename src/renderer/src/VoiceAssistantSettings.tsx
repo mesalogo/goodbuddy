@@ -195,6 +195,20 @@ function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: Ap
           </label>
           <p className="settings-panel__description" id="voice-barge-in-help">{t('speech.realtime.bargeInHelp')}</p>
         </div>
+        <div>
+          <label className="toggle-row">
+            <span>{t('speech.realtime.earlyTranscription')}</span>
+            <input
+              aria-describedby="voice-early-transcription-help"
+              checked={voice?.earlyTranscription ?? true}
+              disabled={!voice}
+              onChange={(event) => void change({ earlyTranscription: event.target.checked })}
+              role="switch"
+              type="checkbox"
+            />
+          </label>
+          <p className="settings-panel__description" id="voice-early-transcription-help">{t('speech.realtime.earlyTranscriptionHelp')}</p>
+        </div>
         {error && <p className="settings-warning" role="alert">{error}</p>}
       </section>
     </>

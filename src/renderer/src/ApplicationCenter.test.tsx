@@ -717,7 +717,7 @@ describe('Application Center', () => {
   })
 
   it('offers the voice assistant only its switch and settings, and leads from there to the MCP tab', async () => {
-    const voice = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: '', voice: '' } }, speakReplies: true, bargeIn: true }
+    const voice = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: '', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
     Object.defineProperty(window, 'goodbuddy', {
       configurable: true,
       value: {

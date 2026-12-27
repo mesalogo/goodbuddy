@@ -306,6 +306,8 @@ export const settingsSections = {
       previewFailed: '试听失败',
       bargeIn: '朗读时可以插话',
       bargeInHelp: '关闭后，朗读期间不听麦克风，用“打断”按钮停止。外放时如果回答被自己的声音打断，可以关闭。',
+      earlyTranscription: '边说边转写',
+      earlyTranscriptionHelp: '说话停顿时先转写前面的内容，说完后更快得到回答。语音服务版本较旧时不起作用。如果识别结果常在停顿处出错，可以关闭。',
       assistantModel: '助手使用的 Agent',
       assistantModelHelp: '助手读取其他对话时，内容会发送给这里所选的模型。分派到其他对话的任务使用那个对话的设置。在助手对话中另选的模型优先。',
       test: '测试连接',

@@ -15,7 +15,7 @@ describe('RealtimeVoiceService', () => {
   let handlers: VoiceGatewayHandlers
   let events: RealtimeVoiceEvent[]
   let queue: string[]
-  const gateway = { model: 'MiniCPM-o', voices: ['默认女声', '男声'], sendAudio: vi.fn(), speak: vi.fn(), cancel: vi.fn(), close: vi.fn() }
+  const gateway = { model: 'MiniCPM-o', voices: ['默认女声', '男声'], transcribeEarly: vi.fn(), sendAudio: vi.fn(), speak: vi.fn(), cancel: vi.fn(), close: vi.fn() }
   let host: { [Key in keyof RealtimeVoiceHost]: ReturnType<typeof vi.fn<RealtimeVoiceHost[Key]>> }
   let service: RealtimeVoiceService
   let settings: RealtimeVoiceSettings
@@ -42,7 +42,7 @@ describe('RealtimeVoiceService', () => {
       }),
       testRuntime: vi.fn(async () => ({ ok: true, detail: 'ok' }))
     }
-    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' } }, speakReplies: true, bargeIn: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
     service = new RealtimeVoiceService({ get: async () => settings } as never)
     service.bind(host)
     await service.start({ sessionId, conversationId })
@@ -304,6 +304,12 @@ describe('RealtimeVoiceService', () => {
       { id: 'connect', ok: false, detail: '此地址运行的是 MiniCPM-o，不是所选的 MiniCPM-o 4.5' }
     ])
     expect(gateway.speak).not.toHaveBeenCalled()
+  })
+
+  it('asks the gateway to transcribe early unless that is off', async () => {
+    expect(gateway.transcribeEarly).toHaveBeenCalledOnce()
+    await restart({ earlyTranscription: false })
+    expect(gateway.transcribeEarly).toHaveBeenCalledOnce()
   })
 
   it('ignores the microphone while reading aloud when barge-in is off', async () => {

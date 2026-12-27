@@ -12,6 +12,7 @@
 | 网关启动参数、音色规则、协议 | 网关源码 `scripts/minicpm-voice-gateway.py` |
 | 显存、启动时间、首声延迟 | 在 DGX（GB10，ARM64，Ubuntu 24.04）上实测，见[进度](./progress.md) |
 | 安装依赖、用 systemd 启动、朗读、识别和打断 | 2026-12-27 在 DGX 上按本文的版本和配置重新部署后实测 |
+| 更新网关脚本 | 2026-12-28 在 DGX 上备份、替换并重启后实测；没有试过回退 |
 | 下载权重 | ModelScope 命令只试过下载单个文件；Hugging Face 在 DGX 上连接超时，没有验证。实测部署使用的是已有权重的副本 |
 | 主机重启后自动启动 | **尚未验证**，只确认服务已设为开机启动 |
 | x86_64 主机 | **尚未验证** |
@@ -176,8 +177,23 @@ journalctl -u goodbuddy-voice -f
 该用户需要有可写的主目录，`transformers` 会在其中缓存模型代码。模型线程出错时网关会主动退出，
 由 systemd 重新启动。
 
-更新网关时，用新版 GoodBuddy 仓库中的脚本覆盖旧文件，再执行
-`sudo systemctl restart goodbuddy-voice`。
+### 更新网关
+
+只需替换脚本，依赖、权重和音色不变。重启期间约 2 分钟不能使用语音，正在进行的会话会断开。先把新版
+GoodBuddy 仓库中的 `scripts/minicpm-voice-gateway.py` 复制到主机的 `/tmp/`，然后备份、替换并重启：
+
+```bash
+cd /opt/goodbuddy-voice
+cp -p minicpm-voice-gateway.py minicpm-voice-gateway.py.bak
+cp /tmp/minicpm-voice-gateway.py minicpm-voice-gateway.py
+sudo systemctl restart goodbuddy-voice
+journalctl -u goodbuddy-voice -f
+```
+
+日志再次出现 `listening on` 后即可使用。需要回退时，把 `.bak` 文件复制回原名，再重启服务。
+
+“边说边转写”需要包含 `transcribe-early` 的脚本，可用 `grep transcribe-early minicpm-voice-gateway.py`
+确认。旧网关不报错，只是没有加速。该功能不需要新的启动参数，由 GoodBuddy 的设置控制，默认开启。
 
 ## 7. 连接 GoodBuddy
 
@@ -196,7 +212,8 @@ Windows PowerShell 中使用 `curl.exe`。
 3. 点击“测试连接”。“连接”“朗读”“识别”“打断”检查网关，“Agent”检查当前 Agent。
 4. 选择音色并试听。
 
-DGX 实测首声约 1.1～2.1 秒，可用来判断自己的部署是否明显偏慢。
+DGX 实测朗读首声约 1.1～2.1 秒；开启“边说边转写”时，从说完到收到文字约 1～3 秒，话越长越慢。可用来
+判断自己的部署是否明显偏慢。
 
 ## 8. 安全限制
 

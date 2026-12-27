@@ -88,6 +88,7 @@ import {
   createGatewayMcpToolName,
   isValidMcpToolName,
   listAllMcpTools,
+  runMcpPreCall,
   MCP_IMAGE_MAX_BASE64_BYTES,
   MCP_IMAGE_TOO_LARGE_MESSAGE,
   MCP_RESULT_IMAGES_MAX_BASE64_BYTES,
@@ -1300,6 +1301,7 @@ export class KnowledgeMcpGateway {
       resetTimeoutOnProgress: true,
       maxTotalTimeout: CUSTOM_MCP_MAX_TOTAL_TIMEOUT_MS
     }
+    await runMcpPreCall(binding.client, binding.server.preCall, effectiveSignal)
     try {
       if (binding.taskSupport !== 'required') {
         return this.validateCustomMcpResult(
