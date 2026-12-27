@@ -351,16 +351,19 @@ Repository-wide release invariants:
 Run validators after source changes when function/fix done, not on every source change:
 
 ```text
-npm test
+npm test -- <related test files>
 npm run typecheck
 npm run lint
 ```
 
-`npm test` runs all three Vitest projects (`unit`, `integration`, `electron`).
-While iterating, `npm run test:fast` skips the real-Electron UI tests; run
-`npm run test:electron` before finishing any change that touches renderer UI,
-overlays/windows, or the Main/Preload paths they exercise. See
-[BUILD.md](./BUILD.md) for the project split.
+Run only the tests related to the change, not the full suite: the tests of the
+changed modules and of the code that uses them. Run a real-Electron test
+(`tests/*.electron.test.ts`) only when it exercises the changed UI, window,
+overlay, or Main/Preload path; a renderer change alone does not require
+`npm run test:electron`. Widen the selection when shared code changes, and
+report which tests ran. The full `npm test` runs in CI on every push to `main`
+and locally before a release candidate, or when the user asks for it. See
+[BUILD.md](./BUILD.md) for the project split and how to select tests.
 
 Run `npm run build` for production build changes during development, but not
 solely as a release-preparation step; release candidates use the main-branch CI

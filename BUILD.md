@@ -35,10 +35,10 @@ npm start
 原生键盘、截图与计算样式取证、隔离启动和脱敏报告遵循
 [Electron UI 自动化测试规范](./docs/quality/electron-ui-automation.md)。
 
-提交或打包前运行：
+提交前运行与改动相关的测试，以及类型检查和 lint：
 
 ```bash
-npm test
+npm test -- <相关测试文件>
 npm run typecheck
 npm run lint
 ```
@@ -59,10 +59,12 @@ keeps the phases from overlapping.
 Measured on the Windows development machine on 2026-11-14: `test:fast` about
 10 minutes (597 files), `test:electron` about 7 minutes (36 files).
 
-Use `test:fast` while iterating on a change. Run `test:electron` when the change
-touches renderer UI, window/overlay behaviour, or Main/Preload code those tests
-exercise, and always before committing such a change. `npm test` remains the
-full gate before a release candidate.
+For a normal change, run only the related tests: those of the changed modules and
+of the code that uses them. Run an `electron` test only when it exercises the
+changed UI, window/overlay behaviour, or Main/Preload code. These tests load their
+pages from `tests/support/`, so search there for the changed component or style to
+find them. The full `npm test` runs in CI on every push to `main`, and locally as
+the gate before a release candidate.
 
 Serial execution preserves the process/socket tests that previously timed out
 on Linux with two workers (commit `93721d6`). Existing file filters still work,
