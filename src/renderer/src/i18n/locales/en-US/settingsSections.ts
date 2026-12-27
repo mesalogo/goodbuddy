@@ -273,7 +273,15 @@ export const settingsSections = {
       openModel: 'Open model settings',
       mcp: {
         ownTools: 'Built-in conversation tools',
-        ownToolsDescription: 'Find, read, create, open and stop other conversations, and send them messages. Always available, and only to the voice assistant',
+        ownToolsDescription: 'For directing other conversations and switching pages. Always available, only to the voice assistant, and not shown on the MCP page of the application center',
+        tools: {
+          app_conversation_search: { name: 'Find conversations', description: 'Finds them by words or status, or lists the most recent ones' },
+          app_conversation_read: { name: 'Read a conversation', description: 'Reads the latest messages and the current status of a conversation' },
+          app_conversation_create: { name: 'Create a conversation', description: 'Creates one in a project, optionally with a first task' },
+          app_conversation_send: { name: 'Send a message', description: 'Hands a task to another conversation; it waits in the queue while that one is busy' },
+          app_conversation_stop: { name: 'Stop a task', description: 'Stops the answer a conversation is working on; queued messages stay' },
+          app_open: { name: 'Open a conversation or page', description: 'Shows the conversation or page in the window' }
+        },
         title: 'MCP servers available to {{agent}}',
         titleUnknown: 'MCP servers available to the assistant',
         description: 'Shared with other conversations that use the same Agent; the Agent’s own tools are not listed. Knowledge bases must be selected in the assistant conversation first',

@@ -5834,7 +5834,6 @@ function App(): React.JSX.Element {
 
   const topbarActions = (
     <div className="topbar__actions">
-      <VoiceAssistantButton applicationSettings={applicationSettings} onToggle={toggleVoiceAssistant} />
       <button
         aria-controls="assistant-sidebar"
         aria-expanded={assistantSidebarOpen}
@@ -5851,6 +5850,7 @@ function App(): React.JSX.Element {
           <PanelRightOpen aria-hidden="true" size={18} />
         )}
       </button>
+      <VoiceAssistantButton applicationSettings={applicationSettings} onToggle={toggleVoiceAssistant} />
       <button
         aria-label={
           resolvedAppearanceTheme === "dark"

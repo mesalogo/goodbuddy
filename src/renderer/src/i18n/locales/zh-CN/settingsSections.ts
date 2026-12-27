@@ -260,7 +260,15 @@ export const settingsSections = {
       openModel: '前往模型设置',
       mcp: {
         ownTools: '自带的对话工具',
-        ownToolsDescription: '查找、读取、新建、打开、停止其他对话，以及向它们发送消息。始终可用，只供语音助手使用',
+        ownToolsDescription: '用来指挥其他对话和切换页面。始终可用，只供语音助手使用，不在应用中心的 MCP 页显示',
+        tools: {
+          app_conversation_search: { name: '查找对话', description: '按关键词或状态查找，不给关键词时列出最近的对话' },
+          app_conversation_read: { name: '读取对话', description: '读取一个对话最近的消息和当前状态' },
+          app_conversation_create: { name: '新建对话', description: '在指定项目中新建对话，可以同时交代任务' },
+          app_conversation_send: { name: '发送消息', description: '把任务交给另一个对话，对方正忙时排队等待' },
+          app_conversation_stop: { name: '停止任务', description: '停止一个对话正在进行的回答，已排队的消息保留' },
+          app_open: { name: '打开对话或页面', description: '在窗口中切换到指定的对话或页面' }
+        },
         title: '{{agent}} 可用的 MCP',
         titleUnknown: '助手可用的 MCP',
         description: '与使用同一 Agent 的其他对话共用，不含 Agent 自带的工具。知识库需要在助手对话中选择后才能使用',

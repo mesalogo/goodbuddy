@@ -1,6 +1,7 @@
 import { MessagesSquare, Plug } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { appToolNames } from '../../shared/app-tools'
 import type { ApplicationSettings } from '../../shared/application-settings-contracts'
 import type { AssistantProject } from '../../shared/assistant-contracts'
 import { builtinMcpServers, type BuiltinMcpServerSummary } from '../../shared/builtin-mcp-servers'
@@ -69,6 +70,14 @@ export function VoiceAssistantMcpSection({ agent, onManage, settings }: {
             <small>{t('speech.realtime.mcp.ownToolsDescription')}</small>
           </div>
         </div>
+        <ul className="voice-assistant-mcp">
+          {appToolNames.map((name) => (
+            <li key={name}>
+              <strong>{t(`speech.realtime.mcp.tools.${name}.name`)}</strong>
+              <small>{t(`speech.realtime.mcp.tools.${name}.description`)}</small>
+            </li>
+          ))}
+        </ul>
       </section>
       <section aria-labelledby="voice-assistant-mcp-heading" className="settings-section">
         <div className="settings-section__title settings-section__title--actions">

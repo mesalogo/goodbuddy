@@ -266,9 +266,12 @@ describe('voice assistant settings', () => {
     })
     show()
     openTab('MCP')
-    const servers = (): (string | null)[] => screen.getAllByRole('listitem').map((item) => item.querySelector('strong')!.textContent)
+    const names = (region: RegExp): (string | null)[] => within(screen.getByRole('region', { name: region }))
+      .queryAllByRole('listitem').map((item) => item.querySelector('strong')!.textContent)
+    const servers = (): (string | null)[] => names(/可用的 MCP|MCP servers available/)
     expect(await screen.findByText('Continue 可用的 MCP')).toBeInTheDocument()
     await waitFor(() => expect(servers()).toEqual(['电脑操作', 'CRM']))
+    expect(names(/自带的对话工具/)).toEqual(['查找对话', '读取对话', '新建对话', '发送消息', '停止任务', '打开对话或页面'])
     expect(screen.queryByRole('switch')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '管理' }))
     expect(props.onManageMcp).toHaveBeenCalledOnce()
@@ -280,7 +283,8 @@ describe('voice assistant settings', () => {
 
     await act(() => i18n.changeLanguage('en-US'))
     expect(servers()).toEqual(['Story Graph', 'Notes', 'Computer Use', 'CRM'])
-    for (const item of screen.getAllByRole('listitem').slice(0, 3)) expect(item).not.toHaveTextContent(/\p{Script=Han}/u)
+    // All but the custom server, whose description is the user's own.
+    for (const item of screen.getAllByRole('listitem').slice(0, -1)) expect(item).not.toHaveTextContent(/\p{Script=Han}/u)
   })
 
   it('keeps the other settings usable when the Agent or the MCP servers cannot be read', async () => {
