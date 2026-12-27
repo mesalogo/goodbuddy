@@ -452,7 +452,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, unchanged for Desktop `0.19.1-rc.0`; formal
+  `0.15.18`, unchanged for Desktop `0.20.0-rc.0`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -1215,18 +1215,18 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.19.1-rc.0` is a candidate based on stable `0.19.0`. Pi and DS Web
-  each ship as an archive and manifest. Windows NSIS updates no longer wait for
-  tasks or drafts; save important work before restarting. Runtime settings
-  migrate from 22 to 23, enabling automatic compression and resetting the
-  threshold to 200,000 tokens even for custom settings. Chats and messaging
-  channels no longer repeat a partial tool list in the model instructions;
-  tool access and permissions are unchanged. Back up user data before
-  upgrading if you may revert to `0.19.0`, which cannot read version 23.
-  Agent `0.15.18` and database schema 67 are unchanged. The RC does not
-  replace GitHub Latest or the website's stable download index.
-  Installer and upgrade timings and macOS startup with extracted native modules
-  remain unverified. See the [DS Web packaging notes](./docs/agent-runtime/design/native-client.md).
+- Desktop `0.20.0-rc.0` is a candidate based on stable `0.19.0`, using the
+  cumulative range through the current commit. It adds realtime voice
+  conversations, a separate Voice Assistant, original-file delivery for every
+  attachment, original-message search in Story Graph, browser-tab recovery and
+  on-demand canvas PDF loading. It also carries forward the Pi/DeepSeek Harness
+  package management, shared compression, compact composer, Windows update,
+  Host navigation, remote stale-request, and direct-model tool-catalog fixes.
+  The RC does not replace GitHub Latest or the website's stable download index.
+  It requires a configured voice gateway; voice weights are not bundled.
+  Agent `0.15.18` and database schema 68 remain unchanged, and LoongArch is not
+  part of this candidate. Full installer, upgrade, physical-microphone, and
+  cross-platform voice validation remain partially unverified.
 - Desktop `0.18.3` and Agent `0.15.16` are published. See [release preparation](./docs/development/release-preparation-0.18.3.md).
   The Windows installer trims duplicated runtime libraries and development
   files and ships the Simplified Chinese and US English Electron locales.
