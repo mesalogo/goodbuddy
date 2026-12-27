@@ -1,5 +1,30 @@
 # 进度与证据
 
+## 2026-12-28 OpenCode output-limit continuation
+
+Two Desktop tasks failed with `Tool execution aborted` after the model reached
+the 32,000-token output limit while writing `write` arguments. OpenCode ends such
+a turn normally; its ACP adapter also reports `end_turn`, so the managed SSH path
+recorded the same truncation as a completed task. Both paths now continue in the
+original Session at most twice, then fail with a specific message. The rules are
+in [Runtime interactions](../../agent-runtime/contracts/interactions.md#opencode-输出达到上限).
+
+- `src/agent-daemon/opencode-output-limit.test.ts` runs the bundled OpenCode
+  `1.19.3` on Windows x64 with a scripted Anthropic stream: one and two
+  truncations recover, three stop with the specific error, on both the Desktop
+  Runtime and the Agent prompt owner with the production plugin. The scripted
+  Chat Completions stream did not reproduce the failure, because OpenCode
+  recovered from it by itself.
+- Shared Linux x64 Host over VPN: `scripts/remote-recovery-host-probe.ts
+  --output-limit` with current-source Agent daemon, model bridge helper and
+  Desktop protocol driver plus the installed OpenCode `1.19.3`: **12 of 12**
+  consecutive runs passed. Each run covered recovery, exhaustion and a follow-up
+  in the same conversation with three Desktop prompt starts. External model
+  calls: **0**. Earlier launches with an empty `HOME` timed out during OpenCode
+  startup, as did the existing `--tool-failure` mode on its first launch.
+- Not covered: a real provider reaching its limit, an installed Agent package and
+  installed Desktop UI acceptance.
+
 ## 2026-12-08 Remote Agent: faster remote sessions with less internal state
 
 Following the limit removal below, an efficiency and KISS pass removed per-turn

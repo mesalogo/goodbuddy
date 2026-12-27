@@ -55,10 +55,12 @@ async function main(): Promise<void> {
   const reopenChannel = process.argv[2] === '--reopen-channel'
   const closedChannel = process.argv[2] === '--closed-channel' || realModel
   const toolFailure = process.argv[2] === '--tool-failure'
+  // Cuts tool calls off at the output limit: one recovers, three exhaust the automatic continuations.
+  const outputLimit = process.argv[2] === '--output-limit'
   const providerFailure = process.argv[2] === '--provider-failure'
   // Streams one real Anthropic-protocol response; the key stays in this probe's relay.
   const realStream = process.argv[2] === '--real-stream'
-  const catchUp = process.argv[2] === '--catch-up' || liveChannelBudget || prepareLoss || startResponseLoss || liveDisconnect || closedChannel || toolFailure || reopenChannel || providerFailure || gatewayReset || realStream
+  const catchUp = process.argv[2] === '--catch-up' || liveChannelBudget || prepareLoss || startResponseLoss || liveDisconnect || closedChannel || toolFailure || outputLimit || reopenChannel || providerFailure || gatewayReset || realStream
   const retirement = process.argv[2] === '--retirement' || runtimeCrash || catchUp
   const directRetirement = process.argv[2] === '--direct-retirement'
   const directDisconnect = process.argv[2] === '--direct-disconnect'
@@ -215,6 +217,8 @@ async function main(): Promise<void> {
       let resetPhase: 'exhaust' | 'body' | 'recover' = 'exhaust'
       let attempts = 0
       let firstBody = ''
+      let truncatedReplies = 0
+      let limitedFile = ''
       const streamTiming: { upstreamStatus?: number; upstreamFirstByte?: number; upstreamEnd?: number; upstreamChunks: number; errorPreview: string; relayError?: string } = { upstreamChunks: 0, errorPreview: '' }
       const server = createServer((modelRequest, response) => {
         if (realStream) {
@@ -321,6 +325,31 @@ async function main(): Promise<void> {
           })().catch(() => { response.writeHead(502); response.end('Real model validation failed') })
           return
         }
+        if (outputLimit) {
+          modelRequest.resume()
+          modelRequest.on('end', () => {
+            void readFile(limitedFile, 'utf8').then(() => true, () => false).then(written => {
+              scriptedModelCalls++
+              const truncated = scriptedModelCalls <= truncatedReplies
+              const args = JSON.stringify({ filePath: limitedFile, content: 'COMPLETE' })
+              const events: Array<Record<string, unknown> & { type: string }> = [
+                { type: 'message_start', message: { id: `limit-${scriptedModelCalls}`, type: 'message', role: 'assistant', model: 'probe-model',
+                  content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+                { type: 'content_block_start', index: 0, content_block: written ? { type: 'text', text: '' }
+                  : { type: 'tool_use', id: `write-${scriptedModelCalls}`, name: 'write', input: {} } },
+                { type: 'content_block_delta', index: 0, delta: written ? { type: 'text_delta', text: 'LIMIT_OK' }
+                  : { type: 'input_json_delta', partial_json: truncated ? args.slice(0, -6) : args } },
+                ...(truncated ? [] : [{ type: 'content_block_stop', index: 0 }]),
+                { type: 'message_delta', delta: { stop_reason: truncated ? 'max_tokens' : written ? 'end_turn' : 'tool_use', stop_sequence: null },
+                  usage: { output_tokens: 10 } },
+                { type: 'message_stop' }
+              ]
+              response.writeHead(200, { 'content-type': 'text/event-stream' })
+              response.end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+            })
+          })
+          return
+        }
         if (toolFailure) {
           let body = ''
           modelRequest.on('data', chunk => { body += String(chunk) })
@@ -364,7 +393,7 @@ async function main(): Promise<void> {
           let attachments = 0
           let channels = 0
           let progressConnections = 0
-          let interrupt = !prepareLoss && !startResponseLoss && !toolFailure && !reopenChannel && !providerFailure && !gatewayReset && !realStream
+          let interrupt = !prepareLoss && !startResponseLoss && !toolFailure && !outputLimit && !reopenChannel && !providerFailure && !gatewayReset && !realStream
           let exhaust = liveChannelBudget
           const bindings = new MemoryRuntimeSessionBindingStore()
           const controllerId = await controllerState.getControllerId()
@@ -384,6 +413,11 @@ async function main(): Promise<void> {
                   provider: 'anthropic', baseUrl: `http://127.0.0.1:${address.port}`, model: process.env.GB_PROBE_MODEL_NAME!,
                   protocol: 'anthropic-messages', authentication: 'none', capabilities: { imageInput: false },
                   limits: { maximumOutputTokens: 1024, requestTimeoutMilliseconds: 120_000 } }
+              : outputLimit
+              ? { profileId: 'local-probe', modelProfileDigest: `sha256:${'b'.repeat(64)}`,
+                  provider: 'anthropic', baseUrl: `http://127.0.0.1:${address.port}`, model: 'probe-model',
+                  protocol: 'anthropic-messages', authentication: 'none', capabilities: { imageInput: false },
+                  limits: { maximumOutputTokens: 1024, requestTimeoutMilliseconds: 60_000 } }
               : { profileId: 'local-probe', modelProfileDigest: `sha256:${'b'.repeat(64)}`,
               provider: 'openai', baseUrl: `http://127.0.0.1:${address.port}/v1`, model: realModel ? process.env.GB_PROBE_MODEL_NAME! : 'probe-model',
               protocol: realModel ? process.env.GB_PROBE_MODEL_PROTOCOL as 'openai-responses' | 'openai-chat-completions' : 'openai-chat-completions', authentication: 'none', capabilities: { imageInput: false },
@@ -582,6 +616,37 @@ async function main(): Promise<void> {
                 connectedTurnMs.push(Math.round(performance.now() - turnStarted))
               }
               process.stdout.write(`${JSON.stringify({ passed: true, reopenChannel, realRuntime: runtime.runtimeId, promptStarts: starts, connections: attaches, channels, turnMs, connectedTurnMs, externalModelCalls: 0 })}\n`)
+              return
+            }
+            if (outputLimit) {
+              const outcomes = []
+              for (const [name, truncated] of [['recovers', 1], ['exhausts', 3], ['followup', 0]] as const) {
+                scriptedModelCalls = 0
+                truncatedReplies = truncated
+                limitedFile = join(root, `${name}.txt`)
+                const events = []
+                let failure: unknown
+                try {
+                  for await (const event of instance.run({ ...prompt, requestId: randomUUID() }, AbortSignal.timeout(60_000))) events.push(event)
+                } catch (error) { failure = error }
+                const content = await readFile(limitedFile, 'utf8').catch(() => undefined)
+                const outcome = JSON.stringify(events) + String(failure ?? '')
+                assert.equal(events.filter(event => event.type === 'tool' && event.state === 'failed').length, truncated, outcome)
+                if (name === 'exhausts') {
+                  assert.match(outcome, /模型输出达到上限，工具参数未生成完整/u)
+                  assert(!events.some(event => event.type === 'done'))
+                  assert.equal(content, undefined)
+                  assert.equal(scriptedModelCalls, 3)
+                } else {
+                  assert(events.some(event => event.type === 'done'), outcome)
+                  assert.equal(content, 'COMPLETE')
+                  assert.equal(scriptedModelCalls, truncated + 2)
+                }
+                outcomes.push({ name, modelCalls: scriptedModelCalls, fileWritten: content !== undefined })
+              }
+              assert.equal(starts, 3, 'Continuations must stay inside the original Desktop prompt')
+              process.stdout.write(`${JSON.stringify({ passed: true, outputLimit, realRuntime: runtime.runtimeId,
+                version: registered.entry.runtimeVersion, outcomes, promptStarts: starts, externalModelCalls: 0 })}\n`)
               return
             }
             if (toolFailure) {

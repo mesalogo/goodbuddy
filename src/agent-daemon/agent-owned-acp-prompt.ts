@@ -11,6 +11,11 @@ import {
   type SessionNotification
 } from '@agentclientprotocol/sdk'
 import { remoteQuestionSchema, type RemoteQuestionResponse } from '../shared/remote-question-contracts'
+import {
+  OPENCODE_OUTPUT_LIMIT_CONTINUATIONS,
+  opencodeOutputLimitError,
+  opencodeOutputLimitNotice
+} from '../shared/opencode-output-limit'
 import type {
   RemoteOwnedPromptStartRequest,
   RemoteOwnedPromptStartResult
@@ -75,6 +80,8 @@ export class AgentOwnedAcpPrompt {
   #acceptQuestions = false
   #active?: {
     operationId: string
+    outputLimited?: boolean
+    cancelled?: boolean
   }
 
   constructor(options: AgentOwnedAcpPromptOptions) {
@@ -239,9 +246,10 @@ export class AgentOwnedAcpPrompt {
     this.#hasMcpServers = mcpServers.length > 0
     await whileStarting(Promise.resolve(this.#options.prepareSession?.(this.#sessionId!, request.operationId, signal)))
     signal.throwIfAborted()
-    this.#active = {
+    const active: { operationId: string; outputLimited?: boolean; cancelled?: boolean } = {
       operationId: request.operationId
     }
+    this.#active = active
     this.#acceptQuestions = true
     const begun = this.#options.transcript.begin({
       bindingId: this.#options.bindingId,
@@ -251,12 +259,22 @@ export class AgentOwnedAcpPrompt {
     })
     // Keep this exact Promise alive on Agent. The caller receives only the
     // durable operation identity and may disconnect immediately.
-    const promptOperation = this.#whileProcessAlive(
-      this.#connection.prompt({
-          sessionId: this.#sessionId!,
-          prompt: request.prompt
+    const runPrompt = async (): Promise<PromptResponse> => {
+      const sessionId = this.#sessionId!
+      let response = await this.#connection.prompt({ sessionId, prompt: request.prompt })
+      // OpenCode ends the turn normally when the output limit cuts off a tool
+      // call, so an unexecuted call would otherwise look like a finished task.
+      for (let continuations = 0; active.outputLimited && response.stopReason === 'end_turn'; continuations++) {
+        if (active.cancelled || this.#closed) return { ...response, stopReason: 'cancelled' }
+        if (continuations >= OPENCODE_OUTPUT_LIMIT_CONTINUATIONS) throw new Error(opencodeOutputLimitError)
+        active.outputLimited = false
+        response = await this.#connection.prompt({
+          sessionId, prompt: [{ type: 'text', text: opencodeOutputLimitNotice }]
         })
-    )
+      }
+      return response
+    }
+    const promptOperation = this.#whileProcessAlive(runPrompt())
     this.#promptSettled = promptOperation.then(() => undefined, () => undefined)
     const finish = async (proposed: 'completed' | 'failed' | 'cancelled', response?: PromptResponse, error?: unknown) => {
       let state = this.#options.resolveTerminalState?.(proposed) ?? proposed
@@ -296,6 +314,7 @@ export class AgentOwnedAcpPrompt {
     this.#starting?.controller.abort(new Error('ACP prompt startup cancelled'))
     this.#acceptQuestions = false
     this.#questions.clear()
+    if (this.#active) this.#active.cancelled = true
     if (this.#sessionId !== undefined && !this.#closed) {
       await this.#connection.cancel({ sessionId: this.#sessionId })
     }
@@ -359,6 +378,10 @@ export class AgentOwnedAcpPrompt {
       this.#sessionId !== undefined
     ) {
       throw new Error('ACP session notification identity changed')
+    }
+    if (notification.update._meta?.goodbuddyOutputLimit === true) {
+      this.#active.outputLimited = true
+      return
     }
     const resolved = notification.update._meta?.goodbuddyQuestionResolved
     if (typeof resolved === 'string') {

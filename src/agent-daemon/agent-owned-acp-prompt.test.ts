@@ -340,6 +340,39 @@ describe('AgentOwnedAcpPrompt', () => {
     transcript.close()
   })
 
+  it.each([false, true])('continues a truncated tool call unless cancelled (%s)', async cancelled => {
+    const root = mkdtempSync(join(tmpdir(), 'goodbuddy-owned-acp-'))
+    temporary.push(root)
+    const transcript = new SemanticPromptStore(join(root, 'prompts.sqlite'))
+    transcript.prepare({ bindingId: 'binding-1', operationId: 'operation-1', requestId: 'operation-1',
+      controllerId: 'controller-1', preparationDigest: `sha256:${'a'.repeat(64)}`, promptSequence: 0 })
+    let client!: Client
+    const prompt = vi.fn(async (): Promise<PromptResponse> => {
+      if (prompt.mock.calls.length === 1) {
+        await client.sessionUpdate({ sessionId: 'session-1', update: { sessionUpdate: 'tool_call_update',
+          toolCallId: 'goodbuddy-output-limit', _meta: { goodbuddyOutputLimit: true } } })
+        // The native turn can end normally just before the cancellation arrives.
+        if (cancelled) await owner.cancel()
+      }
+      return { stopReason: 'end_turn' }
+    })
+    const owner = new AgentOwnedAcpPrompt({ bindingId: 'binding-1', controllerId: 'controller-1',
+      workspaceDirectory: '/workspace', process: new MemoryProcess(), transcript, completePrompt: async () => undefined,
+      createConnection: factory => {
+        client = factory()
+        return { initialize: async () => ({ protocolVersion: 1, agentCapabilities: {} }),
+          newSession: async () => ({ sessionId: 'session-1' }), prompt, cancel: async () => undefined
+        } as unknown as ClientSideConnection
+      } })
+    try {
+      await startOwned(owner, { bindingId: 'binding-1', operationId: 'operation-1', requestId: 'operation-1',
+        prompt: [{ type: 'text', text: 'write a file' }] })
+      await vi.waitFor(() => expect(transcript.attach('binding-1', 'operation-1', 'controller-1').state)
+        .toBe(cancelled ? 'cancelled' : 'completed'))
+      expect(prompt).toHaveBeenCalledTimes(cancelled ? 1 : 2)
+    } finally { owner.close(); transcript.close() }
+  })
+
   it('terminalizes an active prompt when its Runtime process exits', async () => {
     const root = mkdtempSync(join(tmpdir(), 'goodbuddy-owned-acp-'))
     temporary.push(root)

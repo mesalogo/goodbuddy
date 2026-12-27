@@ -4800,6 +4800,48 @@ describe("OpenCodeRuntime embedded permission mediation", () => {
     await runtime.dispose();
   });
 
+  it.each(["finishes", "is cancelled"])("continues an output-limited tool call that %s", async (outcome) => {
+    const setup = runClient([]);
+    const controller = new AbortController();
+    const assistant = (id: string, finish: string) => ({ type: "message.updated", properties: { sessionID: "session-1",
+      info: { id, sessionID: "session-1", role: "assistant", finish, agent: "build", time: { created: 1 }, cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, providerID: "provider", modelID: "model" } } });
+    const write = (state: object) => ({ type: "message.part.updated", properties: { sessionID: "session-1",
+      part: { id: "part", callID: "call", sessionID: "session-1", messageID: "first", type: "tool", tool: "write", state } } });
+    const idle = { type: "session.idle", properties: { sessionID: "session-1" } };
+    vi.mocked(setup.event.subscribe).mockImplementation(async () => ({ stream: (async function* () {
+      yield assistant("first", "length");
+      yield write({ status: "pending", input: {} });
+      yield write({ status: "error", input: {}, error: "Tool execution aborted", metadata: { interrupted: true } });
+      yield idle;
+      await vi.waitFor(() => expect(setup.session.promptAsync).toHaveBeenCalledTimes(2));
+      if (outcome === "is cancelled") controller.abort(new Error("cancelled"));
+      yield assistant("second", "stop");
+      yield idle;
+    })() }) as never);
+    const runtime = embeddedRuntime(setup.client);
+    const events = [];
+    let failure: unknown;
+    try {
+      for await (const event of runtime.run({ requestId: "limit", conversationId: "limit", prompt: "test",
+        trustedInstructions: "TRUSTED" }, controller.signal)) events.push(event);
+    } catch (error) { failure = error; } finally { await runtime.dispose(); }
+
+    expect(setup.session.promptAsync, String(failure)).toHaveBeenCalledTimes(2);
+    const [first, second] = vi.mocked(setup.session.promptAsync).mock.calls.map(([input]) => input!);
+    expect(second).toMatchObject({ sessionID: "session-1", agent: "build", system: "TRUSTED",
+      model: { providerID: "provider", modelID: "model" }, tools: first!.tools });
+    expect(second!.messageID).not.toBe(first!.messageID);
+    expect(events).toContainEqual(expect.objectContaining({ type: "tool", callId: "call", state: "recoverable" }));
+    if (outcome === "finishes") {
+      expect(failure).toBeUndefined();
+      expect(events.at(-1)).toMatchObject({ type: "done" });
+    } else {
+      expect(failure).toMatchObject({ message: "cancelled" });
+      expect(setup.session.abort).toHaveBeenCalledOnce();
+    }
+  });
+
   it("keeps a completed response when an earlier tool attempt failed", async () => {
     const { client, session } = runClient([
       {

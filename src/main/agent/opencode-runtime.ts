@@ -76,6 +76,12 @@ import {
   toOpenCodeSubagentEvent,
 } from "./opencode-subagent";
 import { promptWithUntrustedConversationHistory } from "./runtime-conversation-history";
+import {
+  createOpenCodeOutputLimitTracker,
+  OPENCODE_OUTPUT_LIMIT_CONTINUATIONS,
+  opencodeOutputLimitError,
+  opencodeOutputLimitNotice,
+} from "../../shared/opencode-output-limit";
 
 const opencodeInterruptionNotice =
   "[The user interrupted the previous turn before it finished. Its request may be incomplete; answer the new message below and do not resume or re-answer the interrupted request unless asked.]";
@@ -2680,8 +2686,17 @@ export class OpenCodeRuntime implements AgentRuntime {
       };
       let hasResponseTextAfterFailure = false;
       // Match OC's sortable 48-bit timestamp prefix so reused-session history stays ordered.
-      const messageTime = ((BigInt(Date.now()) << 12n) & 0xffffffffffffn).toString(16).padStart(12, '0');
-      const promptMessageId = `msg_${messageTime}${crypto.randomUUID().replaceAll('-', '').slice(0, 14)}`;
+      const createPromptMessageId = (): string => {
+        const messageTime = ((BigInt(Date.now()) << 12n) & 0xffffffffffffn).toString(16).padStart(12, '0');
+        return `msg_${messageTime}${crypto.randomUUID().replaceAll('-', '').slice(0, 14)}`;
+      };
+      const promptMessageId = createPromptMessageId();
+      const promptMessageIds = new Set([promptMessageId]);
+      const outputLimit = createOpenCodeOutputLimitTracker(sessionId);
+      let outputLimitContinuations = 0;
+      let replyTarget:
+        | { agent: string; model: { providerID: string; modelID: string } }
+        | undefined;
       const checklistMessageIds = new Set<string>();
       const checklistCalls = new Map<string, unknown>();
       const submittedChecklistCalls = new Set<string>();
@@ -2707,7 +2722,53 @@ export class OpenCodeRuntime implements AgentRuntime {
           filename: image.name,
           url: `data:${image.mediaType};base64,${image.data}`,
         }));
-        const prompt = selectedCommand
+        type PromptInput = Parameters<typeof client.session.promptAsync>[0];
+        const submitPrompt = (
+          input: Pick<PromptInput, "messageID" | "model" | "agent" | "parts">,
+        ) =>
+          this.controlRequest(
+            "提交请求",
+            (controlSignal) =>
+              client.session.promptAsync(
+                {
+                  sessionID: sessionId,
+                  directory,
+                  ...input,
+                  // Native commands run without these request-level additions.
+                  ...(selectedCommand
+                    ? {}
+                    : {
+                        system:
+                          [
+                            nativeSkillIds.length > 0
+                              ? undefined
+                              : this.options.skillInstructions,
+                            request.trustedInstructions,
+                          ]
+                            .filter(Boolean)
+                            .join("\n\n") || undefined,
+                        ...(toolOverrides ? { tools: toolOverrides } : {}),
+                      }),
+                },
+                { signal: controlSignal },
+              ),
+            signal,
+          );
+        const watchSubmission = (
+          submission: Promise<{ error?: unknown }>,
+        ): Promise<{ error?: unknown }> => {
+          void submission.then((result) => {
+            if (result.error) {
+              throw new Error(opencodeErrorMessage(result.error, "OpenCode 提交请求失败"));
+            }
+          }).catch((error: unknown) => {
+            submissionFailure = { error };
+            // Wake a silent SSE reader without cancelling any peer subscription.
+            subscriptionController.abort(error);
+          });
+          return submission;
+        };
+        let prompt = watchSubmission(selectedCommand
           ? client.session.command(
               {
                 sessionID: sessionId,
@@ -2727,60 +2788,31 @@ export class OpenCodeRuntime implements AgentRuntime {
               },
               { signal },
             )
-          : this.controlRequest(
-              "提交请求",
-              (controlSignal) =>
-                client.session.promptAsync(
-                  {
-                    sessionID: sessionId,
-                    directory,
-                    messageID: promptMessageId,
-                    model: this.options.modelProfile
-                      ? {
-                          providerID: resolveOpenCodeProvider(
-                            this.options.modelProfile,
-                          ).id,
-                          modelID: this.options.modelProfile.modelName,
-                        }
-                      : undefined,
-                    ...(selectedAgent ? { agent: selectedAgent } : {}),
-                    system:
-                      [
-                        nativeSkillIds.length > 0
-                          ? undefined
-                          : this.options.skillInstructions,
-                        request.trustedInstructions,
-                      ]
-                        .filter(Boolean)
-                        .join("\n\n") || undefined,
-                    ...(toolOverrides ? { tools: toolOverrides } : {}),
-                    parts: [
-                      ...(interruptionNotice
-                        ? [
-                            {
-                              type: "text" as const,
-                              text: interruptionNotice,
-                              synthetic: true,
-                            },
-                          ]
-                        : []),
-                      { type: "text" as const, text: promptText },
-                      ...imageParts,
-                    ],
-                  },
-                  { signal: controlSignal },
-                ),
-              signal,
-            );
-        void prompt.then((result) => {
-          if (result.error) {
-            throw new Error(opencodeErrorMessage(result.error, "OpenCode 提交请求失败"));
-          }
-        }).catch((error: unknown) => {
-          submissionFailure = { error };
-          // Wake a silent SSE reader without cancelling any peer subscription.
-          subscriptionController.abort(error);
-        });
+          : submitPrompt({
+              messageID: promptMessageId,
+              model: this.options.modelProfile
+                ? {
+                    providerID: resolveOpenCodeProvider(
+                      this.options.modelProfile,
+                    ).id,
+                    modelID: this.options.modelProfile.modelName,
+                  }
+                : undefined,
+              ...(selectedAgent ? { agent: selectedAgent } : {}),
+              parts: [
+                ...(interruptionNotice
+                  ? [
+                      {
+                        type: "text" as const,
+                        text: interruptionNotice,
+                        synthetic: true,
+                      },
+                    ]
+                  : []),
+                { type: "text" as const, text: promptText },
+                ...imageParts,
+              ],
+            }));
 
         const repliedPermissionIds = new Set<string>();
         const ownedSessions = new Set([sessionId]);
@@ -2819,10 +2851,11 @@ export class OpenCodeRuntime implements AgentRuntime {
           subscriptionController,
         )) {
           if (signal.aborted) break;
+          outputLimit.update(event);
           if (event.type === 'message.updated' &&
               event.properties.info.sessionID === sessionId &&
               event.properties.info.role === 'assistant' &&
-              event.properties.info.parentID === promptMessageId) {
+              promptMessageIds.has(event.properties.info.parentID)) {
             checklistMessageIds.add(event.properties.info.id);
           }
           if (event.type === 'message.part.updated') {
@@ -2899,6 +2932,8 @@ export class OpenCodeRuntime implements AgentRuntime {
             event.properties.info.sessionID === sessionId &&
             event.properties.info.role === "assistant"
           ) {
+            const { agent, providerID, modelID } = event.properties.info;
+            replyTarget = { agent, model: { providerID, modelID } };
             if (isOpenCodeCompactionMessage(event.properties.info)) {
               compactionMessageIds.add(event.properties.info.id);
             }
@@ -3253,6 +3288,45 @@ export class OpenCodeRuntime implements AgentRuntime {
             if (incompleteTool) {
               const [callId] = incompleteTool;
               throw new Error(`OpenCode 工具未完成（${callId.slice(0, 128)}）`);
+            }
+            const unexecutedCalls = outputLimit.take();
+            if (unexecutedCalls.length > 0) {
+              if (outputLimitContinuations >= OPENCODE_OUTPUT_LIMIT_CONTINUATIONS) {
+                throw new Error(opencodeOutputLimitError);
+              }
+              outputLimitContinuations += 1;
+              for (const callId of unexecutedCalls) {
+                const tool = toolStates.get(callId);
+                toolStates.delete(callId);
+                if (!tool || tool.subagent || tool.name.trim().toLowerCase() === "question") {
+                  continue;
+                }
+                yield {
+                  requestId: request.requestId,
+                  type: "tool",
+                  callId,
+                  name: tool.name,
+                  state: "recoverable",
+                  summary: `模型输出达到上限，工具未执行，已自动续跑：${tool.name}`,
+                  ...(tool.input ? { input: tool.input } : {}),
+                  ...(tool.error ? { error: tool.error } : {}),
+                };
+              }
+              yield {
+                requestId: request.requestId,
+                type: "status",
+                message: `模型输出达到上限，工具未执行，正在自动续跑（${outputLimitContinuations}/${OPENCODE_OUTPUT_LIMIT_CONTINUATIONS}）`,
+              };
+              const messageID = createPromptMessageId();
+              promptMessageIds.add(messageID);
+              prompt = watchSubmission(submitPrompt({
+                messageID,
+                ...replyTarget,
+                parts: [
+                  { type: "text", text: opencodeOutputLimitNotice, synthetic: true },
+                ],
+              }));
+              continue;
             }
             const failedTools = [...toolStates.entries()].filter(
               ([, tool]) => tool.state === "failed",

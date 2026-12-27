@@ -1,11 +1,14 @@
+import { createOpenCodeOutputLimitTracker } from '../shared/opencode-output-limit'
+
 /**
- * OpenCode's ACP adapter omits native todos, questions and child sessions. Native
- * events use ACP metadata; question replies use a process-local capability.
+ * OpenCode's ACP adapter omits native todos, questions, child sessions and the
+ * output-limit finish reason. Native events use ACP metadata; question replies
+ * use a process-local capability.
  */
 export function openCodeSubagentPluginSource(modelBridgeOrigin?: string): string {
   return `import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
-export default (input) => (${plugin.toString()})(input, { createServer, randomBytes, modelBridgeOrigin: ${JSON.stringify(modelBridgeOrigin)} })`
+export default (input) => (${plugin.toString()})(input, { createServer, randomBytes, modelBridgeOrigin: ${JSON.stringify(modelBridgeOrigin)}, createOutputLimitTracker: (${createOpenCodeOutputLimitTracker.toString()}) })`
 }
 
 async function plugin(input?: {
@@ -23,8 +26,10 @@ async function plugin(input?: {
   createServer: typeof import('node:http').createServer
   randomBytes: typeof import('node:crypto').randomBytes
   modelBridgeOrigin?: string
+  createOutputLimitTracker: typeof createOpenCodeOutputLimitTracker
 }) {
   const tasks = new Map<string, { sessionId: string; callId: string }>()
+  const outputLimits = new Map<string, ReturnType<typeof createOpenCodeOutputLimitTracker>>()
   const pending = new Map<string, { sessionId: string; root: string }>()
   const modelMessages = new Map<string, { sessionId: string; operationId: string; imageToolName?: string }>()
   const modelRoute = async (sessionId: string, messageId: string) => {
@@ -106,6 +111,7 @@ async function plugin(input?: {
       closed = true
       pending.clear()
       tasks.clear()
+      outputLimits.clear()
       modelMessages.clear()
       closeServer?.()
     },
@@ -149,6 +155,7 @@ async function plugin(input?: {
         status?: { type?: string }
         sessionID?: string
         todos?: unknown
+        info?: { sessionID?: string; time?: { completed?: number } }
         part?: {
           sessionID?: string
           type: string
@@ -162,6 +169,20 @@ async function plugin(input?: {
     } }) => {
       const properties = event.properties
       if (closed) return
+      const updatedSession = event.type === 'message.updated' ? properties.info?.sessionID
+        : event.type === 'message.part.updated' ? properties.part?.sessionID : undefined
+      if (updatedSession) {
+        let tracker = outputLimits.get(updatedSession)
+        if (!tracker) outputLimits.set(updatedSession, tracker = modules!.createOutputLimitTracker(updatedSession))
+        tracker.update(event)
+        if (properties.info?.time?.completed && tracker.take().length > 0) {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: {
+            sessionId: updatedSession,
+            update: { sessionUpdate: 'tool_call_update', toolCallId: 'goodbuddy-output-limit',
+              _meta: { goodbuddyOutputLimit: true } }
+          } }) + '\n')
+        }
+      }
       if (event.type === 'todo.updated' && properties.sessionID) {
         // Keep the native Session identity: child todos must not become root todos.
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: {
@@ -172,6 +193,7 @@ async function plugin(input?: {
         return
       }
       if (event.type === 'session.status' && properties.status?.type === 'idle' && properties.sessionID) {
+        outputLimits.delete(properties.sessionID)
         for (const [key, route] of modelMessages) {
           if (route.sessionId === properties.sessionID) modelMessages.delete(key)
         }
