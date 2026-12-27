@@ -42,7 +42,7 @@ Renderer                      Main                               GPU 主机（�
 | `src/main/voice/realtime-voice-ipc.ts` | IPC、窗口与电源事件 |
 | `src/renderer/src/voice-session-store.ts` | 模块级会话状态，切换页面不中断 |
 | `src/renderer/src/voice-audio.ts` | 采集和播放 |
-| `src/renderer/src/VoiceServiceSection.tsx` | 语音服务地址、连接测试和音色 |
+| `src/renderer/src/VoiceServiceSection.tsx` | 提供方、语音服务地址、连接测试和音色 |
 | `src/renderer/src/VoiceAssistantSettings.tsx` | 朗读和插话开关，以及语音助手的其他设置 |
 | `scripts/minicpm-voice-gateway.py` | 网关 |
 
@@ -152,15 +152,20 @@ python -I minicpm-voice-gateway.py --model <权重目录> --vad <silero_vad.onnx
   Schema。
 - 音频和播放完成上报使用单向 `send`，只接受主窗口，并按 `sessionId` 过滤。
 - `sessionId` 由 Renderer 生成，连接完成前也能取消。
-- 设置保存在 `userData/realtime-voice-settings.json`，缺少的字段取默认值，因此旧文件可直接
-  读取。更新只提交改动的字段，在存储队列内合并，避免各控件互相覆盖。
+- 设置保存在 `userData/realtime-voice-settings.json`，缺少的字段取默认值。没有提供方的旧文件把
+  地址和音色放在顶层，读取时归入 `minicpm-o-4.5`，下次保存时写成新格式。更新只提交改动的字段，
+  在存储队列内合并，避免各控件互相覆盖。
 
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| `gatewayUrl` | 空 | 限 `ws`/`wss`，不得包含账号密码或片段 |
+| `provider` | `minicpm-o-4.5` | 所选提供方 |
+| `providers['minicpm-o-4.5'].gatewayUrl` | 空 | 限 `ws`/`wss`，不得包含账号密码或片段 |
+| `providers['minicpm-o-4.5'].voice` | 空 | 音色名称，空表示网关的默认音色 |
 | `speakReplies` | `true` | 朗读回答 |
-| `voice` | 空 | 音色名称，空表示网关的默认音色 |
 | `bargeIn` | `true` | 朗读时可以插话；关闭时 Main 在 `speaking` 阶段向网关发送静音 |
+
+新增提供方时，在 `realtimeVoiceProviders` 和 `providers` 中加入它自己的字段，并实现它的连接；
+不为尚未接入的提供方预留接口。
 
 试听和连接测试与会话一样独占网关连接，三者不能同时进行。
 
@@ -176,7 +181,8 @@ python -I minicpm-voice-gateway.py --model <权重目录> --vad <silero_vad.onnx
 
 ## 8. 连接测试
 
-1. 连接并等待 `ready`。
+1. 连接并等待 `ready`，核对其中的 `model` 与所选提供方的模型一致。开始会话时不核对，控制条显示
+   网关报告的模型名。
 2. 用所选音色朗读一句固定文本，记录首声时间。
 3. 把朗读结果送回网关转写，核对识别。
 4. 再次朗读并中途取消，确认停止。

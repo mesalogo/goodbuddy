@@ -92,7 +92,7 @@ export class VoiceSession {
     readonly id: string,
     readonly conversationId: string,
     /** Fixed for the whole session; later changes apply to the next one. */
-    readonly settings: RealtimeVoiceSettings,
+    readonly settings: Pick<RealtimeVoiceSettings, 'speakReplies' | 'bargeIn'> & { voice: string },
     private readonly gateway: VoiceGateway,
     private readonly host: VoiceSessionHost
   ) {

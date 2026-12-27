@@ -52,10 +52,12 @@ describe('voice assistant settings', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('zh-CN')
     vi.resetAllMocks()
-    settings = { gatewayUrl: 'ws://10.0.0.2:8765', speakReplies: true, voice: '', bargeIn: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true }
     savedProject = undefined
     voice.getSettings.mockImplementation(async () => settings)
-    voice.updateSettings.mockImplementation(async (update: RealtimeVoiceSettingsUpdate) => settings = { ...settings, ...update })
+    voice.updateSettings.mockImplementation(async (update: RealtimeVoiceSettingsUpdate) => settings = {
+        ...settings, ...update, providers: { 'minicpm-o-4.5': { ...settings.providers['minicpm-o-4.5'], ...update.providers?.['minicpm-o-4.5'] } }
+      })
     voice.listVoices.mockResolvedValue(['默认女声', '男声'])
     voice.previewVoice.mockResolvedValue(new Uint8Array(4))
     shortcuts.getVoiceAssistantSettings.mockResolvedValue(shortcutSnapshot({ ...defaultVoiceAssistantShortcutSettings }))
@@ -81,7 +83,7 @@ describe('voice assistant settings', () => {
   })
 
   it('switches the assistant and leads to the missing service address', async () => {
-    settings.gatewayUrl = ''
+    settings.providers['minicpm-o-4.5'].gatewayUrl = ''
     show({ voiceAssistantEnabled: false })
     const enable = screen.getByRole('switch', { name: '启用语音助手' })
     expect(enable).not.toBeChecked()
@@ -104,7 +106,7 @@ describe('voice assistant settings', () => {
     expect(address).toHaveValue('http://10.0.0.3')
     fireEvent.change(address, { target: { value: 'ws://10.0.0.3:8765' } })
     fireEvent.blur(address)
-    await waitFor(() => expect(voice.updateSettings).toHaveBeenCalledWith({ gatewayUrl: 'ws://10.0.0.3:8765' }))
+    await waitFor(() => expect(voice.updateSettings).toHaveBeenCalledWith({ providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.3:8765' } } }))
     openTab('通用设置')
     await waitFor(() => expect(screen.queryByRole('button', { name: '前往模型设置' })).toBeNull())
   })
@@ -162,6 +164,7 @@ describe('voice assistant settings', () => {
     ])
     show()
     openTab('模型设置')
+    expect(screen.getByRole('combobox', { name: /提供方/ })).toHaveDisplayValue('MiniCPM-o 4.5（自部署）')
     const input = screen.getByRole('textbox', { name: /语音服务地址/ })
     expect(input).toHaveValue('ws://10.0.0.2:8765')
     fireEvent.change(input, { target: { value: 'http://10.0.0.3' } })
@@ -172,7 +175,7 @@ describe('voice assistant settings', () => {
     fireEvent.change(input, { target: { value: 'ws://10.0.0.3:8765' } })
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
     expect(await screen.findByText('语音服务响应超时')).toBeInTheDocument()
-    expect(voice.updateSettings).toHaveBeenCalledWith({ gatewayUrl: 'ws://10.0.0.3:8765' })
+    expect(voice.updateSettings).toHaveBeenCalledWith({ providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.3:8765' } } })
     expect(screen.getByLabelText('通过')).toBeInTheDocument()
     expect(screen.getByLabelText('未通过')).toBeInTheDocument()
   })
@@ -187,7 +190,7 @@ describe('voice assistant settings', () => {
     expect(select).toHaveValue('默认女声')
     fireEvent.change(select, { target: { value: '男声' } })
     await waitFor(() => expect(select).toHaveValue('男声'))
-    expect(voice.updateSettings).toHaveBeenLastCalledWith({ voice: '男声' })
+    expect(voice.updateSettings).toHaveBeenLastCalledWith({ providers: { 'minicpm-o-4.5': { voice: '男声' } } })
 
     fireEvent.click(screen.getByRole('button', { name: '试听' }))
     expect(await screen.findByRole('button', { name: '停止' })).toBeInTheDocument()
@@ -201,7 +204,7 @@ describe('voice assistant settings', () => {
   })
 
   it('explains a missing voice and reads a failed list again', async () => {
-    settings.voice = '旧音色'
+    settings.providers['minicpm-o-4.5'].voice = '旧音色'
     voice.listVoices.mockRejectedValueOnce(new Error('无法连接语音服务'))
     show()
     openTab('模型设置')

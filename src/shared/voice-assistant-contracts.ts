@@ -1,14 +1,14 @@
 import { z } from 'zod'
 import { builtInApplicationIds, type ApplicationSettings } from './application-settings-contracts'
 import { assistantIdSchema, type AssistantProject } from './assistant-contracts'
-import type { RealtimeVoiceSettings } from './realtime-voice-contracts'
+import { selectedVoiceProvider, type RealtimeVoiceSettings } from './realtime-voice-contracts'
 
 /** Decides whether the icon, the tray item and the global shortcut exist. */
 export function isVoiceAssistantAvailable(
   application: Pick<ApplicationSettings, 'voiceAssistantEnabled'>,
-  voice: Pick<RealtimeVoiceSettings, 'gatewayUrl'>
+  voice: RealtimeVoiceSettings
 ): boolean {
-  return application.voiceAssistantEnabled !== false && voice.gatewayUrl !== ''
+  return application.voiceAssistantEnabled !== false && selectedVoiceProvider(voice).gatewayUrl !== ''
 }
 
 /** The pages the assistant can open and that the renderer reports as visible. */

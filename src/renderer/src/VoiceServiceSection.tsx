@@ -2,8 +2,13 @@ import { AudioLines, CircleCheck, CircleX, LoaderCircle, Play, Square } from 'lu
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  realtimeVoiceSettingsSchema,
+  realtimeVoiceGatewayUrlSchema,
+  realtimeVoiceProviderModels,
+  realtimeVoiceProviders,
+  selectedVoiceProvider,
+  type RealtimeVoiceProvider,
   type RealtimeVoiceSettings,
+  type RealtimeVoiceSettingsUpdate,
   type RealtimeVoiceTestStep
 } from '../../shared/realtime-voice-contracts'
 import { displayErrorMessage } from './error-message'
@@ -16,23 +21,25 @@ type Api = NonNullable<typeof window.goodbuddy.realtimeVoice>
 export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSettings }): React.JSX.Element {
   const { t } = useTranslation('settingsSections')
   const api = window.goodbuddy.realtimeVoice!
-  const [draft, setDraft] = useState(settings.gatewayUrl)
+  const { provider } = settings
+  const { gatewayUrl, voice } = selectedVoiceProvider(settings)
+  const [draft, setDraft] = useState(gatewayUrl)
   const [error, setError] = useState('')
-  const [voiceError, setVoiceError] = useState('')
+  const [changeError, setChangeError] = useState('')
   const [testing, setTesting] = useState(false)
   const [steps, setSteps] = useState<RealtimeVoiceTestStep[]>([])
   const [connections, setConnections] = useState(0)
 
   const saveAddress = async (): Promise<boolean> => {
-    const checked = realtimeVoiceSettingsSchema.shape.gatewayUrl.safeParse(draft)
+    const checked = realtimeVoiceGatewayUrlSchema.safeParse(draft)
     if (!checked.success) {
       setError(t('speech.realtime.invalidUrl'))
       return false
     }
     setError('')
-    if (checked.data === settings.gatewayUrl) return true
+    if (checked.data === gatewayUrl) return true
     try {
-      await saveVoiceSettings({ gatewayUrl: checked.data })
+      await saveVoiceSettings({ providers: { [provider]: { gatewayUrl: checked.data } } })
       setDraft(checked.data)
       setSteps([])
       return true
@@ -41,12 +48,12 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
       return false
     }
   }
-  const changeVoice = async (voice: string): Promise<void> => {
-    setVoiceError('')
+  const change = async (update: RealtimeVoiceSettingsUpdate): Promise<void> => {
+    setChangeError('')
     try {
-      await saveVoiceSettings({ voice })
+      await saveVoiceSettings(update)
     } catch (reason) {
-      setVoiceError(displayErrorMessage(reason, t('speech.realtime.saveFailed')))
+      setChangeError(displayErrorMessage(reason, t('speech.realtime.saveFailed')))
     }
   }
   const test = async (): Promise<void> => {
@@ -83,6 +90,21 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
         </button>
       </div>
       <label className="field">
+        <span>{t('speech.realtime.provider')}</span>
+        <select
+          disabled={testing}
+          onChange={(event) => void change({ provider: event.target.value as RealtimeVoiceProvider })}
+          value={provider}
+        >
+          {realtimeVoiceProviders.map((id) => (
+            <option key={id} value={id}>
+              {t('speech.realtime.selfHosted', { model: realtimeVoiceProviderModels[id] })}
+            </option>
+          ))}
+        </select>
+        <small>{t('speech.realtime.selfHostedHelp')}</small>
+      </label>
+      <label className="field">
         <span>{t('speech.realtime.gatewayUrl')}</span>
         <input
           aria-invalid={error ? true : undefined}
@@ -114,12 +136,12 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
       <VoiceSelect
         api={api}
         disabled={testing}
-        gatewayUrl={settings.gatewayUrl}
-        key={`${connections} ${settings.gatewayUrl}`}
-        onChange={(voice) => void changeVoice(voice)}
-        voice={settings.voice}
+        gatewayUrl={gatewayUrl}
+        key={`${connections} ${gatewayUrl}`}
+        onChange={(name) => void change({ providers: { [provider]: { voice: name } } })}
+        voice={voice}
       />
-      {voiceError && <p className="settings-warning" role="alert">{voiceError}</p>}
+      {changeError && <p className="settings-warning" role="alert">{changeError}</p>}
     </section>
   )
 }
@@ -186,7 +208,7 @@ function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
 
   return (
     <div className="field">
-      <label htmlFor="realtime-voice-name">{t('speech.realtime.voice')}</label>
+      <span><label htmlFor="realtime-voice-name">{t('speech.realtime.voice')}</label></span>
       <div className="voice-select">
         <select
           disabled={disabled || voices.length === 0 || preview === 'loading'}

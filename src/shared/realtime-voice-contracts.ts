@@ -6,8 +6,15 @@ export const realtimeVoiceOutputRate = 24_000
 /** Playback starts this late so that a slow chunk does not cause a pause. */
 export const realtimeVoiceStartDelayMs = 300
 
-const settingsFields = {
-  /** Empty means the user has not configured realtime voice. */
+export const realtimeVoiceProviders = ['minicpm-o-4.5'] as const
+export type RealtimeVoiceProvider = (typeof realtimeVoiceProviders)[number]
+/** The model each provider listens and speaks with, as its service reports it. */
+export const realtimeVoiceProviderModels: Record<RealtimeVoiceProvider, string> = {
+  'minicpm-o-4.5': 'MiniCPM-o 4.5'
+}
+
+const gatewayFields = {
+  /** Empty means the user has not configured this provider. */
   gatewayUrl: z.string().trim().max(2048).refine((value) => {
     if (!value) return true
     try {
@@ -17,23 +24,40 @@ const settingsFields = {
       return false
     }
   }, '请输入有效的 ws:// 或 wss:// 地址'),
+  /** A voice of the gateway; empty means its default voice. */
+  voice: z.string().max(200)
+}
+const optionFields = {
   /** Off: answers appear as text only. */
   speakReplies: z.boolean(),
-  /** A voice of the gateway; empty means its default voice. */
-  voice: z.string().max(200),
   /** Off: the microphone is ignored while an answer is read aloud. */
   bargeIn: z.boolean()
 }
+export const { gatewayUrl: realtimeVoiceGatewayUrlSchema, voice: realtimeVoiceNameSchema } = gatewayFields
+const gatewaySettingsSchema = z.object({
+  gatewayUrl: gatewayFields.gatewayUrl.default(''),
+  voice: gatewayFields.voice.default('')
+}).strict()
 export const realtimeVoiceSettingsSchema = z.object({
-  gatewayUrl: settingsFields.gatewayUrl.default(''),
-  speakReplies: settingsFields.speakReplies.default(true),
-  voice: settingsFields.voice.default(''),
-  bargeIn: settingsFields.bargeIn.default(true)
+  provider: z.enum(realtimeVoiceProviders).default('minicpm-o-4.5'),
+  /** Every provider keeps its own settings while another one is selected. */
+  providers: z.object({ 'minicpm-o-4.5': gatewaySettingsSchema.prefault({}) }).strict().prefault({}),
+  speakReplies: optionFields.speakReplies.default(true),
+  bargeIn: optionFields.bargeIn.default(true)
 }).strict()
 export type RealtimeVoiceSettings = z.infer<typeof realtimeVoiceSettingsSchema>
 
+/** The settings of the selected provider. */
+export const selectedVoiceProvider = (
+  settings: Pick<RealtimeVoiceSettings, 'provider' | 'providers'>
+): RealtimeVoiceSettings['providers'][RealtimeVoiceProvider] => settings.providers[settings.provider]
+
 /** Only the changed fields, so that independent controls cannot overwrite each other. */
-export const realtimeVoiceSettingsUpdateSchema = z.object(settingsFields).strict().partial()
+export const realtimeVoiceSettingsUpdateSchema = z.object({
+  provider: z.enum(realtimeVoiceProviders),
+  providers: z.object({ 'minicpm-o-4.5': z.object(gatewayFields).strict().partial() }).strict().partial(),
+  ...optionFields
+}).strict().partial()
 export type RealtimeVoiceSettingsUpdate = z.infer<typeof realtimeVoiceSettingsUpdateSchema>
 
 /** The renderer names the session, so it can also stop one that is still connecting. */
@@ -88,7 +112,7 @@ export type RealtimeVoiceTestStep = {
 export type RealtimeVoiceApi = {
   getSettings: () => Promise<RealtimeVoiceSettings>
   updateSettings: (input: RealtimeVoiceSettingsUpdate) => Promise<RealtimeVoiceSettings>
-  /** The voices of the configured gateway, its default voice first. */
+  /** The voices of the selected provider, its default voice first. */
   listVoices: () => Promise<string[]>
   /** A short sample as 24 kHz mono PCM16. */
   previewVoice: (voice: string) => Promise<Uint8Array>

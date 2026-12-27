@@ -42,7 +42,7 @@ describe('RealtimeVoiceService', () => {
       }),
       testRuntime: vi.fn(async () => ({ ok: true, detail: 'ok' }))
     }
-    settings = { gatewayUrl: 'ws://voice.test', speakReplies: true, voice: '', bargeIn: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' } }, speakReplies: true, bargeIn: true }
     service = new RealtimeVoiceService({ get: async () => settings } as never)
     service.bind(host)
     await service.start({ sessionId, conversationId })
@@ -246,9 +246,9 @@ describe('RealtimeVoiceService', () => {
     await expect(service.start({ sessionId, conversationId })).rejects.toThrow('当前对话正在执行')
   })
 
-  const restart = async (changes: Partial<RealtimeVoiceSettings>): Promise<void> => {
+  const restart = async ({ voice = '', ...changes }: Partial<RealtimeVoiceSettings> & { voice?: string }): Promise<void> => {
     service.end(sessionId, 'user', true)
-    settings = { ...settings, ...changes }
+    settings = { ...settings, ...changes, providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice } } }
     await service.start({ sessionId, conversationId })
   }
 
@@ -282,6 +282,14 @@ describe('RealtimeVoiceService', () => {
     // The two earlier sessions, and the connection of the refused one.
     expect(gateway.close).toHaveBeenCalledTimes(3)
     await restart({ voice: '' })
+  })
+
+  it('tests the connection only when the address runs the selected model', async () => {
+    service.end(sessionId, 'user', true)
+    expect(await service.test()).toEqual([
+      { id: 'connect', ok: false, detail: '此地址运行的是 MiniCPM-o，不是所选的 MiniCPM-o 4.5' }
+    ])
+    expect(gateway.speak).not.toHaveBeenCalled()
   })
 
   it('ignores the microphone while reading aloud when barge-in is off', async () => {

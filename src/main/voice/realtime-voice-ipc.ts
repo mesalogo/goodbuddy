@@ -1,7 +1,7 @@
 import { ipcMain, powerMonitor, type BrowserWindow, type IpcMainEvent } from 'electron'
 import { ipcChannels } from '../../shared/ipc-channels'
 import {
-  realtimeVoiceSettingsSchema,
+  realtimeVoiceNameSchema,
   realtimeVoiceStartSchema,
   realtimeVoiceStopSchema,
   type RealtimeVoiceEndReason
@@ -28,7 +28,7 @@ export function registerRealtimeVoiceIpc(
   })
   register(ipcChannels.realtimeVoiceVoicePreview, (event, voice: unknown) => {
     assertTrustedSender(event, window)
-    return service.previewVoice(realtimeVoiceSettingsSchema.shape.voice.parse(voice))
+    return service.previewVoice(realtimeVoiceNameSchema.parse(voice))
   })
   register(ipcChannels.realtimeVoiceTest, (event) => {
     assertTrustedSender(event, window)

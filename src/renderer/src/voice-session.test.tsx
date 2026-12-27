@@ -118,10 +118,12 @@ describe('voice conversation', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('zh-CN')
     notify.mockClear()
-    settings = { gatewayUrl: 'ws://10.0.0.2:8765', speakReplies: true, voice: '', bargeIn: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true }
     api = {
       getSettings: vi.fn(async () => settings),
-      updateSettings: vi.fn(async (update: RealtimeVoiceSettingsUpdate) => settings = { ...settings, ...update }),
+      updateSettings: vi.fn(async (update: RealtimeVoiceSettingsUpdate) => settings = {
+        ...settings, ...update, providers: { 'minicpm-o-4.5': { ...settings.providers['minicpm-o-4.5'], ...update.providers?.['minicpm-o-4.5'] } }
+      }),
       listVoices: vi.fn().mockResolvedValue(['默认女声', '男声']),
       previewVoice: vi.fn().mockResolvedValue(new Uint8Array(4)),
       test: vi.fn(),
@@ -224,7 +226,7 @@ describe('voice conversation', () => {
 
   it('shows the assistant only while it is on and has a voice service, or is running', async () => {
     window.goodbuddy = { ...window.goodbuddy, voiceAssistant: {} as VoiceAssistantApi }
-    settings.gatewayUrl = ''
+    settings.providers['minicpm-o-4.5'].gatewayUrl = ''
     await loadVoiceSettings()
     const button = (enabled: boolean): React.JSX.Element =>
       <VoiceAssistantButton applicationSettings={{ voiceAssistantEnabled: enabled } as ApplicationSettings} onToggle={vi.fn()} />
@@ -232,7 +234,7 @@ describe('voice conversation', () => {
     const { rerender } = render(button(true))
     await act(async () => {})
     expect(shown()).toBe(false)
-    await act(() => saveVoiceSettings({ gatewayUrl: 'ws://10.0.0.2:8765' }))
+    await act(() => saveVoiceSettings({ providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765' } } }))
     expect(shown()).toBe(true)
     rerender(button(false))
     expect(shown()).toBe(false)
@@ -242,7 +244,7 @@ describe('voice conversation', () => {
     expect(shown()).toBe(true)
     act(() => endVoiceSession(false))
     rerender(button(true))
-    await act(() => saveVoiceSettings({ gatewayUrl: '' }))
+    await act(() => saveVoiceSettings({ providers: { 'minicpm-o-4.5': { gatewayUrl: '' } } }))
     expect(shown()).toBe(false)
   })
 

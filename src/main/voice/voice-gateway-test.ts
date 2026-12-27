@@ -84,6 +84,8 @@ export async function synthesizeSample(url: string, voice: string, signal: Abort
 /** Checks speaking, hearing and interrupting with real audio; nothing reaches a conversation. */
 export async function testVoiceGateway(
   url: string,
+  /** What the selected provider runs; the address may belong to something else. */
+  expectedModel: string,
   voice: string,
   signal: AbortSignal,
   testRuntime: () => Promise<Omit<RealtimeVoiceTestStep, 'id'>>
@@ -104,7 +106,9 @@ export async function testVoiceGateway(
   try {
     const passed = await step('connect', async () => {
       probe = await connectProbe(url, signal)
-      return probe.gateway.model
+      const { model } = probe.gateway
+      if (model !== expectedModel) throw new Error(`此地址运行的是 ${model}，不是所选的 ${expectedModel}`)
+      return model
     }) &&
     await step('speak', async () => {
       const speech = await readAloud(probe!, PHRASE, voice)

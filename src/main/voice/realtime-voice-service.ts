@@ -1,10 +1,12 @@
 import type { AgentEvent } from '../../shared/contracts'
-import type {
-  RealtimeVoiceEndReason,
-  RealtimeVoiceEvent,
-  RealtimeVoiceSettings,
-  RealtimeVoiceStart,
-  RealtimeVoiceTestStep
+import {
+  realtimeVoiceProviderModels,
+  selectedVoiceProvider,
+  type RealtimeVoiceEndReason,
+  type RealtimeVoiceEvent,
+  type RealtimeVoiceSettings,
+  type RealtimeVoiceStart,
+  type RealtimeVoiceTestStep
 } from '../../shared/realtime-voice-contracts'
 import type { AgentRuntimeSelection } from '../../shared/runtime-selection-contracts'
 import type { RealtimeVoiceSettingsStore } from './realtime-voice-settings-store'
@@ -25,6 +27,10 @@ export type VoiceRun = {
   onEvent(event: AgentEvent): void
   onEnded(outcome: { cancelled: boolean; error?: string }): void
 }
+
+/** The options together with the settings of the selected provider. */
+type ActiveVoiceSettings = Pick<RealtimeVoiceSettings, 'provider' | 'speakReplies' | 'bargeIn'> &
+  ReturnType<typeof selectedVoiceProvider>
 
 const transcriptInstruction = 'This is a live voice conversation. The user message is an automatic speech transcript and may contain recognition errors, especially in names and code identifiers; infer what was meant and ask briefly when it matters.'
 const speechInstruction = 'Your reply is read aloud. Lead with the conclusion and normally stop after one to three sentences; say more only when the user asks for detail. Use short conversational sentences in the user\'s language, and avoid headings, tables and long lists. Put code in fenced blocks, which are shown on screen and not read.'
@@ -120,8 +126,8 @@ export class RealtimeVoiceService {
 
   test(): Promise<RealtimeVoiceTestStep[]> {
     const host = this.requireHost()
-    return this.probe(({ gatewayUrl, voice }, signal) =>
-      testVoiceGateway(gatewayUrl, voice, signal, () => host.testRuntime()))
+    return this.probe(({ gatewayUrl, provider, voice }, signal) =>
+      testVoiceGateway(gatewayUrl, realtimeVoiceProviderModels[provider], voice, signal, () => host.testRuntime()))
   }
 
   previewVoice(voice: string): Promise<Uint8Array> {
@@ -228,7 +234,7 @@ export class RealtimeVoiceService {
   }
 
   /** Uses the gateway briefly without a conversation. */
-  private async probe<T>(run: (settings: RealtimeVoiceSettings, signal: AbortSignal) => Promise<T>): Promise<T> {
+  private async probe<T>(run: (settings: ActiveVoiceSettings, signal: AbortSignal) => Promise<T>): Promise<T> {
     const active = this.claimGateway('probe')
     try {
       return await run(await this.requireSettings(), active.connecting.signal)
@@ -243,8 +249,9 @@ export class RealtimeVoiceService {
     return this.active
   }
 
-  private async requireSettings(): Promise<RealtimeVoiceSettings> {
-    const settings = await this.settings.get()
+  private async requireSettings(): Promise<ActiveVoiceSettings> {
+    const { providers, ...options } = await this.settings.get()
+    const settings = { ...options, ...selectedVoiceProvider({ provider: options.provider, providers }) }
     if (!settings.gatewayUrl) throw new Error('请先在“应用中心 → 语音助手 → 设置 → 模型设置”中填写语音服务地址')
     return settings
   }

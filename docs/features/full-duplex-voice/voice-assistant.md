@@ -139,8 +139,8 @@
 | 通用设置 | 启用语音助手 | 开启 | 关闭后不影响实时对话 |
 | | 开始或结束的快捷键 | 未设置 | 见上文 |
 | | 朗读回答、朗读时可以插话 | 开启 | 与实时对话共用，见[界面设计](./ui-design.md) |
-| 模型设置 | 语音服务地址、连接测试、音色 | 空 | 与实时对话共用，见[界面设计](./ui-design.md) |
-| | 助手使用的 Agent | 跟随默认设置 | 就地说明：助手读取其他对话时，内容会发送给这里所选的模型；分派的任务使用目标对话的设置；在助手对话中另选的模型优先 |
+| 模型设置 | 语音模型：提供方、语音服务地址、连接测试、音色 | MiniCPM-o 4.5，地址为空 | 与实时对话共用，见[界面设计](./ui-design.md) |
+| | 思考与工具：助手使用的 Agent | 跟随默认设置 | 就地说明：助手读取其他对话时，内容会发送给这里所选的模型；分派的任务使用目标对话的设置；在助手对话中另选的模型优先 |
 | MCP | 自带的对话工具、所选 Agent 可用的 MCP | | 只读 |
 
 - 未填写语音服务地址时，“通用设置”顶部说明助手不会出现，并提供“前往模型设置”。
@@ -172,7 +172,7 @@
 | `src/renderer/src/use-voice-assistant.ts` | 开始和结束、屏幕上报、执行打开命令 |
 | `src/renderer/src/VoiceAssistantSettings.tsx` | 设置页的三个页签和通用设置 |
 | `src/renderer/src/VoiceAssistantShortcutField.tsx` | 快捷键设置 |
-| `src/renderer/src/VoiceServiceSection.tsx` | 语音服务和音色 |
+| `src/renderer/src/VoiceServiceSection.tsx` | 语音模型：提供方、地址和音色 |
 | `src/renderer/src/VoiceAssistantAgentSection.tsx` | Agent 设置 |
 | `src/renderer/src/VoiceAssistantMcpSection.tsx` | 可用的 MCP |
 | `src/renderer/src/voice-settings-store.ts` | 设置页和图标共用的语音设置状态 |

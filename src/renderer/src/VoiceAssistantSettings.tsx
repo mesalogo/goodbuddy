@@ -4,7 +4,11 @@ import { useTranslation } from 'react-i18next'
 import type { ApplicationSettings, ApplicationSettingsUpdate } from '../../shared/application-settings-contracts'
 import type { AssistantProject } from '../../shared/assistant-contracts'
 import type { RuntimeSettings } from '../../shared/contracts'
-import type { RealtimeVoiceSettings, RealtimeVoiceSettingsUpdate } from '../../shared/realtime-voice-contracts'
+import {
+  selectedVoiceProvider,
+  type RealtimeVoiceSettings,
+  type RealtimeVoiceSettingsUpdate
+} from '../../shared/realtime-voice-contracts'
 import { displayErrorMessage } from './error-message'
 import { VoiceAssistantAgentSection } from './VoiceAssistantAgentSection'
 import { VoiceAssistantMcpSection } from './VoiceAssistantMcpSection'
@@ -123,7 +127,7 @@ function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: Ap
   }
   return (
     <>
-      {voice?.gatewayUrl === '' && (
+      {voice && selectedVoiceProvider(voice).gatewayUrl === '' && (
         <p className="settings-notice voice-select__error">
           <span>{t('speech.realtime.addressMissing')}</span>
           <button className="secondary-button" onClick={onOpenModel} type="button">
