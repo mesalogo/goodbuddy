@@ -11,10 +11,12 @@
 | --- | --- |
 | 网关启动参数、音色规则、协议 | 网关源码 `scripts/minicpm-voice-gateway.py` |
 | 显存、启动时间、首声延迟 | 在 DGX（GB10，ARM64，Ubuntu 24.04）上实测，见[进度](./progress.md) |
-| 依赖和语音检测模型的版本 | 与 DGX 上正在运行的网关一致；x86_64 只确认了同一组版本都有预编译包 |
-| 从零按本文安装并启动、开机自启 | **尚未验证**。DGX 上的依赖分散在多个目录中，用 `--site` 拼接，没有配置自启 |
+| 安装依赖、用 systemd 启动、朗读、识别和打断 | 2026-12-27 在 DGX 上按本文的版本和配置重新部署后实测 |
+| 下载权重 | ModelScope 命令只试过下载单个文件；Hugging Face 在 DGX 上连接超时，没有验证。实测部署使用的是已有权重的副本 |
+| 主机重启后自动启动 | **尚未验证**，只确认服务已设为开机启动 |
+| x86_64 主机 | **尚未验证** |
 
-首次按本文部署后，请把实际结果补到[进度](./progress.md)。
+在其他环境部署后，请把实际结果补到[进度](./progress.md)。
 
 ## 2. 硬件和系统
 
@@ -22,30 +24,34 @@
 - 显卡驱动 580 或更高版本，下面安装的 PyTorch 使用 CUDA 13.0。DGX 上为 580.126.09。
 - 显存：实测启动后约 26.8 GB，6 个音色轮流朗读一轮后约 28.3 GB。24 GB 显卡放不下，建议至少
   留出 32 GB。
-- 磁盘：权重约 20 GB，另需给 Python 依赖留出空间。
+- 磁盘：权重约 20 GB，Python 依赖约 5 GB，安装时的下载缓存另计。
 - 网络：GoodBuddy 所在电脑能直接访问网关端口。
 
 ## 3. 安装依赖
 
-使用 Python 3.12，用 [uv](https://docs.astral.sh/uv/) 建立独立环境：
+使用 Python 3.12 建立独立环境。Ubuntu 24.04 自带 Python 3.12，但需要安装 `python3.12-venv`：
 
 ```bash
+sudo apt install python3.12-venv
 sudo mkdir -p /opt/goodbuddy-voice
 sudo chown "$USER" /opt/goodbuddy-voice
 cd /opt/goodbuddy-voice
-uv venv --python 3.12 venv
+python3.12 -m venv venv
 ```
 
-安装依赖，x86_64 和 ARM64 相同：
+安装依赖，x86_64 和 ARM64 使用同一组版本：
 
 ```bash
-uv pip install --python venv/bin/python \
+venv/bin/python -I -m pip install --only-binary :all: \
   torch==2.11.0 torchaudio==2.11.0 transformers==4.51.0 accelerate==1.16.0 \
   numpy==2.5.5 scipy==1.18.1 librosa==1.0.1 soundfile==0.14.0 pillow==10.4.0 \
   onnxruntime==1.32.0 onnx==1.24.0 hyperpyyaml==1.2.3 einops==0.8.2 tqdm==4.70.2 \
   av==19.1.0 websockets==17.0.1
-uv pip install --python venv/bin/python --no-deps minicpmo-utils==1.0.6
+venv/bin/python -I -m pip install --no-deps minicpmo-utils==1.0.6
 ```
+
+访问 PyPI 很慢，或提示 `No matching distribution found for torch` 时，在两条命令的 `install` 后都加上
+国内镜像 `-i https://mirrors.aliyun.com/pypi/simple/`。DGX 上直连 PyPI 失败，用此镜像约 25 分钟装完。
 
 - 模型官方要求 `transformers==4.51.0`，不要升级。官方在 Python 3.10 和 PyTorch 2.8 以内测试；
   这里的版本比官方范围新，但在 DGX 上实际运行正常。
@@ -68,10 +74,12 @@ venv/bin/hf download openbmb/MiniCPM-o-4_5 --local-dir model
 ```
 
 不能访问 Hugging Face 时，改用 [ModelScope](https://modelscope.cn/models/OpenBMB/MiniCPM-o-4_5)
-的同名仓库：
+的同名仓库。下载工具装在单独的环境中，避免改动网关的依赖，下载后可以删除：
 
 ```bash
-uvx modelscope download --model OpenBMB/MiniCPM-o-4_5 --local_dir model
+python3.12 -m venv modelscope-venv
+modelscope-venv/bin/python -I -m pip install modelscope
+modelscope-venv/bin/modelscope download --model OpenBMB/MiniCPM-o-4_5 --local_dir model
 ```
 
 需要完整下载：`assets/token2wav` 是朗读用的模型，`assets/HT_ref_audio.wav` 是默认女声。启动网关
@@ -82,7 +90,10 @@ uvx modelscope download --model OpenBMB/MiniCPM-o-4_5 --local_dir model
 ```bash
 curl -fL -o silero_vad.onnx \
   https://raw.githubusercontent.com/snakers4/silero-vad/v6.0/src/silero_vad/data/silero_vad.onnx
+echo "597d30b3ec076608d059477bb14cfeffdf951bf5cae370d38f65d33bbfe82004  silero_vad.onnx" | sha256sum -c
 ```
+
+第二条命令应输出 `silero_vad.onnx: OK`。DGX 上直接下载曾中途停住，遇到时可在其他电脑下载后复制过去。
 
 网关只用 v6.0 的 `silero_vad.onnx` 测试过，不要换成其他版本或同目录的其他 ONNX 文件。
 
