@@ -264,12 +264,30 @@ export const settingsSections = {
   },
   speech: {
     realtime: {
+      tabs: { label: 'Voice assistant settings', general: 'General', model: 'Models', mcp: 'MCP' },
+      start: 'Starting',
+      startDescription: 'Start it at the top right of the window, from the tray menu or with a shortcut',
+      enable: 'Enable the voice assistant',
+      enableHelp: 'The icon at the top right, the tray menu item and the shortcut are available once this is on and the voice service address is filled in. Turning it off does not affect voice in conversations.',
+      addressMissing: 'The voice service address is not filled in yet, so the voice assistant is not shown.',
+      openModel: 'Open model settings',
+      mcp: {
+        ownTools: 'Built-in conversation tools',
+        ownToolsDescription: 'Find, read, create, open and stop other conversations, and send them messages. Always available, and only to the voice assistant',
+        title: 'MCP servers available to {{agent}}',
+        titleUnknown: 'MCP servers available to the assistant',
+        description: 'Shared with other conversations that use the same Agent; the Agent’s own tools are not listed. Knowledge bases must be selected in the assistant conversation first',
+        manage: 'Manage',
+        empty: 'No MCP servers are assigned to this Agent',
+        readFailed: 'Could not load the MCP servers'
+      },
       title: 'Voice service',
-      description: 'Listens and speaks; the current Agent thinks and uses tools',
+      description: 'Listens and speaks, for the voice assistant and voice in conversations; the Agent thinks and uses tools',
       gatewayUrl: 'Voice service address',
       gatewayUrlHelp: 'Microphone audio is sent to this address. Changes are saved automatically.',
       invalidUrl: 'Enter an address that starts with ws:// or wss:// and contains no credentials',
       readFailed: 'Could not load the voice assistant settings',
+      agentReadFailed: 'Could not load the Agent used by the assistant',
       saveFailed: 'Could not save the voice assistant settings',
       options: 'Listening and speaking',
       optionsDescription: 'For the voice assistant and voice conversations. Changes are saved automatically and apply from the next start',
@@ -288,8 +306,6 @@ export const settingsSections = {
       previewFailed: 'The preview failed',
       bargeIn: 'Interrupt by speaking',
       bargeInHelp: 'When off, the microphone is ignored while an answer is read aloud; use the Interrupt button instead. Turn it off if answers played on speakers interrupt themselves.',
-      assistant: 'Voice assistant',
-      assistantDescription: 'Control GoodBuddy, other conversations and the computer by speaking. Start it at the top right of the window, from the tray menu or with a shortcut',
       assistantModel: 'Agent used by the assistant',
       assistantModelHelp: 'When the assistant reads other conversations, their content is sent to the model chosen here. Tasks sent to other conversations use their settings. A model chosen in the assistant conversation takes precedence.',
       test: 'Test connection',
@@ -748,9 +764,8 @@ export const settingsSections = {
       }
     },
     voiceAssistantShortcut: {
-      title: 'Voice assistant shortcut',
-      help: 'Starts or ends the voice assistant, also while another application is active. Click, then press a combination with a modifier; it is saved at once. Press Esc to leave recording.',
-      toggle: 'Start or end the voice assistant',
+      help: 'Also works while another application is active. Click, then press a combination with a modifier; it is saved at once. Press Esc to leave recording.',
+      toggle: 'Shortcut to start or end',
       unset: 'Not set, click to record',
       clear: 'Clear',
       conflict: 'This shortcut is used by global quick access or another application. Record a different combination.'

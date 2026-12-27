@@ -1,6 +1,9 @@
 import { AudioLines, Hand, Headset, LoaderCircle, Mic, MicOff, PhoneOff } from 'lucide-react'
-import { memo, useSyncExternalStore } from 'react'
+import { memo, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { ApplicationSettings } from '../../shared/application-settings-contracts'
+import { isVoiceAssistantAvailable } from '../../shared/voice-assistant-contracts'
+import { loadVoiceSettings, useVoiceSettings } from './voice-settings-store'
 import {
   endVoiceSession,
   interruptVoiceAnswer,
@@ -93,13 +96,23 @@ export function VoiceSessionButton({ disabled, onStart }: {
   )
 }
 
-/** Starts or ends the voice assistant from any page. */
-export function VoiceAssistantButton({ onToggle }: { onToggle: () => void }): React.JSX.Element | null {
+/** Starts or ends the voice assistant from any page; shown once it is enabled and has a service address. */
+export function VoiceAssistantButton({ applicationSettings, onToggle }: {
+  applicationSettings: ApplicationSettings | undefined
+  onToggle: () => void
+}): React.JSX.Element | null {
   const { t } = useTranslation('app')
   const session = useVoiceSession()
+  const voiceSettings = useVoiceSettings()
+  // The settings page reports a failed read; until then there is simply no icon.
+  useEffect(() => { void loadVoiceSettings().catch(() => undefined) }, [])
   const active = session?.assistant ?? false
   const occupied = session !== undefined && !active
+  const available = applicationSettings !== undefined && voiceSettings !== undefined &&
+    isVoiceAssistantAvailable(applicationSettings, voiceSettings)
   if (!window.goodbuddy.voiceAssistant || !window.goodbuddy.realtimeVoice) return null
+  // A running session can always be ended here, even if the assistant was just turned off.
+  if (!available && !active) return null
   return (
     <button
       aria-label={t('voiceSession.name.assistant')}

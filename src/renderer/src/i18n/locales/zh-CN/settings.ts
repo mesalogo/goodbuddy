@@ -863,10 +863,6 @@ export const settings = {
         label: '语音输入',
         description:
           '选择已安装模型后保存设置生效；模型可按需下载或通过 ZIP 离线迁移。'
-      },
-      voiceAssistant: {
-        label: '语音助手',
-        description: '配置实时对话使用的语音服务、朗读和音色。'
       }
     },
     profile: {

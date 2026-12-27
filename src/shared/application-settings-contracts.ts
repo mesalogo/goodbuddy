@@ -102,6 +102,8 @@ const applicationPreferencesSchema = z
     deviceSharingEnabled: z.boolean().default(false),
     magicNotesEnabled: z.boolean().default(true),
     heartbeatEnabled: z.boolean().optional(),
+    /** Absent means enabled. */
+    voiceAssistantEnabled: z.boolean().optional(),
     heartbeatReportTimeoutSeconds: supervisionTimeoutSecondsSchema.optional(),
     supervisorOrganizeTimeoutSeconds: supervisionTimeoutSecondsSchema.optional(),
     supervisorModelConcurrency: supervisorModelConcurrencySchema.optional(),

@@ -6,7 +6,6 @@ import {
   type GlobalShortcutSettingsSnapshot,
   type GlobalShortcutUpdateErrorCode
 } from '../../shared/shortcut'
-import { InlineHelp } from './InlineHelp'
 import { ShortcutRecorderInput } from './ShortcutRecorderInput'
 
 const errorKeys = {
@@ -17,7 +16,7 @@ const errorKeys = {
 } as const satisfies Record<GlobalShortcutUpdateErrorCode, string>
 
 /** Saved as soon as a combination is recorded or cleared; not set by default. */
-export function VoiceAssistantShortcutCard(): React.JSX.Element | null {
+export function VoiceAssistantShortcutField(): React.JSX.Element | null {
   const { t } = useTranslation('settingsSections')
   const shortcuts = window.goodbuddy.shortcuts
   const [snapshot, setSnapshot] = useState<GlobalShortcutSettingsSnapshot>()
@@ -32,7 +31,6 @@ export function VoiceAssistantShortcutCard(): React.JSX.Element | null {
     return () => { active = false }
   }, [shortcuts, t])
 
-  // The card above already explains that the shortcut service is missing.
   if (!shortcuts) return null
 
   const save = async (settings: GlobalShortcutSettings): Promise<void> => {
@@ -55,25 +53,17 @@ export function VoiceAssistantShortcutCard(): React.JSX.Element | null {
     : snapshot?.status === 'failed' ? t(errorKeys['registration-failed']) : undefined)
 
   return (
-    <article aria-labelledby="platform-voice-assistant-shortcut-heading" className="capability-card">
-      <div className="capability-card__header">
-        <span className="inline-help-label">
-          <strong id="platform-voice-assistant-shortcut-heading">{t('platformFeatures.voiceAssistantShortcut.title')}</strong>
-          <InlineHelp id="voice-assistant-shortcut-help" label={t('platformFeatures.voiceAssistantShortcut.title')}>
-            {t('platformFeatures.voiceAssistantShortcut.help')}
-          </InlineHelp>
-        </span>
-      </div>
+    <div>
       {snapshot && (
-        <div className="shortcut-reference">
+        <>
           <div className="shortcut-reference__row">
-            <label htmlFor="platform-voice-assistant-shortcut">{t('platformFeatures.voiceAssistantShortcut.toggle')}</label>
+            <label htmlFor="voice-assistant-shortcut">{t('platformFeatures.voiceAssistantShortcut.toggle')}</label>
             <div className="shortcut-reference__control">
               <ShortcutRecorderInput
                 accelerator={enabled ? snapshot.settings.accelerator : ''}
                 describedBy="voice-assistant-shortcut-help"
                 disabled={saving}
-                id="platform-voice-assistant-shortcut"
+                id="voice-assistant-shortcut"
                 invalid={problem !== undefined}
                 label={t('platformFeatures.voiceAssistantShortcut.toggle')}
                 onChange={(accelerator) => void save({ enabled: true, accelerator })}
@@ -92,9 +82,12 @@ export function VoiceAssistantShortcutCard(): React.JSX.Element | null {
               </button>
             </div>
           </div>
-        </div>
+          <p className="settings-panel__description" id="voice-assistant-shortcut-help">
+            {t('platformFeatures.voiceAssistantShortcut.help')}
+          </p>
+        </>
       )}
       {problem && <p className="settings-warning" role="alert">{problem}</p>}
-    </article>
+    </div>
   )
 }

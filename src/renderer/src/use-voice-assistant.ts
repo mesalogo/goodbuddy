@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AssistantProject } from '../../shared/assistant-contracts'
 import type { VoiceAssistantPage } from '../../shared/voice-assistant-contracts'
-import { displayErrorMessage } from './error-message'
 import type { AppNotificationInput } from './notifications'
 import {
   endVoiceSession,
@@ -23,8 +22,6 @@ type VoiceAssistantOptions = {
   loadConversation: (conversationId: string) => Promise<void>
   openConversation: (conversationId: string, settled: Settled) => void
   openPage: (page: VoiceAssistantPage, settled: Settled) => void
-  /** Shown instead of starting while no voice service address is set. */
-  openVoiceSettings: () => void
 }
 
 /** Connects the voice assistant with the window; returns the start and end action. */
@@ -35,8 +32,7 @@ export function useVoiceAssistant({
   onProject,
   loadConversation,
   openConversation,
-  openPage,
-  openVoiceSettings
+  openPage
 }: VoiceAssistantOptions): () => void {
   const { t } = useTranslation('app')
   const api = window.goodbuddy.voiceAssistant
@@ -46,8 +42,7 @@ export function useVoiceAssistant({
   }, [api, conversationId, page])
 
   const toggle = (): void => {
-    const voice = window.goodbuddy.realtimeVoice
-    if (!api || !voice) return
+    if (!api) return
     const running = voiceSessionStore.getSnapshot()
     if (running?.assistant) {
       endVoiceSession(true)
@@ -57,23 +52,14 @@ export function useVoiceAssistant({
       notify({ tone: 'info', message: t('voiceSession.conversationRunning'), dedupeKey: 'voice-session' })
       return
     }
-    void voice.getSettings().then(({ gatewayUrl }) => {
-      if (!gatewayUrl) {
-        openVoiceSettings()
-        return
-      }
-      return startVoiceSession(async () => {
-        const prepared = await api.prepare()
-        // Messages are sent with the settings of a loaded project and conversation.
-        onProject(prepared.project)
-        await loadConversation(prepared.conversationId)
-        return prepared.conversationId
-      }, notify, true)
-    }).catch((reason: unknown) => notify({
-      tone: 'error',
-      message: displayErrorMessage(reason, t('voiceSession.startFailed', { name: t('voiceSession.name.assistant') })),
-      dedupeKey: 'voice-session'
-    }))
+    // Reports its own errors, including a missing service address.
+    void startVoiceSession(async () => {
+      const prepared = await api.prepare()
+      // Messages are sent with the settings of a loaded project and conversation.
+      onProject(prepared.project)
+      await loadConversation(prepared.conversationId)
+      return prepared.conversationId
+    }, notify, true)
   }
 
   const onCommand = useEffectEvent((command: Parameters<Parameters<NonNullable<typeof api>['onCommand']>[0]>[0]): void => {

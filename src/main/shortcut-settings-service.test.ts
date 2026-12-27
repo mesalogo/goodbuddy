@@ -216,6 +216,31 @@ describe('ShortcutSettingsService', () => {
     expect(fixture.registered).toEqual(new Set())
   })
 
+  it('registers the saved shortcut only while its feature is available', async () => {
+    const fixture = createFixture()
+    await expect(fixture.service.initialize(false)).resolves.toMatchObject({
+      settings: { enabled: true },
+      registered: false,
+      status: 'disabled'
+    })
+    expect(fixture.registry.register).not.toHaveBeenCalled()
+
+    await fixture.service.setAvailable(true)
+    expect(fixture.registered).toEqual(new Set(['CommandOrControl+Shift+Space']))
+    await fixture.service.setAvailable(false)
+    expect(fixture.registered).toEqual(new Set())
+
+    // A shortcut chosen meanwhile is checked and saved, and registered later.
+    fixture.conflicts.add('Control+Alt+K')
+    await expect(fixture.service.update({ enabled: true, accelerator: 'Control+Alt+K' }))
+      .resolves.toMatchObject({ ok: false, error: 'conflict' })
+    await expect(fixture.service.update({ enabled: true, accelerator: 'Control+Alt+V' }))
+      .resolves.toMatchObject({ ok: true, snapshot: { registered: false, status: 'disabled' } })
+    expect(fixture.registered).toEqual(new Set())
+    await fixture.service.setAvailable(true)
+    expect(fixture.registered).toEqual(new Set(['Control+Alt+V']))
+  })
+
   it('keeps the voice assistant shortcut and the in-app shortcuts apart', async () => {
     const assistant = createFixture({ enabled: false, accelerator: 'CommandOrControl+Alt+Space' })
     const main = createFixture()

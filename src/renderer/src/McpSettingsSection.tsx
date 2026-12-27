@@ -518,6 +518,7 @@ export function McpSettingsSection({
   const renderBuiltinServerCard = (
     server: (typeof builtinMcpServers)[number]
   ): React.JSX.Element => {
+    const name = t(`mcp.servers.${server.id}.name`)
     const expansionId = `builtin:${server.id}`
     const expanded = expandedItemIds.has(expansionId)
     const panelId = `mcp-server-tools-${server.id}`
@@ -553,7 +554,7 @@ export function McpSettingsSection({
         <div className="capability-card__header">
           <div>
             <span className="tool-location-title">
-              <strong>{server.name}</strong>
+              <strong>{name}</strong>
               <ToolLocationBadge location={server.location} />
             </span>
             <small>
@@ -577,7 +578,7 @@ export function McpSettingsSection({
         <label className="toggle-row">
           <input
             aria-label={t('mcp.builtin.enableAriaLabel', {
-              name: server.name
+              name
             })}
             checked={state.enabled}
             disabled={Boolean(busy) || !featureAvailable}
@@ -598,7 +599,7 @@ export function McpSettingsSection({
               : t('mcp.builtin.disabled')}
           </span>
         </label>
-        <p>{server.id === 'obsidian' ? t('mcp.obsidian.description') : server.description}</p>
+        <p>{t(`mcp.servers.${server.id}.description`)}</p>
         {server.id === 'obsidian' && (
           <div className="capability-diagnostic capability-diagnostic--obsidian">
             <label className="field">
@@ -755,7 +756,7 @@ export function McpSettingsSection({
                       ? t(
                           'mcp.builtin.runtimeAssignmentUnsupportedAriaLabel',
                           {
-                            name: server.name,
+                            name,
                             runtime: runtimeLabels[target]
                           }
                         )
@@ -791,7 +792,7 @@ export function McpSettingsSection({
             expanded
               ? 'mcp.builtin.collapseServer'
               : 'mcp.builtin.expandServer',
-            { name: server.name }
+            { name }
           )}
           className="secondary-button builtin-mcp-card__details"
           onClick={() => toggleItem(expansionId)}
@@ -817,7 +818,7 @@ export function McpSettingsSection({
           >
             <section
               aria-label={t('mcp.builtin.toolsAriaLabel', {
-                name: server.name
+                name
               })}
               className="mcp-server-tools"
             >
@@ -857,6 +858,7 @@ export function McpSettingsSection({
         {error && <p className="settings-warning" role="alert">{error}</p>}
         <div className="application-center__cards">
           {visibleBuiltinServers.map((server) => {
+            const name = t(`mcp.servers.${server.id}.name`)
             const enabled = builtinMcpStates.get(server.id)?.enabled ?? false
             return (
               <article className={`application-card${enabled ? '' : ' application-card--off'}`} key={server.id}>
@@ -864,7 +866,7 @@ export function McpSettingsSection({
                   <span className="application-card__icon"><Gem size={20} aria-hidden="true" /></span>
                   <div className="application-card__copy">
                     <span className="tool-location-title">
-                      <strong>{server.name}</strong>
+                      <strong>{name}</strong>
                       <ToolLocationBadge location={server.location} />
                     </span>
                     <p>{t(`applications.descriptions.${server.id}`, { ns: 'app' })}</p>
@@ -875,7 +877,7 @@ export function McpSettingsSection({
                     <input
                       role="switch"
                       type="checkbox"
-                      aria-label={t('mcp.builtin.enableAriaLabel', { name: server.name })}
+                      aria-label={t('mcp.builtin.enableAriaLabel', { name })}
                       checked={enabled}
                       disabled={Boolean(busy) || !snapshot}
                       onChange={(event) => void run(`builtin:toggle:${server.id}`, () =>
@@ -888,7 +890,7 @@ export function McpSettingsSection({
                     type="button"
                     className="icon-button"
                     title={t('applications.settings', { ns: 'app' })}
-                    aria-label={`${server.name} ${t('applications.settings', { ns: 'app' })}`}
+                    aria-label={`${name} ${t('applications.settings', { ns: 'app' })}`}
                     disabled={Boolean(busy)}
                     onClick={onOpenConnectorSettings}
                   >

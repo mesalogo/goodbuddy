@@ -8,6 +8,8 @@ import { isMissingFileError, writeJsonFileAtomically } from '../settings-file-ut
 
 export class RealtimeVoiceSettingsStore {
   private queue: Promise<unknown> = Promise.resolve()
+  /** Called after changed settings were saved. */
+  onChanged?: () => void
 
   constructor(private readonly path: string) {}
 
@@ -25,6 +27,7 @@ export class RealtimeVoiceSettingsStore {
     const operation = this.queue.then(async () => {
       const settings = { ...await this.get(), ...changes }
       await writeJsonFileAtomically(this.path, settings)
+      this.onChanged?.()
       return settings
     })
     this.queue = operation.catch(() => undefined)

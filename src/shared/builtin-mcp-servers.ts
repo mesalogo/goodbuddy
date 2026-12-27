@@ -15,9 +15,8 @@ import { computerUseToolCatalog } from './computer-use-tools'
 import type { ToolLocation } from './tool-location'
 
 export type BuiltinMcpServerSummary = {
+  /** Its name and description are in the `integrations` locale under `mcp.servers`. */
   id: BuiltinMcpServerId
-  name: string
-  description: string
   tools: readonly {
     name: string
     description: string
@@ -35,8 +34,6 @@ export type BuiltinMcpServerSummary = {
 export const builtinMcpServers = [
   {
     id: 'story-graph',
-    name: 'Story Graph',
-    description: 'Read stored work decisions, their evolution and source evidence while Supervisor is enabled.',
     tools: storyGraphTools.map(({ name, summary, access }) => ({ name, description: summary, access })),
     supportedAssignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'],
     access: 'read',
@@ -45,8 +42,6 @@ export const builtinMcpServers = [
   },
   {
     id: 'obsidian',
-    name: 'Obsidian',
-    description: '读取、搜索和管理本机 Obsidian 仓库中的笔记、目录、标签与附件。',
     tools: obsidianScopedDataTools.map(({ name, summary, access }) => ({
       name,
       description: summary,
@@ -59,9 +54,6 @@ export const builtinMcpServers = [
   },
   {
     id: 'knowledge-base',
-    name: '知识库',
-    description:
-      '列出并搜索当前对话明确选择的知识库，返回可核验的来源与证据引用。',
     tools: knowledgeScopedDataTools.map(({ name, summary, access }) => ({
       name,
       description: summary,
@@ -74,9 +66,6 @@ export const builtinMcpServers = [
   },
   {
     id: 'magic-notes',
-    name: '笔记',
-    description:
-      '读取全局魔法笔记，创建、修改或删除笔记与记录。',
     tools: magicNoteScopedDataTools.map(({ name, summary, access }) => ({
       name,
       description: summary,
@@ -90,9 +79,6 @@ export const builtinMcpServers = [
   },
   {
     id: 'goodbuddy-config',
-    name: 'GoodBuddy 配置',
-    description:
-      '发现常见配置示例，读取脱敏配置，并通过计划和原生确认管理应用偏好、Skills 与 MCP。',
     tools: goodbuddyConfigTools.map(({ name, summary, access }) => ({
       name,
       description: summary,
@@ -105,9 +91,6 @@ export const builtinMcpServers = [
   },
   {
     id: 'builtin-browser',
-    name: '内置浏览器',
-    description:
-      '允许已分配的 Runtime 使用 GoodBuddy 临时隔离浏览器，不会控制客户端已安装的浏览器；关闭此能力不影响你在浏览器工作栏中手动操作。',
     tools: builtinModelTools
       .filter((tool) => tool.group === 'browser')
       .map(({ name, description, access }) => ({
@@ -123,9 +106,6 @@ export const builtinMcpServers = [
   },
   {
     id: 'computer-use',
-    name: '电脑操作',
-    description:
-      '通过内置的 Cua Driver 查看并操作本机真实桌面：读取应用界面与截图，点击、输入、快捷键、窗口与菜单操作，以及浏览器自动化和操作录制。默认后台执行，不抢占你的鼠标与焦点。',
     tools: computerUseToolCatalog,
     supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'mixed',

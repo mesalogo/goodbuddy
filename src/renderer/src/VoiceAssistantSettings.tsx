@@ -1,0 +1,198 @@
+import { Headset, MessagesSquare } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { ApplicationSettings, ApplicationSettingsUpdate } from '../../shared/application-settings-contracts'
+import type { AssistantProject } from '../../shared/assistant-contracts'
+import type { RuntimeSettings } from '../../shared/contracts'
+import type { RealtimeVoiceSettings, RealtimeVoiceSettingsUpdate } from '../../shared/realtime-voice-contracts'
+import { displayErrorMessage } from './error-message'
+import { VoiceAssistantAgentSection } from './VoiceAssistantAgentSection'
+import { VoiceAssistantMcpSection } from './VoiceAssistantMcpSection'
+import { VoiceAssistantShortcutField } from './VoiceAssistantShortcutField'
+import { VoiceServiceSection } from './VoiceServiceSection'
+import { loadVoiceSettings, saveVoiceSettings, useVoiceSettings } from './voice-settings-store'
+import { PageTabs } from './WorkspacePrimitives'
+
+const tabs = ['general', 'model', 'mcp'] as const
+type Tab = (typeof tabs)[number]
+
+type ApplicationProps = {
+  onUpdate: (patch: ApplicationSettingsUpdate) => Promise<boolean>
+  pending: boolean
+  settings: ApplicationSettings
+}
+
+/** Everything about the voice assistant; shown only when the voice services exist. */
+export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...application }: ApplicationProps & {
+  onManageMcp?: () => void
+  /** The assistant's project was created or changed. */
+  onProjectUpdated?: (project: AssistantProject) => void
+}): React.JSX.Element {
+  const { t } = useTranslation('settingsSections')
+  const voice = useVoiceSettings()
+  const [agent, setAgent] = useState<{ project?: AssistantProject; runtimeSettings: RuntimeSettings }>()
+  const [voiceError, setVoiceError] = useState('')
+  const [agentError, setAgentError] = useState('')
+  const [tab, setTab] = useState<Tab>('general')
+  // The model tab contacts the voice service, so it waits for its first visit; drafts survive switching.
+  const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set<Tab>(['general']))
+
+  useEffect(() => {
+    void loadVoiceSettings().catch((reason: unknown) =>
+      setVoiceError(displayErrorMessage(reason, t('speech.realtime.readFailed'))))
+    void Promise.all([window.goodbuddy.voiceAssistant!.getProject(), window.goodbuddy.settings.getRuntime()])
+      .then(([project, runtimeSettings]) => setAgent({ project, runtimeSettings }))
+      .catch((reason: unknown) => setAgentError(displayErrorMessage(reason, t('speech.realtime.agentReadFailed'))))
+  }, [t])
+
+  const select = (next: Tab): void => {
+    setTab(next)
+    setVisited((current) => new Set([...current, next]))
+  }
+  const panels: Record<Tab, React.JSX.Element> = {
+    general: (
+      <GeneralSettings
+        {...application}
+        onOpenModel={() => {
+          select('model')
+          // The button that was used is hidden now.
+          document.getElementById('voice-assistant-settings-tab-model')?.focus()
+        }}
+        voice={voice}
+      />
+    ),
+    model: (
+      <>
+        {voice && <VoiceServiceSection settings={voice} />}
+        {agent && (
+          <VoiceAssistantAgentSection
+            {...agent}
+            onProjectUpdated={(project) => {
+              setAgent({ ...agent, project })
+              onProjectUpdated?.(project)
+            }}
+            project={agent.project}
+          />
+        )}
+      </>
+    ),
+    mcp: <VoiceAssistantMcpSection agent={agent} onManage={onManageMcp} settings={application.settings} />
+  }
+
+  return (
+    <div className="channel-application-settings">
+      <PageTabs
+        ariaLabel={t('speech.realtime.tabs.label')}
+        idPrefix="voice-assistant-settings"
+        onChange={select}
+        tabs={tabs.map((id) => ({ id, label: t(`speech.realtime.tabs.${id}`) }))}
+        value={tab}
+        variant="segmented"
+      />
+      {voiceError && <p className="settings-warning" role="alert">{voiceError}</p>}
+      {agentError && <p className="settings-warning" role="alert">{agentError}</p>}
+      {tabs.map((id) => visited.has(id) && (
+        <div
+          aria-labelledby={`voice-assistant-settings-tab-${id}`}
+          className="channel-application-settings__panel"
+          hidden={tab !== id}
+          id={`voice-assistant-settings-panel-${id}`}
+          key={id}
+          role="tabpanel"
+        >
+          {panels[id]}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: ApplicationProps & {
+  onOpenModel: () => void
+  voice: RealtimeVoiceSettings | undefined
+}): React.JSX.Element {
+  const { t } = useTranslation('settingsSections')
+  const [error, setError] = useState('')
+  const change = async (update: RealtimeVoiceSettingsUpdate): Promise<void> => {
+    setError('')
+    try {
+      await saveVoiceSettings(update)
+    } catch (reason) {
+      setError(displayErrorMessage(reason, t('speech.realtime.saveFailed')))
+    }
+  }
+  return (
+    <>
+      {voice?.gatewayUrl === '' && (
+        <p className="settings-notice voice-select__error">
+          <span>{t('speech.realtime.addressMissing')}</span>
+          <button className="secondary-button" onClick={onOpenModel} type="button">
+            {t('speech.realtime.openModel')}
+          </button>
+        </p>
+      )}
+      <section aria-labelledby="voice-assistant-start-heading" className="settings-section">
+        <div className="settings-section__title">
+          <Headset aria-hidden="true" size={17} />
+          <div>
+            <strong id="voice-assistant-start-heading">{t('speech.realtime.start')}</strong>
+            <small>{t('speech.realtime.startDescription')}</small>
+          </div>
+        </div>
+        <div>
+          <label className="toggle-row">
+            <span>{t('speech.realtime.enable')}</span>
+            <input
+              aria-describedby="voice-assistant-enable-help"
+              checked={settings.voiceAssistantEnabled !== false}
+              disabled={pending}
+              onChange={(event) => void onUpdate({ voiceAssistantEnabled: event.target.checked })}
+              role="switch"
+              type="checkbox"
+            />
+          </label>
+          <p className="settings-panel__description" id="voice-assistant-enable-help">{t('speech.realtime.enableHelp')}</p>
+        </div>
+        <VoiceAssistantShortcutField />
+      </section>
+      <section aria-labelledby="voice-options-heading" className="settings-section">
+        <div className="settings-section__title">
+          <MessagesSquare aria-hidden="true" size={17} />
+          <div>
+            <strong id="voice-options-heading">{t('speech.realtime.options')}</strong>
+            <small>{t('speech.realtime.optionsDescription')}</small>
+          </div>
+        </div>
+        <div>
+          <label className="toggle-row">
+            <span>{t('speech.realtime.speakReplies')}</span>
+            <input
+              aria-describedby="voice-speak-replies-help"
+              checked={voice?.speakReplies ?? true}
+              disabled={!voice}
+              onChange={(event) => void change({ speakReplies: event.target.checked })}
+              role="switch"
+              type="checkbox"
+            />
+          </label>
+          <p className="settings-panel__description" id="voice-speak-replies-help">{t('speech.realtime.speakRepliesHelp')}</p>
+        </div>
+        <div>
+          <label className="toggle-row">
+            <span>{t('speech.realtime.bargeIn')}</span>
+            <input
+              aria-describedby="voice-barge-in-help"
+              checked={voice?.bargeIn ?? true}
+              disabled={!voice?.speakReplies}
+              onChange={(event) => void change({ bargeIn: event.target.checked })}
+              role="switch"
+              type="checkbox"
+            />
+          </label>
+          <p className="settings-panel__description" id="voice-barge-in-help">{t('speech.realtime.bargeInHelp')}</p>
+        </div>
+        {error && <p className="settings-warning" role="alert">{error}</p>}
+      </section>
+    </>
+  )
+}

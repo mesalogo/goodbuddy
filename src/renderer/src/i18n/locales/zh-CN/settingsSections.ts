@@ -251,12 +251,30 @@ export const settingsSections = {
   },
   speech: {
     realtime: {
+      tabs: { label: '语音助手设置', general: '通用设置', model: '模型设置', mcp: 'MCP' },
+      start: '启动',
+      startDescription: '从窗口右上角、托盘菜单或快捷键开始',
+      enable: '启用语音助手',
+      enableHelp: '启用并填写语音服务地址后，右上角图标、托盘菜单项和快捷键才会出现或生效。关闭不影响对话中的实时语音。',
+      addressMissing: '还没有填写语音服务地址，语音助手暂时不会出现。',
+      openModel: '前往模型设置',
+      mcp: {
+        ownTools: '自带的对话工具',
+        ownToolsDescription: '查找、读取、新建、打开、停止其他对话，以及向它们发送消息。始终可用，只供语音助手使用',
+        title: '{{agent}} 可用的 MCP',
+        titleUnknown: '助手可用的 MCP',
+        description: '与使用同一 Agent 的其他对话共用，不含 Agent 自带的工具。知识库需要在助手对话中选择后才能使用',
+        manage: '管理',
+        empty: '没有分配给此 Agent 的 MCP',
+        readFailed: '读取 MCP 列表失败'
+      },
       title: '语音服务',
-      description: '负责听和说；思考和使用工具由当前 Agent 完成',
+      description: '负责听和说，语音助手和对话中的实时语音共用；思考和使用工具由 Agent 完成',
       gatewayUrl: '语音服务地址',
       gatewayUrlHelp: '麦克风音频会发送到此地址。修改后自动保存。',
       invalidUrl: '请填写以 ws:// 或 wss:// 开头的地址，且不含账号密码',
       readFailed: '读取语音助手设置失败',
+      agentReadFailed: '读取助手使用的 Agent 失败',
       saveFailed: '保存语音助手设置失败',
       options: '听和说',
       optionsDescription: '用于语音助手和实时对话。修改后自动保存，下次开始时生效',
@@ -275,8 +293,6 @@ export const settingsSections = {
       previewFailed: '试听失败',
       bargeIn: '朗读时可以插话',
       bargeInHelp: '关闭后，朗读期间不听麦克风，用“打断”按钮停止。外放时如果回答被自己的声音打断，可以关闭。',
-      assistant: '语音助手',
-      assistantDescription: '用说话操作 GoodBuddy、其他对话和电脑。从窗口右上角、托盘菜单或快捷键开始',
       assistantModel: '助手使用的 Agent',
       assistantModelHelp: '助手读取其他对话时，内容会发送给这里所选的模型。分派到其他对话的任务使用那个对话的设置。在助手对话中另选的模型优先。',
       test: '测试连接',
@@ -703,9 +719,8 @@ export const settingsSections = {
       }
     },
     voiceAssistantShortcut: {
-      title: '语音助手快捷键',
-      help: '在其他应用前台时也可以开始或结束语音助手。点击后按下包含修饰键的组合键，录制后立即保存。按 Esc 退出录制。',
-      toggle: '开始或结束语音助手',
+      help: '在其他应用前台时也可以使用。点击后按下包含修饰键的组合键，录制后立即保存。按 Esc 退出录制。',
+      toggle: '开始或结束的快捷键',
       unset: '未设置，点击录制',
       clear: '清除',
       conflict: '该快捷键已被全局快捷唤起或其他应用占用，请录制其他组合键'

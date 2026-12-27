@@ -3621,10 +3621,14 @@
 }
 
 .shortcut-reference__row .shortcut-recorder {
-  width: 180px;
+  width: 200px;
   flex: 0 0 auto;
   font-family: var(--font-family-mono);
   text-align: center;
+}
+
+.shortcut-recorder::placeholder {
+  font-family: var(--font-family-ui);
 }
 
 .shortcut-recorder[aria-invalid='true'] {

@@ -38,6 +38,7 @@ export class ShortcutSettingsService {
   private registeredAccelerator?: string
   private status: GlobalShortcutRegistrationStatus = 'disabled'
   private updateQueue: Promise<void> = Promise.resolve()
+  private available = true
 
   constructor(
     private readonly store: ShortcutSettingsPersistence,
@@ -49,7 +50,9 @@ export class ShortcutSettingsService {
     readonly voiceAssistant?: ShortcutSettingsService
   ) {}
 
-  async initialize(): Promise<GlobalShortcutSettingsSnapshot> {
+  /** Unavailable: the saved shortcut is kept but not registered, see setAvailable. */
+  async initialize(available = true): Promise<GlobalShortcutSettingsSnapshot> {
+    this.available = available
     if (this.inAppStore) {
       try {
         this.inApp = await this.inAppStore.get()
@@ -60,16 +63,30 @@ export class ShortcutSettingsService {
     }
     if (this.voiceAssistant) this.voiceAssistant.inApp = this.inApp
     this.settings = await this.store.get()
-    if (!this.settings.enabled) {
-      this.status = 'disabled'
-      return this.snapshot()
-    }
-    const result = this.tryRegister(this.settings.accelerator)
-    if (result === 'registered') {
-      this.registeredAccelerator = this.settings.accelerator
-    }
-    this.status = result
+    this.applySettings()
     return this.snapshot()
+  }
+
+  /** Releases the shortcut for other applications while its feature cannot be used. */
+  setAvailable(available: boolean): Promise<void> {
+    const operation = this.updateQueue.then(() => {
+      if (this.available === available) return
+      this.available = available
+      this.applySettings()
+    })
+    this.updateQueue = operation
+    return operation
+  }
+
+  private applySettings(): void {
+    if (!this.settings.enabled || !this.available) {
+      if (this.registeredAccelerator) this.registry.unregister(this.registeredAccelerator)
+      this.registeredAccelerator = undefined
+      this.status = 'disabled'
+      return
+    }
+    this.status = this.tryRegister(this.settings.accelerator)
+    if (this.status === 'registered') this.registeredAccelerator = this.settings.accelerator
   }
 
   private tryRegister(
@@ -199,6 +216,8 @@ export class ShortcutSettingsService {
           ? previousRegistered
           : next.accelerator
         this.status = 'registered'
+        // Registering above was only the check for conflicts.
+        if (!this.available) this.applySettings()
         return { ok: true, snapshot: this.snapshot() }
       }
     )

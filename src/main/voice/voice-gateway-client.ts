@@ -53,9 +53,11 @@ export type VoiceGateway = {
 }
 
 const CONNECT_TIMEOUT_MS = 10_000
+const CLOSE_TIMEOUT_MS = 2_000
 // Microphone audio flows all the time, so a dead link shows up as a growing
-// send buffer long before TCP reports it. This is about 5 s of audio.
-const MAX_BUFFERED_BYTES = 160_000
+// send buffer long before TCP reports it. This is about 15 s of audio: lossy
+// links were seen to stall for 7 s and recover, and the gateway gives up after 20 s.
+const MAX_BUFFERED_BYTES = 480_000
 const lostMessage = '与语音服务的连接已断开'
 const unreachableMessage = '无法连接语音服务，请检查网关地址和网络'
 
@@ -75,11 +77,28 @@ export async function listGatewayVoices(gatewayUrl: string): Promise<string[]> {
   return voices.data
 }
 
-export function connectVoiceGateway(
+// The gateway serves one session and refuses the next until it saw the last one close.
+let released = Promise.resolve()
+
+function closeSocket(socket: WebSocket): void {
+  if (socket.readyState === WebSocket.CLOSED) return
+  released = new Promise((resolve) => {
+    // A dead link never confirms the close.
+    const timeout = setTimeout(resolve, CLOSE_TIMEOUT_MS)
+    socket.addEventListener('close', () => {
+      clearTimeout(timeout)
+      resolve()
+    }, { once: true })
+  })
+  socket.close()
+}
+
+export async function connectVoiceGateway(
   url: string,
   handlers: VoiceGatewayHandlers,
   signal?: AbortSignal
 ): Promise<VoiceGateway> {
+  await released
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const socket = new WebSocket(url)
@@ -92,7 +111,7 @@ export function connectVoiceGateway(
       state = 'closed'
       clearTimeout(timeout)
       signal?.removeEventListener('abort', aborted)
-      socket.close()
+      closeSocket(socket)
       if (wasOpen) handlers.onLost(message)
       else reject(new Error(message))
     }
@@ -139,7 +158,7 @@ export function connectVoiceGateway(
           cancel: () => send(JSON.stringify({ type: 'cancel' })),
           close: () => {
             state = 'closed'
-            socket.close()
+            closeSocket(socket)
           }
         })
       } else if (state === 'connecting') {

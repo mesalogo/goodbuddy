@@ -14191,13 +14191,15 @@ describe("App", () => {
       }),
     };
     api.voiceAssistant = voiceAssistant;
-    // The button only needs voice conversations to be available; none is started here.
-    api.realtimeVoice = {} as NonNullable<typeof api.realtimeVoice>;
+    // Only shown with a service address; no conversation is started here.
+    api.realtimeVoice = {
+      getSettings: vi.fn(async () => ({ gatewayUrl: "ws://10.0.0.2:8765", speakReplies: true, voice: "", bargeIn: true })),
+    } as unknown as NonNullable<typeof api.realtimeVoice>;
     try {
       const { container } = render(<App />);
       await screen.findByLabelText("向 GoodBuddy 提问");
       expect(container.querySelector(".topbar__actions")).toContainElement(
-        screen.getByRole("button", { name: "语音助手" }),
+        await screen.findByRole("button", { name: "语音助手" }),
       );
       expect(voiceAssistant.reportScreen).toHaveBeenLastCalledWith(expect.objectContaining({ page: "chat" }));
 

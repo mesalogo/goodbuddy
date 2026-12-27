@@ -64,7 +64,7 @@ export class RealtimeVoiceService {
       }
       if (settings.speakReplies && settings.voice && !gateway.voices.includes(settings.voice)) {
         gateway.close()
-        throw new Error(`语音服务上没有音色“${settings.voice}”，请在“设置 → 模型连接 → 语音助手”中重新选择`)
+        throw new Error(`语音服务上没有音色“${settings.voice}”，请在“应用中心 → 语音助手 → 设置 → 模型设置”中重新选择`)
       }
       const session = new VoiceSession(sessionId, conversationId, settings, gateway, {
         emit: (event) => host.send(event),
@@ -245,7 +245,7 @@ export class RealtimeVoiceService {
 
   private async requireSettings(): Promise<RealtimeVoiceSettings> {
     const settings = await this.settings.get()
-    if (!settings.gatewayUrl) throw new Error('请先在“设置 → 模型连接 → 语音助手”中填写语音服务地址')
+    if (!settings.gatewayUrl) throw new Error('请先在“应用中心 → 语音助手 → 设置 → 模型设置”中填写语音服务地址')
     return settings
   }
 

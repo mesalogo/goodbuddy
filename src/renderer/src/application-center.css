@@ -442,6 +442,26 @@
   gap: var(--space-4);
   min-width: 0;
 }
+.channel-application-settings__panel[hidden] {
+  display: none;
+}
+.voice-assistant-mcp {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-assistant-mcp li {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voice-assistant-mcp small {
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+}
 .channel-application-settings__actions {
   display: flex;
   align-items: center;

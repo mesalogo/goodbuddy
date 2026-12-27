@@ -29,7 +29,6 @@ import {
 } from './SettingsPrimitives'
 import { displayErrorMessage } from './error-message'
 import { ShortcutRecorderInput } from './ShortcutRecorderInput'
-import { VoiceAssistantShortcutCard } from './VoiceAssistantShortcutCard'
 import { PageTabs } from './WorkspacePrimitives'
 
 type PlatformFeaturesPanel = 'general' | 'shortcuts'
@@ -464,7 +463,6 @@ export function PlatformFeaturesSettingsSection({
             </p>
           )}
         </article>
-        <VoiceAssistantShortcutCard />
         <article
           aria-labelledby="platform-in-app-shortcuts-heading"
           className="capability-card"

@@ -928,10 +928,6 @@ export const settings = {
         label: 'Voice input',
         description:
           'Select an installed model and save Settings to apply it; models can be downloaded or moved offline with ZIP archives.'
-      },
-      voiceAssistant: {
-        label: 'Voice assistant',
-        description: 'Configure the voice service, reading aloud, and voice of voice conversations.'
       }
     },
     profile: {

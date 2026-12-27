@@ -168,7 +168,7 @@ import {
   SshHostRemoteEnvironmentInspector
 } from './ssh/ssh-host-remote-environment'
 import { defaultGlobalShortcutSettings, defaultVoiceAssistantShortcutSettings } from '../shared/shortcut'
-import type { VoiceAssistantCommand } from '../shared/voice-assistant-contracts'
+import { isVoiceAssistantAvailable, type VoiceAssistantCommand } from '../shared/voice-assistant-contracts'
 import { requestProcessTreeTermination } from './agent/child-process-termination'
 import { createContinueUtilityProcessChild } from './agent/continue-utility-process-adapter'
 import {
@@ -554,7 +554,7 @@ function toggleVoiceAssistant(): void {
   mainWindow.webContents.send(ipcChannels.voiceAssistantCommand, { type: 'toggle' } satisfies VoiceAssistantCommand)
 }
 
-function updateTrayMenu(target: Tray, voiceAssistantActive: boolean): void {
+function updateTrayMenu(target: Tray, voiceAssistant: 'hidden' | 'idle' | 'active'): void {
   target.setContextMenu(
     Menu.buildFromTemplate([
       {
@@ -570,10 +570,10 @@ function updateTrayMenu(target: Tray, voiceAssistantActive: boolean): void {
           }
         }
       },
-      {
-        label: voiceAssistantActive ? '结束语音助手' : '开始语音助手',
+      ...(voiceAssistant === 'hidden' ? [] : [{
+        label: voiceAssistant === 'active' ? '结束语音助手' : '开始语音助手',
         click: toggleVoiceAssistant
-      },
+      }]),
       {
         label: '设置',
         click: () => {
@@ -600,7 +600,7 @@ function buildTray(): Tray {
   const stopFollowingTheme = followTraySystemTheme(nextTray)
   app.once('will-quit', stopFollowingTheme)
   nextTray.setToolTip('GoodBuddy')
-  updateTrayMenu(nextTray, false)
+  updateTrayMenu(nextTray, 'hidden')
   nextTray.on('click', () => {
     if (mainWindow) {
       toggleWindow(mainWindow)
@@ -1510,22 +1510,41 @@ if (hasSingleInstanceLock) {
     )
     await startupSpan('main:shortcuts-init', async () => {
       await shortcutSettingsService.initialize()
-      await voiceAssistantShortcutService.initialize()
+      // Registered by updateVoiceAssistantEntries once the assistant is known to be usable.
+      await voiceAssistantShortcutService.initialize(false)
     })
-    const realtimeVoiceService = new RealtimeVoiceService(
-      new RealtimeVoiceSettingsStore(join(app.getPath('userData'), 'realtime-voice-settings.json'))
+    const realtimeVoiceSettingsStore = new RealtimeVoiceSettingsStore(
+      join(app.getPath('userData'), 'realtime-voice-settings.json')
     )
+    const realtimeVoiceService = new RealtimeVoiceService(realtimeVoiceSettingsStore)
     const voiceAssistantService = new VoiceAssistantService(
       join(app.getPath('userData'), 'voice-assistant.json'),
       join(app.getPath('userData'), 'voice-assistant'),
       startupAssistantDatabase
     )
-    realtimeVoiceService.onSessionChanged = (conversationId) => {
-      void (async () => {
-        const active = conversationId !== undefined && await voiceAssistantService.isAssistantConversation(conversationId)
-        if (tray && !tray.isDestroyed()) updateTrayMenu(tray, active)
-      })()
+    let voiceConversationId: string | undefined
+    let voiceAssistantEntriesQueue: Promise<void> = Promise.resolve()
+    /** Tray item and global shortcut; a running session can always be ended with them. */
+    const updateVoiceAssistantEntries = (): void => {
+      voiceAssistantEntriesQueue = voiceAssistantEntriesQueue.then(async () => {
+        const active = voiceConversationId !== undefined &&
+          await voiceAssistantService.isAssistantConversation(voiceConversationId)
+        const available = active || isVoiceAssistantAvailable(
+          await applicationSettingsStore.get(), await realtimeVoiceSettingsStore.get()
+        )
+        await voiceAssistantShortcutService.setAvailable(available)
+        if (tray && !tray.isDestroyed()) updateTrayMenu(tray, active ? 'active' : available ? 'idle' : 'hidden')
+      }).catch((error: unknown) => {
+        console.error('Voice assistant entries could not be updated', error)
+      })
     }
+    realtimeVoiceService.onSessionChanged = (conversationId) => {
+      voiceConversationId = conversationId
+      updateVoiceAssistantEntries()
+    }
+    realtimeVoiceSettingsStore.onChanged = updateVoiceAssistantEntries
+    applicationSettingsStore.onChanged(updateVoiceAssistantEntries)
+    updateVoiceAssistantEntries()
 
     let runtimeReconfigurationQueue: Promise<void> = Promise.resolve()
     let runtimeReconfigurationClosing = false

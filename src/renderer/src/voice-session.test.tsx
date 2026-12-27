@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   RealtimeVoiceApi,
@@ -6,17 +6,17 @@ import type {
   RealtimeVoiceSettings,
   RealtimeVoiceSettingsUpdate
 } from '../../shared/realtime-voice-contracts'
+import type { ApplicationSettings } from '../../shared/application-settings-contracts'
 import type { VoiceAssistantApi } from '../../shared/voice-assistant-contracts'
 import i18n from './i18n'
-import { RealtimeVoiceSettingsSection } from './RealtimeVoiceSettingsSection'
-import { createVoicePlayer, openVoiceAudio, playPcm, type VoiceAudio } from './voice-audio'
+import { createVoicePlayer, openVoiceAudio, type VoiceAudio } from './voice-audio'
 import { VoiceAssistantButton, VoiceSessionBar } from './VoiceSessionBar'
 import { endVoiceSession, showVoiceAssistantAction, startVoiceSession, voiceSessionStore } from './voice-session-store'
+import { loadVoiceSettings, saveVoiceSettings } from './voice-settings-store'
 
 vi.mock('./voice-audio', async (importOriginal) => ({
   ...await importOriginal<typeof import('./voice-audio')>(),
-  openVoiceAudio: vi.fn(),
-  playPcm: vi.fn()
+  openVoiceAudio: vi.fn()
 }))
 
 type FakeSource = { onended: (() => void) | null; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }
@@ -198,10 +198,10 @@ describe('voice conversation', () => {
     const toggle = vi.fn()
     window.goodbuddy = { ...window.goodbuddy, voiceAssistant: {} as VoiceAssistantApi }
     render(<>
-      <VoiceAssistantButton onToggle={toggle} />
+      <VoiceAssistantButton applicationSettings={{} as ApplicationSettings} onToggle={toggle} />
       <VoiceSessionBar onOpenConversation={open} visibleConversationId="other" />
     </>)
-    const button = screen.getByRole('button', { name: '语音助手' })
+    const button = await screen.findByRole('button', { name: '语音助手' })
     expect(button).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(button)
     expect(toggle).toHaveBeenCalledOnce()
@@ -220,6 +220,30 @@ describe('voice conversation', () => {
     expect(button).toBeDisabled()
     act(() => showVoiceAssistantAction({ action: 'sent', conversationId: 'conversation-2', title: '周报' }))
     expect(screen.queryByRole('button', { name: /已发给/ })).toBeNull()
+  })
+
+  it('shows the assistant only while it is on and has a voice service, or is running', async () => {
+    window.goodbuddy = { ...window.goodbuddy, voiceAssistant: {} as VoiceAssistantApi }
+    settings.gatewayUrl = ''
+    await loadVoiceSettings()
+    const button = (enabled: boolean): React.JSX.Element =>
+      <VoiceAssistantButton applicationSettings={{ voiceAssistantEnabled: enabled } as ApplicationSettings} onToggle={vi.fn()} />
+    const shown = (): boolean => screen.queryByRole('button', { name: '语音助手' }) !== null
+    const { rerender } = render(button(true))
+    await act(async () => {})
+    expect(shown()).toBe(false)
+    await act(() => saveVoiceSettings({ gatewayUrl: 'ws://10.0.0.2:8765' }))
+    expect(shown()).toBe(true)
+    rerender(button(false))
+    expect(shown()).toBe(false)
+
+    // A running session can always be ended from here.
+    await act(() => startVoiceSession(async () => 'assistant', notify, true))
+    expect(shown()).toBe(true)
+    act(() => endVoiceSession(false))
+    rerender(button(true))
+    await act(() => saveVoiceSettings({ gatewayUrl: '' }))
+    expect(shown()).toBe(false)
   })
 
   it('releases the microphone when the user ends the session while it connects', async () => {
@@ -279,78 +303,5 @@ describe('voice conversation', () => {
     expect(api.stop).toHaveBeenLastCalledWith(sessionId(), false)
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ message: '麦克风已断开，实时对话已结束' }))
     expect(voiceSessionStore.getSnapshot()).toBeUndefined()
-  })
-
-  it('saves the service address before testing it and lists every step', async () => {
-    api.test.mockResolvedValue([
-      { id: 'connect', ok: true, detail: 'MiniCPM-o 4.5' },
-      { id: 'speak', ok: false, detail: '语音服务响应超时' }
-    ])
-    render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
-    const input = screen.getByRole('textbox')
-    await waitFor(() => expect(input).toHaveValue('ws://10.0.0.2:8765'))
-
-    fireEvent.change(input, { target: { value: 'http://10.0.0.3' } })
-    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('ws://')
-    expect(api.test).not.toHaveBeenCalled()
-
-    fireEvent.change(input, { target: { value: 'ws://10.0.0.3:8765' } })
-    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
-    expect(await screen.findByText('语音服务响应超时')).toBeInTheDocument()
-    expect(api.updateSettings).toHaveBeenCalledWith({ gatewayUrl: 'ws://10.0.0.3:8765' })
-    expect(screen.getByLabelText('通过')).toBeInTheDocument()
-    expect(screen.getByLabelText('未通过')).toBeInTheDocument()
-  })
-
-  it('saves each option on its own and plays the chosen voice', async () => {
-    const stop = vi.fn()
-    vi.mocked(playPcm).mockReturnValue(stop)
-    const { unmount } = render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
-    await screen.findByRole('option', { name: '默认女声' })
-    const voice = screen.getByRole('combobox', { name: '音色' })
-    expect(voice).toHaveValue('默认女声')
-    fireEvent.change(voice, { target: { value: '男声' } })
-    await waitFor(() => expect(voice).toHaveValue('男声'))
-    expect(api.updateSettings).toHaveBeenLastCalledWith({ voice: '男声' })
-
-    fireEvent.click(screen.getByRole('button', { name: '试听' }))
-    expect(await screen.findByRole('button', { name: '停止' })).toBeInTheDocument()
-    expect(api.previewVoice).toHaveBeenCalledWith('男声')
-    act(() => vi.mocked(playPcm).mock.lastCall![1]())
-    fireEvent.click(screen.getByRole('button', { name: '试听' }))
-    await screen.findByRole('button', { name: '停止' })
-
-    const bargeIn = screen.getByRole('switch', { name: '朗读时可以插话' })
-    fireEvent.click(bargeIn)
-    await waitFor(() => expect(bargeIn).not.toBeChecked())
-    fireEvent.click(screen.getByRole('switch', { name: '朗读回答' }))
-    await waitFor(() => expect(bargeIn).toBeDisabled())
-    expect(settings).toEqual({ gatewayUrl: 'ws://10.0.0.2:8765', speakReplies: false, voice: '男声', bargeIn: false })
-    stop.mockClear()
-    unmount()
-    expect(stop).toHaveBeenCalledOnce()
-  })
-
-  it('explains a missing voice and a list that could not be read', async () => {
-    settings.voice = '旧音色'
-    api.listVoices.mockRejectedValueOnce(new Error('无法连接语音服务'))
-    render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('无法连接语音服务')
-    expect(screen.getByRole('combobox')).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
-    expect(await screen.findByRole('option', { name: '旧音色（语音服务上没有）' })).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('button', { name: '试听' })).toBeDisabled()
-  })
-
-  it('reads the voices again once a test reached the service', async () => {
-    api.listVoices.mockRejectedValueOnce(new Error('无法连接语音服务'))
-    api.test.mockResolvedValue([{ id: 'connect', ok: true, detail: 'MiniCPM-o 4.5' }])
-    render(<RealtimeVoiceSettingsSection onProjectUpdated={vi.fn()} runtimeSettings={undefined} />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('无法连接语音服务')
-    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
-    expect(await screen.findByRole('option', { name: '男声' })).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

@@ -19,7 +19,7 @@
 | 语音连接的对话 | 始终是助手的专属对话 | 开始时所在的对话 |
 | 能指挥其他对话 | 能 | 不能 |
 
-两者共用同一套语音会话、语音服务和设置，同一时间只能进行一个。
+两者共用同一套语音会话、语音服务和听说设置，同一时间只能进行一个。
 
 ## 2. 需求
 
@@ -99,18 +99,21 @@
 窗口右上角的图标按钮，与工作栏、明暗主题按钮同组同样式，排在最前。可访问名称为“语音助手”，
 悬停时提示用途。工作台和经典布局相同。
 
+仅在已启用语音助手且已填写语音服务地址时显示。两项设置修改后立即生效，不需要重启。托盘菜单项
+和全局快捷键使用相同条件。助手进行中时始终保留这些入口，以便结束。首次使用时，从应用中心的
+“语音助手”卡片进入设置。
+
 | 状态 | 按钮 |
 | --- | --- |
 | 空闲 | 点击开始，不跳转页面 |
 | 助手进行中 | 高亮，点击结束 |
 | 实时对话进行中 | 禁用，提示先结束实时对话 |
-| 未填写语音服务地址 | 点击后打开“模型连接 → 语音助手”设置 |
 
 图标不使用实时对话的声波图标，以免与输入框旁的按钮混淆。
 
 不放在左侧导航，因为那里的入口用于打开页面；也不使用应用内悬浮球，以免遮挡内容。
 
-全局快捷键在“平台功能 → 快捷键”中录制，录制或清除后立即保存。默认不设置，避免占用其他
+全局快捷键在语音助手的“通用设置”中录制，录制或清除后立即保存。默认不设置，避免占用其他
 软件的快捷键；与全局快捷唤起、应用内快捷键不能重复。托盘菜单有“开始语音助手”，进行中时
 改为“结束语音助手”。从快捷键或托盘开始时会先显示主窗口，因为窗口隐藏时语音会结束。
 
@@ -128,11 +131,22 @@
 
 ### 设置
 
-“模型连接 → 语音助手”页签中的“语音助手”设置区：
+全部设置集中在“应用中心 → 语音助手 → 设置”，其他位置不设重复入口。卡片只有启用开关和设置
+按钮，没有“打开”和“常驻菜单”，因为助手不是页面。
 
-| 选项 | 默认值 | 说明 |
-| --- | --- | --- |
-| 助手使用的 Agent | 跟随默认设置 | 就地说明：助手读取其他对话时，内容会发送给这里所选的模型；分派的任务使用目标对话的设置；在助手对话中另选的模型优先 |
+| 页签 | 选项 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| 通用设置 | 启用语音助手 | 开启 | 关闭后不影响实时对话 |
+| | 开始或结束的快捷键 | 未设置 | 见上文 |
+| | 朗读回答、朗读时可以插话 | 开启 | 与实时对话共用，见[界面设计](./ui-design.md) |
+| 模型设置 | 语音服务地址、连接测试、音色 | 空 | 与实时对话共用，见[界面设计](./ui-design.md) |
+| | 助手使用的 Agent | 跟随默认设置 | 就地说明：助手读取其他对话时，内容会发送给这里所选的模型；分派的任务使用目标对话的设置；在助手对话中另选的模型优先 |
+| MCP | 自带的对话工具、所选 Agent 可用的 MCP | | 只读 |
+
+- 未填写语音服务地址时，“通用设置”顶部说明助手不会出现，并提供“前往模型设置”。
+- MCP 按 Agent 分配，在这里修改会影响使用同一 Agent 的其他对话，因此只显示，不提供开关。
+  “管理”跳转到应用中心的 MCP 页签。
+- 列表只包含已启用、已分配给该 Agent 且当前可用的 MCP，不含 Agent 自带的工具。
 
 ## 5. 数据与隐私
 
@@ -149,15 +163,25 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `src/shared/voice-assistant-contracts.ts` | 页面、屏幕上报、命令和 Preload 接口 |
+| `src/shared/voice-assistant-contracts.ts` | 页面、屏幕上报、命令、Preload 接口和入口显示条件 |
 | `src/shared/app-tools.ts` | `app_*` 工具的定义和 Schema |
 | `src/main/voice/voice-assistant-service.ts` | 专属项目和对话、工具执行、分派记录、给助手的指令 |
 | `src/main/voice/voice-assistant-ipc.ts` | IPC |
 | `src/main/voice/voice-session.ts` | 任务通知的等待和合并 |
 | `src/main/agent/knowledge-mcp-gateway.ts` | 按请求绑定 `app_*` 工具 |
 | `src/renderer/src/use-voice-assistant.ts` | 开始和结束、屏幕上报、执行打开命令 |
-| `src/renderer/src/VoiceAssistantSettingsSection.tsx` | Agent 设置 |
-| `src/renderer/src/VoiceAssistantShortcutCard.tsx` | 快捷键设置 |
+| `src/renderer/src/VoiceAssistantSettings.tsx` | 设置页的三个页签和通用设置 |
+| `src/renderer/src/VoiceAssistantShortcutField.tsx` | 快捷键设置 |
+| `src/renderer/src/VoiceServiceSection.tsx` | 语音服务和音色 |
+| `src/renderer/src/VoiceAssistantAgentSection.tsx` | Agent 设置 |
+| `src/renderer/src/VoiceAssistantMcpSection.tsx` | 可用的 MCP |
+| `src/renderer/src/voice-settings-store.ts` | 设置页和图标共用的语音设置状态 |
+
+### 启用条件
+
+启用状态是应用设置中的 `voiceAssistantEnabled`，缺省为启用。Main 和 Renderer 都用
+`isVoiceAssistantAvailable` 判断是否显示入口。两项设置变化时，Main 更新托盘菜单，并注册或注销
+全局快捷键；已录制的快捷键保留。
 
 ### 专属对话
 

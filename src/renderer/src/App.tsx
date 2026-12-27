@@ -229,7 +229,7 @@ import {
 } from "./CustomTaskDialog";
 import { ConversationHistorySlot } from "./ConversationHistorySlot";
 import type { SettingsCategoryId } from "./settings-categories";
-import type { ModelType, SettingsLeaveRequester } from "./SettingsPanel";
+import type { SettingsLeaveRequester } from "./SettingsPanel";
 import { formatShortcutForDisplay, type GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
 import goodbuddyDarkIcon from "./assets/goodbuddy-dark.png";
 import goodbuddyLightIcon from "./assets/goodbuddy-light.png";
@@ -1213,9 +1213,7 @@ function App(): React.JSX.Element {
   const settingsOpenRef = useRef(false);
   const [settingsInitialCategory, setSettingsInitialCategory] =
     useState<SettingsCategoryId>();
-  const [settingsInitialModelType, setSettingsInitialModelType] = useState<ModelType>();
   // Opening a tab of the settings that are already open mounts them anew.
-  const [settingsOpenRequest, setSettingsOpenRequest] = useState(0);
   const [applicationCenterChannel, setApplicationCenterChannel] =
     useState<ProjectChannel>();
   const [applicationCenterRuntime, setApplicationCenterRuntime] = useState<AgentRuntimeProvider>();
@@ -1260,7 +1258,6 @@ function App(): React.JSX.Element {
     settingsOpenRef.current = false;
     setSettingsOpen(false);
     setSettingsInitialCategory(undefined);
-    setSettingsInitialModelType(undefined);
     const now = Date.now();
     const runningConversationIds = new Set(
       [...activeRuns.current.values()].map((run) => run.conversationId),
@@ -4926,17 +4923,6 @@ function App(): React.JSX.Element {
     setApplicationCenterRuntime(undefined);
     setApplicationCenterSettings(false);
   };
-  const openVoiceSettings = (): void => {
-    closeApplicationLayers();
-    const open = (): void => {
-      setSettingsInitialCategory("model");
-      setSettingsInitialModelType("voice-assistant");
-      setSettingsOpenRequest((value) => value + 1);
-      setView("settings");
-    };
-    if (settingsOpenRef.current && settingsLeaveRequesterRef.current) settingsLeaveRequesterRef.current(open);
-    else open();
-  };
   const toggleVoiceAssistant = useVoiceAssistant({
     // The Application Center is not a page of its own; the one below it counts.
     page: localInferenceOpen ? "local-inference" : settingsOpen ? "settings" : view,
@@ -4980,7 +4966,6 @@ function App(): React.JSX.Element {
         opened();
       });
     },
-    openVoiceSettings,
   });
 
   const openAssistantTask = (task: AssistantTask): void => {
@@ -5849,7 +5834,7 @@ function App(): React.JSX.Element {
 
   const topbarActions = (
     <div className="topbar__actions">
-      <VoiceAssistantButton onToggle={toggleVoiceAssistant} />
+      <VoiceAssistantButton applicationSettings={applicationSettings} onToggle={toggleVoiceAssistant} />
       <button
         aria-controls="assistant-sidebar"
         aria-expanded={assistantSidebarOpen}
@@ -6546,6 +6531,7 @@ function App(): React.JSX.Element {
                 initialRuntime={applicationCenterRuntime}
                 initialSettings={applicationCenterSettings}
                 onNotify={notify}
+                onVoiceProjectUpdated={putVoiceAssistantProject}
                 platform={{
                   projects,
                   initialChannel: applicationCenterChannel,
@@ -6602,7 +6588,6 @@ function App(): React.JSX.Element {
             )}
             {settingsOpen && (
                 <RouteErrorBoundary
-                  key={`settings-${settingsOpenRequest}`}
                   fallback={
                     <RouteLoadError
                       message={t("route.loadFailed")}
@@ -6626,8 +6611,6 @@ function App(): React.JSX.Element {
                       }
                       brandingPreferences={brandingPreferences}
                       initialCategory={settingsInitialCategory}
-                      initialModelType={settingsInitialModelType}
-                      onProjectUpdated={putVoiceAssistantProject}
                       onConversationHtmlRenderingEnabledChange={
                         setConversationHtmlRenderingEnabled
                       }

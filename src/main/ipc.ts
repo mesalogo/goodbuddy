@@ -3853,7 +3853,7 @@ export function registerIpcHandlers(
     const appToolsService = isAssistant && !parsedInput.teamMode ? voiceAssistantService : undefined
     if (appToolsService && (!knowledgeGateway || imageGeneration || selectedRuntime.supportsToolExecution === false ||
       (selectedRuntime.supportsScopedDataTools === false && selectedRuntime.runtimeId !== 'deepseek-harness'))) {
-      throw new Error('所选模型不能使用工具，语音助手无法操作 GoodBuddy。请在“设置 → 模型连接 → 语音助手”中更换模型')
+      throw new Error('所选模型不能使用工具，语音助手无法操作 GoodBuddy。请在“应用中心 → 语音助手 → 设置 → 模型设置”中更换模型')
     }
     const imageInput = (await selectedImageSupport(parsedRequest.contextIds, parsedRequest, selectedRuntime)) === true
     const attachmentSpace = parsedRequest.contextIds?.length && !imageGeneration

@@ -17,3 +17,13 @@ it('reads a file from before the options existed and merges concurrent changes',
   expect(await store.get()).toEqual({ gatewayUrl: 'ws://voice.test', speakReplies: false, voice: '男声', bargeIn: true })
   expect(() => store.update({ gatewayUrl: 'http://voice.test' })).toThrow()
 })
+
+it('reports a change once the new settings can be read', async () => {
+  const store = new RealtimeVoiceSettingsStore(join(directory, 'settings.json'))
+  const seen: Promise<string>[] = []
+  store.onChanged = () => { seen.push(store.get().then((settings) => settings.gatewayUrl)) }
+  await store.update({ gatewayUrl: 'ws://voice.test' })
+  await store.update({ gatewayUrl: '' })
+  expect(seen).toHaveLength(2)
+  expect(await seen[1]).toBe('')
+})

@@ -144,6 +144,22 @@ describe('ApplicationSettingsStore', () => {
     }
   })
 
+  it('defaults a missing voice assistant switch to on and persists both choices', async () => {
+    const { filePath, store } = await createStore()
+    const legacy: Record<string, unknown> = { ...defaultApplicationSettings, version: 13, lastSeenReleaseNotesVersion: null }
+    delete legacy.voiceAssistantEnabled
+    await writeFile(filePath, JSON.stringify(legacy))
+    const loaded = await store.get()
+    expect(loaded.warnings).toBeUndefined()
+    expect(loaded.voiceAssistantEnabled).toBe(true)
+    for (const voiceAssistantEnabled of [false, true]) {
+      expect((await store.update({ voiceAssistantEnabled })).voiceAssistantEnabled).toBe(voiceAssistantEnabled)
+      await store.update({ checkUpdatesOnStartup: false })
+      expect((await createApplicationSettingsStore(filePath).get()).voiceAssistantEnabled).toBe(voiceAssistantEnabled)
+    }
+    await expect(store.update({ voiceAssistantEnabled: 'false' })).rejects.toThrow()
+  })
+
   it('persists review pagination and batch controls without enabling supervision', async () => {
     const { filePath, store } = await createStore()
     const supervisionReview = { pageSize: 1, batchCharacters: 16000, batchMessages: 50, executionSeconds: 3600 }

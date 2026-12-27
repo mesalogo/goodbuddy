@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   Cpu,
   Gem,
+  Headset,
   Network,
   HeartPulse,
   Library,
@@ -75,6 +76,9 @@ const AgentRuntimeSettings = lazy(() =>
 const McpSettingsSection = lazy(() =>
   import('./McpSettingsSection').then((module) => ({ default: module.McpSettingsSection })),
 )
+const VoiceAssistantSettings = lazy(() =>
+  import('./VoiceAssistantSettings').then((module) => ({ default: module.VoiceAssistantSettings })),
+)
 
 export type ApplicationCenterTab = 'builtin' | 'connectors' | 'skills' | 'mcp' | 'runtimes'
 /** Detail entry for one Agent Runtime's settings. */
@@ -84,6 +88,15 @@ const runtimeOfDetail = (id: string | undefined): AgentRuntimeProvider | undefin
   id?.startsWith('runtime:')
     ? (agentRuntimeProviders as readonly string[]).find((provider) => `runtime:${provider}` === id) as AgentRuntimeProvider | undefined
     : undefined
+
+/** Only has settings: it is used from its own button, so it has no page to open or pin. */
+const voiceAssistantId = 'voice-assistant'
+type ListedApplicationId = BuiltInApplicationId | typeof voiceAssistantId
+type ConfigurableApplicationId = EditableApplicationId | typeof voiceAssistantId
+const listedApplications = (): readonly ListedApplicationId[] =>
+  window.goodbuddy?.voiceAssistant && window.goodbuddy.realtimeVoice
+    ? [...applicationDisplayOrder, voiceAssistantId]
+    : applicationDisplayOrder
 
 export type PlatformApplicationsProps = {
   projects: AssistantProject[]
@@ -120,11 +133,16 @@ export const applicationDefinitions = {
     title: 'applications.remoteHosts',
     enabled: 'remoteProjectsEnabled',
   },
+  [voiceAssistantId]: {
+    icon: Headset,
+    title: 'applications.voiceAssistant',
+    enabled: 'voiceAssistantEnabled',
+  },
 } as const
 
 export function isApplicationEnabled(
   settings: ApplicationSettings | undefined,
-  id: BuiltInApplicationId,
+  id: ListedApplicationId,
 ): boolean {
   if (id === 'knowledge') return true
   if (id === 'device-sharing') return settings?.deviceSharingEnabled === true
@@ -361,6 +379,7 @@ export function ApplicationCenter({
   initialRuntime,
   initialSettings = false,
   onNotify,
+  onVoiceProjectUpdated,
 }: {
   settings?: ApplicationSettings
   pending: boolean
@@ -379,11 +398,13 @@ export function ApplicationCenter({
   /** Opens the settings view directly (Apps menu gear), starting with the first app. */
   initialSettings?: boolean
   onNotify?: (notification: AppNotificationInput) => void
+  /** The voice assistant's own project was created or changed. */
+  onVoiceProjectUpdated?: (project: AssistantProject) => void
 }): React.JSX.Element {
   const { t } = useTranslation(['app', 'integrations'])
   const notify = onNotify ?? platform?.onNotify
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<EditableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId | undefined>(
+  const [selected, setSelected] = useState<ConfigurableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId | undefined>(
     () => platform?.initialChannel
       ?? (capabilities && initialRuntime ? runtimeDetailId(initialRuntime) : undefined)
       ?? (initialSettings ? applicationDisplayOrder.find((id): id is EditableApplicationId => id !== 'knowledge') : undefined),
@@ -411,7 +432,7 @@ export function ApplicationCenter({
     : undefined
   const selectedApplication = selectedChannel || selected === 'obsidian' || selectedRuntime
     ? undefined
-    : selected as EditableApplicationId | undefined
+    : selected as ConfigurableApplicationId | undefined
   const dialog = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -427,14 +448,15 @@ export function ApplicationCenter({
     if (selected) document.getElementById(`application-settings-tab-${selected}`)?.scrollIntoView?.({ block: 'nearest' })
   }, [selected])
   useLayoutEffect(() => {
-    ;(inDetail ? close.current : search.current)?.focus()
+    // Only the application lists have a search field.
+    ;((inDetail ? undefined : search.current) ?? close.current)?.focus()
   }, [inDetail])
   const navigation =
     settings?.applicationNavigation ?? defaultApplicationNavigation
   const editingDisabled = pending || locked
   const results = useMemo(
     () =>
-      applicationDisplayOrder.filter((id) =>
+      listedApplications().filter((id) =>
         `${t(applicationDefinitions[id].title)} ${t(`applications.descriptions.${id}`)}`
           .toLocaleLowerCase()
           .includes(query.trim().toLocaleLowerCase()),
@@ -465,18 +487,18 @@ export function ApplicationCenter({
   const setPinned = (id: BuiltInApplicationId, pinned: boolean): void => {
     void onUpdate({ applicationNavigation: { ...navigation, pinned: { ...navigation.pinned, [id]: pinned } } })
   }
-  const setEnabled = (id: EditableApplicationId, enabled: boolean): void => {
+  const setEnabled = (id: ConfigurableApplicationId, enabled: boolean): void => {
     void onUpdate({ [applicationDefinitions[id].enabled]: enabled })
   }
   // Settings detail mirrors the system settings dialog: every configurable
   // app in a vertical tab list, the selected app's settings on the right.
   const detailTabs: {
-    id: EditableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId
+    id: ConfigurableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId
     label: string
     group: 'work' | 'local' | 'platform' | 'runtime'
   }[] = [
-    ...applicationDisplayOrder
-      .filter((id): id is EditableApplicationId => id !== 'knowledge')
+    ...listedApplications()
+      .filter((id): id is ConfigurableApplicationId => id !== 'knowledge')
       .map((id) => ({ id, label: t(applicationDefinitions[id].title), group: 'work' as const })),
     ...(capabilities ? [{ id: 'obsidian' as const, label: 'Obsidian', group: 'local' as const }] : []),
     ...(platform
@@ -574,7 +596,7 @@ export function ApplicationCenter({
             >
               {detailTabs.map((tab, index) => {
                 const Icon = tab.group === 'work'
-                  ? applicationDefinitions[tab.id as EditableApplicationId].icon
+                  ? applicationDefinitions[tab.id as ConfigurableApplicationId].icon
                   : tab.group === 'local' ? Gem : undefined
                 const runtime = runtimeOfDetail(tab.id)
                 return (
@@ -670,6 +692,19 @@ export function ApplicationCenter({
                 </Suspense>
               ) : !settings ? (
                 <p role="status">{t('route.loading')}</p>
+              ) : selectedApplication === voiceAssistantId ? (
+                <Suspense fallback={<p role="status">{t('route.loading')}</p>}>
+                  <VoiceAssistantSettings
+                    onManageMcp={capabilities && (() => {
+                      selectTab('mcp')
+                      setSelected(undefined)
+                    })}
+                    onProjectUpdated={onVoiceProjectUpdated}
+                    onUpdate={onUpdate}
+                    pending={editingDisabled}
+                    settings={settings}
+                  />
+                </Suspense>
               ) : selectedApplication ? (
                 <ApplicationSettingsView
                   id={selectedApplication}
@@ -759,7 +794,7 @@ export function ApplicationCenter({
                           <span>{t('applications.enableShort')}</span>
                         </label>
                       )}
-                      {isApplicationPinnable(id) && (
+                      {id !== voiceAssistantId && isApplicationPinnable(id) && (
                         <label className="toggle-row application-card__switch" title={t('applications.pinHelp')}>
                           <input
                             role="switch"
@@ -773,15 +808,17 @@ export function ApplicationCenter({
                         </label>
                       )}
                       <span className="application-card__spacer" />
-                      <button
-                        className="secondary-button application-card__open"
-                        type="button"
-                        disabled={!isApplicationOpenable(settings, id)}
-                        aria-label={t('applications.openNamed', { name: title })}
-                        onClick={() => onOpen(id)}
-                      >
-                        {t('applications.open')}
-                      </button>
+                      {id !== voiceAssistantId && (
+                        <button
+                          className="secondary-button application-card__open"
+                          type="button"
+                          disabled={!isApplicationOpenable(settings, id)}
+                          aria-label={t('applications.openNamed', { name: title })}
+                          onClick={() => onOpen(id)}
+                        >
+                          {t('applications.open')}
+                        </button>
+                      )}
                       {id !== 'knowledge' && (
                         <button
                           className="icon-button"

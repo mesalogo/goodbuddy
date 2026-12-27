@@ -42,7 +42,8 @@ Renderer                      Main                               GPU 主机（�
 | `src/main/voice/realtime-voice-ipc.ts` | IPC、窗口与电源事件 |
 | `src/renderer/src/voice-session-store.ts` | 模块级会话状态，切换页面不中断 |
 | `src/renderer/src/voice-audio.ts` | 采集和播放 |
-| `src/renderer/src/RealtimeVoiceSettingsSection.tsx` | “语音助手”设置页 |
+| `src/renderer/src/VoiceServiceSection.tsx` | 语音服务地址、连接测试和音色 |
+| `src/renderer/src/VoiceAssistantSettings.tsx` | 朗读和插话开关，以及语音助手的其他设置 |
 | `scripts/minicpm-voice-gateway.py` | 网关 |
 
 语音助手在此基础上增加的部分见[语音助手](./voice-assistant.md)的技术方案。
@@ -167,8 +168,11 @@ python -I minicpm-voice-gateway.py --model <权重目录> --vad <silero_vad.onnx
 配合。从托盘恢复窗口时 Chromium 不一定触发 `focus`，因此 Renderer 还根据页面重新可见和
 用户操作判断用户已回来，再显示结束原因。
 
-连接超时 10 秒。上行积压超过 160,000 字节（约 5 秒音频）视为断开。不自动重连：断线时
-用户正在说的话已经丢失，重连会掩盖这一点。
+连接超时 10 秒。上行积压超过 480,000 字节（约 15 秒音频）视为断开：丢包链路上实测有停顿
+约 7 秒后自行恢复的情况，而网关 20 秒收不到 pong 就会断开。不自动重连：断线时用户正在说的话
+已经丢失，重连会掩盖这一点。
+
+网关确认上一个连接关闭之前会拒绝新连接，因此客户端等旧连接关闭后再连接，最多等 2 秒。
 
 ## 8. 连接测试
 

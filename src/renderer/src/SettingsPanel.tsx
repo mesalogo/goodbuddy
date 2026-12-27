@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { InlineHelp } from './InlineHelp'
 import { createPortal } from 'react-dom'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
-import type { AssistantExpert, AssistantProject } from '../../shared/assistant-contracts'
+import type { AssistantExpert } from '../../shared/assistant-contracts'
 import type {
   ContextCompressionSettings,
   RuntimeSettings
@@ -49,7 +49,6 @@ import { PlatformFeaturesSettingsSection } from './PlatformFeaturesSettingsSecti
 import { ModelDownloadSourceSettings } from './ModelDownloadSourceSettings'
 import type { ModelDownloadSource } from '../../shared/application-settings-contracts'
 import { SpeechModelSettingsSection } from './SpeechModelSettingsSection'
-import { RealtimeVoiceSettingsSection } from './RealtimeVoiceSettingsSection'
 import { SpeechConnectionSettings, type SpeechConnectionSettingsHandle } from './SpeechConnectionSettings'
 import { DocumentParsingSettingsSection } from './DocumentParsingSettingsSection'
 import { displayErrorMessage } from './error-message'
@@ -86,7 +85,7 @@ import {
   type BrandingPreferences
 } from './branding'
 
-export type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'voice-assistant' | 'document-recognition'
+type ModelType = 'llm' | 'embedding' | 'rerank' | 'speech' | 'document-recognition'
 type ModelProfileDraft = Omit<
   RuntimeSettings['modelProfiles'][number],
   'requestHeaders' | 'requestBody'
@@ -195,12 +194,8 @@ type SettingsPanelProps = {
   open: boolean
   presentation?: 'modal' | 'page'
   initialCategory?: SettingsCategoryId
-  /** The tab of the model category to show first. */
-  initialModelType?: ModelType
   onClose: () => void
   onSaved: (settings: RuntimeSettings) => void
-  /** The voice assistant's project was created or changed. */
-  onProjectUpdated?: (project: AssistantProject) => void
   onNotify?: (notification: AppNotificationInput) => void
   onExpertsChanged?: (experts: AssistantExpert[]) => void
   onClearLocalData: () => Promise<void>
@@ -412,10 +407,8 @@ function SettingsPanelView({
   open,
   presentation = 'modal',
   initialCategory,
-  initialModelType = 'llm',
   onClose,
   onSaved,
-  onProjectUpdated = () => {},
   onNotify = () => {},
   onClearLocalData,
   onExpertsChanged = () => {},
@@ -536,7 +529,7 @@ function SettingsPanelView({
   const [selectedTab, setActiveTab] =
     useState<SettingsCategoryId>(initialCategory ?? 'appearance')
   const activeTab = selectedTab
-  const [modelType, setModelType] = useState<ModelType>(initialModelType)
+  const [modelType, setModelType] = useState<ModelType>('llm')
   const [modelDownloadSourceOpen, setModelDownloadSourceOpen] = useState(false)
   const [modelDownloadSource, setModelDownloadSource] = useState<ModelDownloadSource>()
   const embeddingModels = embeddingModelSnapshot && modelDownloadSource
@@ -789,7 +782,7 @@ function SettingsPanelView({
         setConfirmingClear(false)
         setClearingLocalData(false)
         setEmbeddingModelPendingOperation(undefined)
-        setModelType(initialModelType)
+        setModelType('llm')
         setSpeechModelDraftId(undefined)
         setPersistedSpeechModelId(undefined)
         setSpeechModelSelectionDirty(false)
@@ -806,7 +799,7 @@ function SettingsPanelView({
           )
         )
       })
-  }, [hydrateSettings, i18n, initialModelType, open])
+  }, [hydrateSettings, i18n, open])
 
   useEffect(() => {
     if (open && settingsBodyRef.current) {
@@ -1750,7 +1743,7 @@ function SettingsPanelView({
           {!categoryRendersOwnHeader && (
             <SettingsCategoryHeader
               actions={
-                configurationTab && !(activeTab === 'model' && (modelType === 'document-recognition' || modelType === 'voice-assistant')) ? (
+                configurationTab && !(activeTab === 'model' && modelType === 'document-recognition') ? (
                   <>
                     {activeTab === 'model' && modelType === 'llm' && (
                       <button
@@ -1800,7 +1793,6 @@ function SettingsPanelView({
                       { label: t('model.types.embedding.label'), id: 'embedding' },
                       { label: t('model.types.rerank.label'), id: 'rerank' },
                       { label: t('model.types.speech.label'), id: 'speech' },
-                      { label: t('model.types.voiceAssistant.label'), id: 'voice-assistant' },
                       { label: t('documentParsing.recognition.title'), id: 'document-recognition' }
                     ]}
                     value={modelType}
@@ -2924,9 +2916,6 @@ function SettingsPanelView({
               onNotify={onNotify}
               onOpenModelDownloadSourceSettings={openModelDownloadSource}
             />
-          )}
-          {modelType === 'voice-assistant' && (
-            <RealtimeVoiceSettingsSection onProjectUpdated={onProjectUpdated} runtimeSettings={settings} />
           )}
           {modelType === 'speech' && (
             <SpeechConnectionSettings ref={speechConnectionRef} onDirtyChange={setSpeechConnectionDirty} onNotify={onNotify}>

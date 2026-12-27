@@ -47,7 +47,7 @@ export function ShortcutRecorderInput({
       aria-label={label}
       aria-describedby={describedBy}
       aria-invalid={invalid || undefined}
-      className="shortcut-recorder"
+      className="field-control shortcut-recorder"
       disabled={disabled}
       readOnly
       onFocus={startRecording}

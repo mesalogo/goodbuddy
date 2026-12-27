@@ -380,9 +380,38 @@ export const integrations = {
     }
   },
   mcp: {
+    servers: {
+      'story-graph': {
+        name: 'Story Graph',
+        description: 'Read stored work decisions, their evolution and source evidence while Supervisor is enabled.'
+      },
+      obsidian: {
+        name: 'Obsidian',
+        description: 'Read, search, and manage notes, folders, tags, and attachments in local Obsidian vaults.'
+      },
+      'knowledge-base': {
+        name: 'Knowledge base',
+        description: 'List and search the knowledge bases selected for the current conversation, with verifiable sources and citations.'
+      },
+      'magic-notes': {
+        name: 'Notes',
+        description: 'Read global Magic Notes, and create, edit or delete notes and entries.'
+      },
+      'goodbuddy-config': {
+        name: 'GoodBuddy settings',
+        description: 'Find common configuration examples, read redacted settings, and manage preferences, Skills and MCP through a plan and a native confirmation.'
+      },
+      'builtin-browser': {
+        name: 'Built-in browser',
+        description: 'Lets assigned runtimes use GoodBuddy’s temporary isolated browser. It does not control browsers installed on this computer, and turning it off does not affect manual use in the browser workbar.'
+      },
+      'computer-use': {
+        name: 'Computer Use',
+        description: 'View and operate the real desktop of this computer through the bundled Cua Driver: read app interfaces and screenshots, click, type, use shortcuts, windows and menus, automate browsers and record actions. It runs in the background by default, without taking over your mouse or focus.'
+      }
+    },
     obsidian: {
       access: 'Read and write',
-      description: 'Read, search, and manage notes, folders, tags, and attachments in local Obsidian vaults.',
       scope: 'Obsidian vault scope',
       all: 'All registered local vaults',
       folder: 'Specified folder',

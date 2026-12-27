@@ -716,6 +716,37 @@ describe('Application Center', () => {
     })
   })
 
+  it('offers the voice assistant only its switch and settings, and leads from there to the MCP tab', async () => {
+    const voice = { gatewayUrl: '', speakReplies: true, voice: '', bargeIn: true }
+    Object.defineProperty(window, 'goodbuddy', {
+      configurable: true,
+      value: {
+        realtimeVoice: { getSettings: vi.fn(async () => voice) },
+        voiceAssistant: { getProject: vi.fn(async () => undefined) },
+        settings: { getRuntime: vi.fn(async () => ({ provider: 'model', modelProfiles: [] })) },
+        capabilities: {
+          getSnapshot: vi.fn(async () => ({ skills: [], mcpServers: [], computerCapabilities: [], builtinMcpServers: [], obsidian: { vaultPath: '' } })),
+        },
+      },
+    })
+    const handlers = props()
+    render(<ApplicationCenter {...handlers} capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }} />)
+    const assistant = card('语音助手')
+    expect(within(assistant).getAllByRole('switch')).toHaveLength(1)
+    fireEvent.click(within(assistant).getByRole('switch', { name: '启用语音助手' }))
+    expect(handlers.onUpdate).toHaveBeenCalledWith({ voiceAssistantEnabled: false })
+    expect(within(assistant).getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(within(assistant).getByRole('button', { name: '语音助手 应用设置' }))
+    expect(screen.getByRole('dialog', { name: '语音助手' })).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'MCP' }))
+    fireEvent.click(await screen.findByRole('button', { name: '管理' }))
+    expect(screen.getByRole('dialog', { name: '应用中心' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'MCP' })).toHaveAttribute('aria-selected', 'true')
+    // This tab has no search field; the focus must stay inside the dialog for Escape.
+    expect(screen.getByRole('button', { name: '关闭应用中心' })).toHaveFocus()
+  })
+
   it('keeps disabled page drafts mounted without a generic settings shortcut', () => {
     const page = (enabled: boolean) => (
       <ApplicationAvailability enabled={enabled}>

@@ -282,3 +282,20 @@ it('removes the redundant MCP title and places the custom action in content', as
     })
   ).toBeVisible()
 })
+
+it('names and describes the built-in servers in the interface language', async () => {
+  const getSnapshot = vi.fn().mockResolvedValue({ mcpServers: [], skills: [] })
+  vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot } })
+  await i18n.changeLanguage('en-US')
+  try {
+    render(<McpSettingsSection onOpenImageModelSettings={vi.fn()} />)
+    await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce())
+    const card = screen.getByRole('switch', { name: 'Enable the built-in Knowledge base MCP' }).closest('article')!
+    expect(card).not.toHaveTextContent(/\p{Script=Han}/u)
+    fireEvent.click(screen.getByRole('tab', { name: 'Computer control' }))
+    expect(screen.getByRole('switch', { name: 'Enable the built-in Computer Use MCP' })).toBeInTheDocument()
+  } finally {
+    cleanup()
+    await i18n.changeLanguage('zh-CN')
+  }
+})

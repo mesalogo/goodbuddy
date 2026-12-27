@@ -17,7 +17,6 @@ describe('useVoiceAssistant', () => {
   const originalApi = window.goodbuddy
   const project = { id: 'assistant-project', name: '语音助手' } as AssistantProject
   const steps: string[] = []
-  let gatewayUrl: string
   let command: (value: VoiceAssistantCommand) => void
   const assistant = {
     getProject: vi.fn(),
@@ -37,15 +36,13 @@ describe('useVoiceAssistant', () => {
     onProject: vi.fn(() => { steps.push('project') }),
     loadConversation: vi.fn(async () => { steps.push('conversation') }),
     openConversation: vi.fn(),
-    openPage: vi.fn(),
-    openVoiceSettings: vi.fn()
+    openPage: vi.fn()
   }
 
   beforeEach(async () => {
     await i18n.changeLanguage('zh-CN')
     vi.clearAllMocks()
     steps.length = 0
-    gatewayUrl = 'ws://10.0.0.2:8765'
     assistant.prepare.mockResolvedValue({ project, conversationId: 'assistant-conversation' })
     start.mockResolvedValue({ model: 'MiniCPM-o 4.5' })
     vi.mocked(openVoiceAudio).mockImplementation(async () => {
@@ -59,7 +56,6 @@ describe('useVoiceAssistant', () => {
       ...originalApi,
       voiceAssistant: assistant,
       realtimeVoice: {
-        getSettings: vi.fn(async () => ({ gatewayUrl })),
         start,
         stop: vi.fn().mockResolvedValue(undefined),
         onEvent: vi.fn(() => vi.fn())
@@ -87,15 +83,6 @@ describe('useVoiceAssistant', () => {
     act(() => command({ type: 'toggle' }))
     expect(voiceSessionStore.getSnapshot()).toBeUndefined()
     expect(options.notify).not.toHaveBeenCalled()
-  })
-
-  it('opens the settings while no voice service is set', async () => {
-    gatewayUrl = ''
-    const { result } = renderHook(() => useVoiceAssistant(options))
-    act(() => result.current())
-    await waitFor(() => expect(options.openVoiceSettings).toHaveBeenCalledOnce())
-    expect(assistant.prepare).not.toHaveBeenCalled()
-    expect(voiceSessionStore.getSnapshot()).toBeUndefined()
   })
 
   it('reports why the assistant could not be prepared', async () => {
