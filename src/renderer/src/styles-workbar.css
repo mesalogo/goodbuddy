@@ -29,6 +29,8 @@
 }
 
 .assistant-sidebar--browser-fullscreen {
+  /* In the workbench layout this covers .topbar, whose drag region ignores z-index and would take the clicks. */
+  -webkit-app-region: no-drag;
   position: absolute;
   z-index: 4;
   width: 100%;

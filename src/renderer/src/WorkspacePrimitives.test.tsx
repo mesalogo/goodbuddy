@@ -229,6 +229,13 @@ describe('WorkspacePrimitives', () => {
     }
   })
 
+  it('releases the native drag region under the fullscreen browser', () => {
+    // The workbench layout places the fullscreen browser toolbar over .topbar.
+    expect(stylesheet).toMatch(
+      /\.assistant-sidebar--browser-fullscreen\s*\{[^}]*-webkit-app-region:\s*no-drag;/u
+    )
+  })
+
   it('uses bundled variable fonts and readable shared type tokens', () => {
     expect(rendererEntry).toContain(
       "@fontsource-variable/noto-sans-sc/wght.css"
