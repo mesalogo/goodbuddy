@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, shell, type HandlerDetails, type WindowOpenHandlerResponse } from 'electron'
 import { dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { DesktopDiagnosticFailureObserver } from './desktop-diagnostics'
+import { allowVoiceAssistantWindow, manageVoiceAssistantWindow } from './voice/voice-assistant-window'
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 
@@ -107,12 +108,15 @@ export function createMainWindow(
     }
   })
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  const openLink = ({ url }: HandlerDetails): WindowOpenHandlerResponse => {
     if (isAllowedExternalUrl(url)) {
       void shell.openExternal(url)
     }
     return { action: 'deny' }
-  })
+  }
+  manageVoiceAssistantWindow(window, openLink)
+  window.webContents.setWindowOpenHandler((details) =>
+    allowVoiceAssistantWindow(details) ?? openLink(details))
 
   window.webContents.on('will-navigate', (event, url) => {
     const developmentUrl = process.env.ELECTRON_RENDERER_URL

@@ -92,7 +92,10 @@ export type RealtimeVoiceEndReason = 'user' | 'hidden' | 'locked' | 'suspended' 
 
 export type RealtimeVoiceEvent =
   | { type: 'phase'; sessionId: string; phase: RealtimeVoicePhase }
-  | { type: 'transcript'; sessionId: string; text: string }
+  /** A new question went to the Agent: what the user said, or the task notices. */
+  | { type: 'turn'; sessionId: string; prompt: string }
+  /** The next part of the answer to it. */
+  | { type: 'answer'; sessionId: string; delta: string }
   | { type: 'notice'; sessionId: string; notice: RealtimeVoiceNotice }
   /** 24 kHz mono Opus packets, each with a little-endian 16-bit length in front. */
   | { type: 'audio'; sessionId: string; utteranceId: number; opus: Uint8Array }

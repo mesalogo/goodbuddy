@@ -1066,6 +1066,7 @@ const desktopApi: DesktopApi = {
   voiceAssistant: {
     getProject: () => ipcRenderer.invoke(ipcChannels.voiceAssistantProjectGet),
     prepare: () => ipcRenderer.invoke(ipcChannels.voiceAssistantPrepare),
+    showWindow: () => ipcRenderer.invoke(ipcChannels.voiceAssistantWindowShow),
     reportScreen: screen => ipcRenderer.send(ipcChannels.voiceAssistantScreen, screen),
     resolveCommand: result => ipcRenderer.send(ipcChannels.voiceAssistantCommandResult, result),
     onCommand: listener => {

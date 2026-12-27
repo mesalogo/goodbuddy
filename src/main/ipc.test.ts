@@ -9931,7 +9931,9 @@ describe('registerIpcHandlers agent terminal state', () => {
 
     const assistantHarness = (
       runtimeRun: (request: { requestId: string }, signal: AbortSignal) => AsyncGenerator<unknown>,
-      supportsToolExecution = true
+      supportsToolExecution = true,
+      capabilityService?: Record<string, unknown>,
+      browserControl?: Record<string, unknown>
     ) => {
       const voiceRun = { onEvent: vi.fn(), onEnded: vi.fn() }
       const service = {
@@ -9949,7 +9951,8 @@ describe('registerIpcHandlers agent terminal state', () => {
         runtimeId: 'model', capability: 'chat', supportsToolExecution, consumesTrustedInstructions: true, run: vi.fn(runtimeRun)
       }
       const harness = createHarness(runtime, undefined, undefined, false, undefined, undefined, gateway,
-        ...Array<undefined>(15).fill(undefined) as [], service as never)
+        undefined, undefined, capabilityService, browserControl,
+        ...Array<undefined>(11).fill(undefined) as [], service as never)
       const host = service.bind.mock.calls[0]![0] as import('./voice/voice-assistant-service').VoiceAssistantHost
       const start = (conversationId: string, patch: Record<string, unknown> = {}): Promise<unknown> =>
         harness.handler!(trustedEvent(harness.webContents), {
@@ -9982,6 +9985,28 @@ describe('registerIpcHandlers agent terminal state', () => {
         await binding.call('app_conversation_search', { query: '报价' })
         expect(service.callTool).toHaveBeenCalledWith('app_conversation_search', { query: '报价' })
         await vi.waitFor(() => expect(gateway.revoke).toHaveBeenCalledWith('app-token'))
+      } finally { await harness.dispose() }
+    })
+
+    it('gets the isolated browser only without Computer Use, unlike other conversations', async () => {
+      const tabId = browserTabIdSchema.parse('00000000-0000-4000-8000-000000000786')
+      const servers = vi.fn<() => Promise<string[]>>()
+      const { harness, runtime, start } = assistantHarness(reply, true, { getEnabledBuiltinMcpServerIds: servers }, {
+        listTabs: vi.fn(() => [{ tabId, primary: true }]), getVisibleTabId: vi.fn(), createTab: vi.fn(),
+        acquireTabUsage: vi.fn(() => ({ tabId, signal: new AbortController().signal, release: vi.fn() })),
+        onState: vi.fn(() => () => undefined)
+      })
+      const granted = async (conversationId: string, enabled: string[]): Promise<boolean> => {
+        servers.mockResolvedValue(enabled)
+        const runs = runtime.run.mock.calls.length
+        await start(conversationId, { requestId: crypto.randomUUID() })
+        await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledTimes(runs + 1))
+        return 'browserTabId' in runtime.run.mock.calls.at(-1)![0]
+      }
+      try {
+        expect(await granted(targetId, ['builtin-browser', 'computer-use'])).toBe(true)
+        expect(await granted(assistantId, ['builtin-browser', 'computer-use'])).toBe(false)
+        expect(await granted(assistantId, ['builtin-browser'])).toBe(true)
       } finally { await harness.dispose() }
     })
 

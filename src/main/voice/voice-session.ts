@@ -180,8 +180,14 @@ export class VoiceSession {
 
   onAgentEvent(turn: VoiceTurn, event: AgentEvent): void {
     if (this.closed || turn !== this.turn || turn.discarded) return
-    if (event.type === 'text') this.read(turn, turn.answer.push(event.delta))
-    else if (event.type === 'tool') this.read(turn, turn.answer.flush())
+    if (event.type === 'text') {
+      this.host.emit({ type: 'answer', sessionId: this.id, delta: event.delta })
+      this.read(turn, turn.answer.push(event.delta))
+    } else if (event.type === 'tool') {
+      // What follows a tool call is a new paragraph.
+      this.host.emit({ type: 'answer', sessionId: this.id, delta: '\n\n' })
+      this.read(turn, turn.answer.flush())
+    }
     else if (event.type === 'question') {
       this.read(turn, turn.answer.flush())
       turn.questions.add(event.questionId)
@@ -248,7 +254,6 @@ export class VoiceSession {
     if (this.openTurns.size > 0 || !this.transcript) return
     const transcript = this.transcript
     this.transcript = ''
-    this.host.emit({ type: 'transcript', sessionId: this.id, text: transcript })
     if (this.turn?.questions.size) {
       this.notice({ kind: 'answer-on-screen' })
       return
@@ -314,6 +319,7 @@ export class VoiceSession {
 
   private async begin(turn: VoiceTurn): Promise<void> {
     this.turn = turn
+    this.host.emit({ type: 'turn', sessionId: this.id, prompt: turn.prompt })
     this.update()
     try {
       await this.host.enqueue(turn)

@@ -958,7 +958,7 @@ export const app = {
     start: 'Start voice conversation',
     startDescription: 'Voice conversation: speak and the current Agent answers',
     startAssistant: 'Start the voice assistant: control GoodBuddy and other conversations by speaking',
-    endAssistant: 'End the voice assistant',
+    endAssistant: '{{state}} Click to end the voice assistant.',
     running: '{{name}} in progress',
     conversationRunning: 'A voice conversation is in progress. End it before starting the voice assistant.',
     startFailed: '{{name}} could not start',

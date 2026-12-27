@@ -41,7 +41,12 @@ export const voiceAssistantCommandResultSchema = z.object({
 }).strict()
 export type VoiceAssistantCommandResult = z.infer<typeof voiceAssistantCommandResultSchema>
 
+/** Frame name under which the main window opens the assistant's floating window. */
+export const voiceAssistantWindowName = 'goodbuddy-voice-assistant'
+
 export type VoiceAssistantApi = {
+  /** Brings the main window to the front. */
+  showWindow: () => Promise<void>
   /** Undefined until the assistant was used for the first time. */
   getProject: () => Promise<AssistantProject | undefined>
   /** Creates the assistant's project and conversation when they are missing. */

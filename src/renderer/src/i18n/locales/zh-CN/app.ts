@@ -917,7 +917,7 @@ export const app = {
     start: '开始实时对话',
     startDescription: '实时对话：直接说话，由当前 Agent 回答',
     startAssistant: '开始语音助手：用说话操作 GoodBuddy 和其他对话',
-    endAssistant: '结束语音助手',
+    endAssistant: '{{state}} 点击结束语音助手',
     running: '{{name}}进行中',
     conversationRunning: '实时对话进行中，请先结束再开始语音助手',
     startFailed: '无法开始{{name}}',

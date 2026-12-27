@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   RealtimeVoiceApi,
@@ -10,8 +10,9 @@ import type { ApplicationSettings } from '../../shared/application-settings-cont
 import type { VoiceAssistantApi } from '../../shared/voice-assistant-contracts'
 import i18n from './i18n'
 import { createVoicePlayer, openVoiceAudio, type VoiceAudio } from './voice-audio'
+import { VoiceAssistantFloat } from './VoiceAssistantFloat'
 import { VoiceAssistantButton, VoiceSessionBar } from './VoiceSessionBar'
-import { endVoiceSession, showVoiceAssistantAction, startVoiceSession, voiceSessionStore } from './voice-session-store'
+import { endVoiceSession, setVoiceMuted, showVoiceAssistantAction, startVoiceSession, voiceSessionStore } from './voice-session-store'
 import { loadVoiceSettings, saveVoiceSettings } from './voice-settings-store'
 
 vi.mock('./voice-audio', async (importOriginal) => ({
@@ -222,6 +223,80 @@ describe('voice conversation', () => {
     expect(button).toBeDisabled()
     act(() => showVoiceAssistantAction({ action: 'sent', conversationId: 'conversation-2', title: '周报' }))
     expect(screen.queryByRole('button', { name: /已发给/ })).toBeNull()
+  })
+
+  it('shows what the assistant is doing on its icon', async () => {
+    window.goodbuddy = { ...window.goodbuddy, voiceAssistant: {} as VoiceAssistantApi }
+    render(<VoiceAssistantButton applicationSettings={{} as ApplicationSettings} onToggle={vi.fn()} />)
+    const button = await screen.findByRole('button', { name: '语音助手' })
+    expect(button).not.toHaveAttribute('data-state')
+    await act(() => startVoiceSession(async () => 'assistant', notify, true))
+    const spins = (): boolean => button.querySelector('.context-chip__spinner') !== null
+    for (const [phase, busy] of [
+      ['listening', false], ['hearing', false], ['transcribing', true], ['thinking', true], ['speaking', false], ['waiting-answer', false]
+    ] as const) {
+      act(() => emit({ type: 'phase', sessionId: sessionId(), phase }))
+      expect(button).toHaveAttribute('data-state', phase)
+      expect(spins()).toBe(busy)
+    }
+    act(() => {
+      emit({ type: 'phase', sessionId: sessionId(), phase: 'listening' })
+      setVoiceMuted(true)
+    })
+    expect(button).toHaveAttribute('data-state', 'muted')
+    expect(button).toHaveAttribute('title', '麦克风已静音 点击结束语音助手')
+    expect(button).toHaveAccessibleName('语音助手')
+  })
+
+  it('renders the assistant session into its floating window', async () => {
+    localStorage.setItem('goodbuddy.voice-assistant-window', 'left=-300,top=40')
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const popup = { document: frame.contentDocument!, screenX: 12, screenY: 34.4, close: vi.fn() }
+    const openWindow = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+    const showWindow = vi.fn()
+    const open = vi.fn()
+    window.goodbuddy = { ...window.goodbuddy, voiceAssistant: { showWindow } as unknown as VoiceAssistantApi }
+    document.documentElement.dataset.theme = 'dark'
+    try {
+      render(<VoiceAssistantFloat onOpenConversation={open} />)
+      await act(() => startVoiceSession(async () => 'conversation-1', notify))
+      expect(openWindow).not.toHaveBeenCalled()
+      act(() => endVoiceSession(false))
+
+      api.start.mockClear()
+      await act(() => startVoiceSession(async () => 'assistant', notify, true))
+      expect(openWindow).toHaveBeenCalledExactlyOnceWith('about:blank', 'goodbuddy-voice-assistant', 'left=-300,top=40')
+      expect(popup.document.documentElement.dataset.theme).toBe('dark')
+      const float = within(popup.document.body)
+      act(() => {
+        emit({ type: 'turn', sessionId: sessionId(), prompt: '第一个问题' })
+        emit({ type: 'answer', sessionId: sessionId(), delta: '旧回答' })
+        emit({ type: 'turn', sessionId: sessionId(), prompt: '修好了吗' })
+        emit({ type: 'answer', sessionId: sessionId(), delta: '修好' })
+        emit({ type: 'answer', sessionId: sessionId(), delta: '了。\n\n见**周报**' })
+        emit({ type: 'phase', sessionId: sessionId(), phase: 'speaking' })
+        showVoiceAssistantAction({ action: 'sent', conversationId: 'conversation-2', title: '周报' })
+      })
+      expect(float.getByText('修好了吗')).toBeTruthy()
+      expect(float.getByText('修好了。')).toBeTruthy()
+      expect(float.getByText('周报').tagName).toBe('STRONG')
+      expect(float.queryByText('旧回答')).toBeNull()
+      fireEvent.click(float.getByRole('button', { name: /已发给/ }))
+      expect(open).toHaveBeenLastCalledWith('conversation-2')
+      expect(showWindow).toHaveBeenCalledOnce()
+      fireEvent.click(float.getByRole('button', { name: '静音' }))
+      expect(audio.setMuted).toHaveBeenLastCalledWith(true)
+      fireEvent.click(float.getByRole('button', { name: '打断' }))
+      expect(api.interrupt).toHaveBeenCalledWith(sessionId())
+      fireEvent.click(float.getByRole('button', { name: '结束' }))
+      expect(popup.close).toHaveBeenCalledOnce()
+      expect(localStorage.getItem('goodbuddy.voice-assistant-window')).toBe('left=12,top=34')
+    } finally {
+      openWindow.mockRestore()
+      frame.remove()
+      delete document.documentElement.dataset.theme
+      localStorage.removeItem('goodbuddy.voice-assistant-window')
+    }
   })
 
   it('shows the assistant only while it is on and has a voice service, or is running', async () => {

@@ -1000,8 +1000,12 @@
   margin-top: 2px;
 }
 
+.project-tree__actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
 .project-tree__more {
-  justify-self: start;
   padding: 3px 10px;
   border: 0;
   border-radius: var(--radius-control);
@@ -2884,6 +2888,95 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.voice-assistant-button {
+  position: relative;
+}
+
+/* Ready for the user; still, so that only being heard moves. */
+.voice-assistant-button:is([data-state='listening'], [data-state='waiting-answer'])::after {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  content: '';
+}
+
+.voice-assistant-button[data-state='waiting-answer']::after {
+  background: var(--warning);
+}
+
+.voice-assistant-button[data-state='hearing'] {
+  color: var(--success);
+}
+
+.voice-assistant-button:is([data-state='hearing'], [data-state='speaking']) svg {
+  animation: pulse 1s ease-in-out infinite;
+}
+
+/* The whole content of the assistant's floating window. */
+.voice-float {
+  display: flex;
+  height: 100vh;
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  flex-direction: column;
+  font-size: var(--font-body);
+}
+
+.voice-float__header {
+  display: flex;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  align-items: center;
+  gap: var(--space-2);
+  -webkit-app-region: drag;
+}
+
+.voice-float__header > [role='status'] {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-float__header button {
+  -webkit-app-region: no-drag;
+}
+
+.voice-float[data-phase='hearing'] .voice-session__indicator {
+  color: var(--success);
+}
+
+.voice-float__content {
+  display: flex;
+  min-height: 0;
+  padding: 0 var(--space-3) var(--space-3);
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.voice-float__content .voice-float__prompt {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.voice-float__content .voice-float__prompt,
+.voice-float__content small {
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+}
+
+.voice-float__content small[role='alert'] {
+  color: var(--danger);
 }
 
 .composer-wrap {

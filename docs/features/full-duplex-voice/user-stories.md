@@ -1,6 +1,6 @@
 # 全双工实时语音 Agent 用户故事
 
-语音助手的场景验收见[语音助手](./voice-assistant.md) VA-1～VA-11。
+语音助手的场景验收见[语音助手](./voice-assistant.md) VA-1～VA-13。
 
 ## US-A1：首次配置
 

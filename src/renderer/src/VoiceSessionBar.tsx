@@ -12,8 +12,24 @@ import {
   type VoiceSessionSnapshot
 } from './voice-session-store'
 
-const useVoiceSession = (): VoiceSessionSnapshot | undefined =>
+export const useVoiceSession = (): VoiceSessionSnapshot | undefined =>
   useSyncExternalStore(voiceSessionStore.subscribe, voiceSessionStore.getSnapshot)
+
+const isBusy = ({ phase }: VoiceSessionSnapshot): boolean =>
+  phase === 'connecting' || phase === 'transcribing' || phase === 'thinking'
+export const canInterrupt = ({ phase }: VoiceSessionSnapshot): boolean =>
+  phase === 'thinking' || phase === 'speaking' || phase === 'waiting-answer'
+/** What the session is doing, as the key of its label. */
+export const voiceState = ({ muted, phase }: VoiceSessionSnapshot): VoiceSessionSnapshot['phase'] | 'muted' =>
+  muted && phase === 'listening' ? 'muted' : phase
+
+export function VoiceIndicator({ session }: { session: VoiceSessionSnapshot }): React.JSX.Element {
+  return (
+    <span aria-hidden="true" className="voice-session__indicator">
+      {isBusy(session) ? <LoaderCircle className="context-chip__spinner" size={18} /> : <AudioLines size={18} />}
+    </span>
+  )
+}
 
 /** State and controls of the live voice conversation; shown on every page while it runs. */
 export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversationId, onOpenConversation }: {
@@ -25,16 +41,12 @@ export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversati
   const session = useVoiceSession()
   if (!session) return null
   const { action, assistant, conversationId, model, muted, notice, phase } = session
-  const answering = phase === 'thinking' || phase === 'speaking' || phase === 'waiting-answer'
-  const busy = phase === 'connecting' || phase === 'transcribing' || phase === 'thinking'
   return (
     <section aria-label={t(assistant ? 'voiceSession.name.assistant' : 'voiceSession.name.conversation')} className="voice-session" data-phase={phase}>
-      <span aria-hidden="true" className="voice-session__indicator">
-        {busy ? <LoaderCircle className="context-chip__spinner" size={18} /> : <AudioLines size={18} />}
-      </span>
+      <VoiceIndicator session={session} />
       <div className="voice-session__text">
         <span aria-live="polite" role="status">
-          {t(muted && phase === 'listening' ? 'voiceSession.phase.muted' : `voiceSession.phase.${phase}`)}
+          {t(`voiceSession.phase.${voiceState(session)}`)}
         </span>
         {notice
           ? <small role={notice.kind === 'error' ? 'alert' : 'status'}>
@@ -61,7 +73,7 @@ export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversati
           {muted ? <MicOff aria-hidden="true" size={15} /> : <Mic aria-hidden="true" size={15} />}
           {t(muted ? 'voiceSession.unmute' : 'voiceSession.mute')}
         </button>
-        <button className="secondary-button" disabled={!answering} onClick={interruptVoiceAnswer} type="button">
+        <button className="secondary-button" disabled={!canInterrupt(session)} onClick={interruptVoiceAnswer} type="button">
           <Hand aria-hidden="true" size={15} />
           {t('voiceSession.interrupt')}
         </button>
@@ -107,6 +119,11 @@ export function VoiceAssistantButton({ applicationSettings, onToggle }: {
   // The settings page reports a failed read; until then there is simply no icon.
   useEffect(() => { void loadVoiceSettings().catch(() => undefined) }, [])
   const active = session?.assistant ?? false
+  const state = session && active ? voiceState(session) : undefined
+  const Icon = !session || !active ? Headset
+    : isBusy(session) ? LoaderCircle
+      : state === 'muted' ? MicOff
+        : state === 'speaking' ? AudioLines : Headset
   const occupied = session !== undefined && !active
   const available = applicationSettings !== undefined && voiceSettings !== undefined &&
     isVoiceAssistantAvailable(applicationSettings, voiceSettings)
@@ -117,15 +134,16 @@ export function VoiceAssistantButton({ applicationSettings, onToggle }: {
     <button
       aria-label={t('voiceSession.name.assistant')}
       aria-pressed={active}
-      className={`icon-button${active ? ' icon-button--active' : ''}`}
+      className={`icon-button voice-assistant-button${active ? ' icon-button--active' : ''}`}
+      data-state={state}
       disabled={occupied}
       onClick={onToggle}
       title={t(occupied
         ? 'voiceSession.conversationRunning'
-        : active ? 'voiceSession.endAssistant' : 'voiceSession.startAssistant')}
+        : active ? 'voiceSession.endAssistant' : 'voiceSession.startAssistant', state && { state: t(`voiceSession.phase.${state}`) })}
       type="button"
     >
-      <Headset aria-hidden="true" size={18} />
+      <Icon aria-hidden="true" className={Icon === LoaderCircle ? 'context-chip__spinner' : undefined} size={18} />
     </button>
   )
 }

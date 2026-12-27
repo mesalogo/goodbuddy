@@ -254,6 +254,7 @@ import type { ReleaseNotesSnapshot } from "../../shared/release-notes-contracts"
 import type { RemoteProjectRecoveryState } from "../../shared/remote-project-recovery-contracts";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 import { SpeechTranscriptionPreview } from "./SpeechTranscriptionPreview";
+import { VoiceAssistantFloat } from "./VoiceAssistantFloat";
 import { VoiceAssistantButton, VoiceSessionBar } from "./VoiceSessionBar";
 import { startVoiceSession } from "./voice-session-store";
 import { useVoiceAssistant } from "./use-voice-assistant";
@@ -6651,6 +6652,7 @@ function App(): React.JSX.Element {
               onOpenConversation={openActivityConversation}
               visibleConversationId={view === "chat" ? activeId : undefined}
             />
+            <VoiceAssistantFloat onOpenConversation={openActivityConversation} />
           </main>
           <AppNotificationViewport
             dispatch={notify}

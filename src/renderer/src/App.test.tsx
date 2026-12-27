@@ -14185,6 +14185,7 @@ describe("App", () => {
       prepare: vi.fn(),
       reportScreen: vi.fn(),
       resolveCommand: vi.fn(),
+      showWindow: vi.fn(),
       onCommand: vi.fn((listener: typeof command) => {
         command = listener;
         return vi.fn();

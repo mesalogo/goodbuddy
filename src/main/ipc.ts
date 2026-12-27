@@ -3928,7 +3928,7 @@ export function registerIpcHandlers(
     const [
       applicationSettings,
       resolvedRuntimeSettings,
-      enabledBuiltinMcpServers
+      assignedBuiltinMcpServers
     ] = await Promise.all([
       applicationSettingsStore?.get(),
       configAccess !== 'none' && !enrichedRequest.projectId
@@ -3945,6 +3945,11 @@ export function registerIpcHandlers(
             )
         : []
     ])
+    // Both browsers have tools of the same names. To the voice assistant "the browser" is the
+    // user's own one, so the isolated one is only its substitute without Computer Use.
+    const enabledBuiltinMcpServers = appToolsService && assignedBuiltinMcpServers.includes('computer-use')
+      ? assignedBuiltinMcpServers.filter((id) => id !== 'builtin-browser')
+      : assignedBuiltinMcpServers
     const magicNotesToolEnabled =
       applicationSettings?.magicNotesEnabled ?? false
     // Remote events key their context metrics by the selection actually used.

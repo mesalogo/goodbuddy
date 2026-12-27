@@ -22,6 +22,9 @@ export type VoiceSessionSnapshot = {
   phase: 'connecting' | RealtimeVoicePhase
   muted: boolean
   notice?: RealtimeVoiceNotice
+  /** The last question that went to the Agent, and its answer so far. */
+  prompt?: string
+  answer?: string
 }
 
 type Session = { id: string; audio?: VoiceAudio; unsubscribe?: () => void }
@@ -96,6 +99,12 @@ export async function startVoiceSession(
           ...((event.phase === 'hearing' ||
             (snapshot?.phase === 'waiting-answer' && snapshot.notice?.kind === 'answer-on-screen')) && { notice: undefined })
         })
+        break
+      case 'turn':
+        update({ prompt: event.prompt, answer: undefined })
+        break
+      case 'answer':
+        update({ answer: (snapshot?.answer ?? '') + event.delta })
         break
       case 'notice':
         update({ notice: event.notice })

@@ -69,6 +69,16 @@ describe('RealtimeVoiceService', () => {
     service.reportPlayed(sessionId, id)
   }
 
+  it('starts a new paragraph of the shown answer after a tool call', async () => {
+    await hear(1, '修好了吗')
+    const { voiceRun, say } = run('item-1', 'answer-1')
+    say('我看一下。')
+    voiceRun.onEvent({ type: 'tool' } as AgentEvent)
+    say('修好了。')
+    expect(events.map((event) => event.type === 'answer' ? event.delta : '').join('')).toBe('我看一下。\n\n修好了。')
+    expect(spoken()).toEqual(['我看一下。', '修好了。'])
+  })
+
   it('sends speech to the Agent and reads the answer aloud', async () => {
     expect(phase()).toBe('listening')
     await hear(1, '修好了吗')
@@ -80,6 +90,10 @@ describe('RealtimeVoiceService', () => {
     const { voiceRun, say } = run('item-1', 'answer-1')
     say('修好了。')
     expect(spoken()).toEqual(['修好了。'])
+    expect(events.filter(({ type }) => type === 'turn' || type === 'answer')).toEqual([
+      { type: 'turn', sessionId, prompt: '修好了吗' },
+      { type: 'answer', sessionId, delta: '修好了。' }
+    ])
     voiceRun.onEnded({ cancelled: false })
     handlers.onEvent({ type: 'audio', id: 1, data: new Uint8Array(2) })
     expect(phase()).toBe('speaking')

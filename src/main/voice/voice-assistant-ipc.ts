@@ -2,6 +2,7 @@ import { ipcMain, type BrowserWindow, type IpcMainEvent } from 'electron'
 import { ipcChannels } from '../../shared/ipc-channels'
 import { voiceAssistantCommandResultSchema, voiceAssistantScreenSchema } from '../../shared/voice-assistant-contracts'
 import { assertTrustedSender } from '../trusted-ipc-sender'
+import { showWindow } from '../window'
 import type { VoiceAssistantService } from './voice-assistant-service'
 
 export function registerVoiceAssistantIpc(
@@ -16,6 +17,10 @@ export function registerVoiceAssistantIpc(
   register(ipcChannels.voiceAssistantPrepare, (event) => {
     assertTrustedSender(event, window)
     return service.prepare()
+  })
+  register(ipcChannels.voiceAssistantWindowShow, (event) => {
+    assertTrustedSender(event, window)
+    showWindow(window)
   })
 
   const onScreen = (event: IpcMainEvent, input: unknown): void => {

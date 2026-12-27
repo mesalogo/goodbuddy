@@ -231,6 +231,7 @@ export const ipcChannels = {
   realtimeVoiceEvent: 'realtime-voice:event',
   voiceAssistantProjectGet: 'voice-assistant:project:get',
   voiceAssistantPrepare: 'voice-assistant:prepare',
+  voiceAssistantWindowShow: 'voice-assistant:window:show',
   voiceAssistantScreen: 'voice-assistant:screen',
   voiceAssistantCommand: 'voice-assistant:command',
   voiceAssistantCommandResult: 'voice-assistant:command:result',
