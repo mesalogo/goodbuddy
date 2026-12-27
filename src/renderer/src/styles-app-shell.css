@@ -1277,6 +1277,16 @@
   -webkit-app-region: no-drag;
 }
 
+/* macOS draws its native traffic lights over the top-left corner. Reserve a
+   clear band so classic sidebar branding and topbar actions never sit underneath them. */
+.app-shell[data-platform='darwin'] .sidebar > .brand {
+  padding-top: 24px;
+}
+
+.app-shell[data-platform='darwin'] .topbar {
+  padding-right: var(--space-3);
+}
+
 .app-shell[data-frosted-glass='true'] .topbar {
   position: relative;
   z-index: 3;

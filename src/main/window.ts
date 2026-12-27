@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, shell, type BrowserWindowConstructorOptions } from 'electron'
 import { dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { DesktopDiagnosticFailureObserver } from './desktop-diagnostics'
@@ -56,6 +56,22 @@ function hasSameOrigin(url: string, allowedUrl: string): boolean {
   }
 }
 
+type WindowChromeOptions = Pick<
+  BrowserWindowConstructorOptions,
+  'frame' | 'titleBarStyle' | 'trafficLightPosition'
+>
+
+/** macOS uses native traffic lights; Windows and Linux keep the custom frameless title bar. */
+export function resolveWindowChromeOptions(platform: NodeJS.Platform): WindowChromeOptions {
+  if (platform === 'darwin') {
+    return {
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 16, y: 14 }
+    }
+  }
+  return { frame: false }
+}
+
 export function createMainWindow(
   shouldQuit: () => boolean,
   observeFailure?: DesktopDiagnosticFailureObserver
@@ -71,7 +87,7 @@ export function createMainWindow(
     minWidth: 680,
     minHeight: 560,
     show: false,
-    frame: false,
+    ...resolveWindowChromeOptions(process.platform),
     ...(usableIcon ? { icon: usableIcon } : {}),
     backgroundColor: '#f4f1ea',
     webPreferences: {

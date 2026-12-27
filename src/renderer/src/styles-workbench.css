@@ -133,6 +133,17 @@
   -webkit-app-region: no-drag;
 }
 
+/* Native macOS traffic lights sit at the left edge of the full-width workbench
+   title bar; keep the brand clear and leave a right inset where the custom
+   window controls are shown on Windows and Linux. */
+:root[data-layout='workbench'] .app-shell[data-platform='darwin'] .app-titlebar {
+  padding-left: 80px;
+}
+
+:root[data-layout='workbench'] .app-shell[data-platform='darwin'] .app-titlebar .topbar__actions {
+  margin-right: var(--space-3);
+}
+
 :root[data-layout='workbench'] .app-titlebar .icon-button {
   width: 32px;
   min-width: 32px;
