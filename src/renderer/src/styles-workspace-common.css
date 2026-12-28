@@ -288,7 +288,7 @@ textarea.field-control {
 }
 
 .secondary-button {
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-default);
   background: var(--surface-raised);
   color: var(--text-secondary);
 }

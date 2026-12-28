@@ -290,7 +290,6 @@
 
 :root[data-layout='workbench'] .project-switcher__trigger:hover,
 :root[data-layout='workbench'] .project-switcher__trigger[aria-expanded='true'] {
-  border-color: var(--border-default);
   background: var(--surface-muted);
   color: var(--text-primary);
 }
@@ -303,7 +302,6 @@
 }
 
 :root[data-layout='workbench'] .new-chat:hover {
-  border-color: var(--border-default);
   background: var(--surface-muted);
 }
 
