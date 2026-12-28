@@ -64,6 +64,14 @@ to a public channel; follow the user's explicit publication instruction.
 - Default deliverables are NSIS and portable ZIP for Windows, DMG for
   macOS, and AppImage, DEB, and RPM for Linux. Every target includes
   `release-manifest.json` with SHA-256 hashes.
+- The opt-in enterprise Windows signing candidate uses CodeSignAuto v0.1.7
+  through the unified `release:package` path for NSIS and portable builds.
+  See [Windows enterprise signing](./windows-enterprise-signing.md) for
+  configuration, scope, local protocol tests, and remaining production acceptance.
+  Do not enable the flag in release CI until the actual enterprise certificate,
+  signing service, restricted runner connection, and both native architectures
+  have passed acceptance. Existing default packaging and Store identity remain
+  unchanged.
 - Additional Windows jobs produce MSI artifacts and, when Store identity variables
   are configured, MSIX artifacts for x64 and arm64. These are separate Actions
   artifacts, not entries in the existing public update matrix. See

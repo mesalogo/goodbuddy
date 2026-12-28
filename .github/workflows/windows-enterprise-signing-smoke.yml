@@ -1,0 +1,53 @@
+name: Windows enterprise signing smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      real_sign:
+        description: 'Sign only the fixed harmless smoke executable with the enterprise certificate'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enterprise-windows-signing
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test OTP implementation with public RFC vectors
+        shell: pwsh
+        run: node --test build/windows-signing/hosted-totp.test.cjs
+      - name: Verify and install pinned Certum software without credentials
+        shell: powershell
+        run: '& ./build/windows-signing/Hosted-CertumPreflight.ps1'
+
+  sign:
+    if: github.ref == 'refs/heads/main' && inputs.real_sign == true
+    needs: preflight
+    environment: windows-enterprise-signing
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify and install pinned Certum software
+        shell: powershell
+        run: '& ./build/windows-signing/Hosted-CertumPreflight.ps1 -KeepClient'
+      - name: Sign and independently verify fixed smoke executable
+        shell: powershell
+        env:
+          CERTUM_USERNAME: ${{ secrets.CERTUM_USERNAME }}
+          CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
+        run: '& ./build/windows-signing/Hosted-CertumSmoke.ps1'
