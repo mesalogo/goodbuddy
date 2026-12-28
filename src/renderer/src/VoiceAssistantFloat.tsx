@@ -6,6 +6,7 @@ import { voiceAssistantWindowName } from '../../shared/voice-assistant-contracts
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { endVoiceSession, interruptVoiceAnswer, setVoiceMuted, type VoiceSessionSnapshot } from './voice-session-store'
 import { canInterrupt, useVoiceSession, VoiceIndicator, voiceState } from './VoiceSessionBar'
+import { mirrorDocument } from './window-document'
 
 const positionKey = 'goodbuddy.voice-assistant-window'
 
@@ -25,22 +26,6 @@ function savePosition({ screenX, screenY }: Window): void {
   } catch {
     // The window opens in its default place when browser storage is unavailable.
   }
-}
-
-/** Gives the floating window the styles, theme and language of this one. */
-function mirrorDocument(target: Document): () => void {
-  for (const style of document.querySelectorAll('style, link[rel="stylesheet"]')) {
-    const copy = target.importNode(style, true)
-    if (style instanceof HTMLLinkElement) (copy as HTMLLinkElement).href = style.href
-    target.head.append(copy)
-  }
-  const copyAttributes = (): void => {
-    for (const { name, value } of document.documentElement.attributes) target.documentElement.setAttribute(name, value)
-  }
-  copyAttributes()
-  const observer = new MutationObserver(copyAttributes)
-  observer.observe(document.documentElement, { attributes: true })
-  return () => observer.disconnect()
 }
 
 /** What the assistant hears, does and says, on the desktop while the main window is not in use. */

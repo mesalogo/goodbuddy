@@ -2222,7 +2222,7 @@
   user-select: none;
 }
 
-.app-shell[data-frosted-glass='true'] .chat-minimap {
+.app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .chat-minimap {
   top: calc(58px + var(--chat-context-height, 0px));
 }
 
@@ -3856,7 +3856,7 @@
   padding: 0 var(--space-2);
   border-color: transparent;
   border-radius: 999px;
-  background: var(--surface-subtle);
+  background: transparent;
   color: var(--text-secondary);
   font-size: var(--font-caption);
   font-weight: 500;

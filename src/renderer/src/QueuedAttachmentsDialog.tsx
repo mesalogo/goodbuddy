@@ -8,8 +8,10 @@ import { AttachmentResultButton } from './AttachmentResultButton'
 import { AttachmentActions, AttachmentStatus } from './AttachmentActions'
 import { InlineHelp } from './InlineHelp'
 import { DocumentConversationContext } from './DocumentConversationContext'
+import { isElement, useWindowDocument } from './window-document'
 
 export function QueuedAttachmentsDialog({ itemId, onClose }: { itemId: string; onClose: () => void }): React.JSX.Element {
+  const { body } = useWindowDocument()
   const close = useRef<HTMLButtonElement>(null)
   const conversationContext = useContext(DocumentConversationContext)
   const { t } = useTranslation('settings')
@@ -24,7 +26,7 @@ export function QueuedAttachmentsDialog({ itemId, onClose }: { itemId: string; o
   }, [itemId])
   return createPortal(<div className="document-parsing-diagnostic-backdrop">
     <section className="document-parsing-diagnostic" role="dialog" aria-modal="true" aria-label={t('documentParsing.queuedAttachments.dialogLabel')} onKeyDown={(event) => {
-      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]') !== event.currentTarget) return
+      if (isElement(event.target) && event.target.closest('[aria-modal="true"]') !== event.currentTarget) return
       trapTabFocus(event, event.currentTarget)
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
     }}>
@@ -45,5 +47,5 @@ export function QueuedAttachmentsDialog({ itemId, onClose }: { itemId: string; o
         </div>
       </article>)}</div>
     </section>
-  </div>, document.body)
+  </div>, body)
 }

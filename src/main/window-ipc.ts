@@ -1,6 +1,7 @@
 import { clipboard, type BrowserWindow, type ipcMain } from 'electron'
 import { clipboardTextSchema } from '../shared/contracts'
 import { ipcChannels } from '../shared/ipc-channels'
+import { forwardPreviewEscape } from './preview-escape'
 import { assertTrustedSender } from './trusted-ipc-sender'
 import { showWindow } from './window'
 
@@ -23,16 +24,7 @@ export function registerWindowIpcHandlers(
   registerHandler: typeof ipcMain.handle,
   window: BrowserWindow
 ): () => void {
-  const contents = window.webContents
-  // Sandboxed preview keyboard events cannot bubble to the renderer's modal.
-  const previewEscape = (_event: Electron.Event, input: Electron.Input): void => {
-    const frame = contents.focusedFrame
-    if (input.type === 'keyDown' && input.key === 'Escape' &&
-      frame?.parent === contents.mainFrame && frame.url.startsWith('goodbuddy-html://preview/')) {
-      contents.send(ipcChannels.windowPreviewEscape)
-    }
-  }
-  contents.on('before-input-event', previewEscape)
+  const stopPreviewEscape = forwardPreviewEscape(window.webContents)
   registerHandler(ipcChannels.appShow, (event) => {
     assertTrustedSender(event, window)
     showWindow(window)
@@ -66,5 +58,5 @@ export function registerWindowIpcHandlers(
     assertTrustedSender(event, window)
     return window.isMaximized()
   })
-  return () => contents.removeListener('before-input-event', previewEscape)
+  return stopPreviewEscape
 }

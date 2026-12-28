@@ -58,6 +58,7 @@ import type {
 import {
   WORKBAR_APP_DEFINITIONS,
   normalizeWorkbarLayoutPreferences,
+  orderWorkbarInstances,
   workbarLayoutPreferencesSchema,
   type WorkbarAppDefinition,
   type WorkbarTabInstance,
@@ -68,7 +69,9 @@ import {
   WorkbarShell,
   type WorkbarInstanceCreateRequest
 } from './WorkbarShell'
+import type { ConversationViewPanelStore } from './conversation-view-panel-store'
 import type { TerminalAdapter } from './TerminalPanel'
+import { isWorkbarTabOf } from './workbar-tab-scope'
 import './terminal-panel.css'
 import './task-center.css'
 
@@ -142,6 +145,12 @@ export type RightAssistantSidebarProps = {
   nativeTerminals?: readonly { terminal: TerminalSnapshot; focus: boolean }[]
   open: boolean
   onRequestOpen?: () => void
+  /** The conversation view panel, whose cells each keep a tab of their own. */
+  viewPanel?: ConversationViewPanelStore
+  /** The conversation whose tab is remembered; set while the panel shows it. */
+  panelConversationId?: string
+  /** Inside the cell of that conversation instead of beside the page. */
+  inCell?: boolean
   tab: AssistantSidebarTab
   approvals: PendingSidebarApproval[]
   schedules: AssistantSchedule[]
@@ -202,6 +211,7 @@ const tabIds: AssistantSidebarTab[] = [
   'feishu'
 ]
 const emptyChangedFiles: WorkspaceChanges['files'] = []
+const subscribeToNothing = (): (() => void) => () => {}
 const defaultSidebarRatio = 0.3
 const minimumPaneWidth = 160
 const keyboardResizeStep = 16
@@ -682,8 +692,11 @@ function RightAssistantSidebarView({
   onResolvePlatformApp,
   onBeforeCloseNotes,
   nativeTerminals,
-  open,
+  open: requestedOpen,
   onRequestOpen,
+  viewPanel,
+  panelConversationId,
+  inCell = false,
   tab,
   approvals,
   schedules,
@@ -725,6 +738,12 @@ function RightAssistantSidebarView({
 }: RightAssistantSidebarProps): React.JSX.Element {
   const { i18n, t } = useTranslation('workspace')
   const locale = i18n.resolvedLanguage || 'zh-CN'
+  const tabContainer = useSyncExternalStore(
+    viewPanel?.subscribe ?? subscribeToNothing,
+    () => inCell ? viewPanel?.getState().workbarSlot : undefined
+  )
+  // Without the slot there is no cell to show it in yet.
+  const open = requestedOpen && (!inCell || Boolean(tabContainer))
   const currentStats = activeConversationId && conversationStats?.conversationId === activeConversationId
     ? conversationStats
     : undefined
@@ -985,6 +1004,29 @@ function RightAssistantSidebarView({
     }>()
   const terminalCloseCancelRef = useRef<HTMLButtonElement>(null)
   const lastExternalTabRef = useRef(tab)
+  const seenTabRef = useRef(tab)
+  // Every conversation in the panel comes back to the tab it had.
+  const [restoredConversationId, setRestoredConversationId] = useState<string>()
+  if (restoredConversationId !== panelConversationId) {
+    setRestoredConversationId(panelConversationId)
+    setBrowserFullscreenInstanceId(undefined)
+    if (panelConversationId) {
+      const recordedId = viewPanel?.getState().workbars[panelConversationId]?.instanceId
+      const ordered = orderWorkbarInstances(workbarInstances)
+      setActiveWorkbarInstanceId((
+        ordered.find((instance) => instance.id === recordedId) ??
+        ordered.find((instance) => isWorkbarTabOf(instance, panelConversationId, currentProject?.id))
+      )?.id ?? null)
+    }
+  }
+  useEffect(() => {
+    if (panelConversationId && open && activeWorkbarInstanceId) {
+      viewPanel?.setWorkbar(panelConversationId, { instanceId: activeWorkbarInstanceId })
+    }
+  }, [activeWorkbarInstanceId, open, panelConversationId, viewPanel])
+  useEffect(() => {
+    viewPanel?.setWorkbarTabs(orderWorkbarInstances(localizedWorkbarInstances), panelConversationId)
+  }, [localizedWorkbarInstances, panelConversationId, viewPanel])
   const currentWorkspacePreview =
     workspacePreview?.projectId === workspaceProjectId
       ? workspacePreview
@@ -1035,6 +1077,7 @@ function RightAssistantSidebarView({
   const sidebarWidthLimits = getSidebarWidthLimits(splitLayoutWidth)
   const canResize =
     open &&
+    !inCell &&
     !browserFullscreenActive &&
     sidebarWidthLimits.maximum > sidebarWidthLimits.minimum
   const taskMatchesScope = useCallback(
@@ -1106,7 +1149,17 @@ function RightAssistantSidebarView({
   useEffect(() => {
     // Context switches preserve the selected instance and its pinned binding.
     // Only an explicit external tab change requests a different selection.
-    if (lastExternalTabRef.current === tab) {
+    const tabChanged = seenTabRef.current !== tab
+    seenTabRef.current = tab
+    if (!tabChanged || lastExternalTabRef.current === tab) {
+      // Restoring the tab of another cell is not a request; tell the owner what is shown.
+      if (
+        lastExternalTabRef.current === tab && panelConversationId && activeWorkbarApp && activeWorkbarApp !== tab &&
+        activeWorkbarApp !== 'terminal' && activeWorkbarApp !== 'document'
+      ) {
+        lastExternalTabRef.current = activeWorkbarApp
+        onTabChange(activeWorkbarApp)
+      }
       return
     }
     lastExternalTabRef.current = tab
@@ -1135,7 +1188,7 @@ function RightAssistantSidebarView({
     if (requested) {
       setActiveWorkbarInstanceId(requested.id)
     }
-  }, [activeConversationId, tab, workbarInstances])
+  }, [activeConversationId, activeWorkbarApp, onTabChange, panelConversationId, tab, workbarInstances])
 
   const toggleBrowserFullscreen = useCallback((): void => {
     setBrowserFullscreenInstanceId((current) =>
@@ -1665,11 +1718,12 @@ function RightAssistantSidebarView({
   }, [isResizing, sidebarWidth])
 
   useEffect(() => {
-    if (!open && wasOpen.current) {
+    // Only the workbar beside the page belongs to the top bar button.
+    if (!open && wasOpen.current && !viewPanel?.getState().open) {
       requestAnimationFrame(() => restoreFocusRef?.current?.focus())
     }
-    wasOpen.current = open
-  }, [open, restoreFocusRef])
+    wasOpen.current = open && !panelConversationId
+  }, [open, panelConversationId, restoreFocusRef, viewPanel])
 
   const resizeFromClientX = (
     clientX: number,
@@ -1818,11 +1872,11 @@ function RightAssistantSidebarView({
     queueMicrotask(() => {
       if (cancelled) return
       handledWorkspacePreviewRequest.current = workspacePreviewOpenRequest
-      onTabChange('workspace')
+      updateActiveWorkbarInstance(workbarInstances.find((instance) => instance.appId === 'workspace')?.id ?? null)
       openWorkspaceFile(workspacePreviewOpenRequest.path)
     })
     return () => { cancelled = true }
-  }, [workspacePreviewOpenRequest, onTabChange, openWorkspaceFile])
+  }, [workspacePreviewOpenRequest, openWorkspaceFile, updateActiveWorkbarInstance, workbarInstances])
 
   const loadMoreWorkspaceFile = (): void => {
     const preview = currentWorkspacePreview
@@ -1928,6 +1982,7 @@ function RightAssistantSidebarView({
           ? `assistant-sidebar assistant-sidebar--open${isResizing && canResize ? ' assistant-sidebar--resizing' : ''}${browserFullscreenActive ? ' assistant-sidebar--browser-fullscreen' : ''}`
           : 'assistant-sidebar'
       }
+      data-in-cell={(inCell && !browserFullscreenActive) || undefined}
       id="assistant-sidebar"
       inert={!open}
       role="complementary"
@@ -1995,7 +2050,15 @@ function RightAssistantSidebarView({
       <WorkbarShell
         activeInstanceId={activeWorkbarInstanceId}
         appDefinitions={localizedAppDefinitions}
+        collapsed={inCell && !open}
         instances={localizedWorkbarInstances}
+        isTabVisible={inCell && panelConversationId
+          ? (instance) => isWorkbarTabOf(instance, panelConversationId, currentProject?.id)
+          : undefined}
+        onCollapsedChange={(collapsed) => {
+          if (panelConversationId) viewPanel?.setWorkbar(panelConversationId, { open: !collapsed })
+        }}
+        tabContainer={tabContainer}
         onActiveInstanceChange={updateActiveWorkbarInstance}
         onCloseInstance={requestCloseWorkbarInstance}
         onCreateInstance={createWorkbarInstance}

@@ -504,8 +504,8 @@ const SubagentStatusCard = memo(function SubagentStatusCard({
       {expanded && (
         <div className="subagent-status-card__details">
           {questionFormId && (
-            <button className="secondary-button" type="button" onClick={() => {
-              const form = document.getElementById(questionFormId)
+            <button className="secondary-button" type="button" onClick={(event) => {
+              const form = event.currentTarget.ownerDocument.getElementById(questionFormId)
               form?.scrollIntoView({ block: 'center' })
               form?.focus({ preventScroll: true })
             }}>

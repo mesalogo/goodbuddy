@@ -1,10 +1,17 @@
+import { isElement } from './window-document'
+
 export type ComposerInputElement = HTMLTextAreaElement | HTMLDivElement
+
+/** By tag, because the input may be in another window. */
+export function isComposerTextarea(element: ComposerInputElement): element is HTMLTextAreaElement {
+  return element.tagName === 'TEXTAREA'
+}
 
 /** Editable DOM contains only text, line breaks and atomic reference spans. */
 export function readComposerDom(node: Node): string {
-  if (node instanceof HTMLDivElement && node.childNodes.length === 1 && node.firstChild instanceof HTMLBRElement) return ''
+  if (node.nodeName === 'DIV' && node.childNodes.length === 1 && node.firstChild?.nodeName === 'BR') return ''
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
-  if (node instanceof HTMLElement) {
+  if (isElement(node)) {
     if (node.hasAttribute('data-composer-tail')) return ''
     if (node.dataset.referenceToken) return node.dataset.referenceToken
     if (node.tagName === 'BR') return '\n'
@@ -13,11 +20,11 @@ export function readComposerDom(node: Node): string {
 }
 
 export function composerInputValue(element: ComposerInputElement): string {
-  return element instanceof HTMLTextAreaElement ? element.value : readComposerDom(element)
+  return isComposerTextarea(element) ? element.value : readComposerDom(element)
 }
 
 export function composerSelection(element: ComposerInputElement): { start: number; end: number } {
-  if (element instanceof HTMLTextAreaElement) return { start: element.selectionStart, end: element.selectionEnd }
+  if (isComposerTextarea(element)) return { start: element.selectionStart, end: element.selectionEnd }
   const selection = element.ownerDocument.getSelection()
   if (!selection?.rangeCount || !element.contains(selection.anchorNode) || !element.contains(selection.focusNode)) {
     const end = readComposerDom(element).length
@@ -42,7 +49,7 @@ export function composerRange(element: HTMLDivElement, start: number, end = star
         remaining -= length
         return undefined
       }
-      if (node instanceof HTMLElement && (node.dataset.referenceToken || node.tagName === 'BR')) {
+      if (isElement(node) && (node.dataset.referenceToken || node.tagName === 'BR')) {
         const length = node.dataset.referenceToken?.length ?? 1
         if (remaining <= length) {
           const parent = node.parentNode!
@@ -68,7 +75,7 @@ export function composerRange(element: HTMLDivElement, start: number, end = star
 
 export function setComposerSelection(element: ComposerInputElement | null, start: number, end = start): void {
   if (!element) return
-  if (element instanceof HTMLTextAreaElement) element.setSelectionRange(start, end)
+  if (isComposerTextarea(element)) element.setSelectionRange(start, end)
   else {
     const selection = element.ownerDocument.getSelection()
     selection?.removeAllRanges()

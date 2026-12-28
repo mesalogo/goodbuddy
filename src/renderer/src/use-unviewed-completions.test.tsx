@@ -49,4 +49,19 @@ describe('useUnviewedCompletions', () => {
     rerender({ tasks: [{ ...task, status: 'failed' }] })
     expect(result.current.completedConversationIds.size).toBe(0)
   })
+
+  it('tells failed and interrupted runs from completed ones, but not a run stopped on purpose', () => {
+    const { result, rerender } = renderHook(({ tasks }) => useUnviewedCompletions(tasks), {
+      initialProps: { tasks: [task] }
+    })
+    for (const status of ['failed', 'interrupted']) {
+      rerender({ tasks: [{ ...task, status }] })
+      expect([...result.current.failedConversationIds]).toEqual(['chat'])
+      expect(result.current.completedConversationIds.size).toBe(0)
+      rerender({ tasks: [task] })
+      expect(result.current.failedConversationIds.size).toBe(0)
+    }
+    rerender({ tasks: [{ ...task, status: 'cancelled' }] })
+    expect(result.current.failedConversationIds.size).toBe(0)
+  })
 })

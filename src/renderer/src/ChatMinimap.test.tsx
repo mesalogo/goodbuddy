@@ -82,7 +82,7 @@ describe("ChatMinimap", () => {
     const heights = new MessageRowHeights();
     heights.set("long", 900);
     heights.set("u", 100);
-    const view = render(<ChatMinimap messages={long} rowHeights={heights} scrollContainerRef={{ current: scroller() }} />);
+    const view = render(<ChatMinimap controls="list" messages={long} rowHeights={heights} scrollContainerRef={{ current: scroller() }} />);
     fillRect.mockClear();
     fireEvent.pointerEnter(view.getByRole("scrollbar"));
     // 180 px block at a 3 px pitch fits all 30 lines; the user turn draws one.
@@ -96,7 +96,7 @@ describe("ChatMinimap", () => {
       message("assistant", "c", { content: Array.from({ length: 3 }, () => "line").join("\n") }),
       message("assistant", "d", { content: Array.from({ length: 200 }, () => "line").join("\n") }),
     ];
-    render(<ChatMinimap messages={mixed} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
+    render(<ChatMinimap controls="list" messages={mixed} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
     fillRect.mockClear();
     fireEvent.pointerEnter(document.querySelector(".chat-minimap")!);
     const ys = fillRect.mock.calls.map((call) => call[1] as number);
@@ -109,7 +109,7 @@ describe("ChatMinimap", () => {
 
   it("spans the scroller height and moves the slider synchronously on scroll", () => {
     const scroll = scroller();
-    const view = render(<ChatMinimap messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroll }} />);
+    const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroll }} />);
     const rail = view.getByRole("scrollbar");
     expect(rail.style.display).toBe("");
     expect(fillRect).toHaveBeenCalledTimes(messages.length);
@@ -125,12 +125,12 @@ describe("ChatMinimap", () => {
   it("keeps the overview drawing stable while rows are measured during scrolling", () => {
     const scroll = scroller();
     const heights = new MessageRowHeights();
-    const view = render(<ChatMinimap messages={messages} rowHeights={heights} scrollContainerRef={{ current: scroll }} />);
+    const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={heights} scrollContainerRef={{ current: scroll }} />);
     fillRect.mockClear();
     // Scrolling mounts and measures rows: heights change, messages do not.
     heights.set("m0", 900);
     heights.set("m1", 30);
-    view.rerender(<ChatMinimap messages={messages} rowHeights={heights} scrollContainerRef={{ current: scroll }} />);
+    view.rerender(<ChatMinimap controls="list" messages={messages} rowHeights={heights} scrollContainerRef={{ current: scroll }} />);
     scroll.dispatchEvent(new Event("scroll"));
     expect(fillRect).not.toHaveBeenCalled();
   });
@@ -141,7 +141,7 @@ describe("ChatMinimap", () => {
     const heights = new MessageRowHeights();
     heights.set("m0", 810);
     for (let index = 1; index < messages.length; index += 1) heights.set(`m${index}`, 10);
-    const view = render(<ChatMinimap messages={messages} rowHeights={heights} scrollContainerRef={{ current: scroll }} />);
+    const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={heights} scrollContainerRef={{ current: scroll }} />);
     const slider = view.getByRole("scrollbar").querySelector<HTMLElement>(".chat-minimap__viewport")!;
     // Viewport [0, 200] lies inside row 0, i.e. inside its 10 px overview block.
     expect(slider.style.transform).toBe("translateY(0px)");
@@ -168,7 +168,7 @@ describe("ChatMinimap", () => {
       message("user", "c", { createdAt: at(21) }),
       message("assistant", "d", { createdAt: at(21) }),
     ];
-    const view = render(<ChatMinimap locale="zh-CN" messages={dated} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
+    const view = render(<ChatMinimap controls="list" locale="zh-CN" messages={dated} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
     const rail = view.getByRole("scrollbar");
     const marks = () => [...rail.querySelectorAll<HTMLElement>(".chat-minimap__day")];
     // Collapsed: no markers.
@@ -185,7 +185,7 @@ describe("ChatMinimap", () => {
     expect(marks()).toHaveLength(0);
 
     const crowded = Array.from({ length: 200 }, (_, index) => message("user", `x${index}`, { createdAt: at(1) + index * 86_400_000 }));
-    view.rerender(<ChatMinimap locale="zh-CN" messages={crowded} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
+    view.rerender(<ChatMinimap controls="list" locale="zh-CN" messages={crowded} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
     fireEvent.pointerEnter(rail);
     const tops = marks().map((mark) => Number(/translateY\((.+)px\)/.exec(mark.style.transform)?.[1]));
     expect(tops.length).toBeGreaterThan(1);
@@ -194,12 +194,12 @@ describe("ChatMinimap", () => {
   });
 
   it("hides itself when the conversation does not scroll", () => {
-    const view = render(<ChatMinimap messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller(200, 200) }} />);
+    const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller(200, 200) }} />);
     expect(view.getByRole("scrollbar", { hidden: true }).style.display).toBe("none");
   });
 
   it("expands on hover and redraws the wider overview", () => {
-    const view = render(<ChatMinimap messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
+    const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroller() }} />);
     const rail = view.getByRole("scrollbar");
     fillRect.mockClear();
     fireEvent.pointerEnter(rail);
@@ -211,7 +211,7 @@ describe("ChatMinimap", () => {
 
   it("jumps on track clicks, drags the slider, and pages by keyboard", () => {
     const scroll = scroller();
-    const view = render(<ChatMinimap messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroll }} />);
+    const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroll }} />);
     const rail = view.getByRole("scrollbar");
     const slider = rail.querySelector<HTMLElement>(".chat-minimap__viewport")!;
     vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({ top: 0, height: 200, left: 0, right: 14 } as DOMRect);

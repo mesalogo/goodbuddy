@@ -14,6 +14,7 @@ type GlobalShortcutActions = {
   newConversation: () => void
   openConversationSearch: () => void
   toggleSidebar: () => void
+  toggleConversationViewPanel: () => void
   openSettings: () => void
   // In the workbench layout the conversation column exists only on the chat page.
   conversationColumnAvailable: boolean
@@ -51,6 +52,7 @@ export function useGlobalShortcuts(actions: GlobalShortcutActions): {
       if (action === 'newConversation') current.newConversation()
       else if (action === 'searchConversations') current.openConversationSearch()
       else if (action === 'toggleSidebar') current.toggleSidebar()
+      else if (action === 'toggleConversationViewPanel') current.toggleConversationViewPanel()
       else current.openSettings()
     }
     document.addEventListener('keydown', onKeyDown)

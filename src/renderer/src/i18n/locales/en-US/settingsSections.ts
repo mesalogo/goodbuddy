@@ -791,6 +791,7 @@ export const settingsSections = {
         newConversation: 'New conversation',
         searchConversations: 'Search conversations',
         toggleSidebar: 'Show or hide sidebar',
+        toggleConversationViewPanel: 'Show or hide view panel',
         openSettings: 'Open settings'
       },
       note: 'These work inside the GoodBuddy window, including while typing in a text field, but not while an input method is composing. In the workbench layout, search and sidebar toggle are available only on the chat page.',

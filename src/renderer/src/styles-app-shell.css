@@ -1285,12 +1285,12 @@
   backdrop-filter: blur(18px);
 }
 
-/* Extend only the active chat; the workbar and other routes keep their grid row. */
-.app-shell[data-frosted-glass='true'] .workspace:has(> [data-route='chat']:not([hidden]) .chat-history-pane[data-active='true']) {
+/* Extend only the active chat; the workbar, the view panel and other routes keep their grid row. */
+.app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .workspace:has(> [data-route='chat']:not([hidden]) .chat-history-pane[data-active='true']) {
   margin-top: -58px;
 }
 
-.app-shell[data-frosted-glass='true'] .chat-history-context {
+.app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .chat-history-context {
   position: absolute;
   z-index: 2;
   top: 58px;
@@ -1300,12 +1300,12 @@
   -webkit-backdrop-filter: blur(18px);
 }
 
-.app-shell[data-frosted-glass='true'] .chat-history-context :is(.conversation-task-strip, .runtime-checklist) {
+.app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .chat-history-context :is(.conversation-task-strip, .runtime-checklist) {
   background: transparent;
   border-bottom-color: var(--border-glass);
 }
 
-.app-shell[data-frosted-glass='true'] .chat-content {
+.app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .chat-content {
   padding-top: calc(58px + var(--chat-context-height, 0px) + var(--page-gutter));
 }
 

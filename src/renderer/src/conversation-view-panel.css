@@ -1,0 +1,839 @@
+/* Conversation view panel: live conversations side by side on the chat page.
+   `data-view-panel` on .app-frame is set only while the panel is shown. */
+
+.app-frame[data-view-panel] [data-route='chat'] > .page-shell--reading {
+  position: relative;
+  display: block;
+  overflow: clip;
+}
+
+/* Only a panel below its minimum size scrolls. With `auto` throughout, every
+   layout tries the scrollbars first and lays out all conversations again. */
+.app-frame[data-view-panel] [data-route='chat'] > .page-shell--reading[data-scrolls] {
+  overflow: auto;
+}
+
+.conversation-view-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* Cells carry their width class as attributes. A container query in each cell
+   costs two more style and layout passes per frame while a divider moves. */
+.conversation-view-cell {
+  position: absolute;
+  display: grid;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--surface-raised);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 30px minmax(0, 1fr) auto;
+}
+
+/* The placeholder shares its row with the conversation; neither may open a second column. */
+.conversation-view-cell > * {
+  grid-column: 1;
+}
+
+:root[data-theme='dark'] .conversation-view-cell {
+  background: var(--surface-canvas);
+}
+
+/* Covered cells keep their size, so their scroll position survives a maximized neighbour. */
+.conversation-view-cell[data-covered='true'] {
+  visibility: hidden;
+}
+
+.conversation-view-cell__header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  gap: 2px;
+}
+
+.conversation-view-cell[data-focused='true'] > .conversation-view-cell__header {
+  background: var(--accent-subtle);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.conversation-view-cell__header > .icon-button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  flex: 0 0 auto;
+}
+
+.conversation-view-cell__title {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-body);
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.conversation-view-cell__title:focus-visible {
+  outline-offset: -2px;
+}
+
+.conversation-view-cell__title > :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The tabs take the room the title leaves; the title never takes theirs. */
+.conversation-view-cell__title:has(+ .conversation-view-tabs) {
+  max-width: 45%;
+  flex: 0 1 auto;
+}
+
+.conversation-view-cell__title > strong {
+  min-width: 40px;
+  font-weight: 600;
+}
+
+.conversation-view-cell__title > small {
+  min-width: 0;
+  flex: 0 10 auto;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+}
+
+.conversation-view-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  align-items: center;
+  margin-left: var(--space-1);
+  gap: 2px;
+}
+
+.conversation-view-tabs__slot {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  gap: 2px;
+}
+
+/* The workbar's tab row, moved into the active cell, takes the same shape. */
+.conversation-view-tab,
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab-item {
+  min-width: 24px;
+  max-width: 160px;
+  height: 24px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  box-shadow: none;
+}
+
+.conversation-view-tab {
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-caption);
+  gap: 5px;
+}
+
+.conversation-view-tab > svg,
+.conversation-view-tab > :not(span) {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
+.conversation-view-tab > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-tab:hover,
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab-item:hover {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+
+.conversation-view-tab[aria-pressed='true'],
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab-item.workbar-shell__tab-item--active {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Only the tab in front shows its text. */
+.conversation-view-tab[aria-pressed='false'] > span,
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab[aria-selected='false'] > .workbar-shell__tab-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+:is(.conversation-view-tab, .conversation-view-tabs__slot .workbar-shell__tab):focus-visible {
+  outline-offset: -2px;
+}
+
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab-row {
+  min-height: 0;
+  flex: 1 1 0;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 2px;
+}
+
+/* The add button follows the tabs. */
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab-navigation {
+  flex: 0 1 auto;
+}
+
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab {
+  padding: 0 5px;
+  gap: 5px;
+}
+
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab:not(:only-child) {
+  padding-right: 24px;
+}
+
+.app-frame[data-view-panel] .conversation-view-tabs__slot :is(.workbar-shell__tab-close, .workbar-shell__add) {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  margin: 0;
+}
+
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__tab-close {
+  right: 1px;
+}
+
+.app-frame[data-view-panel] .conversation-view-tabs__slot .workbar-shell__add {
+  flex: 0 0 22px;
+}
+
+/* Both stay in the menu. */
+.conversation-view-cell[data-tight='true'] > .conversation-view-cell__header > :is(.conversation-view-cell__maximize, .conversation-view-cell__minimize) {
+  display: none;
+}
+
+.conversation-view-status {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.conversation-view-status--attention { background: var(--warning); }
+.conversation-view-status--running { background: var(--accent-solid); }
+.conversation-view-status--failed { background: var(--danger); }
+.conversation-view-status--completed { background: var(--success); }
+
+.conversation-view-cell__body {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  grid-row: 2;
+}
+
+/* Behind an open workbar tab the conversation keeps its size and scroll position. */
+.conversation-view-cell__body[inert] {
+  visibility: hidden;
+}
+
+.conversation-view-cell[data-active='true'] > .conversation-view-cell__body {
+  anchor-name: --conversation-view-workbar;
+}
+
+.conversation-view-cell__placeholder {
+  z-index: 1;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  border: 0;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-body);
+  gap: var(--space-1);
+  grid-row: 2;
+}
+
+.conversation-view-cell__placeholder > strong {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-cell__placeholder:hover {
+  background: var(--surface-subtle);
+}
+
+.conversation-view-cell__placeholder:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The window's workbar, laid over the conversation of the active cell. It keeps
+   its place in the page, so terminals and web pages never restart; it stays
+   clear of the dividers and of the fade above the composer. */
+.app-frame[data-view-panel] .app-content > .assistant-sidebar[data-in-cell] {
+  position: absolute;
+  z-index: 1;
+  top: anchor(--conversation-view-workbar top, 0px);
+  right: calc(anchor(--conversation-view-workbar right, 0px) + 5px);
+  bottom: calc(anchor(--conversation-view-workbar bottom, 0px) + var(--space-3));
+  left: calc(anchor(--conversation-view-workbar left, 0px) + 5px);
+  width: auto;
+  height: auto;
+  border: 0;
+  background: var(--surface-raised);
+  grid-area: auto;
+  transition: none;
+}
+
+.app-frame[data-view-panel] .app-content > .assistant-sidebar[data-in-cell]:not(.assistant-sidebar--open) {
+  visibility: hidden;
+}
+
+.app-frame[data-view-panel] .assistant-sidebar[data-in-cell] > .assistant-sidebar__resize-handle {
+  display: none;
+}
+
+.app-frame[data-view-panel] .assistant-sidebar[data-in-cell] > .workbar-shell {
+  margin-left: 0;
+}
+
+/* Cells are short: tighter gaps around messages, the same text size. */
+.conversation-view-cell .chat-content {
+  padding: var(--space-1) 0;
+}
+
+/* Percentages follow the cell. The shared rules use cqw, which here would measure
+   the whole panel: cells are not containers, because that makes dragging slow. */
+.conversation-view-cell .chat {
+  --chat-inline-padding: max(
+    calc(var(--space-4) + var(--message-avatar-size) + var(--space-2)),
+    calc((100% - var(--content-reading)) / 2)
+  );
+}
+
+.conversation-view-cell .chat-content > :is(.welcome, .chat-branch-source, .message-list) {
+  width: calc(100% - 2 * var(--chat-inline-padding));
+}
+
+.conversation-view-cell .message-list {
+  padding-bottom: 0;
+}
+
+.conversation-view-cell .message {
+  padding: var(--space-2) 0;
+}
+
+.conversation-view-cell .message__avatar {
+  top: var(--space-2);
+}
+
+.conversation-view-cell .message__actions {
+  margin-top: 0;
+}
+
+/* In a narrow cell the avatars would take a third of the width; the names stay. */
+.conversation-view-cell[data-narrow='true'] .chat {
+  --chat-inline-padding: var(--space-4);
+}
+
+.conversation-view-cell[data-narrow='true'] .message__avatar {
+  display: none;
+}
+
+/* The active cell leaves room for the composer laid over it; the overlap keeps the fade. */
+.conversation-view-cell__composer {
+  min-height: 0;
+  grid-row: 3;
+}
+
+.conversation-view-cell[data-active='true'] > .conversation-view-cell__composer {
+  height: calc(var(--conversation-view-composer, 96px) - var(--space-3));
+}
+
+.conversation-view-preview {
+  display: flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  gap: var(--space-2);
+}
+
+.conversation-view-preview__input {
+  min-width: 0;
+  height: 36px;
+  flex: 1 1 auto;
+  overflow: hidden;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: text;
+  font: inherit;
+  font-size: var(--font-body);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-preview__input[data-draft='true'] {
+  color: var(--text-primary);
+}
+
+.conversation-view-cell__add {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: var(--space-2);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-body);
+  gap: var(--space-1);
+  grid-row: 2 / -1;
+}
+
+.conversation-view-cell__add:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.conversation-detached-notice {
+  display: grid;
+  height: 100%;
+  color: var(--text-secondary);
+  font-size: var(--font-body);
+  gap: var(--space-2);
+  place-content: center;
+  place-items: center;
+}
+
+.conversation-detached-notice p {
+  margin: 0;
+}
+
+.conversation-view-pending {
+  position: absolute;
+  z-index: 2;
+  inset: 30px 0 0;
+  overflow-y: auto;
+  padding: var(--space-3);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--font-body);
+}
+
+.conversation-view-pending p {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.conversation-view-pending > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Dividers: a thin line with a wider area to grab. */
+.conversation-view-divider {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+
+.conversation-view-divider::before {
+  position: absolute;
+  background: var(--border-default);
+  content: '';
+  transition: background var(--motion-fast) ease-out;
+}
+
+.conversation-view-divider--horizontal {
+  width: 9px;
+  margin-left: -4px;
+  cursor: col-resize;
+}
+
+.conversation-view-divider--horizontal::before {
+  inset: 0 4px;
+}
+
+.conversation-view-divider--vertical {
+  height: 9px;
+  margin-top: -4px;
+  cursor: row-resize;
+}
+
+.conversation-view-divider--vertical::before {
+  inset: 4px 0;
+}
+
+.conversation-view-divider[data-crossing='true'] {
+  cursor: move;
+}
+
+.conversation-view-divider:is(:hover, :active, :focus-visible) {
+  outline: 0;
+}
+
+.conversation-view-divider--horizontal:is(:hover, :active, :focus-visible)::before {
+  background: var(--accent);
+  inset: 0 3px;
+}
+
+.conversation-view-divider--vertical:is(:hover, :active, :focus-visible)::before {
+  background: var(--accent);
+  inset: 3px 0;
+}
+
+/* The window's composer, laid over the bottom of the active cell. It stays clear
+   of the edges so the dividers beside and below it can still be grabbed. */
+.app-frame[data-view-panel] .composer-wrap {
+  --chat-inline-padding: max(
+    var(--space-2),
+    calc((var(--conversation-view-width) - var(--content-reading)) / 2)
+  );
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% - var(--conversation-view-top) - var(--conversation-view-height) + 4px);
+  left: calc(var(--conversation-view-left) + 4px);
+  display: flex;
+  width: calc(var(--conversation-view-width) - 8px);
+  /* In a low cell one line of text still fits whole, up to the cell's header. */
+  max-height: max(
+    min(120px, calc(var(--conversation-view-height) - 34px)),
+    calc(var(--conversation-view-height) * 0.6)
+  );
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: 0;
+  padding-bottom: var(--space-1);
+  container-type: inline-size;
+}
+
+.app-frame[data-view-panel] .conversation-view-canvas[data-composer='none'] ~ .composer-wrap {
+  display: none;
+}
+
+.app-frame[data-view-panel] .composer {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.app-frame[data-view-panel] .composer > * {
+  flex: 0 0 auto;
+}
+
+.app-frame[data-view-panel] .composer > .composer__input {
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+/* Keeps the role chip clear of the rounded corner, as far in as in the full-width composer. */
+.app-frame[data-view-panel] .composer__input-header:first-child {
+  margin: 0 0 var(--space-1) calc(var(--space-1) * -1);
+}
+
+/* The box follows its text here, whatever height the full-width composer had. */
+.app-frame[data-view-panel] .composer__input :is(textarea, .composer-inline-input) {
+  height: auto !important;
+  min-height: 22px;
+  max-height: 134px;
+  field-sizing: content;
+}
+
+.app-frame[data-view-panel] .composer__input textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One row at every width: the model button gives way first, then loses its label. */
+.app-frame[data-view-panel] :is(.composer__toolbar, .composer__controls, .composer__configuration) {
+  flex-wrap: nowrap;
+}
+
+.app-frame[data-view-panel] .composer__toolbar {
+  min-height: 40px;
+  padding: var(--space-1) var(--space-2);
+}
+
+.app-frame[data-view-panel] .composer__configuration > .runtime-picker {
+  flex: 0 1 auto;
+}
+
+.app-frame[data-view-panel] .runtime-picker > .model-button {
+  position: relative;
+  max-width: 100%;
+}
+
+@container (max-width: 380px) {
+  .app-frame[data-view-panel] .composer__toolbar,
+  .app-frame[data-view-panel] .composer__tool-group {
+    gap: 2px;
+  }
+
+  .app-frame[data-view-panel] :is(.composer__tool-group > button, .composer__options-trigger) {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+  }
+
+  /* Voice sessions cannot start during a run, when the stop button needs the room. */
+  .app-frame[data-view-panel] .composer__tool-group > button:last-child:disabled {
+    display: none;
+  }
+
+  .app-frame[data-view-panel] .composer__configuration > .runtime-picker {
+    flex: 0 0 auto;
+  }
+
+  .app-frame[data-view-panel] .runtime-picker > .model-button {
+    width: auto;
+    height: 28px;
+    padding: 0 6px;
+  }
+
+  .app-frame[data-view-panel] .runtime-picker > .model-button > :is(.model-button__label, .runtime-capability-badge) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .app-frame[data-view-panel] .composer__submit-actions .send-button {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+.app-frame[data-view-panel] .composer-meta {
+  display: none;
+}
+
+/* Menus open upwards inside the scrolling panel; keep them within what is above the composer. */
+.app-frame[data-view-panel] .composer__options {
+  max-height: min(
+    480px,
+    calc(var(--conversation-view-top) + var(--conversation-view-height) - var(--conversation-view-composer, 96px))
+  );
+}
+
+/* Top bar controls. */
+.conversation-view-toolbar {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.conversation-view-toolbar__title {
+  overflow: hidden;
+  margin: 0 var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-toolbar__presets {
+  display: flex;
+  gap: 2px;
+}
+
+.conversation-view-toolbar__button {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 0 var(--space-3);
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.conversation-view-toolbar__button b {
+  min-width: 16px;
+  padding: 0 var(--space-1);
+  border-radius: 8px;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: var(--font-caption);
+  text-align: center;
+}
+
+/* Conversation picker, inside the shared dialog backdrop. */
+.conversation-view-picker {
+  width: min(560px, 100%);
+  max-height: min(640px, calc(100vh - 64px));
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.conversation-view-picker__header {
+  display: grid;
+  align-items: center;
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.conversation-view-picker__header h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-section-title);
+}
+
+.conversation-view-picker__header > .icon-button {
+  justify-self: end;
+}
+
+.conversation-view-picker__header :is(input, select) {
+  min-width: 0;
+  max-width: 200px;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.conversation-view-picker__header input {
+  max-width: none;
+}
+
+.conversation-view-picker__list {
+  padding: var(--space-2);
+  overflow-y: auto;
+}
+
+.conversation-view-picker__list p {
+  margin: var(--space-3);
+  color: var(--text-muted);
+}
+
+.conversation-view-picker__row {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-body);
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.conversation-view-picker__row:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.conversation-view-picker__row:focus-visible {
+  outline-offset: -2px;
+}
+
+.conversation-view-picker__row:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.conversation-view-picker__row--new {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.conversation-view-picker__row > span:not(.conversation-view-status) {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-picker__row > small {
+  max-width: 40%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A conversation in a window of its own. */
+.conversation-detached-root {
+  display: grid;
+  width: 100vw;
+  height: 100vh;
+  background: var(--surface-raised);
+  container-type: inline-size;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.conversation-detached-root > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+.conversation-detached__note {
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+}
+
+.conversation-detached__note [role='alert'] {
+  color: var(--danger);
+}
+
+/* The composer has a display of its own, which would win over the attribute. */
+.composer-wrap[hidden] {
+  display: none;
+}

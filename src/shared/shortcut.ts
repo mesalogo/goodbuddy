@@ -16,6 +16,7 @@ export const inAppShortcutActions = [
   'newConversation',
   'searchConversations',
   'toggleSidebar',
+  'toggleConversationViewPanel',
   'openSettings'
 ] as const
 
@@ -27,6 +28,7 @@ export const defaultInAppShortcutSettings: Readonly<InAppShortcutSettings> = {
   newConversation: 'CommandOrControl+N',
   searchConversations: 'CommandOrControl+K',
   toggleSidebar: 'CommandOrControl+B',
+  toggleConversationViewPanel: 'CommandOrControl+G',
   openSettings: 'CommandOrControl+,'
 }
 

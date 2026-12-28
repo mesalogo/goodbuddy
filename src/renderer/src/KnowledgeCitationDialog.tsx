@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { KnowledgeSearchReference } from '../../shared/contracts'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
+import { useWindowDocument } from './window-document'
 
 export type KnowledgeCitationContextView = {
   libraryName: string
@@ -34,6 +35,7 @@ export function KnowledgeCitationDialog({
 }: KnowledgeCitationDialogProps): React.JSX.Element {
   const { t } = useTranslation('app')
   const { t: tk } = useTranslation('knowledge')
+  const { body } = useWindowDocument()
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const [opening, setOpening] = useState(false)
@@ -201,6 +203,6 @@ export function KnowledgeCitationDialog({
         </footer>
       </section>
     </div>,
-    document.body
+    body
   )
 }

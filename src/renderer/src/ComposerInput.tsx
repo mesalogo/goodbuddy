@@ -3,7 +3,7 @@ import { CircleUserRound, Library } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ChannelIcon } from './ChannelIcon'
 import { referenceDraftParts, referenceDraftText, referenceToken, type ExternalDocumentReference } from './external-references'
-import { composerInputValue, composerSelection, readComposerDom, setComposerSelection, type ComposerInputElement } from './composer-input-dom'
+import { composerInputValue, composerSelection, isComposerTextarea, readComposerDom, setComposerSelection, type ComposerInputElement } from './composer-input-dom'
 
 type Snapshot = { value: string; start: number; end: number }
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'onSelect' | 'onPaste' | 'onKeyDown' | 'onBlur' | 'value' | 'ref'> & {
@@ -55,7 +55,8 @@ export function ComposerInput({ value, conversationId, references, inputRef, onV
       while (suffix < current.value.length && suffix < value.length && current.value.at(-1 - suffix) === value.at(-1 - suffix)) suffix++
       remember({ value, start: value.length - suffix, end: value.length - suffix })
     }
-    if (!(element instanceof HTMLDivElement) || readComposerDom(element) === value) return
+    if (isComposerTextarea(element) || readComposerDom(element) === value) return
+    const document = element.ownerDocument
     const focused = document.activeElement === element
     const fragment = document.createDocumentFragment()
     for (const part of referenceDraftParts(value, references)) {

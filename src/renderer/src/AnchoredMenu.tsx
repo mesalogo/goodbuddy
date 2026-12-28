@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { FloatingPortal } from './FloatingPortal'
+import { useWindowDocument } from './window-document'
 import './anchored-menu.css'
 
 export function AnchoredMenu({ anchorRef, id, label, width: preferredWidth = 280, role = 'menu', className = '', onClose, children }: {
@@ -13,12 +14,15 @@ export function AnchoredMenu({ anchorRef, id, label, width: preferredWidth = 280
   onClose: () => void
   children: ReactNode
 }): React.JSX.Element {
+  const document = useWindowDocument()
   const menuRef = useRef<HTMLDivElement>(null)
   const dismiss = useEffectEvent(onClose)
   const position = useEffectEvent(() => {
     const menu = menuRef.current
     const anchor = anchorRef.current
     if (!menu || !anchor) return
+    const window = document.defaultView
+    if (!window) return
     const viewport = window.visualViewport
     const left = viewport?.offsetLeft ?? 0
     const top = viewport?.offsetTop ?? 0
@@ -39,6 +43,7 @@ export function AnchoredMenu({ anchorRef, id, label, width: preferredWidth = 280
   useEffect(() => {
     const menu = menuRef.current!
     const anchor = anchorRef.current
+    const window = document.defaultView!
     const focusFirst = (): void => {
       if (document.activeElement === document.body || document.activeElement === menu) {
         (menu.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not(:disabled), [role="menuitem"][aria-current="true"]:not(:disabled)')
@@ -94,7 +99,7 @@ export function AnchoredMenu({ anchorRef, id, label, width: preferredWidth = 280
       window.visualViewport?.removeEventListener('scroll', reposition)
       if (document.activeElement === document.body || menu.contains(document.activeElement)) anchor?.focus()
     }
-  }, [anchorRef, role])
+  }, [anchorRef, document, role])
   return <FloatingPortal anchorRef={anchorRef}><div ref={menuRef} id={id} role={role} aria-label={label}
     tabIndex={-1} className={`anchored-menu ${className}`}>{children}</div></FloatingPortal>
 }

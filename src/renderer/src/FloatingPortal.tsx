@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { trapTabFocus } from './dialog-focus'
+import { isElement, useWindowDocument } from './window-document'
 import './floating-portal.css'
 
 // Top-layer painting does not escape modal inertness: the host must also belong
@@ -9,6 +10,7 @@ export function FloatingPortal({ children, anchorRef }: {
   children: ReactNode
   anchorRef?: RefObject<HTMLElement | null>
 }): React.JSX.Element {
+  const document = useWindowDocument()
   const [host] = useState(() => {
     const element = document.createElement('div')
     element.className = 'floating-portal'
@@ -43,8 +45,8 @@ export function FloatingPortal({ children, anchorRef }: {
       focused = null
     }
     const onFocus = (event: FocusEvent): void => {
-      focused = event.target instanceof HTMLElement ? event.target : null
-      if (event.relatedTarget instanceof HTMLElement && !host.contains(event.relatedTarget)) {
+      focused = isElement(event.target) ? event.target : null
+      if (isElement(event.relatedTarget) && !host.contains(event.relatedTarget)) {
         returnFocus = event.relatedTarget
       }
     }
@@ -72,6 +74,6 @@ export function FloatingPortal({ children, anchorRef }: {
       if (host.contains(document.activeElement)) restoreFocus()
       host.remove()
     }
-  }, [anchorRef, host])
+  }, [anchorRef, document, host])
   return createPortal(children, host)
 }

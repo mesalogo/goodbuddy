@@ -9,6 +9,7 @@ import type { ContextAttachment } from '../../shared/contracts'
 import type { ConversationListSnapshot } from '../../shared/assistant-contracts'
 import { PageTabs } from './WorkspacePrimitives'
 import { DocumentConversationContext } from './DocumentConversationContext'
+import { useWindowDocument } from './window-document'
 
 function ResultImage({ resultId, image, onLocate, label }: {
   resultId: string; image: DocumentResult['images'][number]; onLocate?: () => void; label?: string
@@ -113,6 +114,7 @@ export function DocumentResultPreview({ resultId, allowAddImages = false, conver
     })
     return () => { active = false; unsubscribe() }
   }, [allowAddImages, target])
+  const windowDocument = useWindowDocument()
   const focusTarget = useRef<string | undefined>(undefined)
   const showImage = useCallback((id: string) => {
     focusTarget.current = `${prefix}-image-${id}`
@@ -128,11 +130,11 @@ export function DocumentResultPreview({ resultId, allowAddImages = false, conver
   }, [resultId, retry])
   useEffect(() => {
     if (!focusTarget.current) return
-    const target = document.getElementById(focusTarget.current)
+    const target = windowDocument.getElementById(focusTarget.current)
     target?.scrollIntoView({ block: 'nearest' })
     target?.focus()
     focusTarget.current = undefined
-  }, [tab])
+  }, [tab, windowDocument])
   if (error) return <div role="alert"><p>{error}</p><button type="button" className="secondary-button" onClick={() => setRetry((value) => value + 1)}>{t('documentParsing.result.reload')}</button></div>
   if (!result) return <p role="status">{t('documentParsing.result.loading')}</p>
   return <div className="document-result-preview">

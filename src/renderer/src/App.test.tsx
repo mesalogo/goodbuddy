@@ -4111,7 +4111,7 @@ describe("App", () => {
     expect(within(menu).getByRole("menuitem", { name: "删除对话 新对话" })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: "Home" });
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(within(menu).getByRole("menuitem", { name: "在新会话中继续" })).toHaveFocus();
+    expect(within(menu).getByRole("menuitem", { name: "添加到视图面板" })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     await waitFor(() => expect(trigger).toHaveFocus());
@@ -4740,7 +4740,8 @@ describe("App", () => {
     const scrollButton = screen.getByRole("button", {
       name: "到底部",
     });
-    expect(scrollButton).toHaveAttribute("aria-controls", "chat-message-list");
+    expect(chat.id).not.toBe("");
+    expect(scrollButton).toHaveAttribute("aria-controls", chat.id);
     expect(scrollButton).toHaveAttribute("title", "到底部");
     expect(scrollButton).toHaveTextContent("");
 
@@ -5133,6 +5134,8 @@ describe("App", () => {
     expect(sidebarRenderProbes.row.mock.calls.length).toBeLessThanOrEqual(3);
     expect(sidebarRenderProbes.projectActivity).toHaveBeenCalledTimes(0);
     expect(rows().map((row) => row.querySelector(".conversation-item__title"))).toEqual(rowNodes);
+    // The 250 ms flush re-renders the streaming row; let it land so only typing is counted.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
     sidebarRenderProbes.row.mockClear();
     for (const value of ["a", "ab", "abc"]) {
       fireEvent.change(composer, { target: { value } });
@@ -5224,7 +5227,7 @@ describe("App", () => {
     for (const delta of [" alpha", " omega"]) {
       act(() => agentListener?.({ requestId, type: "text", delta }));
     }
-    expect(screen.getByText("Live alpha omega")).toBeInTheDocument();
+    expect(await screen.findByText("Live alpha omega")).toBeInTheDocument();
     const list = container.querySelector<HTMLElement>(".conversation-list")!;
     fireEvent.click(within(list).getByLabelText(/^更多会话操作 /u));
     fireEvent.click(screen.getByRole("menuitem", { name: "复制完整会话" }));
@@ -5269,7 +5272,7 @@ describe("App", () => {
     for (const delta of [" second", " third"]) {
       act(() => agentListener?.({ requestId, type: "text", delta }));
     }
-    expect(screen.getByText("First chunk second third")).toBeInTheDocument();
+    expect(await screen.findByText("First chunk second third")).toBeInTheDocument();
     // The 250 ms flush absorbs the deltas into the conversation store.
     await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
     expect(screen.getByText("First chunk second third")).toBeInTheDocument();
@@ -5323,7 +5326,7 @@ describe("App", () => {
     storageReads.mockRestore();
     act(() => agentListener?.({ requestId, type: 'text', delta: ' continues' }));
     // Streaming text re-renders only the message row, not the history pane.
-    expect(screen.getByText('Live response continues')).toBeInTheDocument();
+    expect(await screen.findByText('Live response continues')).toBeInTheDocument();
     expect(historyRenderProbes.pane).toHaveBeenCalledTimes(0);
     expect(historyRenderProbes.checklist).toHaveBeenCalledTimes(0);
     expect(historyRenderProbes.task).toHaveBeenCalledTimes(0);
@@ -5684,11 +5687,11 @@ describe("App", () => {
       });
     });
 
+    expect(await screen.findByText("先检查项目结构，再确认依赖")).toBeInTheDocument();
     expect(reasoningScrollTo).toHaveBeenLastCalledWith({
       top: 640,
       behavior: "auto",
     });
-    expect(screen.getByText("先检查项目结构，再确认依赖")).toBeInTheDocument();
 
     act(() => {
       if (!request) {
@@ -6074,13 +6077,13 @@ describe("App", () => {
       });
     });
 
+    expect(await screen.findByText("正在分析真实推理内容")).toBeVisible();
     expect(
       screen.queryByText("deepseek-v4-flash 正在思考"),
     ).not.toBeInTheDocument();
     expect(screen.getByText("正在推理").closest("details")).toHaveAttribute(
       "open",
     );
-    expect(screen.getByText("正在分析真实推理内容")).toBeVisible();
   });
 
   it.each(["done", "cancelled", "failed"] as const)("keeps runtime checklists request-scoped and persisted after %s, including explicit clears", async (outcome) => {
@@ -6190,8 +6193,8 @@ describe("App", () => {
     act(() => agentListener?.({
       requestId: request.requestId, type: "text", delta: "恢复后的实际回复",
     }));
+    expect(await screen.findByRole("status", { name: "等待后续进展" })).toBeVisible();
     expect(screen.queryByText(retry)).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "等待后续进展" })).toBeVisible();
     act(() => agentListener?.({
       requestId: request.requestId, type: "done",
     }));

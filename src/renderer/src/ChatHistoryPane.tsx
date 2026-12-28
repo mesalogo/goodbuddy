@@ -136,6 +136,12 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
+/** The element at a node or event target. A conversation may live in another window, whose `Element` is a different class. */
+function elementAt(target: EventTarget | null | undefined): Element | undefined {
+  const node = target as Node | null | undefined;
+  return (node?.nodeType === 1 ? node as Element : node?.parentElement) ?? undefined;
+}
+
 function contentPaddingTop(container: HTMLElement): number {
   const content = container.querySelector<HTMLElement>(".chat-content");
   if (!content) return 0;
@@ -213,6 +219,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
 }): React.JSX.Element {
   const { t } = useTranslation("app");
   const headingId = `chat-heading-${conversation.id}`;
+  const listId = `chat-message-list-${conversation.id}`;
   const messages = conversation.messages;
   const total = messages.length;
   // Measured row heights outlive the pane, so a conversation reopened after
@@ -574,11 +581,9 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     const list = listRef.current;
     if (!active || !list) return;
     const rowIdOf = (target: EventTarget | null): string | undefined =>
-      target instanceof Element
-        ? target.closest<HTMLElement>(".message-window-row")?.dataset.messageId
-        : undefined;
+      elementAt(target)?.closest<HTMLElement>(".message-window-row")?.dataset.messageId;
     const remember = (event: Event): void => {
-      if (event.type === "click" && !(event.target instanceof Element && event.target.closest("button, summary, a, input, label"))) return;
+      if (event.type === "click" && !elementAt(event.target)?.closest("button, summary, a, input, label")) return;
       const id = rowIdOf(event.target);
       if (!id) return;
       setInteractedMessageIds((ids) =>
@@ -599,14 +604,15 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   // A text selection keeps the rows at both of its ends mounted, so dragging
   // a selection across many messages does not lose its start.
   useEffect(() => {
-    if (!active) return;
+    const list = listRef.current;
+    if (!active || !list) return;
+    const { ownerDocument } = list;
     const update = (): void => {
-      const list = listRef.current;
-      const selection = document.getSelection();
+      const selection = ownerDocument.getSelection();
       let next: string[] = [];
-      if (list && selection && !selection.isCollapsed && selection.rangeCount > 0) {
+      if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
         for (const node of [selection.anchorNode, selection.focusNode]) {
-          const element = node instanceof Element ? node : node?.parentElement;
+          const element = elementAt(node);
           const id = element && list.contains(element)
             ? element.closest<HTMLElement>(".message-window-row")?.dataset.messageId
             : undefined;
@@ -616,8 +622,8 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       if (next.length === 0) next = [];
       setSelectionMessageIds((ids) => (sameIds(ids, next) ? ids : next));
     };
-    document.addEventListener("selectionchange", update);
-    return () => document.removeEventListener("selectionchange", update);
+    ownerDocument.addEventListener("selectionchange", update);
+    return () => ownerDocument.removeEventListener("selectionchange", update);
   }, [active]);
 
   // Copying a selection that spans unmounted rows: the browser would only
@@ -625,8 +631,9 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   useEffect(() => {
     const list = listRef.current;
     if (!active || !list) return;
+    const { ownerDocument } = list;
     const onCopy = (event: ClipboardEvent): void => {
-      const selection = document.getSelection();
+      const selection = ownerDocument.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !event.clipboardData) return;
       const range = selection.getRangeAt(0);
       if (!range.intersectsNode(list)) return;
@@ -636,8 +643,8 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       const model = modelRef.current;
       if (!model) return;
       const indexOfBoundary = (node: Node, offset: number, fallback: number): number => {
-        const element = node instanceof Element ? (node.childNodes[offset] as Element | undefined) ?? node : node.parentElement;
-        const id = element instanceof Element ? element.closest<HTMLElement>(".message-window-row")?.dataset.messageId : undefined;
+        const element = elementAt(node.nodeType === 1 ? node.childNodes[offset] ?? node : node);
+        const id = element?.closest<HTMLElement>(".message-window-row")?.dataset.messageId;
         const index = id ? model.messages.findIndex((message) => message.id === id) : -1;
         return index >= 0 ? index : fallback;
       };
@@ -649,7 +656,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
         if (!message) continue;
         const row = rowElementsRef.current.get(message.id);
         if (row) {
-          const part = document.createRange();
+          const part = ownerDocument.createRange();
           part.selectNodeContents(row);
           if (index === first && row.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
           if (index === last && row.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
@@ -663,8 +670,8 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       event.clipboardData.setData("text/plain", parts.join("\n\n"));
       event.preventDefault();
     };
-    document.addEventListener("copy", onCopy);
-    return () => document.removeEventListener("copy", onCopy);
+    ownerDocument.addEventListener("copy", onCopy);
+    return () => ownerDocument.removeEventListener("copy", onCopy);
   }, [active]);
 
   const handleArticleRef = useCallback(
@@ -792,10 +799,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     }
     if (next && !sameView(next, currentView)) setView(next);
     // Keep the focused row mounted while it scrolls out of the range.
-    const focused = document.activeElement;
-    const focusedRow = focused instanceof Element
-      ? focused.closest<HTMLElement>(".message-window-row")
-      : null;
+    const focusedRow = scrollContainer.ownerDocument.activeElement?.closest<HTMLElement>(".message-window-row");
     const focusedId =
       focusedRow && listRef.current?.contains(focusedRow)
         ? focusedRow.dataset.messageId
@@ -1104,7 +1108,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       <section
         aria-labelledby={headingId}
         className="chat"
-        id={active ? "chat-message-list" : undefined}
+        id={listId}
         onScroll={updateScrollPosition}
         ref={handleScrollRef}
       >
@@ -1176,6 +1180,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       </section>
       {active && chatMinimapEnabled && (
         <ChatMinimap
+          controls={listId}
           locale={locale}
           messages={messages}
           rowHeights={heights}
@@ -1184,7 +1189,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       )}
       {active && showScrollToBottom && (
         <button
-          aria-controls="chat-message-list"
+          aria-controls={listId}
           aria-label={t("chat.scrollToBottom")}
           className="chat-scroll-to-bottom"
           onClick={scrollToBottom}

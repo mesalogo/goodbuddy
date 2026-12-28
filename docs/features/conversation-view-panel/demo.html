@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GoodBuddy · 视图面板 Demo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="demo.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <div class="titlebar"><span class="mark-g" aria-hidden="true">G</span><strong>GoodBuddy</strong></div>
+  <div class="app" id="app">
+    <nav class="rail" id="rail" aria-label="主导航"></nav>
+    <aside class="side" id="side" aria-label="会话列表">
+      <div class="nav" id="nav"></div>
+      <div class="list" id="list"></div>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <footer class="lab" id="lab"></footer>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

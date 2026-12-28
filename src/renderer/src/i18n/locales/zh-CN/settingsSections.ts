@@ -746,6 +746,7 @@ export const settingsSections = {
         newConversation: '新建对话',
         searchConversations: '搜索对话',
         toggleSidebar: '显示或隐藏侧栏',
+        toggleConversationViewPanel: '显示或隐藏视图面板',
         openSettings: '打开设置'
       },
       recorderHelp:

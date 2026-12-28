@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { activateModalFocus, getModalFocusableElements, trapTabFocus } from './dialog-focus'
+import { useWindowDocument } from './window-document'
 
 function StaticHtmlViewer({
   documentSource,
@@ -20,6 +21,7 @@ function StaticHtmlViewer({
   onClose: () => void
 }): React.JSX.Element {
   const { t } = useTranslation('app')
+  const document = useWindowDocument()
   const titleId = useId()
   const hintId = useId()
   const dialogRef = useRef<HTMLElement>(null)
@@ -35,7 +37,7 @@ function StaticHtmlViewer({
     if (document.activeElement === frameRef.current && !dialogRef.current?.closest('[inert]')) {
       closePreview()
     }
-  }), [])
+  }), [document])
 
   return createPortal(
     <div

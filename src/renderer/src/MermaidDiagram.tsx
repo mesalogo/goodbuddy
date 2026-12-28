@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 import type { Mermaid, MermaidConfig } from 'mermaid'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { useDocumentTheme } from './use-document-theme'
+import { useWindowDocument } from './window-document'
 import './markdown-mermaid.css'
 
 const MAX_MERMAID_TEXT_SIZE = 20_000
@@ -340,6 +341,7 @@ function MermaidViewer({
   svg
 }: MermaidViewerProps): React.JSX.Element {
   const { i18n, t } = useTranslation('app')
+  const { body } = useWindowDocument()
   const titleId = useId()
   const hintId = useId()
   const exportErrorId = useId()
@@ -575,7 +577,7 @@ function MermaidViewer({
         </div>
       </section>
     </div>,
-    document.body
+    body
   )
 }
 

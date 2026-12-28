@@ -9,8 +9,10 @@ import {
   Folder,
   FolderOpen,
   GitFork,
+  Grid2X2,
   MessageSquarePlus,
   MoreHorizontal,
+  PictureInPicture2,
   Pin,
   PinOff,
   Plus,
@@ -109,6 +111,8 @@ export type ConversationListRowHandlers = {
   registerActionTrigger: (conversationId: string, element: HTMLButtonElement | null) => void;
   closeActions: (conversationId: string) => void;
   pin: (conversation: Conversation) => void;
+  showInPanel: (conversationId: string) => void;
+  openInWindow: (conversationId: string) => void;
   branch: (conversation: Conversation, disabledReason: string | undefined) => void;
   startRename: (conversationId: string) => void;
   copy: (conversation: Conversation) => void;
@@ -371,6 +375,28 @@ const ConversationListRow = memo(function ConversationListRow({
           <button role="menuitem" type="button" disabled={pinDisabled} onClick={() => handlers.pin(conversation)}>
             {conversation.pinned ? <PinOff size={14} /> : <Pin size={14} />}
             {t(conversation.pinned ? "conversation.actions.unpin" : "conversation.actions.pin")}
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              handlers.closeActions(conversation.id);
+              handlers.showInPanel(conversation.id);
+            }}
+            type="button"
+          >
+            <Grid2X2 aria-hidden="true" size={14} />
+            {t("conversationViewPanel.addToPanel")}
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              handlers.closeActions(conversation.id);
+              handlers.openInWindow(conversation.id);
+            }}
+            type="button"
+          >
+            <PictureInPicture2 aria-hidden="true" size={14} />
+            {t("conversationViewPanel.openInWindow")}
           </button>
           {!conversation.remote && (
             <>

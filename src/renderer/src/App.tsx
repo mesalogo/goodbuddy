@@ -36,12 +36,9 @@ import {
 import type { ImageOperation } from "../../shared/image-generation-contracts";
 import {
   ChartColumn,
-  ChevronUp,
   CircleAlert,
-  Grid2X2,
   HeartPulse,
   History,
-  LayoutGrid,
   LoaderCircle,
   Maximize2,
   MessageSquarePlus,
@@ -51,7 +48,6 @@ import {
   Moon,
   PanelLeft,
   Search,
-  Settings,
   PanelRightClose,
   PanelRightOpen,
   Sun,
@@ -150,7 +146,7 @@ import { createComposerDraftStore } from "./composer-draft-store";
 import { createComposerMenuStore } from "./composer-menu-store";
 import {
   createExternalReferenceStore,
-  personaMessage, personaPrompt, personaRetryDraft,
+  personaMessage, personaPrompt,
   promptWithReferences,
   referenceDraftText,
   type ExternalReferenceSources,
@@ -217,9 +213,16 @@ import { useStableHandlers } from "./stable-derived-value";
 import { useUnviewedCompletions } from "./use-unviewed-completions";
 import { useExecutionStats } from "./use-execution-stats";
 import { useGlobalShortcuts } from "./use-global-shortcuts";
+import { useConversationViewPanel, useConversationViewPanelStore } from "./conversation-view-panel-store";
+import { useWorkbarOpen } from "./use-workbar-open";
+import { awaitsNewConversation, placeActiveConversation, shownConversationIds, useActiveConversationShown, useConversationView } from "./use-conversation-view";
+import { ConversationViewPanel } from "./ConversationViewPanel";
+import { ConversationDetachedNotice, ConversationDetachedWindows } from "./ConversationDetachedWindows";
+import { retryInDraft, sendConversationDraft } from "./conversation-window-send";
+import { ConversationViewToolbar } from "./ConversationViewToolbar";
+import { SidebarFooter } from "./SidebarFooter";
 import {
   RightAssistantSidebar,
-  type AssistantSidebarTab,
   type RightAssistantSidebarProps,
 } from "./RightAssistantSidebar";
 import {
@@ -227,7 +230,7 @@ import {
   type CustomTaskCreateOptions,
   type CustomTaskDestination,
 } from "./CustomTaskDialog";
-import { ConversationHistorySlot } from "./ConversationHistorySlot";
+import { ConversationHistorySlot, type ConversationHistorySlotProps } from "./ConversationHistorySlot";
 import type { SettingsCategoryId } from "./settings-categories";
 import type { SettingsLeaveRequester } from "./SettingsPanel";
 import { formatShortcutForDisplay, type GlobalShortcutSettingsSnapshot } from "../../shared/shortcut";
@@ -1148,7 +1151,7 @@ function App(): React.JSX.Element {
   );
   // The user's preference for the conversation column; see `sidebarOpen` below
   // for whether it is shown.
-  const [sidebarPreferredOpen, setSidebarOpen] = useState(
+  const [sidebarPreferredOpen, setSidebarPreferredOpen] = useState(
     () => window.innerWidth >= 900,
   );
   const [primarySidebarWidth, setPrimarySidebarWidth] = useState(
@@ -1156,11 +1159,6 @@ function App(): React.JSX.Element {
   );
   const [primarySidebarResizing, setPrimarySidebarResizing] = useState(false);
   const [nativeTerminals, setNativeTerminals] = useState<{ terminal: TerminalSnapshot; focus: boolean }[]>([]);
-  const [assistantSidebarOpen, setAssistantSidebarOpen] = useState(
-    () => window.innerWidth >= 1280,
-  );
-  const [assistantSidebarTab, setAssistantSidebarTab] =
-    useState<AssistantSidebarTab>("tasks");
   const [workspacePreviewRequest, setWorkspacePreviewRequest] = useState<
     { id: number; path: string } | undefined
   >();
@@ -1191,7 +1189,24 @@ function App(): React.JSX.Element {
   // other pages bring their own object list (notes, libraries, ...). The column
   // stays mounted and the preference is kept for the return to chat.
   const conversationColumnAvailable = !workbenchLayout || view === "chat";
-  const sidebarOpen = sidebarPreferredOpen && conversationColumnAvailable;
+  // The open view panel keeps a list state of its own, so the preference survives it.
+  const viewPanel = useConversationViewPanelStore();
+  const viewPanelOpen = useConversationViewPanel(viewPanel, (state) => state.open);
+  const detachedConversationIds = useConversationViewPanel(viewPanel, (state) => state.detachedIds);
+  const viewPanelListOpen = useConversationViewPanel(viewPanel, (state) => state.listOpen);
+  const {
+    open: assistantSidebarOpen, setOpen: setAssistantSidebarOpen, tab: assistantSidebarTab, setTab: setAssistantSidebarTab,
+    openBrowser: openWorkbarBrowser, panelConversationId: workbarPanelConversationId, inCell: workbarInCell,
+  } = useWorkbarOpen({ store: viewPanel, activeId, activeIdRef: activeConversationIdRef, view, viewRef });
+  const sidebarOpen = viewPanelOpen && view === "chat" ? viewPanelListOpen : sidebarPreferredOpen && conversationColumnAvailable;
+  const toggleSidebar = (): void => {
+    if (viewPanelOpen && view === "chat") viewPanel.setListOpen(!viewPanelListOpen);
+    else setSidebarPreferredOpen(!sidebarPreferredOpen);
+  };
+  const closeSidebar = useCallback((): void => {
+    setSidebarPreferredOpen(false);
+    viewPanel.setListOpen(false);
+  }, [viewPanel]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [localInferenceOpen, setLocalInferenceOpen] = useState(false);
   const [applicationCenterOpen, setApplicationCenterOpen] = useState(false);
@@ -1399,7 +1414,8 @@ function App(): React.JSX.Element {
       );
     }
     setActiveIdState(next);
-  }, [activeConversationViewIds, conversationStore]);
+    placeActiveConversation(viewPanel, conversationStore, next);
+  }, [activeConversationViewIds, conversationStore, viewPanel]);
   const [remoteProjectsEnabled, setRemoteProjectsEnabled] = useState(false);
   const remoteProjectsEnabledRef = useRef(false);
   // Assigned after the handler is defined below; reads latest projects at call time.
@@ -1571,50 +1587,46 @@ function App(): React.JSX.Element {
     });
     return () => { stopDrafts(); stopAttachments(); };
   }, []);
-  useEffect(() => {
-    let active = true;
-    if (!activeId || attachmentsRef.current.has(activeId) || conversationStore.getState().find((conversation) => conversation.id === activeId)?.remote) return;
-    void window.goodbuddy.context.getDraft(activeId).then((saved) => {
-      if (!active || attachmentsRef.current.has(activeId) || !saved.length) return;
-      attachmentsRef.current.set(activeId, saved);
-      setAttachmentsByConversation((current) => ({ ...current, [activeId]: saved }));
+  const loadAttachmentDraft = useCallback((conversationId: string): void => {
+    if (!conversationId || attachmentsRef.current.has(conversationId) || conversationStore.getConversation(conversationId)?.remote) return;
+    void window.goodbuddy.context.getDraft(conversationId).then((saved) => {
+      if (attachmentsRef.current.has(conversationId) || !saved.length) return;
+      attachmentsRef.current.set(conversationId, saved);
+      setAttachmentsByConversation((current) => ({ ...current, [conversationId]: saved }));
     }).catch((error: unknown) => notify({ tone: 'error', message: error instanceof Error ? error.message : tRef.current("notices.attachmentDraftReadFailed") }));
-    return () => { active = false; };
-  }, [activeId, conversationStore]);
-  const updateAttachments = useCallback(
-    (
-      update:
-        | ContextAttachment[]
-        | ((current: ContextAttachment[]) => ContextAttachment[]),
-    ): void => {
-      const current = attachmentsRef.current.get(activeId) ?? [];
+  }, [conversationStore, notify]);
+  useEffect(() => { loadAttachmentDraft(activeId); }, [activeId, loadAttachmentDraft]);
+  const updateConversationAttachments = useCallback(
+    (conversationId: string, update: SetStateAction<ContextAttachment[]>): void => {
+      const current = attachmentsRef.current.get(conversationId) ?? [];
       const next = typeof update === "function" ? update(current) : update;
       attachmentSaveQueue.current = attachmentSaveQueue.current.catch(() => undefined).then(async () => {
         await conversationPersistence.idle();
-        const owner = conversationStore.getState().find((conversation) => conversation.id === activeId);
+        const owner = conversationStore.getConversation(conversationId);
         if (!owner || owner.remote) throw new Error(tRef.current("notices.attachmentTargetNotEditable"));
-        if (next.length && !conversationPersistence.acknowledged().has(activeId)) {
+        if (next.length && !conversationPersistence.acknowledged().has(conversationId)) {
           await window.goodbuddy.conversations.saveLocal([{ header: toLocalConversationHeader(owner), messages: [] }]);
         }
-        await window.goodbuddy.context.saveDraft(activeId, next.map((attachment) => attachment.id));
+        await window.goodbuddy.context.saveDraft(conversationId, next.map((attachment) => attachment.id));
       });
       void attachmentSaveQueue.current.catch((error: unknown) => notify({ tone: 'error', message: error instanceof Error ? error.message : tRef.current("notices.attachmentDraftSaveFailed") }));
       if (next.length > 0) {
-        attachmentsRef.current.set(activeId, next);
+        attachmentsRef.current.set(conversationId, next);
       } else {
-        attachmentsRef.current.delete(activeId);
+        attachmentsRef.current.delete(conversationId);
       }
       setAttachmentsByConversation((values) => {
         if (next.length > 0) {
-          return { ...values, [activeId]: next };
+          return { ...values, [conversationId]: next };
         }
         const remaining = { ...values };
-        delete remaining[activeId];
+        delete remaining[conversationId];
         return remaining;
       });
     },
-    [activeId, conversationStore, conversationPersistence],
+    [conversationStore, conversationPersistence],
   );
+  const updateAttachments = (update: SetStateAction<ContextAttachment[]>): void => updateConversationAttachments(activeId, update);
   const [contextError, setContextError] = useState<string>();
   const [fileSelectionProgress, setFileSelectionProgress] =
     useState<ContextFileSelectionProgress>();
@@ -1668,12 +1680,10 @@ function App(): React.JSX.Element {
   >({});
   const retryMessage = useCallback(
     (content: string): void => {
-      const persona = personaRetryDraft(content);
-      if (persona) externalReferences.add(activeConversationIdRef.current, persona.reference);
-      setConversationInput(activeConversationIdRef.current, persona?.draft ?? content);
+      retryInDraft(composerDrafts, externalReferences, activeConversationIdRef.current, content);
       inputRef.current?.focus();
     },
-    [externalReferences, setConversationInput],
+    [composerDrafts, externalReferences],
   );
   // Leaving a workspace can be deferred (draft flush or discard confirmation),
   // so focus the composer only after the chat view is actually committed.
@@ -1752,9 +1762,11 @@ function App(): React.JSX.Element {
     [],
   );
   const closeNarrowSidebar = useCallback((): void => {
-    setSidebarOpen(false);
+    // Nothing to close, so the focus stays where the user put it.
+    if (!sidebarOpen) return;
+    closeSidebar();
     requestAnimationFrame(() => sidebarToggleRef.current?.focus());
-  }, []);
+  }, [closeSidebar, sidebarOpen]);
   const resizePrimarySidebarFromClientX = useCallback(
     (clientX: number, commit: boolean): void => {
       // The workbench application rail sits left of the sidebar; measure from the sidebar edge.
@@ -1941,7 +1953,7 @@ function App(): React.JSX.Element {
       const narrow = window.innerWidth < 900;
       setNarrowWindow(narrow);
       if (narrow) {
-        setSidebarOpen(false);
+        closeSidebar();
         setPrimarySidebarResizing(false);
         primarySidebarResizePointerIdRef.current = undefined;
       } else {
@@ -1953,7 +1965,7 @@ function App(): React.JSX.Element {
     window.addEventListener("resize", collapseSidebarAtNarrowWidth);
     return () =>
       window.removeEventListener("resize", collapseSidebarAtNarrowWidth);
-  }, []);
+  }, [closeSidebar]);
 
   useEffect(() => {
     if (!narrowWindow || !sidebarOpen) {
@@ -2134,23 +2146,6 @@ function App(): React.JSX.Element {
     };
   }, [appearanceTheme]);
 
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") {
-      return;
-    }
-    const compactLayout = window.matchMedia("(max-width: 1279px)");
-    const closeCompactAssistantSidebar = (): void => {
-      if (compactLayout.matches) {
-        setAssistantSidebarOpen(false);
-      }
-    };
-    closeCompactAssistantSidebar();
-    compactLayout.addEventListener("change", closeCompactAssistantSidebar);
-    return () => {
-      compactLayout.removeEventListener("change", closeCompactAssistantSidebar);
-    };
-  }, []);
-
   // Header fields of the active conversation, value-compared: message updates
   // (streaming flushes, tool events) do not re-render App.
   const activeConversation = useActiveConversationView(conversationStore, activeId);
@@ -2219,14 +2214,16 @@ function App(): React.JSX.Element {
   const hideConversationControls =
     !allProjectsView && activeProject?.kind === "channel" && activeRemoteConversationCount <= 1 && !searchOpen && !searchQuery;
   const openWorkspaceLink = useCallback((href: string): boolean => {
-    if (!activeProjectId || !activeProject) return false;
-    const path = resolveWorkspaceLink(href, activeProject.rootPath);
+    // A click in another cell of the view panel activates its conversation just before this runs.
+    const projectId = conversationStore.getConversation(activeConversationIdRef.current)?.projectId ?? activeProjectId;
+    const project = projects.find((candidate) => candidate.id === projectId);
+    const path = project && resolveWorkspaceLink(href, project.rootPath);
     if (!path) return false;
     setAssistantSidebarOpen(true);
     setAssistantSidebarTab("workspace");
     setWorkspacePreviewRequest((current) => ({ id: (current?.id ?? 0) + 1, path }));
     return true;
-  }, [activeProject, activeProjectId]);
+  }, [activeProjectId, conversationStore, projects, setAssistantSidebarOpen, setAssistantSidebarTab]);
   const activeProjectUsesManagedSsh = isManagedSshProject(activeProject);
   const activeProjectRecovery =
     activeProjectUsesManagedSsh && activeProject
@@ -2408,10 +2405,11 @@ function App(): React.JSX.Element {
       if (
         currentConversation &&
         currentConversation.projectId === projectId &&
-        isUnusedConversation(currentConversation)
+        isUnusedConversation(currentConversation) &&
+        !awaitsNewConversation(viewPanel, currentConversation.id)
       ) {
         if (preview) preview.ready(currentConversation);
-        else showChatAndFocusComposer();
+        else { setActiveId(currentConversation.id); showChatAndFocusComposer(); }
         return true;
       }
       const conversation = createConversation(
@@ -2425,7 +2423,7 @@ function App(): React.JSX.Element {
       else { setActiveId(conversation.id); showChatAndFocusComposer(); }
       return true;
     },
-    [notify, projects, setActiveId, setView, showChatAndFocusComposer, setConversations, conversationStore],
+    [notify, projects, setActiveId, setView, showChatAndFocusComposer, setConversations, conversationStore, viewPanel],
   );
   const activeProjectDisplayName = activeProject
     ? getProjectDisplayText(activeProject, tWorkspace).name
@@ -2482,9 +2480,10 @@ function App(): React.JSX.Element {
       ),
     [projects, tWorkspace],
   );
-  const { completedConversationIds, markConversationCompleted, clearConversationCompleted } =
+  const activeConversationShown = useActiveConversationShown(viewPanel, activeId);
+  const { completedConversationIds, failedConversationIds, markConversationCompleted, clearConversationCompleted } =
     useUnviewedCompletions(taskStatusRows,
-      view === "chat" && !settingsOpen && !applicationCenterOpen && activeConversation?.historyLoaded
+      view === "chat" && activeConversationShown && !settingsOpen && !applicationCenterOpen && activeConversation?.historyLoaded
         ? activeId : undefined);
   const activityProjects = useMemo(
     () => projects.map((project) => ({
@@ -2786,7 +2785,8 @@ function App(): React.JSX.Element {
     ...cachedConversationViewsRef.current.map(entry => entry.key),
     ...[...activeRuns.current.values()].map(run => run.conversationId),
     ...preparingConversations.current,
-  ].filter(Boolean)), []);
+    ...shownConversationIds(viewPanel),
+  ].filter(Boolean)), [viewPanel]);
   useLayoutEffect(() => {
     conversationPersistence.connect({
       retainedConversationIds: retainedConversationDetailIds,
@@ -3518,11 +3518,10 @@ function App(): React.JSX.Element {
         state.status !== "stopped" &&
         state.conversationId === conversationNavigationRef.current.activeId
       ) {
-        setAssistantSidebarOpen(true);
-        setAssistantSidebarTab("browser");
+        openWorkbarBrowser();
       }
     });
-  }, []);
+  }, [openWorkbarBrowser]);
 
   useEffect(
     () =>
@@ -3531,19 +3530,6 @@ function App(): React.JSX.Element {
       }),
     [startNewConversation],
   );
-
-  const { labels: inAppShortcutLabels } = useGlobalShortcuts({
-      platform: shortcutPlatform,
-      shortcuts: inAppShortcuts,
-      newConversation: () => startNewConversation(activeProjectIdRef.current || undefined),
-      openConversationSearch: () => setSearchOpen(true),
-      toggleSidebar: () => setSidebarOpen((open) => !open),
-      openSettings: () => setView("settings"),
-      conversationColumnAvailable,
-    });
-  const searchShortcutLabel = inAppShortcutLabels.searchConversations;
-  const sidebarShortcutLabel = inAppShortcutLabels.toggleSidebar;
-  const settingsShortcutLabel = inAppShortcutLabels.openSettings;
 
   const commitProjectSelection = (
     selected: AssistantProject,
@@ -4134,6 +4120,19 @@ function App(): React.JSX.Element {
     notify({ tone: "success", message: t("notices.conversationExported") });
   };
 
+  const isProjectRecovering = (projectId: string): boolean =>
+    (!projectRecoverySnapshotReadyRef.current &&
+      isManagedSshProject(projectsRef.current.find((project) => project.id === projectId))) ||
+    isProjectRecoveryUnsettled(projectRecoveryByProjectIdRef.current[projectId]);
+  const enqueueConversationInput = async (input: ConversationQueueUserInput): Promise<void> => {
+    persistLocalConversationChanges();
+    await conversationPersistence.idle();
+    if (!conversationPersistence.acknowledged().has(input.conversationId)) {
+      throw new Error(t("notices.conversationPersistenceFailed"));
+    }
+    await attachmentSaveQueue.current;
+    await window.goodbuddy.conversationQueue.enqueueUser(input);
+  };
   const submit = async (
     queuedDispatch?: ConversationQueueDispatch,
     promptOverride?: string,
@@ -4198,18 +4197,7 @@ function App(): React.JSX.Element {
     }
     const recoveryProjectId =
       queuedInput?.projectId ?? conversationSnapshot?.projectId;
-    if (
-      recoveryProjectId &&
-      ((!projectRecoverySnapshotReadyRef.current &&
-        isManagedSshProject(
-          projectsRef.current.find(
-            (project) => project.id === recoveryProjectId,
-          ),
-        )) ||
-        isProjectRecoveryUnsettled(
-          projectRecoveryByProjectIdRef.current[recoveryProjectId],
-        ))
-    ) {
+    if (recoveryProjectId && isProjectRecovering(recoveryProjectId)) {
       await releaseQueuedItem();
       return;
     }
@@ -4379,15 +4367,7 @@ function App(): React.JSX.Element {
         knowledgeRetrievalMode: knowledgeRetrievalModeSnapshot,
       };
       try {
-        persistLocalConversationChanges();
-        await conversationPersistence.idle();
-        if (
-          !conversationPersistence.acknowledged().has(conversationSnapshot.id)
-        ) {
-          throw new Error(t("notices.conversationPersistenceFailed"));
-        }
-        await attachmentSaveQueue.current;
-        await window.goodbuddy.conversationQueue.enqueueUser(queueInput);
+        await enqueueConversationInput(queueInput);
         composerMenus.closeMenus();
         setInput("");
         if (referenceSnapshot.length > 0) externalReferences.clear(conversationId);
@@ -4639,12 +4619,10 @@ function App(): React.JSX.Element {
     };
   });
 
-  const stop = async (): Promise<void> => {
+  const stop = async (conversationId = activeId): Promise<void> => {
     const requestId = [...activeRuns.current.entries()].find(
-      ([, run]) => run.conversationId === activeId,
-    )?.[0] ?? conversationStore.getState().find(
-      conversation => conversation.id === activeId,
-    )?.activeRequest?.requestId;
+      ([, run]) => run.conversationId === conversationId,
+    )?.[0] ?? conversationStore.getConversation(conversationId)?.activeRequest?.requestId;
     if (requestId) {
       try {
         await window.goodbuddy.agent.cancel(requestId);
@@ -4733,14 +4711,15 @@ function App(): React.JSX.Element {
     }
   };
 
-  const editImage = useCallback((artifact: AssistantArtifact): void => {
-    const conversationId = activeConversationIdRef.current;
-    setContextError(undefined);
+  const addImageReference = useCallback((conversationId: string, artifact: AssistantArtifact): void =>
     setImageReferencesByConversation(current => ({ ...current,
       [conversationId]: [...(current[conversationId] ?? []).filter(item => item.id !== artifact.id), artifact].slice(-8),
-    }));
+    })), []);
+  const editImage = useCallback((artifact: AssistantArtifact): void => {
+    setContextError(undefined);
+    addImageReference(activeConversationIdRef.current, artifact);
     inputRef.current?.focus();
-  }, []);
+  }, [addImageReference]);
 
   const openImageModelSettings = useCallback((): void => {
     setSettingsInitialCategory("model");
@@ -4808,7 +4787,7 @@ function App(): React.JSX.Element {
     if (!magicNotesEnabled) return;
     setAssistantSidebarOpen(true);
     setNotesOpenRequest(value => value + 1);
-  }, [magicNotesEnabled]);
+  }, [magicNotesEnabled, setAssistantSidebarOpen]);
   const captureToNote = useCallback(async (conversationId: string, message?: Message, trigger?: HTMLElement): Promise<void> => {
     if (!magicNotesEnabled || noteCapturePending.current || noteDraft.saving) return;
     const snapshot = conversationStore.getState().find(item => item.id === conversationId);
@@ -4871,6 +4850,12 @@ function App(): React.JSX.Element {
 
   const clearActivity = activityStore.clear;
 
+  const markConversationRead = useCallback((conversationId: string): void => setUnreadConversationIds((current) => {
+    if (!current.has(conversationId)) return current;
+    const next = new Set(current);
+    next.delete(conversationId);
+    return next;
+  }), []);
   /** Calls settled once the conversation is shown, or with the reason why it is not. */
   const openConversation = useCallback((conversationId: string, settled?: (error?: string) => void): void => {
     const open = async (): Promise<void> => {
@@ -4899,18 +4884,13 @@ function App(): React.JSX.Element {
       setSelectedAssistantTaskId(undefined);
       setSearchQuery("");
       setActiveId(conversationId);
-      setUnreadConversationIds((current) => {
-        if (!current.has(conversationId)) return current;
-        const next = new Set(current);
-        next.delete(conversationId);
-        return next;
-      });
+      markConversationRead(conversationId);
       commitView("chat");
       if (narrowWindow) closeNarrowSidebar();
       settled?.();
     };
     requestWorkspaceLeave("chat", () => { void open(); });
-  }, [closeNarrowSidebar, commitView, narrowWindow, requestWorkspaceLeave, setActiveId, t, loadConversation, conversationStore]);
+  }, [closeNarrowSidebar, commitView, narrowWindow, requestWorkspaceLeave, setActiveId, t, loadConversation, conversationStore, markConversationRead]);
   const openActivityConversation = useCallback(
     (conversationId: string): void => openConversation(conversationId),
     [openConversation],
@@ -4924,6 +4904,29 @@ function App(): React.JSX.Element {
     setApplicationCenterRuntime(undefined);
     setApplicationCenterSettings(false);
   };
+  const chatShown = view === "chat" && !settingsOpen && !applicationCenterOpen && !localInferenceOpen;
+  const activatePanelConversation = (conversationId: string, focusComposer?: boolean): void => {
+    closeApplicationLayers();
+    openConversation(conversationId, (error) => { if (!error && focusComposer) requestAnimationFrame(() => inputRef.current?.focus()); });
+  };
+  const conversationView = useConversationView({
+    store: viewPanel, conversationStore, conversationsReady: conversationStoreReady, defaultTitle: t("conversation.defaultTitle"),
+    activeId, chatShown, activities: activityByConversationId, queuedIds: queuedConversationIds,
+    completedIds: completedConversationIds, failedIds: failedConversationIds,
+    onActivate: activatePanelConversation, onShowChat: () => { closeApplicationLayers(); setView("chat"); },
+  });
+  const { labels: inAppShortcutLabels } = useGlobalShortcuts({
+      platform: shortcutPlatform,
+      shortcuts: inAppShortcuts,
+      newConversation: () => startNewConversation(activeProjectIdRef.current || undefined),
+      openConversationSearch: () => setSearchOpen(true),
+      toggleSidebar,
+      toggleConversationViewPanel: conversationView.toggle,
+      openSettings: () => setView("settings"),
+      conversationColumnAvailable,
+    });
+  const searchShortcutLabel = inAppShortcutLabels.searchConversations;
+  const sidebarShortcutLabel = inAppShortcutLabels.toggleSidebar;
   const toggleVoiceAssistant = useVoiceAssistant({
     // The Application Center is not a page of its own; the one below it counts.
     page: localInferenceOpen ? "local-inference" : settingsOpen ? "settings" : view,
@@ -5170,6 +5173,7 @@ function App(): React.JSX.Element {
         setConfirmingConversationId("");
         focusConversationActions(conversationId);
       },
+      ...conversationView.listHandlers,
       pin: (conversation) => {
         setConversationActionsId("");
         focusConversationActions(conversation.id);
@@ -5787,51 +5791,70 @@ function App(): React.JSX.Element {
       </button>
     </nav>
   );
-  const applicationFooter = (
-    <div className="sidebar-footer sidebar-footer--applications">
-      <button
-        className="nav-item"
-        type="button"
-        ref={applicationMenuTriggerRef}
-        aria-haspopup="menu"
-        aria-expanded={applicationMenuOpen}
-        aria-controls="application-menu"
-        title={workbenchLayout ? t("applications.menuLabel") : undefined}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-          event.preventDefault();
-          if (!applicationMenuOpen) {
-            setApplicationMenuOpen(true);
-            void reloadApplicationSettings();
-          }
-        }}
-        onClick={() => {
-          setApplicationMenuOpen(!applicationMenuOpen);
-          if (!applicationMenuOpen) void reloadApplicationSettings();
-        }}
-      >
-        {workbenchLayout ? <LayoutGrid size={17} aria-hidden="true" /> : <Grid2X2 size={17} aria-hidden="true" />}
-        <span>{t("applications.menuLabel")}</span>
-        <ChevronUp size={16} aria-hidden="true" />
-      </button>
-      <div className="sidebar-footer__divider" aria-hidden="true" />
-      <button
-        className="nav-item"
-        aria-label={t('navigation.settings')}
-        title={t('navigation.settingsWithShortcut', { shortcut: settingsShortcutLabel })}
-        type="button"
-        onFocus={() => preloadWorkspaceRouteOnIntent("settings")}
-        onClick={(event) => {
-          preloadWorkspaceRouteOnIntent("settings");
-          navigateFromSidebar("settings", event.currentTarget);
-        }}
-        onPointerEnter={() => preloadWorkspaceRouteOnIntent("settings")}
-      >
-        <Settings size={16} aria-hidden="true" />
-        <span>{t('navigation.settings')}</span>
-      </button>
-    </div>
+  const sidebarFooter = (
+    <SidebarFooter
+      iconsOnly={workbenchLayout}
+      menuButtonRef={applicationMenuTriggerRef}
+      menuOpen={applicationMenuOpen}
+      onMenuOpenChange={(open) => {
+        setApplicationMenuOpen(open);
+        if (open) void reloadApplicationSettings();
+      }}
+      onOpenSettings={(trigger) => navigateFromSidebar("settings", trigger)}
+      onPreloadSettings={() => preloadWorkspaceRouteOnIntent("settings")}
+      onToggleViewPanel={conversationView.toggle}
+      settingsShortcut={inAppShortcutLabels.openSettings}
+      viewPanelAlerts={conversationView.alertCount}
+      viewPanelShortcut={inAppShortcutLabels.toggleConversationViewPanel}
+      viewPanelShown={viewPanelOpen && view === "chat"}
+    />
   );
+
+  /** The one set of props for a conversation in the main window, the view panel and windows of its own. */
+  const conversationSlotProps = (conversationId: string, active: boolean): ConversationHistorySlotProps => ({
+    active, conversationId, taskStore, locale, noteMessageNavigation, quickActions, selectedAssistantTaskId,
+    conversationHtmlRenderingEnabled,
+    chatMinimapEnabled: applicationSettings?.chatMinimapEnabled ?? true,
+    loadHistory: ensureConversationHistory,
+    onCopyMessage: copyMessage,
+    onAddToNote: magicNotesEnabled ? captureToNote : undefined,
+    onDownloadImage: downloadImage,
+    onEditImage: editImage,
+    onOpenImageModelSettings: openImageModelSettings,
+    onOpenWorkspaceFile: openWorkspaceLink,
+    onReselectImageSources: reselectImageSources,
+    onOpenCitationContext: openCitationContext,
+    onOpenCitationSource: openCitationSource,
+    onOpenImage: openImageViewer,
+    onRemoveSchedule: removeAssistantSchedule,
+    onRespondQuestion: respondToQuestion,
+    onRetry: retryMessage,
+    onEditMessage: messageEdit.open,
+    onOpenSourceConversation: conversationListRowHandlers.select,
+    onRunSchedule: runAssistantSchedule,
+    onScrollSnapshotChange: handleChatScrollSnapshotChange,
+    onSelectTask: setSelectedAssistantTaskId,
+    onSetInput: setQuickActionInput,
+    onSetScheduleEnabled: setAssistantScheduleEnabled,
+    schedules: assistantSchedules,
+    scrollSnapshot: chatScrollSnapshots[conversationId],
+    store: conversationStore,
+    tasks: tasksByConversation.get(conversationId) ?? emptyConversationTasks,
+  });
+  const renderConversationSlot = (conversationId: string, active: boolean): React.JSX.Element =>
+    <ConversationHistorySlot {...conversationSlotProps(conversationId, active)} key={conversationId} />;
+  const showInMainWindow = (conversationId: string, shown?: () => void): void => {
+    void window.goodbuddy.app.show();
+    viewPanel.close();
+    closeApplicationLayers();
+    // A timer, because a window that was hidden a moment ago may not paint a frame yet.
+    openConversation(conversationId, (error) => { if (!error && shown) setTimeout(shown); });
+  };
+  const projectOfConversation = (conversationId: string): AssistantProject | undefined => {
+    const projectId = conversationStore.getConversation(conversationId)?.projectId;
+    return projects.find((project) => project.id === projectId);
+  };
+  const activeDetached = detachedConversationIds.includes(activeId);
 
   const topbarActions = (
     <div className="topbar__actions">
@@ -5840,7 +5863,7 @@ function App(): React.JSX.Element {
         aria-expanded={assistantSidebarOpen}
         aria-label={t("topbar.toggleAssistantSidebar")}
         className="icon-button assistant-sidebar-toggle"
-        onClick={() => setAssistantSidebarOpen((current) => !current)}
+        onClick={() => setAssistantSidebarOpen(!assistantSidebarOpen)}
         ref={assistantSidebarToggleRef}
         title={t("topbar.toggleAssistantSidebar")}
         type="button"
@@ -5899,6 +5922,36 @@ function App(): React.JSX.Element {
         notify: (message) => notify({ tone: 'success', message }),
         openImage: (src, title, trigger) => showImage({ src, title }, trigger)
       }}>
+      <ConversationDetachedWindows
+        attachmentCount={(id) => (attachmentsByConversation[id]?.length ?? 0) + (imageReferencesByConversation[id]?.length ?? 0)}
+        drafts={composerDrafts}
+        hasWorkspaceFile={(id, href) => { const project = projectOfConversation(id); return Boolean(project && resolveWorkspaceLink(href, project.rootPath)); }}
+        onAddImage={addImageReference}
+        onLoadAttachments={loadAttachmentDraft}
+        onOpenFailed={(message) => notify({ tone: "error", message })}
+        onSend={(id) => sendConversationDraft(id, {
+          drafts: composerDrafts, references: externalReferences, runtimeSettings, t,
+          conversation: conversationStore.getConversation,
+          attachments: (owner) => attachmentsRef.current.get(owner) ?? emptyAttachments,
+          imageReferences: (owner) => imageReferencesByConversation[owner] ?? emptyImageReferences,
+          resolveRuntime: (conversation) => runtimeSettings && resolveConversationRuntime(
+            projectOfConversation(conversation.id), conversation.runtimeSelection, runtimeSettings, uninstalledRuntimesRef.current).selection,
+          resolveExpert: resolveExpertSelection, projectRecovering: isProjectRecovering, enqueue: enqueueConversationInput,
+          clearAttachments: (owner) => {
+            updateConversationAttachments(owner, []);
+            setImageReferencesByConversation((current) => ({ ...current, [owner]: [] }));
+          },
+        })}
+        onShowInMain={showInMainWindow}
+        onStop={(id) => void stop(id)}
+        onViewed={(id) => { clearConversationCompleted(id); markConversationRead(id); }}
+        queueActions={{ onInterruptAndRun: interruptConversationQueueItem, onRemove: removeConversationQueueItem }}
+        queueItems={conversationQueueItems}
+        references={externalReferences}
+        slotProps={conversationSlotProps}
+        store={viewPanel}
+        unviewed={(id) => completedConversationIds.has(id) || failedConversationIds.has(id) || unreadConversationIds.has(id)}
+      />
       {workbenchLayout && (
         <>
           <div className="app-titlebar">
@@ -5914,7 +5967,7 @@ function App(): React.JSX.Element {
           </div>
           <div className="app-rail">
             {primaryNavigation}
-            {applicationFooter}
+            {sidebarFooter}
           </div>
         </>
       )}
@@ -6074,7 +6127,7 @@ function App(): React.JSX.Element {
           unreadConversationIds={unreadConversationIds}
         />
 
-        {!workbenchLayout && applicationFooter}
+        {!workbenchLayout && sidebarFooter}
       </aside>
       {sidebarOpen && (
         <div
@@ -6133,7 +6186,7 @@ function App(): React.JSX.Element {
         />
       )}
 
-      <div className="app-frame" data-view={view}>
+      <div className="app-frame" data-view={view} data-view-panel={(viewPanelOpen && view === "chat") || undefined}>
         <header className="topbar">
           {conversationColumnAvailable && (
             <button
@@ -6143,14 +6196,21 @@ function App(): React.JSX.Element {
               title={t("sidebar.toggleWithShortcut", { shortcut: sidebarShortcutLabel })}
               aria-controls="primary-sidebar"
               aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((open) => !open)}
+              onClick={toggleSidebar}
               ref={sidebarToggleRef}
             >
               <PanelLeft aria-hidden="true" size={18} />
             </button>
           )}
-          {view === "chat" && (
-            <>
+          {view === "chat" && (viewPanelOpen ? (
+            <ConversationViewToolbar
+              listItems={conversationView.listItems}
+              onClose={conversationView.close}
+              onOpenConversation={(id) => activatePanelConversation(id, true)}
+              statuses={conversationView.statuses}
+              store={viewPanel}
+            />
+          ) : (
               <div className="conversation-title-group">
                 <div
                   className="conversation-title"
@@ -6199,8 +6259,7 @@ function App(): React.JSX.Element {
                   )}
                 </div>
               </div>
-            </>
-          )}
+          ))}
           {!workbenchLayout && topbarActions}
           {!workbenchLayout && <WindowControls onError={handleWindowControlError} />}
         </header>
@@ -6214,48 +6273,29 @@ function App(): React.JSX.Element {
             {(view === "chat" || cachedWorkspaceViewKeys.has("chat")) && (
               <KeepAliveRoute active={view === "chat"} route="chat">
                 <PageShell variant="reading">
+                  {viewPanelOpen ? (
+                    <ConversationViewPanel
+                      activeId={activeId}
+                      activeProjectId={activeProjectId}
+                      conversationStore={conversationStore}
+                      drafts={composerDrafts}
+                      listItems={conversationView.listItems}
+                      onActivate={activatePanelConversation}
+                      onNewConversation={startProjectConversation}
+                      onStop={(id) => void stop(id)}
+                      projects={projects.map((project) => ({
+                        id: project.id, name: projectNames.get(project.id) ?? project.name, canCreate: project.kind !== "channel",
+                      }))}
+                      renderConversation={(id) => renderConversationSlot(id, view === "chat")}
+                      shown={chatShown}
+                      statuses={conversationView.statuses}
+                      store={viewPanel}
+                    />
+                  ) : (
                   <div className="chat-scroll-region">
-                    {conversationPaneOrder.map((conversationId) => (
-                      <ConversationHistorySlot
-                        active={view === "chat" && conversationId === activeId}
-                        taskStore={taskStore}
-                        conversationHtmlRenderingEnabled={
-                          conversationHtmlRenderingEnabled
-                        }
-                        chatMinimapEnabled={applicationSettings?.chatMinimapEnabled ?? true}
-                        conversationId={conversationId}
-                        key={conversationId}
-                        loadHistory={ensureConversationHistory}
-                        locale={locale}
-                        onCopyMessage={copyMessage}
-                        onAddToNote={magicNotesEnabled ? captureToNote : undefined}
-                        noteMessageNavigation={noteMessageNavigation}
-                        onDownloadImage={downloadImage}
-                        onEditImage={editImage}
-                        onOpenImageModelSettings={openImageModelSettings}
-                        onOpenWorkspaceFile={openWorkspaceLink}
-                        onReselectImageSources={reselectImageSources}
-                        onOpenCitationContext={openCitationContext}
-                        onOpenCitationSource={openCitationSource}
-                        onOpenImage={openImageViewer}
-                        onRemoveSchedule={removeAssistantSchedule}
-                        onRespondQuestion={respondToQuestion}
-                        onRetry={retryMessage}
-                        onEditMessage={messageEdit.open}
-                        onOpenSourceConversation={conversationListRowHandlers.select}
-                        onRunSchedule={runAssistantSchedule}
-                        onScrollSnapshotChange={handleChatScrollSnapshotChange}
-                        onSelectTask={setSelectedAssistantTaskId}
-                        onSetInput={setQuickActionInput}
-                        onSetScheduleEnabled={setAssistantScheduleEnabled}
-                        quickActions={quickActions}
-                        schedules={assistantSchedules}
-                        scrollSnapshot={chatScrollSnapshots[conversationId]}
-                        selectedAssistantTaskId={selectedAssistantTaskId}
-                        store={conversationStore}
-                        tasks={tasksByConversation.get(conversationId) ?? emptyConversationTasks}
-                      />
-                    ))}
+                    {conversationPaneOrder.filter((id) => !detachedConversationIds.includes(id))
+                      .map((id) => renderConversationSlot(id, view === "chat" && id === activeId))}
+                    {activeDetached && <ConversationDetachedNotice conversationId={activeId} store={viewPanel} />}
                     {activeProject?.kind === "channel" &&
                       !activeConversation && (
                         <section className="chat">
@@ -6284,8 +6324,9 @@ function App(): React.JSX.Element {
                         </section>
                       )}
                   </div>
+                  )}
 
-                  <footer className="composer-wrap">
+                  <footer className="composer-wrap" hidden={activeDetached}>
                     {activeProject?.kind === "channel" ? (
                       <div className="remote-conversation-notice">
                         <MessageSquare aria-hidden="true" size={18} />
@@ -6516,7 +6557,7 @@ function App(): React.JSX.Element {
                   setApplicationCenterOpen(false);
                   setApplicationCenterChannel(undefined);
                   setView(id);
-                  if (window.innerWidth < 900) setSidebarOpen(false);
+                  if (window.innerWidth < 900) closeSidebar();
                 }}
                 onUpdate={updateApplicationSettings}
                 onRetry={() => void reloadApplicationSettings()}
@@ -6566,7 +6607,7 @@ function App(): React.JSX.Element {
                     setApplicationCenterOpen(false);
                     setApplicationCenterChannel(undefined);
                     requestWorkspaceLeave("chat", () => selectProject(channelProject.id));
-                    if (window.innerWidth < 900) setSidebarOpen(false);
+                    if (window.innerWidth < 900) closeSidebar();
                   },
                 }}
               />
@@ -6580,7 +6621,7 @@ function App(): React.JSX.Element {
                 onClose={() => setApplicationMenuOpen(false)}
                 onOpen={(id) => {
                   setView(id);
-                  if (window.innerWidth < 900) setSidebarOpen(false);
+                  if (window.innerWidth < 900) closeSidebar();
                 }}
                 onManage={() => { setApplicationCenterSettings(false); setApplicationCenterOpen(true); }}
                 onSettings={() => { setApplicationCenterSettings(true); setApplicationCenterOpen(true); }}
@@ -6738,6 +6779,9 @@ function App(): React.JSX.Element {
             open={assistantSidebarOpen}
             restoreFocusRef={assistantSidebarToggleRef}
             tab={assistantSidebarTab}
+            viewPanel={viewPanel}
+            panelConversationId={workbarPanelConversationId}
+            inCell={workbarInCell}
             workspaceChanges={activeWorkspaceChanges}
             workspaceProjectId={activeProjectId || undefined}
             workspacePreviewOpenRequest={workspacePreviewRequest}

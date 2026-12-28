@@ -1,14 +1,7 @@
 import {
   ChevronLeft,
   ChevronRight,
-  ClipboardCheck,
-  FolderTree,
-  FileText,
-  Globe2,
-  NotebookPen,
-  SquareTerminal,
-  X,
-  type LucideIcon
+  X
 } from 'lucide-react'
 import {
   Activity,
@@ -20,8 +13,9 @@ import {
   type KeyboardEvent,
   type ReactNode
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { ChannelIcon } from './ChannelIcon'
+import { WorkbarAppIcon } from './WorkbarAppIcon'
 import './workbar-catalog.css'
 import {
   WORKBAR_APP_DEFINITIONS,
@@ -31,21 +25,6 @@ import {
   type WorkbarTabInstance,
   type WorkbarTargetRef
 } from '../../shared/workbar-contracts'
-
-// Platform tabs use the same marks as the application center.
-const WecomIcon = (): React.JSX.Element => <ChannelIcon channel="wecom" />
-const FeishuIcon = (): React.JSX.Element => <ChannelIcon channel="feishu" />
-
-const WORKBAR_APP_ICONS: Record<WorkbarAppId, LucideIcon | (() => React.JSX.Element)> = {
-  tasks: ClipboardCheck,
-  document: FileText,
-  workspace: FolderTree,
-  browser: Globe2,
-  notes: NotebookPen,
-  terminal: SquareTerminal,
-  wecom: WecomIcon,
-  feishu: FeishuIcon
-}
 
 const DEFAULT_INSTANCE_IDS = {
   tasks: '10000000-0000-4000-8000-000000000001',
@@ -84,6 +63,13 @@ export type WorkbarShellProps = {
   appDefinitions?: readonly WorkbarAppDefinition[]
   onResolveUnavailableApp?: (definition: WorkbarAppDefinition) => void
   className?: string
+  /** Takes in the tab row when the workbar shares a cell with a conversation. */
+  tabContainer?: HTMLElement
+  /** With `tabContainer`: the conversation is in front, so no tab is selected. */
+  collapsed?: boolean
+  onCollapsedChange?: (collapsed: boolean) => void
+  /** Leaves tabs out of the row; their panels stay mounted. */
+  isTabVisible?: (instance: WorkbarTabInstance) => boolean
 }
 
 type WorkbarPanelProps = {
@@ -123,16 +109,23 @@ export function WorkbarShell({
   activeInstanceId,
   appDefinitions = WORKBAR_APP_DEFINITIONS,
   className,
+  collapsed = false,
   instances: unorderedInstances,
+  isTabVisible,
   onActiveInstanceChange,
   onCloseInstance,
+  onCollapsedChange,
   onCreateInstance,
   onResolveUnavailableApp,
   onResolveTerminalTarget,
   renderPanel,
-  renderTabAdornment
+  renderTabAdornment,
+  tabContainer
 }: WorkbarShellProps): React.JSX.Element {
   const instances = orderWorkbarInstances(unorderedInstances)
+  const tabInstances = isTabVisible
+    ? instances.filter((instance) => isTabVisible(instance) || (!collapsed && instance.id === activeInstanceId))
+    : instances
   const { t } = useTranslation('workspace')
   const idPrefix = useId()
   const addButtonRef = useRef<HTMLButtonElement>(null)
@@ -148,13 +141,16 @@ export function WorkbarShell({
   const returnInstanceIdRef = useRef<string | null>(null)
   const pendingTabFocusRef = useRef<string | null | undefined>(undefined)
   const currentActiveRef = useRef(activeInstanceId)
-  const currentInstancesRef = useRef(instances)
+  const currentInstancesRef = useRef(tabInstances)
   useEffect(() => {
     currentActiveRef.current = activeInstanceId
-    currentInstancesRef.current = instances
-  }, [activeInstanceId, instances])
+    currentInstancesRef.current = tabInstances
+  }, [activeInstanceId, tabInstances])
   const focusCreatedInstanceRef = useRef(false)
   const [catalogOpen, setCatalogOpen] = useState(false)
+  // Set while the catalog was opened from a collapsed workbar, to return there on cancel.
+  const catalogExpandedRef = useRef(false)
+  if (collapsed && catalogOpen) setCatalogOpen(false)
   const [creatingAppId, setCreatingAppId] =
     useState<WorkbarAppId | null>(null)
   const [targetError, setTargetError] = useState<string | null>(null)
@@ -199,7 +195,7 @@ export function WorkbarShell({
     }
     updateTabOverflow()
     return () => observer.disconnect()
-  }, [updateTabOverflow])
+  }, [tabContainer, updateTabOverflow])
 
   useEffect(() => {
     const scroll = tabScrollRef.current
@@ -215,7 +211,7 @@ export function WorkbarShell({
       if (delta) scroll.scrollLeft += delta
     }
     updateTabOverflow()
-  }, [activeInstanceId, catalogOpen, unorderedInstances, tabId, tabOverflow.visible, updateTabOverflow])
+  }, [activeInstanceId, catalogOpen, collapsed, unorderedInstances, tabContainer, tabId, tabOverflow.visible, updateTabOverflow])
 
   const scrollTabs = (direction: number): void => {
     const scroll = tabScrollRef.current
@@ -283,6 +279,9 @@ export function WorkbarShell({
     ) {
       onActiveInstanceChange(returnInstanceId)
     }
+    if (catalogExpandedRef.current) {
+      onCollapsedChange?.(true)
+    }
     if (restoreToAddButton) {
       queueMicrotask(() => addButtonRef.current?.focus())
     }
@@ -290,7 +289,9 @@ export function WorkbarShell({
 
   const openCatalog = (): void => {
     returnInstanceIdRef.current = activeInstanceId
+    catalogExpandedRef.current = collapsed
     setTargetError(null)
+    if (collapsed) onCollapsedChange?.(false)
     setCatalogOpen(true)
   }
 
@@ -353,24 +354,35 @@ export function WorkbarShell({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number
   ): void => {
+    // Alt with an arrow moves between the cells of the conversation view panel.
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return
+    }
     if (event.key === 'Escape') {
+      if (collapsed) {
+        return
+      }
       event.preventDefault()
       if (catalogOpen) {
         closeCatalog(false)
       }
-      focusAndActivate(activeInstance?.id ?? instances[index]!.id)
+      focusAndActivate(activeInstance?.id ?? tabInstances[index]!.id)
       return
     }
     const nextIndex = adjacentIndex(
       event.key,
       index,
-      instances.length
+      tabInstances.length
     )
     if (nextIndex === undefined) {
       return
     }
     event.preventDefault()
-    focusAndActivate(instances[nextIndex]!.id)
+    if (collapsed) {
+      document.getElementById(tabId(tabInstances[nextIndex]!.id))?.focus()
+      return
+    }
+    focusAndActivate(tabInstances[nextIndex]!.id)
   }
 
   const handleClose = async (
@@ -402,14 +414,10 @@ export function WorkbarShell({
     }
   }
 
-  return (
-    <section
-      aria-label={t('sidebar.workbar.ariaLabel')}
-      className={joinClassNames('workbar-shell', className)}
-    >
+  const tabRow = (
       <div className="workbar-shell__tab-row">
         <div className="workbar-shell__tab-navigation" ref={tabRowRef}>
-          {tabOverflow.visible && (
+          {tabOverflow.visible && !tabContainer && (
             <button
               aria-label={t('sidebar.workbar.scrollLeft')}
               title={t('sidebar.workbar.scrollLeft')}
@@ -428,11 +436,12 @@ export function WorkbarShell({
                 className="workbar-shell__tablist"
                 role="tablist"
               >
-                {instances.map((instance, index) => {
+                {tabInstances.map((instance, index) => {
                   const selected =
-                    !catalogOpen && instance.id === activeInstanceId
-                  const AppIcon = WORKBAR_APP_ICONS[instance.appId]
+                    !collapsed && !catalogOpen && instance.id === activeInstanceId
+                  // In a cell only the tab in front has room for its close button.
                   const closable =
+                    (!tabContainer || selected) &&
                     appDefinitions.find(
                       (definition) => definition.id === instance.appId
                     )?.closable === true
@@ -451,19 +460,21 @@ export function WorkbarShell({
                           'workbar-shell__tab',
                           selected && 'workbar-shell__tab--active'
                         )}
+                        data-workbar-tab={instance.id}
                         id={tabId(instance.id)}
                         onClick={() => {
                           setCatalogOpen(false)
                           setTargetError(null)
                           onActiveInstanceChange(instance.id)
+                          if (collapsed) onCollapsedChange?.(false)
                         }}
                         onKeyDown={(event) =>
                           handleTabKeyDown(event, index)
                         }
                         role="tab"
-                        tabIndex={selected ? 0 : -1}
+                        tabIndex={selected || (collapsed && index === 0) ? 0 : -1}
                         title={
-                          appDefinitions.find(
+                          tabContainer ? instance.title : appDefinitions.find(
                             (application) =>
                               application.id === instance.appId
                           )?.description ?? instance.title
@@ -474,7 +485,7 @@ export function WorkbarShell({
                           aria-hidden="true"
                           className="workbar-shell__tab-icon"
                         >
-                          <AppIcon />
+                          <WorkbarAppIcon appId={instance.appId} />
                         </span>
                         <span className="workbar-shell__tab-label">
                           {instance.title}
@@ -502,7 +513,7 @@ export function WorkbarShell({
               </div>
             </div>
           </div>
-          {tabOverflow.visible && (
+          {tabOverflow.visible && !tabContainer && (
             <button
               aria-label={t('sidebar.workbar.scrollRight')}
               title={t('sidebar.workbar.scrollRight')}
@@ -532,6 +543,14 @@ export function WorkbarShell({
           <span aria-hidden="true">+</span>
         </button>
       </div>
+  )
+
+  return (
+    <section
+      aria-label={t('sidebar.workbar.ariaLabel')}
+      className={joinClassNames('workbar-shell', className)}
+    >
+      {tabContainer ? createPortal(tabRow, tabContainer) : tabRow}
 
       <div className="workbar-shell__content">
         {instances.map((instance) => (
@@ -588,7 +607,6 @@ export function WorkbarShell({
             >
               {appDefinitions.map((definition) => {
                 if (definition.required) return null
-                const AppIcon = WORKBAR_APP_ICONS[definition.id]
                 const existing =
                   definition.instancePolicy === 'single' &&
                   instances.some(
@@ -617,7 +635,7 @@ export function WorkbarShell({
                         aria-hidden="true"
                         className={`workbar-shell__app-icon workbar-shell__app-icon--${definition.icon}`}
                       >
-                        <AppIcon />
+                        <WorkbarAppIcon appId={definition.id} />
                       </span>
                       <span className="workbar-shell__catalog-copy">
                         <strong>{definition.label}</strong>

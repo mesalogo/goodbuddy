@@ -55,13 +55,16 @@ describe("live message store", () => {
     ]);
   });
 
-  it("shows deltas before App state absorbs them, then drops the buffer", () => {
+  it("shows deltas before App state absorbs them, then drops the buffer", async () => {
     const h = harness();
     const listener = vi.fn();
     h.store.subscribe("m1", listener);
     h.append("text", "Hel");
     h.append("text", "lo");
-    expect(listener).toHaveBeenCalledTimes(2);
+    // The deltas of one frame notify the row once.
+    expect(listener).not.toHaveBeenCalled();
+    await new Promise(requestAnimationFrame);
+    expect(listener).toHaveBeenCalledTimes(1);
     expect(h.committed().content).toBe("");
     expect(h.displayed().content).toBe("Hello");
     expect(h.displayed()).toBe(h.displayed());

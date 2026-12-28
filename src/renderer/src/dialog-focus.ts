@@ -1,3 +1,5 @@
+import { isElement } from './window-document'
+
 type TabKeyEvent = {
   key: string
   shiftKey: boolean
@@ -26,15 +28,16 @@ export function trapTabFocus(
     container.focus()
     return
   }
+  const { activeElement } = container.ownerDocument
   const first = focusable[0]!
   const last = focusable[focusable.length - 1]!
-  if (!container.contains(document.activeElement)) {
+  if (!container.contains(activeElement)) {
     event.preventDefault()
     first.focus()
-  } else if (event.shiftKey && document.activeElement === first) {
+  } else if (event.shiftKey && activeElement === first) {
     event.preventDefault()
     last.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
+  } else if (!event.shiftKey && activeElement === last) {
     event.preventDefault()
     first.focus()
   }
@@ -44,11 +47,10 @@ export function activateModalFocus(
   initialFocus: () => HTMLElement | null,
   fallbackFocus?: () => HTMLElement | null
 ): () => void {
-  const restoreFocus =
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null
   const focusTarget = initialFocus()
+  // A dialog isolates and restores only the window it is in.
+  const document = focusTarget?.ownerDocument ?? window.document
+  const restoreFocus = isElement(document.activeElement) ? document.activeElement : null
   const modalRoot = focusTarget?.closest<HTMLElement>('[aria-modal="true"]')
   const isolatedElements: Array<{
     element: HTMLElement
@@ -72,7 +74,7 @@ export function activateModalFocus(
     let activeBranch: HTMLElement = modalRoot
     while (activeBranch.parentElement) {
       for (const sibling of activeBranch.parentElement.children) {
-        if (sibling !== activeBranch && sibling instanceof HTMLElement) {
+        if (sibling !== activeBranch && isElement(sibling)) {
           isolate(sibling)
         }
       }

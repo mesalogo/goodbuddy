@@ -333,15 +333,15 @@
   background: var(--surface-raised);
 }
 
-:root[data-layout='workbench'] .app-shell[data-frosted-glass='true'] .workspace:has(> [data-route='chat']:not([hidden]) .chat-history-pane[data-active='true']) {
+:root[data-layout='workbench'] .app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .workspace:has(> [data-route='chat']:not([hidden]) .chat-history-pane[data-active='true']) {
   margin-top: -52px;
 }
 
-:root[data-layout='workbench'] .app-shell[data-frosted-glass='true'] .chat-history-context {
+:root[data-layout='workbench'] .app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .chat-history-context {
   top: 52px;
 }
 
-:root[data-layout='workbench'] .app-shell[data-frosted-glass='true'] .chat-content {
+:root[data-layout='workbench'] .app-shell[data-frosted-glass='true'] .app-frame:not([data-view-panel]) .chat-content {
   padding-top: calc(52px + var(--chat-context-height, 0px) + var(--page-gutter));
 }
 

@@ -152,6 +152,8 @@ export function minimapLines(message: Message): MinimapLine[] {
 }
 
 type ChatMinimapProps = {
+  /** Id of the scroller. */
+  controls: string;
   locale?: TimeFormatLocale;
   messages: readonly Message[];
   rowHeights: MessageRowHeights;
@@ -165,7 +167,7 @@ type Drag = { pointerId: number; grabOffset: number };
  * Geometry follows the scroller on every scroll/resize event by writing styles
  * directly, so the viewport indicator never waits for a React commit.
  */
-export function ChatMinimap({ locale = "zh-CN", messages, rowHeights, scrollContainerRef }: ChatMinimapProps): React.JSX.Element {
+export function ChatMinimap({ controls, locale = "zh-CN", messages, rowHeights, scrollContainerRef }: ChatMinimapProps): React.JSX.Element {
   const { t } = useTranslation("app");
   const railRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -243,7 +245,7 @@ export function ChatMinimap({ locale = "zh-CN", messages, rowHeights, scrollCont
     if (!force && drawn.width === width && drawn.height === height && drawn.messages === current) return;
     drawnRef.current = { width, height, messages: current };
     if (axesRef.current.messages !== current) refreshAxes();
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = (canvas.ownerDocument.defaultView ?? window).devicePixelRatio || 1;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     const context = canvas.getContext("2d");
@@ -463,7 +465,7 @@ export function ChatMinimap({ locale = "zh-CN", messages, rowHeights, scrollCont
 
   return (
     <div
-      aria-controls="chat-message-list"
+      aria-controls={controls}
       aria-label={t("chat.minimap")}
       aria-orientation="vertical"
       aria-valuemax={100}

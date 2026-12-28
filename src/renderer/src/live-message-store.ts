@@ -124,6 +124,22 @@ export function createLiveMessageStore(options: {
     }
   };
 
+  // Every running reply has its own IPC timer, so several streaming at once
+  // deliver many deltas per frame. Rows re-render once per frame, together;
+  // when frames get slow, the work per frame does not pile up. Hidden pages
+  // get no frames and catch up through the slow flush.
+  const changedIds = new Set<string>();
+  let frame: number | undefined;
+  const notifyNextFrame = (messageId: string): void => {
+    changedIds.add(messageId);
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined;
+      const ids = [...changedIds];
+      changedIds.clear();
+      ids.forEach(notify);
+    });
+  };
+
   /** Number of leading deltas of `snapshot` that `message` already contains. */
   const containedCount = (message: Message, snapshot: LiveMessageSnapshot): number => {
     const { deltas } = snapshot;
@@ -218,7 +234,7 @@ export function createLiveMessageStore(options: {
         lastSeq: seq,
         deltas: previous ? [...previous.deltas, entry] : [entry],
       });
-      notify(messageId);
+      notifyNextFrame(messageId);
       options.onPending?.();
     },
     /** Pending deltas at dispatch time; pass to `applyUpdate`. */

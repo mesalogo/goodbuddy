@@ -1,6 +1,7 @@
 import { CircleHelp, Info } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FloatingPortal } from './FloatingPortal'
+import { isElement, useWindowDocument } from './window-document'
 import './inline-help.css'
 
 export function InlineHelp({ label, children, id, icon = 'help' }: {
@@ -9,6 +10,7 @@ export function InlineHelp({ label, children, id, icon = 'help' }: {
   id?: string
   icon?: 'help' | 'info'
 }): React.JSX.Element {
+  const document = useWindowDocument()
   const generatedId = useId()
   const contentId = id ?? generatedId
   const anchorRef = useRef<HTMLButtonElement>(null)
@@ -41,6 +43,8 @@ export function InlineHelp({ label, children, id, icon = 'help' }: {
     const panel = panelRef.current
     const anchor = anchorRef.current
     if (!panel || !anchor) return
+    const window = document.defaultView
+    if (!window) return
     const viewport = window.visualViewport
     const left = viewport?.offsetLeft ?? 0
     const top = viewport?.offsetTop ?? 0
@@ -59,8 +63,9 @@ export function InlineHelp({ label, children, id, icon = 'help' }: {
   useLayoutEffect(() => { if (open) position() })
   useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
-    if (!open) return
-    const inside = (target: EventTarget | null): boolean => target instanceof Node &&
+    const window = document.defaultView
+    if (!open || !window) return
+    const inside = (target: EventTarget | null): boolean => isElement(target) &&
       !!(anchorRef.current?.contains(target) || panelRef.current?.contains(target))
     const outside = (event: Event): void => { if (!inside(event.target)) dismiss() }
     const keydown = (event: KeyboardEvent): void => {
@@ -91,7 +96,7 @@ export function InlineHelp({ label, children, id, icon = 'help' }: {
       window.visualViewport?.removeEventListener('resize', reposition)
       window.visualViewport?.removeEventListener('scroll', reposition)
     }
-  }, [open])
+  }, [document, open])
   return <>
     <button type="button" className="inline-help" ref={anchorRef} aria-label={label} title={icon === 'info' ? label : undefined}
       aria-expanded={open} aria-controls={open ? contentId : undefined} aria-describedby={open || id ? contentId : undefined}

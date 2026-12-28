@@ -460,4 +460,55 @@ describe('WorkbarShell', () => {
     )
     expect(addButton).toBeVisible()
   })
+
+  it('puts its tab row into a cell and selects no tab while the conversation is in front', async () => {
+    const slot = document.body.appendChild(document.createElement('div'))
+    const [tasks, workspace, browser] = DEFAULT_WORKBAR_INSTANCES
+    const onActive = vi.fn()
+    const onCollapsed = vi.fn()
+    function CellShell(): ReactNode {
+      const [collapsed, setCollapsed] = useState(true)
+      const [activeId, setActiveId] = useState<string | null>(browser!.id)
+      return <WorkbarShell
+        activeInstanceId={activeId}
+        collapsed={collapsed}
+        instances={DEFAULT_WORKBAR_INSTANCES}
+        isTabVisible={(instance) => instance.id !== workspace!.id}
+        onActiveInstanceChange={(id) => { onActive(id); setActiveId(id) }}
+        onCloseInstance={vi.fn()}
+        onCollapsedChange={(value) => { onCollapsed(value); setCollapsed(value) }}
+        onCreateInstance={vi.fn()}
+        onResolveTerminalTarget={() => ({ type: 'local' })}
+        renderPanel={(instance) => <p>{instance.title}内容</p>}
+        tabContainer={slot}
+      />
+    }
+    render(<CellShell />)
+    const tabs = within(slot).getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent)).toEqual([tasks!.title, browser!.title])
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'false'])
+    expect(within(slot).queryByRole('button', { name: '关闭浏览器' })).toBeNull()
+
+    // With no tab selected the arrows only move the focus.
+    tabs[0]!.focus()
+    fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' })
+    expect(tabs[1]).toHaveFocus()
+    fireEvent.keyDown(tabs[1]!, { key: 'ArrowLeft', altKey: true })
+    expect(tabs[1]).toHaveFocus()
+    expect(onActive).not.toHaveBeenCalled()
+
+    // Cancelling the catalog returns to the conversation it was opened from.
+    const add = within(slot).getByRole('button', { name: '打开工作栏应用' })
+    fireEvent.click(add)
+    expect(onCollapsed).toHaveBeenLastCalledWith(false)
+    fireEvent.click(add)
+    expect(onCollapsed).toHaveBeenLastCalledWith(true)
+    await waitFor(() => expect(add).toHaveFocus())
+
+    fireEvent.click(tabs[1]!)
+    expect(onCollapsed).toHaveBeenLastCalledWith(false)
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
+    expect(within(slot).getByRole('button', { name: '关闭浏览器' })).toBeInTheDocument()
+    slot.remove()
+  })
 })

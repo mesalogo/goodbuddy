@@ -3,6 +3,7 @@ import { dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { DesktopDiagnosticFailureObserver } from './desktop-diagnostics'
 import { allowVoiceAssistantWindow, manageVoiceAssistantWindow } from './voice/voice-assistant-window'
+import { allowConversationWindow, manageConversationWindow } from './conversation-window'
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 
@@ -115,8 +116,9 @@ export function createMainWindow(
     return { action: 'deny' }
   }
   manageVoiceAssistantWindow(window, openLink)
+  manageConversationWindow(window, openLink)
   window.webContents.setWindowOpenHandler((details) =>
-    allowVoiceAssistantWindow(details) ?? openLink(details))
+    allowVoiceAssistantWindow(details) ?? allowConversationWindow(details) ?? openLink(details))
 
   window.webContents.on('will-navigate', (event, url) => {
     const developmentUrl = process.env.ELECTRON_RENDERER_URL
