@@ -251,6 +251,7 @@ describe('voice conversation', () => {
   it('renders the assistant session into its floating window', async () => {
     localStorage.setItem('goodbuddy.voice-assistant-window', 'left=-300,top=40')
     const frame = document.body.appendChild(document.createElement('iframe'))
+    const nextFrame = document.body.appendChild(document.createElement('iframe'))
     const popup = { document: frame.contentDocument!, screenX: 12, screenY: 34.4, close: vi.fn() }
     const openWindow = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
     const showWindow = vi.fn()
@@ -288,12 +289,23 @@ describe('voice conversation', () => {
       expect(audio.setMuted).toHaveBeenLastCalledWith(true)
       fireEvent.click(float.getByRole('button', { name: '打断' }))
       expect(api.interrupt).toHaveBeenCalledWith(sessionId())
-      fireEvent.click(float.getByRole('button', { name: '结束' }))
+      const firstEnd = float.getByRole('button', { name: '结束' })
+      const firstContainer = firstEnd.closest('section')!.parentElement
+      fireEvent.click(firstEnd)
       expect(popup.close).toHaveBeenCalledOnce()
       expect(localStorage.getItem('goodbuddy.voice-assistant-window')).toBe('left=12,top=34')
+
+      // Chromium drops the listeners of a closed window's elements, so nothing of it may be used again.
+      openWindow.mockReturnValue({ ...popup, document: nextFrame.contentDocument! } as unknown as Window)
+      await act(() => startVoiceSession(async () => 'assistant', notify, true))
+      const end = within(nextFrame.contentDocument!.body).getByRole('button', { name: '结束' })
+      expect(end.closest('section')!.parentElement).not.toBe(firstContainer)
+      fireEvent.click(end)
+      expect(voiceSessionStore.getSnapshot()).toBeUndefined()
     } finally {
       openWindow.mockRestore()
       frame.remove()
+      nextFrame.remove()
       delete document.documentElement.dataset.theme
       localStorage.removeItem('goodbuddy.voice-assistant-window')
     }

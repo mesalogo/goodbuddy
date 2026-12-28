@@ -523,7 +523,7 @@ export const integrations = {
     computerUse: {
       unavailable: 'This installation does not include Cua Driver, or this platform is not supported',
       risk: 'When enabled, assigned Runtimes can view and operate apps, windows and the clipboard on this computer without asking before each call. Enable it only when you trust the current model and task. On macOS, grant GoodBuddy Accessibility and Screen Recording in System Settings.',
-      browserNote: 'Use the built-in browser for web lookups and tasks. The browser tools in Computer Use control Chrome or Edge on this computer and suit tasks that need local apps or a real browser. Both can be on at once; models are told to prefer the built-in browser.'
+      browserNote: 'For ordinary conversations, use the built-in browser for web lookups and tasks. The browser tools in Computer Use control Chrome or Edge on this computer and suit tasks that need local apps or a real browser. Both can be on at once; the Voice Assistant prefers the local browser when Computer Use is enabled, so you do not need to disable the built-in browser.'
     },
     browser: {
       title: 'Built-in browser',

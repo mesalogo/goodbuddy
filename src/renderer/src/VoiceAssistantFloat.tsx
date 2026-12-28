@@ -1,5 +1,5 @@
 import { Hand, MessageSquare, Mic, MicOff, PhoneOff } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { voiceAssistantWindowName } from '../../shared/voice-assistant-contracts'
@@ -49,11 +49,12 @@ export function VoiceAssistantFloat({ onOpenConversation }: {
 }): React.JSX.Element | null {
   const session = useVoiceSession()
   const active = session?.assistant ?? false
-  // Moves into the window once that is open.
-  const [container] = useState(() => document.createElement('div'))
+  // Moves into the window once that is open. A closed window takes the event listeners of its elements
+  // with it, so each window needs a new one.
+  const container = useMemo(() => active ? document.createElement('div') : undefined, [active])
 
   useEffect(() => {
-    if (!active) return
+    if (!container) return
     // Main decides when it is visible.
     const popup = window.open('about:blank', voiceAssistantWindowName, loadPosition())
     if (!popup) return
@@ -64,9 +65,9 @@ export function VoiceAssistantFloat({ onOpenConversation }: {
       savePosition(popup)
       popup.close()
     }
-  }, [active, container])
+  }, [container])
 
-  if (!session || !active) return null
+  if (!session || !container) return null
   const open = (conversationId: string): void => {
     onOpenConversation(conversationId)
     void window.goodbuddy.voiceAssistant?.showWindow()
