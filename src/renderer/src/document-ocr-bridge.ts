@@ -64,8 +64,8 @@ function translateWarning(warning: string): string {
     const parsed = JSON.parse(warning)
     if (parsed && typeof parsed === 'object' && parsed.code === 'ocr-page-no-text') {
       return typeof parsed.pageNumber === 'number'
-        ? `第 ${parsed.pageNumber} 页未识别到文字`
-        : '图片中未识别到文字'
+        ? i18n.t('settings:documentParsing.ocrWarnings.pageNoText', { pageNumber: parsed.pageNumber })
+        : i18n.t('settings:documentParsing.ocrWarnings.imageNoText')
     }
   } catch { /* not a coded warning */ }
   return warning

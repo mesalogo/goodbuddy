@@ -15,9 +15,9 @@ class TestWorker extends EventTarget {
     TestWorker.instances.push(this)
   }
 
-  finish(requestId: string): void {
+  finish(requestId: string, warnings: string[] = []): void {
     this.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'result', result: { requestId, sections: [], pageCount: 1, warnings: [] } }
+      data: { type: 'result', result: { requestId, sections: [], pageCount: 1, warnings } }
     }))
   }
 }
@@ -175,5 +175,40 @@ describe('document OCR worker idle release', () => {
     })
     await vi.advanceTimersByTimeAsync(60_000)
     expect(worker.terminate).toHaveBeenCalledOnce()
+  })
+
+  it('localizes coded OCR no-text warnings in both zh-CN and en-US', async () => {
+    const i18n = (await import('./i18n')).default
+    const api = await setup()
+    try {
+      const zhInput = await api.start()
+      TestWorker.instances.at(-1)!.finish(zhInput.requestId, [
+        JSON.stringify({ code: 'ocr-page-no-text', pageNumber: 2 }),
+        JSON.stringify({ code: 'ocr-page-no-text' })
+      ])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(api.respondOcr).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          requestId: zhInput.requestId,
+          warnings: ['第 2 页未识别到文字', '图片中未识别到文字']
+        })
+      )
+
+      await i18n.changeLanguage('en-US')
+      const enInput = await api.start()
+      TestWorker.instances.at(-1)!.finish(enInput.requestId, [
+        JSON.stringify({ code: 'ocr-page-no-text', pageNumber: 3 }),
+        JSON.stringify({ code: 'ocr-page-no-text' })
+      ])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(api.respondOcr).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          requestId: enInput.requestId,
+          warnings: ['No text detected on page 3', 'No text detected in the image']
+        })
+      )
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
   })
 })

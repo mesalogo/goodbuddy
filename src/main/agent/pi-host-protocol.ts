@@ -109,6 +109,7 @@ export const piHostMessageSchema = z.discriminatedUnion('type', [
       type: z.literal('question'),
       requestId: textSchema(64),
       questionId: textSchema(64),
+      kind: z.literal('confirm').optional(),
       title: textSchema(4_000),
       options: z.array(textSchema(500)).max(50),
       allowText: z.boolean()

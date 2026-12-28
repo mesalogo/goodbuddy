@@ -121,7 +121,13 @@ export function AgentQuestionCard({
                   type={question.multiple ? 'checkbox' : 'radio'}
                 />
                 <span>
-                  <strong>{option.label}</strong>
+                  <strong>
+                    {question.kind === 'confirm' && option.label === 'yes'
+                      ? t('question.confirmYes')
+                      : question.kind === 'confirm' && option.label === 'no'
+                        ? t('question.confirmNo')
+                        : option.label}
+                  </strong>
                   {option.description && <small>{option.description}</small>}
                 </span>
               </label>
