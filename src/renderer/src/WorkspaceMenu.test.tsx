@@ -320,7 +320,7 @@ describe('production workspace menu', () => {
     const trigger = screen.getByRole('button', { name: 'Current project' })
     expect(screen.getAllByRole('button')).toEqual([trigger])
     expect(trigger).toHaveAccessibleDescription('1 running 12 completed')
-    fireEvent.click(within(trigger).getByText('12 completed'))
+    fireEvent.click(within(trigger).getByText('12'))
     const menu = screen.getByRole('dialog', { name: 'Projects and activity' })
     expect(trigger).toHaveAttribute('aria-controls', menu.id)
     expect(trigger).toHaveAttribute('aria-expanded', 'true')

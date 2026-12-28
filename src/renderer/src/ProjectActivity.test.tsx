@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ProjectActivity, ProjectActivityCounts } from './ProjectActivity'
+import { ProjectActivity, ProjectActivityCompactCounts, ProjectActivityCounts } from './ProjectActivity'
 import type { ConversationActivity } from './conversation-activity'
 import { isBrowserViewportOccluded } from './browser-viewport-occlusion'
 import { workspace } from './i18n/locales/en-US/workspace'
@@ -44,6 +44,21 @@ describe('ProjectActivity', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     const { container } = render(<I18nextProvider i18n={i18n}><ProjectActivityCounts attention={0} running={0} /></I18nextProvider>)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('shows compact counts as dots with numbers and keeps the wording in the tooltip and accessible text', () => {
+    const { container } = render(<I18nextProvider i18n={i18n}>
+      <button type="button"><ProjectActivityCompactCounts attention={2} running={3} completed={1} /></button>
+      <ProjectActivityCompactCounts attention={0} running={0} />
+    </I18nextProvider>)
+    const label = '2 need attention 3 running 1 completed'
+    expect(screen.getByRole('button')).toHaveAccessibleName(label)
+    expect(screen.getByTitle(label)).toBeInTheDocument()
+    const visible = [...container.querySelectorAll('.project-activity__counts > [aria-hidden="true"]')]
+    expect(visible.map((count) => [count.className, count.textContent])).toEqual([
+      ['project-activity__attention', '2'], ['project-activity__running', '3'], ['project-activity__completed', '1']
+    ])
+    expect(visible.every((count) => count.querySelector('.project-activity__dot'))).toBe(true)
   })
 
   it('shows authoritative counts, stable projects and attention-first conversations', () => {

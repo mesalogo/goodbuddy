@@ -47,28 +47,22 @@ export function ProjectActivityCounts({
   )
 }
 
-/** Icon-and-number counts for tight rows; the full wording stays in the accessible name. */
-export function ProjectActivityCompactCounts({ running, attention }: ProjectActivityCountsProps): React.JSX.Element | null {
+/** Dot-and-number counts for tight rows; the full wording stays in the tooltip and for screen readers. */
+export function ProjectActivityCompactCounts({ running, attention, completed = 0 }: ProjectActivityCountsProps): React.JSX.Element | null {
   const { t } = useTranslation('workspace')
-  if (!running && !attention) return null
-  const label = [
-    ...(attention > 0 ? [t('projectActivity.attentionCount', { count: attention })] : []),
-    ...(running > 0 ? [t('projectActivity.runningCount', { count: running })] : [])
-  ].join(', ')
+  const counts = ([['attention', attention], ['running', running], ['completed', completed]] as const)
+    .filter(([, count]) => count > 0)
+  if (!counts.length) return null
+  const label = counts.map(([status, count]) => t(`projectActivity.${status}Count`, { count })).join(' ')
   return (
-    <span className="project-activity__counts project-activity__counts--compact" role="img" aria-label={label} title={label}>
-      {attention > 0 && (
-        <span className="project-activity__attention">
-          <CircleAlert aria-hidden="true" size={13} />
-          {attention}
+    <span className="project-activity__counts project-activity__counts--compact" title={label}>
+      <span className="sr-only">{label}</span>
+      {counts.map(([status, count]) => (
+        <span aria-hidden="true" className={`project-activity__${status}`} key={status}>
+          <i className="project-activity__dot" />
+          {count}
         </span>
-      )}
-      {running > 0 && (
-        <span className="project-activity__running">
-          <LoaderCircle aria-hidden="true" size={13} />
-          {running}
-        </span>
-      )}
+      ))}
     </span>
   )
 }

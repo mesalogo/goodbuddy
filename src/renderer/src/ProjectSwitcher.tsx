@@ -50,7 +50,7 @@ import {
 } from './ChannelProjectSettingsFields'
 import { getProjectDisplayText } from './project-display'
 import { ProjectRuntimeSelector } from './ProjectRuntimeSelector'
-import { ProjectActivityCounts } from './ProjectActivity'
+import { ProjectActivityCompactCounts } from './ProjectActivity'
 import type { ProjectActivityCountsProps } from './ProjectActivity'
 import { ChannelIcon } from './ChannelIcon'
 import { SegmentedControl } from './WorkspacePrimitives'
@@ -1081,7 +1081,7 @@ function ProjectSwitcherView({
               <b>{projectDisplay.name}</b>
             </span>
             {activityByProjectId[project.id] && (
-              <ProjectActivityCounts {...activityByProjectId[project.id]!} />
+              <ProjectActivityCompactCounts {...activityByProjectId[project.id]!} />
             )}
             <small>{detail}</small>
             {recovery && <ProjectRecoveryStatus state={recovery} />}
@@ -1168,7 +1168,7 @@ function ProjectSwitcherView({
               </span>
               <span className="project-switcher__activity" id={`${menuId}-activity`}>
                 {visibleActivities.length > 0
-                  ? <ProjectActivityCounts {...activityCounts} /> : t('projectActivity.idle')}
+                  ? <ProjectActivityCompactCounts {...activityCounts} /> : t('projectActivity.idle')}
               </span>
             </span>
             <ChevronDown aria-hidden="true" size={14} />

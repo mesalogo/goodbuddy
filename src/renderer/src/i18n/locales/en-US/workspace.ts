@@ -23,6 +23,7 @@ export const workspace = {
     channels: 'Channels',
     empty: 'No conversations',
     showMore: 'Show more ({{count}})',
+    showAll: 'Show all ({{count}})',
     showLess: 'Show less',
     conversationCount: '{{count}} conversations',
     host: 'SSH host {{host}}: {{state}}'

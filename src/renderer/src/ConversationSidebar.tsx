@@ -49,6 +49,8 @@ import { DestructiveConfirmActions } from "./WorkspacePrimitives";
 const conversationSearchSnapshotDelayMs = 250;
 /** All-projects view: each project shows all of today's conversations plus this many earlier ones. */
 export const projectTreeEarlierCount = 5;
+/** The first "Show more" adds this many earlier conversations; the next one shows the rest. */
+export const projectTreeMoreCount = 20;
 const emptyConversationTasks: AssistantTask[] = [];
 const emptyAssistantSchedules: AssistantSchedule[] = [];
 const emptyProjects: readonly AssistantProject[] = [];
@@ -760,7 +762,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
   const [collapsedProjectIds, toggleCollapsedProject] = useCollapsedProjectIds(projectIds);
   // "Show more" is a quick look; it resets on restart.
-  const [expandedProjectIds, setExpandedProjectIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [projectExpansion, setProjectExpansion] = useState<ReadonlyMap<string, "more" | "all">>(() => new Map());
   const projectGroups = useMemo((): ProjectTreeGroup[] => {
     if (!allProjectsView) return [];
     const byProject = new Map<string, Conversation[]>();
@@ -852,13 +854,11 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     );
   };
 
-  const toggleProjectId = (
-    setIds: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>,
-    projectId: string,
-  ): void => setIds((current) => {
-    const next = new Set(current);
-    if (next.has(projectId)) next.delete(projectId);
-    else next.add(projectId);
+  const showMoreInProject = (projectId: string): void => setProjectExpansion((current) =>
+    new Map(current).set(projectId, current.has(projectId) ? "all" : "more"));
+  const showLessInProject = (projectId: string): void => setProjectExpansion((current) => {
+    const next = new Map(current);
+    next.delete(projectId);
     return next;
   });
 
@@ -869,7 +869,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
       : tWorkspace("projectActivity.unassigned");
     const inChannelProject = project?.kind === "channel";
     const collapsed = !query && collapsedProjectIds.has(group.id);
-    const expanded = Boolean(query) || expandedProjectIds.has(group.id);
+    const expansion = query ? "all" : projectExpansion.get(group.id);
     // Rows that are open, busy or being edited stay visible in the preview.
     const pinnedInPreview = (conversation: Conversation): boolean => {
       const status = activityByConversationId.get(conversation.id)?.status;
@@ -881,18 +881,23 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         (status !== undefined && status !== "completed");
     };
     // Today's conversations all show, plus the most recent earlier ones.
-    let earlierShown = 0;
-    const preview = group.conversations.filter((conversation) => {
-      if (new Date(conversation.updatedAt).toDateString() === listTimeDay) return true;
-      if (earlierShown < projectTreeEarlierCount) {
-        earlierShown += 1;
-        return true;
-      }
-      return pinnedInPreview(conversation);
-    });
-    const previewCount = preview.length;
-    const shown = expanded ? group.conversations : preview;
+    const previewWith = (earlierLimit: number): Conversation[] => {
+      let earlierShown = 0;
+      return group.conversations.filter((conversation) => {
+        if (new Date(conversation.updatedAt).toDateString() === listTimeDay) return true;
+        if (earlierShown < earlierLimit) {
+          earlierShown += 1;
+          return true;
+        }
+        return pinnedInPreview(conversation);
+      });
+    };
+    const preview = previewWith(projectTreeEarlierCount);
+    const shown = expansion === "all" ? group.conversations
+      : expansion === "more" ? previewWith(projectTreeEarlierCount + projectTreeMoreCount)
+        : preview;
     const hiddenCount = group.conversations.length - shown.length;
+    const canShowLess = !query && expansion !== undefined && preview.length < group.conversations.length;
     const hostId = project && project.kind !== "channel" && project.executionSpace.kind === "ssh"
       ? project.executionSpace.hostId : undefined;
     const host = hostId && hostStatuses.loaded ? {
@@ -940,7 +945,8 @@ export const ConversationSidebar = memo(function ConversationSidebar({
               )}
             </span>{" "}
             <span className="project-tree__meta">
-              {activity && <ProjectActivityCompactCounts {...activity} />}{" "}
+              {/* No completed count: a green dot in this heading means the host is connected. */}
+              {activity && <ProjectActivityCompactCounts attention={activity.attention} running={activity.running} />}{" "}
               {group.conversations.length > 0 && (
                 <span
                   aria-label={tWorkspace("projectTree.conversationCount", { count: group.conversations.length })}
@@ -973,23 +979,21 @@ export const ConversationSidebar = memo(function ConversationSidebar({
             ) : (
               <p className="project-tree__empty">{tWorkspace("projectTree.empty")}</p>
             )}
-            {hiddenCount > 0 ? (
-              <button
-                className="project-tree__more"
-                onClick={() => toggleProjectId(setExpandedProjectIds, group.id)}
-                type="button"
-              >
-                {tWorkspace("projectTree.showMore", { count: hiddenCount })}
-              </button>
-            ) : !query && expandedProjectIds.has(group.id) && previewCount < group.conversations.length ? (
-              <button
-                className="project-tree__more"
-                onClick={() => toggleProjectId(setExpandedProjectIds, group.id)}
-                type="button"
-              >
-                {tWorkspace("projectTree.showLess")}
-              </button>
-            ) : null}
+            {(hiddenCount > 0 || canShowLess) && (
+              // Once nothing is hidden, "Show less" takes over the pressed button, so keyboard focus is kept.
+              <div className="project-tree__actions">
+                {hiddenCount > 0 && (
+                  <button className="project-tree__more" key="primary" onClick={() => showMoreInProject(group.id)} type="button">
+                    {tWorkspace(expansion === "more" ? "projectTree.showAll" : "projectTree.showMore", { count: hiddenCount })}
+                  </button>
+                )}
+                {canShowLess && (
+                  <button className="project-tree__more" key={hiddenCount > 0 ? "less" : "primary"} onClick={() => showLessInProject(group.id)} type="button">
+                    {tWorkspace("projectTree.showLess")}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

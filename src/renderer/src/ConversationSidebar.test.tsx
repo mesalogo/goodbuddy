@@ -565,6 +565,31 @@ describe('ConversationSidebar all-projects view', () => {
     expect(screen.queryByRole('button', { name: /显示更多/ })).toBeNull()
   })
 
+  it('shows 20 more conversations first, then all of them', () => {
+    setupAll({}, Array.from({ length: 40 }, (_, index) => conversation(`o${index}`, 'local', 900 - index)))
+    const rowCount = (): number => within(screen.getByRole('list', { name: 'goodbuddy' })).getAllByRole('listitem').length
+    expect(rowCount()).toBe(5)
+    expect(screen.queryByRole('button', { name: '收起' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '显示更多（35）' }))
+    expect(rowCount()).toBe(25)
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(rowCount()).toBe(5)
+
+    fireEvent.click(screen.getByRole('button', { name: '显示更多（35）' }))
+    const showAll = screen.getByRole('button', { name: '显示全部（15）' })
+    showAll.focus()
+    fireEvent.click(showAll)
+    expect(rowCount()).toBe(40)
+    expect(screen.queryByRole('button', { name: /显示(更多|全部)/ })).toBeNull()
+    expect(screen.getByRole('button', { name: '收起' })).toHaveFocus()
+
+    // Collapsing starts over with 20.
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    fireEvent.click(screen.getByRole('button', { name: '显示更多（35）' }))
+    expect(rowCount()).toBe(25)
+  })
+
   it('collapses a project and starts conversations in non-channel projects', () => {
     const actions = { newConversation: vi.fn(), newProjectConversation: vi.fn(), clearSearch: vi.fn(), retryLoad: vi.fn(), notify: vi.fn() }
     const { update } = setupAll({ actions })

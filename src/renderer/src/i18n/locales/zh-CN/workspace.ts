@@ -20,6 +20,7 @@ export const workspace = {
     channels: '消息通道',
     empty: '暂无会话',
     showMore: '显示更多（{{count}}）',
+    showAll: '显示全部（{{count}}）',
     showLess: '收起',
     conversationCount: '{{count}} 个会话',
     host: 'SSH 主机 {{host}}：{{state}}'
