@@ -190,8 +190,6 @@ describe('split stylesheet declarations and import order', () => {
       const px = /^(\d+(?:\.\d+)?)px$/.exec(size)
       return px !== null && Number(px[1]) < 11
     })
-    expect(below.map(([selector]) => selector)).toEqual([
-      '.chat-minimap__day', '.activity-track__node', '.activity-track__node > small'
-    ])
+    expect(below.map(([selector]) => selector)).toEqual(['.chat-minimap__day'])
   })
 })

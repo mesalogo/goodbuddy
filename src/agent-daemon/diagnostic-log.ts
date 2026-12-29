@@ -27,7 +27,8 @@ export const DEFAULT_AGENT_DIAGNOSTIC_FILE_COUNT = 3
 export const DEFAULT_AGENT_DIAGNOSTIC_MAXIMUM_QUEUED_RECORDS = 64
 export const DEFAULT_AGENT_DIAGNOSTIC_FLUSH_TIMEOUT_MS = 1_000
 const AGENT_DIAGNOSTIC_LOCK_FILE_NAME = '.agent-diagnostics.lock'
-const AGENT_DIAGNOSTIC_LOCK_ATTEMPTS = 10
+// Cross-process cleanup and append can hold the lock briefly on a busy Host.
+const AGENT_DIAGNOSTIC_LOCK_ATTEMPTS = 100
 const AGENT_DIAGNOSTIC_LOCK_RETRY_MS = 10
 
 export type AgentDiagnosticEvent =

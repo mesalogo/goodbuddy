@@ -92,7 +92,7 @@ app.whenReady().then(async () => {
         for (const className of classes) {
           const selector = `${base} [data-button="${className}"]`
           const normal = await measure(selector, 'default')
-          if (className === 'secondary-button') assert.equal(normal.border, normal.tokens['--border-control'])
+          if (className === 'secondary-button') assert.equal(normal.border, normal.tokens['--border-default'])
           if (className.includes('danger-ghost')) assert.equal(normal.color, normal.tokens['--danger'])
           if (className === 'icon-button icon-button--active') assert.equal(normal.color, normal.tokens['--accent'])
           await hover(selector, true)

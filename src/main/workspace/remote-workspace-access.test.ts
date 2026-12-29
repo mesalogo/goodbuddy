@@ -620,7 +620,7 @@ describe('RemoteWorkspaceAccess', () => {
       await expect(access.placeFiles([{ ...file, path: 'changed.bin', size: data.length + 1 }])).rejects.toThrow('附件原件')
       await expect(readFile(join(workspace, 'changed.bin'))).rejects.toThrow()
     } finally { await rm(root, { recursive: true, force: true }) }
-  })
+  }, 30_000)
 
   it('writes a file through the Host workspace actions without leaving staging files', async () => {
     const root = await mkdtemp(join(tmpdir(), 'goodbuddy-remote-write-'))

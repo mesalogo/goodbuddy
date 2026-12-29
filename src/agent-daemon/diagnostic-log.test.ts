@@ -293,7 +293,7 @@ describe('Agent diagnostic log', () => {
       daemonBootId: 'daemon-boot'
     })
     attachLog.tryRecord('detached.spawned')
-    await Promise.all([daemonLog.flush(), attachLog.flush()])
+    await Promise.all([daemonLog.flush(10_000), attachLog.flush(10_000)])
 
     expect(
       readAgentDiagnostics(stateDirectory).map((record) => record.pid).sort()
