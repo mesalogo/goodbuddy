@@ -53,5 +53,6 @@ describe('conversation window places', () => {
     expect(await state.loadConversationWindowBounds('w0')).toEqual(bounds(100))
     expect(await state.loadConversationWindowBounds('w1')).toBeUndefined()
     await vi.waitFor(async () => expect(Object.keys(await stored())).toHaveLength(50))
+    await state.flushConversationWindowBounds()
   })
 })
