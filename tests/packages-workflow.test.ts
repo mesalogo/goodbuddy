@@ -52,7 +52,8 @@ function jobNeeds(name: string): string[] {
 
 describe('desktop packages workflow', () => {
   it('allows enough time for the full source validation and bundle build', () => {
-    expect(parsed.jobs.validate?.['timeout-minutes']).toBe(30)
+    expect(parsed.jobs.validate?.['timeout-minutes']).toBe(60)
+    expect(parsed.jobs.build?.['timeout-minutes']).toBe(60)
   })
 
   it('prepares a sandbox and virtual display before running Electron tests', () => {
@@ -91,6 +92,7 @@ describe('desktop packages workflow', () => {
     expect(() => parse(workflow)).not.toThrow()
     expect(Object.keys(parsed.jobs)).toEqual([
       'validate',
+      'build',
       'authorize-release',
       'package',
       'windows-extra',
@@ -157,6 +159,7 @@ describe('desktop packages workflow', () => {
     )
     expect(jobNeeds('package')).toEqual([
       'validate',
+      'build',
       'authorize-release'
     ])
     const scripts = jobScripts('package')
