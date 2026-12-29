@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
         font:s.fontFamily, opacity:s.opacity, cursor:s.cursor, outline:s.outlineStyle, outlineWidth:s.outlineWidth,
         outlineColor:s.outlineColor, focusVisible:e.matches(':focus-visible'), disabled:e.matches(':disabled'),
         tokens:Object.fromEntries(['--accent','--accent-solid','--accent-solid-hover','--text-on-accent','--text-secondary',
-          '--text-muted','--danger','--danger-solid','--danger-solid-hover','--danger-subtle','--border-control','--surface-raised']
+          '--text-muted','--danger','--danger-solid','--danger-solid-hover','--danger-subtle','--border-control','--border-default','--surface-raised']
           .map(name=>[name,rgb(name)])) };
     })()`)
     observations.push({ theme: await js('document.documentElement.dataset.theme'), selector, state, ...style })
