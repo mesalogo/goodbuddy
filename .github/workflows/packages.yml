@@ -64,6 +64,22 @@ jobs:
           npm run typecheck
           npm run lint
 
+  build:
+    name: Build production bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.19.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Build production bundle
         run: npm run build:bundle
 
@@ -138,6 +154,7 @@ jobs:
       needs.authorize-release.outputs.authorized == 'true'
     needs:
       - validate
+      - build
       - authorize-release
     strategy:
       fail-fast: false
@@ -336,7 +353,7 @@ jobs:
 
   windows-extra:
     name: Windows MSI and Store MSIX (${{ matrix.arch }})
-    needs: [validate, authorize-release]
+    needs: [validate, build, authorize-release]
     if: needs.authorize-release.outputs.authorized == 'true'
     strategy:
       fail-fast: false
