@@ -3638,6 +3638,7 @@
 
 .composer__options :is(.composer-picker > .model-button, .knowledge-scope > button) {
   width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding: 0 var(--space-2);
   border-color: transparent;
@@ -4045,7 +4046,7 @@
   grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.2fr);
   /* Columns size themselves; the footer sits below instead of overlapping them. */
   max-height: none;
-  grid-template-rows: auto auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
 }
 
@@ -4056,6 +4057,7 @@
 .runtime-picker__column {
   display: flex;
   min-width: 0;
+  min-height: 0;
   max-height: min(340px, 45vh);
   flex-direction: column;
   overflow-y: auto;
@@ -4076,6 +4078,8 @@
     calc(30px + var(--runtime-model-rows, 1) * 56px),
     min(340px, 45vh)
   );
+  /* Less in a low window. */
+  max-height: min(100%, 340px, 45vh);
 }
 
 /* Rows have a fixed height, so long names truncate instead of wrapping into the detail line. */

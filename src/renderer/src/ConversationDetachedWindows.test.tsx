@@ -11,18 +11,26 @@ import type { ConversationHistorySlotProps } from "./ConversationHistorySlot";
 import { createExternalReferenceStore } from "./external-references";
 import { installBundledUiFonts } from "./fonts";
 import { createLiveMessageStore } from "./live-message-store";
+import { createRuntimeControlChoices } from "./runtime-control-choices";
 import { createTaskStore } from "./task-store";
+import type { ConversationComposerHost } from "./use-conversation-composer";
 
 // jsdom has no fonts.
 vi.mock("./fonts", () => ({ installBundledUiFonts: vi.fn() }));
 // The conversation itself has tests of its own; here only its connection to the window matters.
 vi.mock("./ConversationHistorySlot", () => ({
-  ConversationHistorySlot: ({ conversationId, onEditMessage, onOpenWorkspaceFile, onRetry }: ConversationHistorySlotProps) => (
+  ConversationHistorySlot: ({ conversationId, onEditMessage, onOpenWorkspaceFile, onReselectImageSources, onRetry }: ConversationHistorySlotProps) => (
     <>
       <p>{`History ${conversationId}`}</p>
       <button onClick={() => onRetry("again")} type="button">Retry</button>
       <button onClick={() => { onOpenWorkspaceFile?.("notes.md"); }} type="button">File</button>
       <button onClick={() => onEditMessage?.(conversationId, "message")} type="button">Edit</button>
+      <button
+        onClick={() => onReselectImageSources({
+          conversationId, modelName: "painter", input: { prompt: "a cat" },
+        } as Parameters<typeof onReselectImageSources>[0])}
+        type="button"
+      >Reselect</button>
     </>
   ),
 }));
@@ -35,6 +43,10 @@ let props: Props;
 const open = vi.fn<typeof window.open>();
 const app = { show: vi.fn(async () => undefined), showConversationWindow: vi.fn(async () => undefined) };
 const onEditMessage = vi.fn();
+const importFiles = vi.fn(async () => undefined);
+const getStatus = vi.fn();
+const openModelSettings = vi.fn();
+let composer: ConversationComposerHost;
 const inChild = (): ReturnType<typeof within> => within(child.document.body);
 
 beforeEach(() => {
@@ -43,22 +55,50 @@ beforeEach(() => {
   child.close = vi.fn();
   open.mockReset().mockReturnValue(child);
   vi.stubGlobal("open", open);
-  vi.stubGlobal("goodbuddy", { app });
+  Object.assign((child as Window & typeof globalThis).HTMLElement.prototype, { showPopover: vi.fn(), hidePopover: vi.fn() });
+  vi.stubGlobal("goodbuddy", {
+    app,
+    agent: { getStatus },
+    context: { getFilePath: (file: File) => `C:\\${file.name}` },
+  });
   vi.clearAllMocks();
+  getStatus.mockReset().mockResolvedValue({ id: "model", label: "Text", available: true, supportsToolExecution: false, detail: "" });
   store = createConversationViewPanelStore({ getItem: () => null, setItem: () => undefined });
   conversations = createConversationStore(["a", "b"].map(id =>
     ({ id, title: `Title ${id}`, updatedAt: 0, messages: [] }) as Conversation), createLiveMessageStore());
   const slot = {
     store: conversations, taskStore: createTaskStore(), onOpenWorkspaceFile: vi.fn(() => true), onEditMessage,
   } as unknown as ConversationHistorySlotProps;
+  composer = {
+    assistantExpertOptions: [{ value: "", label: "General", description: "" }, { value: "writer", label: "Writer", description: "" }],
+    attachments: {
+      actions: { importing: () => false, importFiles, setBusy: vi.fn() },
+      view: () => ({
+        attachments: [], imageReferences: [], selectingContextFiles: false, fileSelectionProgress: undefined,
+        importBusy: false, attachmentOperations: 0,
+      }),
+    } as unknown as ConversationComposerHost["attachments"],
+    composerDrafts: createComposerDraftStore(),
+    conversationHint: "", conversationStore: conversations, externalInstances: [], keyboardHint: "", knowledgeLibraries: [],
+    persistence: {} as ConversationComposerHost["persistence"],
+    projectRecoveryBlocked: () => false,
+    queueItems: [],
+    referenceSources: {}, referenceStore: createExternalReferenceStore(),
+    resolveExpert: id => id ?? "",
+    runtimeSettings: {
+      provider: "model", defaultModelProfileId: "text", modelProfiles: [{ id: "text", name: "Text", modelName: "text", protocol: "openai-chat" }],
+    } as unknown as ConversationComposerHost["runtimeSettings"],
+    taskStore: createTaskStore(),
+    openImageViewer: vi.fn(), openModelSettings, openRuntimeSettings: vi.fn(), openNativeTerminal: vi.fn(),
+    resolveReferenceSource: vi.fn(), startVoiceSession: vi.fn(),
+  };
   props = {
     store,
-    drafts: createComposerDraftStore(),
-    references: createExternalReferenceStore(),
+    composer,
+    choices: createRuntimeControlChoices(),
+    uninstalledRuntimes: [],
+    projectOf: () => undefined,
     slotProps: (conversationId, active) => ({ ...slot, conversationId, active }),
-    queueItems: [],
-    queueActions: { onInterruptAndRun: vi.fn(), onRemove: vi.fn() },
-    attachmentCount: () => 0,
     unviewed: () => false,
     hasWorkspaceFile: () => true,
     onLoadAttachments: vi.fn(),
@@ -125,22 +165,57 @@ describe("conversation windows", () => {
     const input = inChild().getByRole("textbox");
     expect(inChild().getByRole("button", { name: "发送" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "hello" } });
-    expect(props.drafts.get("a")).toBe("hello");
+    expect(composer.composerDrafts.get("a")).toBe("hello");
+    await waitFor(() => expect(inChild().getByRole("button", { name: "发送" })).toBeEnabled());
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
     expect(onSend).not.toHaveBeenCalled();
     await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
-    expect(onSend).toHaveBeenCalledExactlyOnceWith("a");
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("a", { command: undefined, runtimeBlocked: undefined });
     expect(inChild().queryByRole("alert")).toBeNull();
     await act(async () => { fireEvent.click(inChild().getByRole("button", { name: "发送" })); });
     expect(inChild().getByRole("alert")).toHaveTextContent("offline");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says why it cannot send when the Runtime is unavailable, and sends nothing twice", async () => {
+    getStatus.mockResolvedValue({ id: "model", label: "Text", available: false, supportsToolExecution: false, detail: "no key" });
+    let finish = (): void => {};
+    const onSend = vi.fn<Props["onSend"]>(() => new Promise<void>(resolve => { finish = resolve; }));
+    await show({ onSend });
+    const input = inChild().getByRole("textbox");
+    fireEvent.change(input, { target: { value: "hello" } });
+    await waitFor(() => expect(inChild().getByRole("alert")).toHaveTextContent("no key"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onSend.mock.lastCall![1].runtimeBlocked).toContain("no key");
+    await act(async () => { finish(); });
+  });
+
+  it("adds pasted files and chooses images again in this window", async () => {
+    await show();
+    fireEvent.paste(inChild().getByRole("textbox"), { clipboardData: { files: [new File(["x"], "notes.txt")] } });
+    expect(importFiles).toHaveBeenCalledExactlyOnceWith("a", ["C:\\notes.txt"], expect.any(Function));
+    fireEvent.click(inChild().getByRole("button", { name: "Reselect" }));
+    expect(composer.composerDrafts.get("a")).toContain("a cat");
+    expect(importFiles).toHaveBeenLastCalledWith("a", undefined, expect.any(Function));
+    expect(store.getState().detachedIds).toEqual(["a"]);
+    expect(props.onShowInMain).not.toHaveBeenCalled();
+  });
+
+  it("chooses the role of its own conversation", async () => {
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: /General/u }));
+    fireEvent.click(await inChild().findByRole("menuitemradio", { name: /Writer/u }));
+    expect(conversations.getConversation("a")?.selectedExpertId).toBe("writer");
+    expect(conversations.getConversation("b")?.selectedExpertId).toBeUndefined();
+  });
+
   it("retries in its own draft and opens files in the main window", async () => {
     await show();
     fireEvent.click(inChild().getByRole("button", { name: "Retry" }));
-    expect(props.drafts.get("a")).toBe("again");
+    expect(composer.composerDrafts.get("a")).toBe("again");
     fireEvent.click(inChild().getByRole("button", { name: "File" }));
     expect(props.onShowInMain).toHaveBeenCalledExactlyOnceWith("a", expect.any(Function));
   });
@@ -151,6 +226,15 @@ describe("conversation windows", () => {
     expect(app.show).toHaveBeenCalledOnce();
     expect(onEditMessage).toHaveBeenCalledExactlyOnceWith("a", "message");
     expect(props.onShowInMain).not.toHaveBeenCalled();
+  });
+
+  it("brings up the main window, which shows the voice conversation", async () => {
+    Object.assign(window.goodbuddy, { realtimeVoice: {} });
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: "开始实时对话" }));
+    expect(app.show).toHaveBeenCalledOnce();
+    expect(composer.startVoiceSession).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+    expect(store.getState().detachedIds).toEqual(["a"]);
   });
 
   it("says in the window that the task could not be stopped", async () => {

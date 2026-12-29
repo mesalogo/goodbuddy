@@ -15,7 +15,8 @@ export function textareaCaretPosition(
   textarea: HTMLTextAreaElement,
   position: number
 ): { top: number; left: number; height: number } {
-  const style = window.getComputedStyle(textarea)
+  const document = textarea.ownerDocument
+  const style = (document.defaultView ?? window).getComputedStyle(textarea)
   const mirror = document.createElement('div')
   const target = mirror.style
   for (const property of mirroredProperties) target[property] = style[property]

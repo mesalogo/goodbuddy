@@ -836,15 +836,6 @@
   min-height: 0;
 }
 
-.conversation-detached__note {
-  color: var(--text-secondary);
-  font-size: var(--font-caption);
-}
-
-.conversation-detached__note [role='alert'] {
-  color: var(--danger);
-}
-
 /* The composer has a display of its own, which would win over the attribute. */
 .composer-wrap[hidden] {
   display: none;

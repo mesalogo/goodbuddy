@@ -75,7 +75,7 @@ import {
 } from "./ComposerMenuSelect";
 import { formatAttachmentSize, resizeComposerTextarea } from "./composer-textarea";
 import { ComposerInput } from "./ComposerInput";
-import { composerInputValue, composerSelection, composerRange, setComposerSelection, type ComposerInputElement } from './composer-input-dom';
+import { composerInputValue, composerSelection, composerRange, isComposerTextarea, setComposerSelection, type ComposerInputElement } from './composer-input-dom';
 import { ExternalReferenceMenu } from "./ExternalReferenceMenu";
 import { createPersonaReferenceStore } from "./persona-reference-store";
 import { textareaCaretPosition } from "./textarea-caret";
@@ -101,6 +101,7 @@ import { formatCompactTokens } from "./token-format";
 import { VoiceSessionButton } from "./VoiceSessionBar";
 import type { ComposerActions } from "./use-composer-actions";
 import { SegmentedControl } from "./WorkspacePrimitives";
+import { isNode, requestFrame, useWindowDocument } from "./window-document";
 
 export type ComposerProps = {
   actions: ComposerActions;
@@ -151,8 +152,10 @@ export type ComposerProps = {
   selectedRuntimeAgent: string;
   selectedRuntimeCommand: string;
   selectingContextFiles: boolean;
+  /** Another conversation is importing files; the app imports for one at a time. */
+  importBusy: boolean;
   supervisorEnabled?: boolean;
-  updateAttachmentBusy: (busy: boolean) => void;
+  updateAttachmentBusy: (conversationId: string, busy: boolean) => void;
   voiceListening: boolean;
   voiceRecording: boolean;
   /** The workspace view; switching views closes the composer popups. */
@@ -171,9 +174,9 @@ type MentionAnchor = { top: number; left: number; height: number; containerWidth
 function mentionAnchor(textarea: ComposerInputElement, position: number): MentionAnchor | undefined {
   const container = textarea.closest<HTMLElement>(".composer__input");
   if (!container) return undefined;
-  const caret = textarea instanceof HTMLTextAreaElement ? textareaCaretPosition(textarea, position) : undefined;
+  const caret = isComposerTextarea(textarea) ? textareaCaretPosition(textarea, position) : undefined;
   const box = textarea.getBoundingClientRect();
-  const rangeBox = textarea instanceof HTMLDivElement ? composerRange(textarea, position).getBoundingClientRect?.() : undefined;
+  const rangeBox = isComposerTextarea(textarea) ? undefined : composerRange(textarea, position).getBoundingClientRect?.();
   const frame = container.getBoundingClientRect();
   return {
     top: rangeBox?.height ? rangeBox.top - frame.top : box.top - frame.top + (caret?.top ?? 0),
@@ -244,6 +247,7 @@ export const Composer = memo(function Composer({
   selectedRuntimeAgent,
   selectedRuntimeCommand,
   selectingContextFiles,
+  importBusy,
   supervisorEnabled,
   updateAttachmentBusy,
   voiceListening,
@@ -254,6 +258,7 @@ export const Composer = memo(function Composer({
   onResolveReferenceSource,
 }: ComposerProps): React.JSX.Element {
   const { t } = useTranslation("app");
+  const document = useWindowDocument();
   // The compact button shows the model next to the Runtime's mark; the full
   // Runtime name goes to the tooltip and screen readers.
   const runtimeProviderName = runtimeProvider ? runtimeProviderLabel(runtimeProvider, t) : undefined;
@@ -309,13 +314,13 @@ export const Composer = memo(function Composer({
         : draft);
     setMention(undefined);
     const caret = current.start + referenceToken(reference).length;
-    requestAnimationFrame(() => {
+    requestFrame(document, () => {
       // The textarea may have become the inline editor, but never focus a different conversation.
       if (inputRef.current?.dataset.conversationId !== conversationId) return;
       inputRef.current?.focus();
       setComposerSelection(inputRef.current, caret);
     });
-  }, [actions, activeMentionState, composerDrafts, conversationId, inputRef, referenceStore, references, t]);
+  }, [actions, activeMentionState, composerDrafts, conversationId, document, inputRef, referenceStore, references, t]);
   const view = useComposerConversationView(conversationStore, conversationId);
   const [storyGraphSaving, setStoryGraphSaving] = useState(false);
   const isRunning = view?.running ?? false;
@@ -423,13 +428,13 @@ export const Composer = memo(function Composer({
     if (!knowledgeScopeOpen) {
       return;
     }
-    const focusFrame = requestAnimationFrame(() => {
+    const cancelFocus = requestFrame(document, () => {
       knowledgeScopePopoverRef.current
         ?.querySelector<HTMLInputElement>("input")
         ?.focus();
     });
     const isScopeTarget = (target: EventTarget | null): boolean =>
-      target instanceof Node &&
+      isNode(target) &&
       (knowledgeScopePopoverRef.current?.contains(target) === true ||
         knowledgeScopeTriggerRef.current?.contains(target) === true);
     const closeOnOutsidePointer = (event: PointerEvent): void => {
@@ -448,11 +453,11 @@ export const Composer = memo(function Composer({
     document.addEventListener("pointerdown", closeOnOutsidePointer);
     document.addEventListener("keydown", closeOnEscape);
     return () => {
-      cancelAnimationFrame(focusFrame);
+      cancelFocus();
       document.removeEventListener("pointerdown", closeOnOutsidePointer);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [knowledgeScopeOpen, setKnowledgeScopeOpen]);
+  }, [document, knowledgeScopeOpen, setKnowledgeScopeOpen]);
 
   useDismissibleComposerDialog(
     composerOptionsOpen,
@@ -462,13 +467,12 @@ export const Composer = memo(function Composer({
   );
   useEffect(() => {
     if (!composerOptionsOpen) return;
-    const frame = requestAnimationFrame(() => {
+    return requestFrame(document, () => {
       composerOptionsRef.current
         ?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)")
         ?.focus();
     });
-    return () => cancelAnimationFrame(frame);
-  }, [composerOptionsOpen, knowledgeLibraries.length]);
+  }, [composerOptionsOpen, document, knowledgeLibraries.length]);
   useDismissibleComposerDialog(
     runtimeOptionsOpen,
     runtimeOptionsRef,
@@ -495,11 +499,11 @@ export const Composer = memo(function Composer({
     menuItems.forEach((item) => {
       item.tabIndex = item === initialItem ? 0 : -1;
     });
-    const focusFrame = requestAnimationFrame(() => {
+    const cancelFocus = requestFrame(document, () => {
       initialItem?.focus();
     });
     const isRuntimeMenuTarget = (target: EventTarget | null): boolean =>
-      target instanceof Node &&
+      isNode(target) &&
       (menu.contains(target) ||
         runtimeMenuButtonRef.current?.contains(target) === true);
     const dismissOnOutsidePointer = (event: PointerEvent): void => {
@@ -515,11 +519,11 @@ export const Composer = memo(function Composer({
     document.addEventListener("pointerdown", dismissOnOutsidePointer);
     document.addEventListener("focusin", dismissOnOutsideFocus);
     return () => {
-      cancelAnimationFrame(focusFrame);
+      cancelFocus();
       document.removeEventListener("pointerdown", dismissOnOutsidePointer);
       document.removeEventListener("focusin", dismissOnOutsideFocus);
     };
-  }, [activeRuntimeSelectionKey, runtimeMenuButtonRef, runtimeMenuOpen, setRuntimeMenuOpen]);
+  }, [activeRuntimeSelectionKey, document, runtimeMenuButtonRef, runtimeMenuOpen, setRuntimeMenuOpen]);
 
   const runtimeAgentControlAvailable =
     activeRuntimeSelection?.provider === "opencode" &&
@@ -722,7 +726,7 @@ export const Composer = memo(function Composer({
                   </span>
                   <span className="attachment-actions">
                     {attachment.resultId && <AttachmentResultButton resultId={attachment.resultId} name={attachment.name} conversationId={conversationId} />}
-                    <AttachmentActions attachment={attachment} conversationId={conversationId} onBusyChange={updateAttachmentBusy} />
+                    <AttachmentActions attachment={attachment} conversationId={conversationId} onBusyChange={busy => updateAttachmentBusy(conversationId, busy)} />
                   </span>
                 </span>
                 <button
@@ -882,7 +886,9 @@ export const Composer = memo(function Composer({
               if (files.length > 0) {
                 event.preventDefault();
                 if (actions.isSelectingContextFiles()) {
-                  actions.setContextError(t("composer.attachmentProgress.waitBeforeSending"));
+                  actions.setContextError(t(selectingContextFiles
+                    ? "composer.attachmentProgress.waitBeforeSending"
+                    : "composer.attachmentProgress.importBusy"));
                   return;
                 }
                 try {
@@ -987,14 +993,14 @@ export const Composer = memo(function Composer({
                     : undefined
                 }
                 aria-invalid={contextError ? true : undefined}
-                disabled={selectingContextFiles || attachmentOperations > 0}
+                disabled={selectingContextFiles || importBusy || attachmentOperations > 0}
                 popoverTarget="composer-attachment-picker"
-                title={t("composer.addAttachment")}
+                title={t(importBusy ? "composer.attachmentProgress.importBusy" : "composer.addAttachment")}
                 type="button"
               >
                 <Paperclip aria-hidden="true" size={18} />
               </button>
-              <AttachmentPicker key={directoryKey} fileButtonRef={attachmentButtonRef} hostId={directoryHostId} onFiles={() => actions.selectContextFiles()} onDirectories={changeDirectories} onError={actions.setContextError} />
+              <AttachmentPicker key={directoryKey} conversationId={conversationId} fileButtonRef={attachmentButtonRef} hostId={directoryHostId} onFiles={() => actions.selectContextFiles()} onDirectories={changeDirectories} onError={actions.setContextError} />
               <button
                 aria-label={
                   voiceRecording
@@ -1102,7 +1108,7 @@ export const Composer = memo(function Composer({
                         className="knowledge-scope"
                         onBlurCapture={(event) => {
                           if (
-                            event.relatedTarget instanceof Node &&
+                            isNode(event.relatedTarget) &&
                             !event.currentTarget.contains(
                               event.relatedTarget,
                             )
@@ -1623,12 +1629,13 @@ function useDismissibleComposerDialog(
   triggerRef: RefObject<HTMLElement | null>,
   close: () => void,
 ): void {
+  const document = useWindowDocument();
   useEffect(() => {
     if (!open) {
       return;
     }
     const isDialogTarget = (target: EventTarget | null): boolean =>
-      target instanceof Node &&
+      isNode(target) &&
       (dialogRef.current?.contains(target) === true ||
         triggerRef.current?.contains(target) === true);
     const dismissOutside = (event: Event): void => {
@@ -1636,7 +1643,7 @@ function useDismissibleComposerDialog(
         close();
       }
     };
-    const frame = requestAnimationFrame(() => {
+    const cancelFocus = requestFrame(document, () => {
       dialogRef.current
         ?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)")
         ?.focus();
@@ -1644,9 +1651,9 @@ function useDismissibleComposerDialog(
     document.addEventListener("pointerdown", dismissOutside);
     document.addEventListener("focusin", dismissOutside);
     return () => {
-      cancelAnimationFrame(frame);
+      cancelFocus();
       document.removeEventListener("pointerdown", dismissOutside);
       document.removeEventListener("focusin", dismissOutside);
     };
-  }, [close, dialogRef, open, triggerRef]);
+  }, [close, dialogRef, document, open, triggerRef]);
 }

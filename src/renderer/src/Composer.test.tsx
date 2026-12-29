@@ -69,6 +69,7 @@ function setup() {
     selectedRuntimeAgent: "",
     selectedRuntimeCommand: "",
     selectingContextFiles: false,
+    importBusy: false,
     updateAttachmentBusy: noop,
     voiceListening: false,
     voiceRecording: false,

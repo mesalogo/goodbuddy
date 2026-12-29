@@ -15,6 +15,22 @@ export function isElement(value: unknown): value is HTMLElement {
   return typeof value === 'object' && value !== null && (value as Node).nodeType === 1
 }
 
+/** `instanceof Node` for any window. */
+export function isNode(value: unknown): value is Node {
+  return typeof value === 'object' && value !== null && typeof (value as Node).nodeType === 'number'
+}
+
+/**
+ * Runs in the next frame of the window that shows `owner`: the main window
+ * paints none while it is hidden, and the others go on. Returns the cancel.
+ */
+export function requestFrame(owner: Document | undefined, action: () => void): () => void {
+  const view = owner && owner !== document ? owner.defaultView : window
+  if (!view) return () => undefined
+  const frame = view.requestAnimationFrame(action)
+  return () => view.cancelAnimationFrame(frame)
+}
+
 /** Gives a window opened by this one its styles, theme and language, and keeps them the same. */
 export function mirrorDocument(target: Document): () => void {
   const root = document.documentElement

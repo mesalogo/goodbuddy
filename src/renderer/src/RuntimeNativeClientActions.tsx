@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Globe, LoaderCircle, TerminalSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TerminalSnapshot } from '../../shared/terminal-contracts'
+import { useWindowDocument } from './window-document'
 
 export type RuntimeNativeClientApi = {
   openRuntimeNativeClient: (input: { conversationId: string }) => Promise<
@@ -22,6 +23,7 @@ type Props = {
 
 export function RuntimeNativeClientActions({ browser, contextKey, conversationId, prepareConversation, onTerminal, notify }: Props): React.JSX.Element {
   const { t } = useTranslation('app')
+  const view = useWindowDocument().defaultView ?? window
   const [pending, setPending] = useState<'open' | 'stop'>()
   const busy = useRef(false)
   const lookupGeneration = useRef(0)
@@ -47,9 +49,9 @@ export function RuntimeNativeClientActions({ browser, contextKey, conversationId
       }
     }
     void refresh()
-    window.addEventListener('focus', refresh)
-    return () => { cancelled = true; window.removeEventListener('focus', refresh) }
-  }, [api, browser, contextKey, conversationId, t])
+    view.addEventListener('focus', refresh)
+    return () => { cancelled = true; view.removeEventListener('focus', refresh) }
+  }, [api, browser, contextKey, conversationId, t, view])
 
   const run = async (stopServiceId?: string): Promise<void> => {
     if (busy.current) return

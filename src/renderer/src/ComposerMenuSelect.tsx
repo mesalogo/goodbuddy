@@ -1,6 +1,8 @@
 import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { fitMenuBelowTop } from "./menu-bounds";
+import { isNode, requestFrame, useWindowDocument } from "./window-document";
 
 // A composer picker (expert, runtime agent/preset/action) with a
 // roving-focus menu. Moved out of App.tsx unchanged.
@@ -44,6 +46,7 @@ export function ComposerMenuSelect<T extends string>({
   value: T;
 }): React.JSX.Element {
   const { t } = useTranslation("app");
+  const document = useWindowDocument();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const selectedOption =
@@ -52,6 +55,16 @@ export function ComposerMenuSelect<T extends string>({
     label: ariaLabel,
     selection: selectedOption?.label ?? "",
   });
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menuOpen || !menu) return;
+    const fit = (): void => fitMenuBelowTop(menu);
+    fit();
+    const view = document.defaultView ?? window;
+    view.addEventListener("resize", fit);
+    return () => view.removeEventListener("resize", fit);
+  }, [document, menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) {
@@ -70,11 +83,11 @@ export function ComposerMenuSelect<T extends string>({
     menuItems.forEach((item) => {
       item.tabIndex = item === initialItem ? 0 : -1;
     });
-    const focusFrame = requestAnimationFrame(() => {
+    const cancelFocus = requestFrame(document, () => {
       initialItem?.focus();
     });
     const isMenuTarget = (target: EventTarget | null): boolean =>
-      target instanceof Node &&
+      isNode(target) &&
       (menu.contains(target) || buttonRef.current?.contains(target) === true);
     const dismissOnOutsidePointer = (event: PointerEvent): void => {
       if (!isMenuTarget(event.target)) {
@@ -89,11 +102,11 @@ export function ComposerMenuSelect<T extends string>({
     document.addEventListener("pointerdown", dismissOnOutsidePointer);
     document.addEventListener("focusin", dismissOnOutsideFocus);
     return () => {
-      cancelAnimationFrame(focusFrame);
+      cancelFocus();
       document.removeEventListener("pointerdown", dismissOnOutsidePointer);
       document.removeEventListener("focusin", dismissOnOutsideFocus);
     };
-  }, [menuOpen, onOpenChange, value]);
+  }, [document, menuOpen, onOpenChange, value]);
 
   return (
     <div className={`runtime-picker composer-picker ${className}`}>
@@ -184,7 +197,7 @@ export function ComposerMenuSelect<T extends string>({
               onClick={() => {
                 onChange(option.value);
                 onOpenChange(false);
-                requestAnimationFrame(() => {
+                requestFrame(document, () => {
                   buttonRef.current?.focus();
                 });
               }}

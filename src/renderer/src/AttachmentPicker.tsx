@@ -3,7 +3,9 @@ import { FileText, Folder } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { SshDirectoryBrowseResult } from '../../shared/ssh-host-contracts'
 
-export function AttachmentPicker({ fileButtonRef, hostId, onFiles, onDirectories, onError }: {
+export function AttachmentPicker({ conversationId, fileButtonRef, hostId, onFiles, onDirectories, onError }: {
+  /** The dialog opens over the window that shows this conversation. */
+  conversationId: string
   fileButtonRef: RefObject<HTMLButtonElement | null>
   hostId?: string
   onFiles: () => void
@@ -28,7 +30,7 @@ export function AttachmentPicker({ fileButtonRef, hostId, onFiles, onDirectories
         if (request === generation.current) setListing(result)
       } else {
         close()
-        onDirectories(await window.goodbuddy.context.selectDirectories())
+        onDirectories(await window.goodbuddy.context.selectDirectories(conversationId))
       }
     } catch (reason) { onError(reason instanceof Error ? reason.message : String(reason)); close() }
     finally { if (request === generation.current) setBusy(false) }

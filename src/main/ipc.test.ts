@@ -711,6 +711,18 @@ describe('registerIpcHandlers computer capabilities', () => {
       electronMocks.handlers.get(ipcChannels.contextSelectFiles)?.(event)
     ).resolves.toEqual([])
     expect(selectFiles).toHaveBeenCalledWith(window, expect.any(Function))
+    // A conversation in a window of its own gets the dialogs there.
+    const conversationId = '00000000-0000-4000-8000-000000000312'
+    const conversationWindow = {}
+    conversationWindowMocks.find.mockImplementation((id: string) => id === conversationId ? conversationWindow : undefined)
+    await electronMocks.handlers.get(ipcChannels.contextSelectFiles)?.(event, conversationId)
+    expect(selectFiles).toHaveBeenLastCalledWith(conversationWindow, expect.any(Function), conversationId)
+    electronMocks.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['C:\\work'] })
+    await expect(electronMocks.handlers.get(ipcChannels.contextSelectDirectories)?.(event, conversationId)).resolves.toEqual(['C:\\work'])
+    expect(electronMocks.showOpenDialog).toHaveBeenLastCalledWith(conversationWindow, expect.anything())
+    electronMocks.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await expect(electronMocks.handlers.get(ipcChannels.contextSelectDirectories)?.(event)).resolves.toEqual([])
+    expect(electronMocks.showOpenDialog).toHaveBeenLastCalledWith(window, expect.anything())
     const importFiles = electronMocks.handlers.get(ipcChannels.contextImportFiles)!
     await expect(importFiles(event, { paths: ['C:\\scan.pdf'] })).resolves.toEqual([])
     expect(selectFiles).toHaveBeenCalledWith(['C:\\scan.pdf'], expect.any(Function))
@@ -1482,6 +1494,9 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('./agent/create-runtime', () => runtimeFactoryMocks)
+
+vi.mock('./conversation-window', () => ({ findConversationWindow: conversationWindowMocks.find }))
+const conversationWindowMocks = vi.hoisted(() => ({ find: vi.fn() }))
 
 const systemOneRoleMocks = vi.hoisted(() => ({ select: vi.fn() }))
 vi.mock('./assistant/system-one-role-selector', () => ({

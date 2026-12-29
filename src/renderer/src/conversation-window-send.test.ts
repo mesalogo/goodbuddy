@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ContextAttachment, RuntimeSettings } from "../../shared/contracts";
+import type { RuntimeSettings } from "../../shared/contracts";
 import type { AgentRuntimeSelection } from "../../shared/runtime-selection-contracts";
 import type { Conversation } from "./chat-conversation";
 import { createComposerDraftStore } from "./composer-draft-store";
@@ -21,6 +21,7 @@ beforeEach(() => {
     references: createExternalReferenceStore(),
     conversation: id => ({ id, title: id, updatedAt: 0, messages: [], projectId: "project" }) as Conversation,
     attachments: () => [],
+    attachmentsPending: () => false,
     imageReferences: () => [],
     runtimeSettings: undefined,
     resolveRuntime: () => runtime,
@@ -83,6 +84,35 @@ describe("sending from a conversation window", () => {
     expect(conversationQueueDefaults(host.conversation("b")!, { ...host, ...change })).not.toHaveProperty("runtimeControl");
   });
 
+  it("sends the chosen command with the agent of the conversation, without memory", async () => {
+    host.drafts.set("a", " fix it ");
+    await sendConversationDraft("a", {
+      ...host,
+      resolveRuntime: () => ({ provider: "opencode" }) as AgentRuntimeSelection,
+      runtimeControl: () => ({ provider: "opencode", agent: "plan" }),
+    }, { command: { name: "review" } });
+    expect(enqueue.mock.lastCall![0]).toMatchObject({
+      prompt: "/review fix it", includeMemoryContext: false,
+      runtimeControl: { provider: "opencode", agent: "plan", command: { name: "review", arguments: "fix it" } },
+    });
+  });
+
+  it("sends a command without any text", async () => {
+    await sendConversationDraft("a", { ...host, resolveRuntime: () => ({ provider: "opencode" }) as AgentRuntimeSelection },
+      { command: { name: "review" } });
+    expect(enqueue.mock.lastCall![0]).toMatchObject({ prompt: "/review" });
+  });
+
+  it("says why the Runtime cannot take the message, but lets a persona answer", async () => {
+    host.drafts.set("a", "hello");
+    await expect(sendConversationDraft("a", host, { runtimeBlocked: "loading" })).rejects.toThrow("loading");
+    expect(host.drafts.get("a")).toBe("hello");
+    expect(enqueue).not.toHaveBeenCalled();
+    retryInDraft(host.drafts, host.references, "a", `@Ann hi\n\n${formatPersonaFooter({ id: "p1", name: "Ann" })}`);
+    await sendConversationDraft("a", host, { runtimeBlocked: "loading" });
+    expect(enqueue).toHaveBeenCalledOnce();
+  });
+
   it("keeps the draft and the attachments when queueing fails", async () => {
     enqueue.mockRejectedValue(new Error("offline"));
     host.drafts.set("a", "hello");
@@ -97,7 +127,7 @@ describe("sending from a conversation window", () => {
       conversation: id => ({ id, title: id, updatedAt: 0, messages: [], remote: { channel: "wecom" } }) as unknown as Conversation,
     }, "notices.remoteConversationReadOnly"],
     ["recovering", { projectRecovering: () => true }, "runtime.updatingRetry"],
-    ["parsing", { attachments: () => [{ parsingState: "parsing" } as ContextAttachment] }, "composer.attachmentProgress.waitBeforeSending"],
+    ["still adding files", { attachmentsPending: () => true }, "composer.attachmentProgress.waitBeforeSending"],
     ["without a runtime", { resolveRuntime: () => undefined }, "runtime.notSelected"],
   ])("explains why a conversation that is %s cannot send", async (_name, change, message) => {
     host.drafts.set("a", "hello");

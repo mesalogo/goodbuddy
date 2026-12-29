@@ -2541,7 +2541,7 @@ export type DesktopApi = {
     getDraft: (conversationId: string) => Promise<ContextAttachment[]>
     saveDraft: (conversationId: string, ids: string[]) => Promise<void>
     selectFiles: (conversationId?: string) => Promise<ContextAttachment[]>
-    selectDirectories: () => Promise<string[]>
+    selectDirectories: (conversationId?: string) => Promise<string[]>
     getFilePath: (file: File) => string
     importFiles: (paths: string[], conversationId?: string) => Promise<ContextAttachment[]>
     onFileSelectionProgress: (

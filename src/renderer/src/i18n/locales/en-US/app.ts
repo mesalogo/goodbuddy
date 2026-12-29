@@ -277,7 +277,6 @@ export const app = {
     returnToPanel: 'Return to view panel',
     returnToMain: 'Return to main window',
     windowFailed: 'The separate window could not be opened',
-    windowAttachments: 'Attachments in the draft, sent with the message: {{count}}',
     minimize: 'Remove from panel (the task keeps running)',
     close: 'Close view panel',
     layout: 'Layout',
@@ -835,7 +834,8 @@ export const app = {
       progressLabel: 'Attachment import progress',
       waitBeforeSending:
         'Attachments are still being processed. Wait for them to finish or skip parsing before sending.',
-      cancelImport: 'Cancel file import'
+      cancelImport: 'Cancel file import',
+      importBusy: 'Another conversation is adding files. Try again when it finishes.'
     },
     removeAttachment: 'Remove {{name}}',
     settings: 'Conversation settings',

@@ -12,6 +12,8 @@
 - **Renderer feature**：`ConversationViewPanel` 负责面板容器、格子绑定、未放入菜单和焦点。
 - **Layout model**：纯 TypeScript 的 split tree、边界检查、分割/删除/归一化操作。
 - **Session view**：复用 `ConversationHistorySlot`、`ChatHistoryPane`、`ChatTimeline` 和现有工作区 tab。
+- **Composer**：`useConversationComposer` 生成 `Composer` 的全部 props，主窗口和每个独立窗口各调用一次，共用 App 建立的 `ConversationComposerHost`。附件（`useConversationAttachments`）和 Runtime 选择（`useConversationRuntime`）按会话工作；独立窗口的发送由 `conversation-window-send.ts` 进入 `conversationQueue`。
+- **子窗口文档**：渲染到独立窗口的组件用 `window-document.ts` 取得所属窗口的文档和动画帧，不直接使用全局 `document`、`window` 或 `instanceof`。
 - **Persistence**：首期使用版本化 localStorage，写入防抖并进行 schema 校验；会话正文仍由 AssistantDatabase 管理。
 - **Main window**：独立窗口使用受控 `window.open` 子窗口和 React portal，主进程只负责创建、关闭、导航限制和几何状态；不创建第二套会话调度器。窗口边界写入 `conversation-window-state.json`，恢复时按当前显示器 work area 校正。
 

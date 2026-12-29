@@ -1,42 +1,47 @@
-import { MessageSquare, Send, Square } from "lucide-react";
-import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps } from "react";
+import { MessageSquare } from "lucide-react";
+import {
+  useCallback, useContext, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState,
+  type RefObject, type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { projectChannelLabels, type AssistantArtifact, type ConversationQueueItem } from "../../shared/assistant-contracts";
+import { projectChannelLabels, type AssistantArtifact, type AssistantProject } from "../../shared/assistant-contracts";
+import type { AgentRuntimeProvider } from "../../shared/runtime-selection-contracts";
+import { AppNotificationViewport } from "./AppNotificationViewport";
 import { getConversationDisplayTitle } from "./chat-conversation";
-import { ComposerDraftEffect, ComposerDraftHasText, ComposerDraftText, type ComposerDraftStore } from "./composer-draft-store";
+import { Composer } from "./Composer";
 import type { ComposerInputElement } from "./composer-input-dom";
-import { ComposerInput } from "./ComposerInput";
-import { resizeComposerTextarea } from "./composer-textarea";
+import { createComposerMenuStore } from "./composer-menu-store";
 import { useActiveConversationView } from "./conversation-selectors";
 import { useConversationViewPanel, type ConversationViewPanelStore } from "./conversation-view-panel-store";
-import { retryInDraft } from "./conversation-window-send";
+import { imagePromptInDraft, retryInDraft, type ConversationSendOptions } from "./conversation-window-send";
 import { ConversationDetachedWindow } from "./ConversationDetachedWindow";
 import { ConversationHistorySlot, type ConversationHistorySlotProps } from "./ConversationHistorySlot";
-import { ConversationInputQueue } from "./ConversationInputQueue";
 import { DocumentConversationContext } from "./DocumentConversationContext";
 import { displayErrorMessage } from "./error-message";
-import { useExternalReferences, type ExternalReferenceStore } from "./external-references";
+import { appNotificationReducer, type AppNotificationInput } from "./notifications";
+import type { RuntimeControlChoices } from "./runtime-control-choices";
+import { SpeechTranscriptionPreview } from "./SpeechTranscriptionPreview";
 import { useStableHandlers } from "./stable-derived-value";
-import { useConversationHasBusyTask } from "./task-selectors";
+import { useConversationComposer, type ConversationComposerHost } from "./use-conversation-composer";
+import { useConversationRuntime } from "./use-conversation-runtime";
 import { openConversationWindow } from "./use-conversation-view";
-import { useWindowDocument } from "./window-document";
+import { requestFrame, useWindowDocument } from "./window-document";
 
 type Props = {
   store: ConversationViewPanelStore;
-  drafts: ComposerDraftStore;
-  references: ExternalReferenceStore;
+  /** What this window's input shares with the main window's. */
+  composer: ConversationComposerHost;
+  choices: RuntimeControlChoices;
+  uninstalledRuntimes: readonly AgentRuntimeProvider[];
+  projectOf: (conversationId: string) => AssistantProject | undefined;
   /** The same props the main window gives a conversation. */
   slotProps: (conversationId: string, active: boolean) => ConversationHistorySlotProps;
-  queueItems: readonly ConversationQueueItem[];
-  queueActions: Pick<ComponentProps<typeof ConversationInputQueue>, "onInterruptAndRun" | "onRemove">;
-  /** Files and images waiting in the conversation's draft. */
-  attachmentCount: (conversationId: string) => number;
   /** Finished, failed or waiting without the user having seen it. */
   unviewed: (conversationId: string) => boolean;
   hasWorkspaceFile: (conversationId: string, href: string) => boolean;
   onLoadAttachments: (conversationId: string) => void;
   onAddImage: (conversationId: string, artifact: AssistantArtifact) => void;
-  onSend: (conversationId: string) => Promise<void>;
+  onSend: (conversationId: string, options: ConversationSendOptions) => Promise<void>;
   onStop: (conversationId: string, onError: (message: string) => void) => void;
   onViewed: (conversationId: string) => void;
   /** Shows a conversation in the main window, then calls `shown`. */
@@ -47,97 +52,70 @@ type Props = {
 /** Pages and dialogs that exist once open in the main window, which may be hidden or covered. */
 const showMainWindow = (): void => { void window.goodbuddy.app.show(); };
 
-function DetachedComposer({
-  conversationId, drafts, references, inputRef, running, queueItems, queueActions, attachmentCount, onSend, onStop,
-}: Pick<Props, "drafts" | "references" | "queueActions" | "onSend" | "onStop"> & {
+/** The composer of the main window, working for the conversation of this one. */
+function DetachedComposer({ conversationId, host, inputRef, attachmentButtonRef, notify }: {
   conversationId: string;
-  inputRef: React.RefObject<ComposerInputElement | null>;
-  running: boolean;
-  queueItems: ConversationQueueItem[];
-  attachmentCount: number;
+  host: Props;
+  inputRef: RefObject<ComposerInputElement | null>;
+  attachmentButtonRef: RefObject<HTMLButtonElement | null>;
+  notify: (notification: AppNotificationInput) => void;
 }): React.JSX.Element {
   const { t } = useTranslation("app");
-  const draftReferences = useExternalReferences(references, conversationId);
-  const [error, setError] = useState<string>();
-  const [sending, setSending] = useState(false);
-  const send = async (): Promise<void> => {
-    if (sending) return;
-    setSending(true);
-    setError(undefined);
+  const shared = host.composer;
+  const { composerDrafts, conversationStore } = shared;
+  const conversation = useActiveConversationView(conversationStore, conversationId);
+  const project = host.projectOf(conversationId);
+  const projectId = conversation?.projectId ?? "";
+  const [menuStore] = useState(createComposerMenuStore);
+  const runtimeMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const [contextError, setContextError] = useState<string>();
+  const sendingRef = useRef(false);
+  const setInput = useCallback(
+    (update: SetStateAction<string>): void => composerDrafts.set(conversationId, update),
+    [composerDrafts, conversationId],
+  );
+  const runtime = useConversationRuntime({
+    conversationId, conversation, project, projectId, settings: shared.runtimeSettings,
+    uninstalled: host.uninstalledRuntimes, choices: host.choices, setInput, inputRef,
+    menuButtonRef: runtimeMenuButtonRef, closeRuntimeMenu: menuStore.closeRuntimeMenu,
+    setConversations: conversationStore.set, notify,
+  });
+  const submit = async (): Promise<void> => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    const command = runtime.selection?.provider === "opencode"
+      ? runtime.runtimeNativeSnapshot?.commands.find(item => item.id === runtime.selectedRuntimeCommand)
+      : undefined;
     try {
-      await onSend(conversationId);
+      await host.onSend(conversationId, { command, runtimeBlocked: runtime.blockedReason });
+      menuStore.closeMenus();
+      if (command) runtime.setSelectedRuntimeCommand("");
     } catch (reason) {
-      setError(displayErrorMessage(reason, t("notices.sendFailed")));
+      notify({ tone: "error", message: displayErrorMessage(reason, t("notices.sendFailed")) });
     } finally {
-      setSending(false);
+      sendingRef.current = false;
     }
   };
+  const props = useConversationComposer({
+    host: {
+      ...shared,
+      openImageViewer: (...args) => { showMainWindow(); shared.openImageViewer(...args); },
+      openModelSettings: () => { showMainWindow(); shared.openModelSettings(); },
+      openRuntimeSettings: (provider) => { showMainWindow(); shared.openRuntimeSettings(provider); },
+      resolveReferenceSource: (provider) => { showMainWindow(); shared.resolveReferenceSource(provider); },
+      startVoiceSession: (prepareConversation) => { showMainWindow(); shared.startVoiceSession(prepareConversation); },
+      // The terminal opens in the sidebar of the conversation.
+      openNativeTerminal: (...args) => host.onShowInMain(conversationId, () => shared.openNativeTerminal(...args)),
+    },
+    conversationId, conversation, project, projectId, runtime, inputRef, attachmentButtonRef, runtimeMenuButtonRef,
+    menuStore, workspaceView: "window", contextError, setContextError, notify,
+    submit: () => void submit(),
+    stop: () => host.onStop(conversationId, (message) => notify({ tone: "error", message })),
+  });
   return (
     <>
-      <ConversationInputQueue {...queueActions} items={queueItems} onError={setError} running={running} />
-      <div className="composer">
-        <div className="composer__input">
-          <ComposerDraftText conversationId={conversationId} store={drafts}>
-            {(draft) => (
-              <>
-                <ComposerInput
-                  aria-label={t("composer.inputLabel")}
-                  conversationId={conversationId}
-                  inputRef={inputRef}
-                  onInputSelection={() => undefined}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" || event.shiftKey) return;
-                    event.preventDefault();
-                    void send();
-                  }}
-                  onPaste={() => undefined}
-                  onValueChange={(value) => drafts.set(conversationId, value)}
-                  placeholder={t("conversationViewPanel.inputPlaceholder")}
-                  references={draftReferences}
-                  rows={2}
-                  value={draft}
-                />
-                {/* After the textarea, so its ref is attached first. */}
-                <ComposerDraftEffect draft={draft} onCommit={() => resizeComposerTextarea(inputRef.current)} />
-              </>
-            )}
-          </ComposerDraftText>
-        </div>
-        <div className="composer__toolbar">
-          <div className="composer__controls conversation-detached__note">
-            {error
-              ? <span role="alert">{error}</span>
-              : attachmentCount > 0 && <span>{t("conversationViewPanel.windowAttachments", { count: attachmentCount })}</span>}
-          </div>
-          <div className="composer__submit-actions">
-            {running && (
-              <button
-                aria-label={t("composer.stop")}
-                className="send-button send-button--stop"
-                onClick={() => onStop(conversationId, setError)}
-                title={t("composer.stop")}
-                type="button"
-              >
-                <Square aria-hidden="true" fill="currentColor" size={15} />
-              </button>
-            )}
-            <ComposerDraftHasText conversationId={conversationId} store={drafts}>
-              {(hasText) => (
-                <button
-                  aria-label={t(running ? "composer.queueMessage" : "composer.send")}
-                  className="send-button"
-                  disabled={!hasText || sending}
-                  onClick={() => void send()}
-                  title={t(running ? "composer.queueMessageTitle" : "composer.sendTitle")}
-                  type="button"
-                >
-                  <Send aria-hidden="true" size={17} />
-                </button>
-              )}
-            </ComposerDraftHasText>
-          </div>
-        </div>
-      </div>
+      <Composer {...props} />
+      <SpeechTranscriptionPreview owner={conversationId} />
     </>
   );
 }
@@ -147,31 +125,34 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
   const { t } = useTranslation("app");
   const windowDocument = useWindowDocument();
   const inputRef = useRef<ComposerInputElement>(null);
+  const attachmentButtonRef = useRef<HTMLButtonElement>(null);
+  const [notifications, notify] = useReducer(appNotificationReducer, []);
+  const { composerDrafts, referenceStore } = host.composer;
   const slot = host.slotProps(conversationId, true);
   const view = useActiveConversationView(slot.store, conversationId);
-  const busy = useConversationHasBusyTask(slot.taskStore, conversationId);
   const documents = useContext(DocumentConversationContext);
 
   const focusInput = (): void => {
-    windowDocument.defaultView?.requestAnimationFrame(() => inputRef.current?.focus());
+    requestFrame(windowDocument, () => inputRef.current?.focus());
   };
   const handlers = useStableHandlers({
     onRetry: (content: string) => {
-      retryInDraft(host.drafts, host.references, conversationId, content);
+      retryInDraft(composerDrafts, referenceStore, conversationId, content);
       focusInput();
     },
     onSetInput: (value: string) => {
-      host.drafts.set(conversationId, value);
+      composerDrafts.set(conversationId, value);
       focusInput();
     },
     onEditImage: (artifact: AssistantArtifact) => {
       host.onAddImage(conversationId, artifact);
       focusInput();
     },
-    onReselectImageSources: (...args: Parameters<typeof slot.onReselectImageSources>) => {
-      // Choosing files needs the full composer, so the conversation goes back to the main window.
-      host.store.attach(conversationId);
-      host.onShowInMain(conversationId, () => slot.onReselectImageSources(...args));
+    onReselectImageSources: (operation: Parameters<typeof slot.onReselectImageSources>[0]) => {
+      if (operation.conversationId !== conversationId) return;
+      imagePromptInDraft(composerDrafts, operation, t);
+      inputRef.current?.focus();
+      attachmentButtonRef.current?.click();
     },
     onOpenWorkspaceFile: (href: string): boolean => {
       if (!host.hasWorkspaceFile(conversationId, href)) return false;
@@ -207,7 +188,7 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
   });
   const documentHandlers = useStableHandlers({
     create: () => documents!.create(),
-    notify: (message: string) => documents!.notify(message),
+    notify: (message: string) => notify({ tone: "success", message }),
     navigate: (id: string) => {
       showMainWindow();
       documents!.navigate(id);
@@ -264,19 +245,15 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
           </div>
         ) : (
           <DetachedComposer
-            attachmentCount={host.attachmentCount(conversationId)}
+            attachmentButtonRef={attachmentButtonRef}
             conversationId={conversationId}
-            drafts={host.drafts}
+            host={host}
             inputRef={inputRef}
-            onSend={host.onSend}
-            onStop={host.onStop}
-            queueActions={host.queueActions}
-            queueItems={host.queueItems.filter(item => item.conversationId === conversationId)}
-            references={host.references}
-            running={Boolean(view?.running) || busy}
+            notify={notify}
           />
         )}
       </footer>
+      <AppNotificationViewport dispatch={notify} notifications={notifications} />
     </DocumentConversationContext>
   );
 }

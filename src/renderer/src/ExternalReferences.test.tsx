@@ -48,7 +48,7 @@ function setup(sources: ExternalReferenceSources, overrides: Partial<ComposerPro
     runtimeContextCompacting: false, runtimeLabel: "Model", runtimeMenuButtonRef: createRef(),
     runtimeModelDetail: undefined, runtimeNativeSnapshot: undefined, runtimePresetOptions: [],
     runtimeSettings: undefined, runtimeStatusKey: "", runtimeSwitching: false, selectedContinuePreset: "",
-    selectedExpertId: "", selectedRuntimeAgent: "", selectedRuntimeCommand: "", selectingContextFiles: false,
+    selectedExpertId: "", selectedRuntimeAgent: "", selectedRuntimeCommand: "", selectingContextFiles: false, importBusy: false,
     updateAttachmentBusy: noop, voiceListening: false, voiceRecording: false, workspaceView: "chat",
     referenceStore: references, referenceSources: sources, onResolveReferenceSource: onResolve,
     ...overrides,

@@ -23,7 +23,9 @@ import {
   runtimeProviderLabel,
   sourceLabel
 } from './runtime-selection'
+import { clippingBounds, fitMenuBelowTop } from './menu-bounds'
 import { useMenuAim } from './use-menu-aim'
+import { useWindowDocument } from './window-document'
 
 type RuntimeModelPickerProps = {
   runtimeSettings: RuntimeSettings
@@ -33,24 +35,6 @@ type RuntimeModelPickerProps = {
   onSelect: (layer: RuntimeSelectionLayer | undefined) => void
   onManage: () => void
   onClose: () => void
-}
-
-const VIEWPORT_MARGIN = 8
-
-/** The nearest ancestor that clips overflow, whose edges the menu must stay within. */
-function clippingBounds(element: HTMLElement): { left: number; right: number } {
-  let bounds = { left: VIEWPORT_MARGIN, right: window.innerWidth - VIEWPORT_MARGIN }
-  for (let node = element.parentElement; node; node = node.parentElement) {
-    const style = getComputedStyle(node)
-    if (/(hidden|clip|auto|scroll)/u.test(style.overflowX + style.overflow)) {
-      const rect = node.getBoundingClientRect()
-      bounds = {
-        left: Math.max(bounds.left, rect.left + VIEWPORT_MARGIN),
-        right: Math.min(bounds.right, rect.right - VIEWPORT_MARGIN)
-      }
-    }
-  }
-  return bounds
 }
 
 function sameModel(
@@ -80,6 +64,7 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
     ref
   ) {
     const { t } = useTranslation('app')
+    const document = useWindowDocument()
     // Runtimes uninstalled in the Application Center are not offered.
     const uninstalled = useUninstalledRuntimeProviders()
     const menuRef = useRef<HTMLDivElement | null>(null)
@@ -91,7 +76,7 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
       },
       [ref]
     )
-    // Keep the wide two-column menu inside the chat pane instead of under the sidebar.
+    // Keep the wide two-column menu inside the chat pane instead of under the sidebar or past the top.
     useLayoutEffect(() => {
       const menu = menuRef.current
       if (!menu) return
@@ -109,11 +94,13 @@ export const RuntimeModelPicker = forwardRef<HTMLDivElement, RuntimeModelPickerP
               ? bounds.right - rect.right
               : 0
         if (shift) menu.style.transform = `translateX(${Math.round(shift)}px)`
+        fitMenuBelowTop(menu)
       }
       place()
-      window.addEventListener('resize', place)
-      return () => window.removeEventListener('resize', place)
-    }, [])
+      const view = document.defaultView ?? window
+      view.addEventListener('resize', place)
+      return () => view.removeEventListener('resize', place)
+    }, [document])
     const options = { remote, uninstalled }
     // Cached conversations may still hold pre-layer shapes.
     const parsedLayer = runtimeSelectionLayerSchema.safeParse(rawConversationLayer)

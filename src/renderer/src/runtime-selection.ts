@@ -1,10 +1,13 @@
 import type { TFunction } from 'i18next'
-import type { RuntimeSettings } from '../../shared/contracts'
-import type {
-  AgentRuntimeProvider,
-  ResolvedRuntimeChoice,
-  RuntimeModelChoice,
-  RuntimeSelectionLayerName
+import type { AssistantProject } from '../../shared/assistant-contracts'
+import type { AgentRuntimeStatus, RuntimeSettings } from '../../shared/contracts'
+import {
+  resolveRuntimeChoice,
+  type AgentRuntimeProvider,
+  type ResolvedRuntimeChoice,
+  type RuntimeModelChoice,
+  type RuntimeSelectionLayer,
+  type RuntimeSelectionLayerName
 } from '../../shared/runtime-selection-contracts'
 
 export type AppTranslate = TFunction<'app'>
@@ -59,6 +62,42 @@ export function runtimeModelDetail(
   if (model?.kind !== 'profile') return undefined
   return settings.modelProfiles.find((profile) => profile.id === model.profileId)
     ?.modelName
+}
+
+/** The button label: the model; Composer adds the Runtime as a one-letter badge. */
+export function runtimeChoiceLabel(
+  resolved: ResolvedRuntimeChoice | undefined,
+  settings: RuntimeSettings | undefined,
+  status: AgentRuntimeStatus | undefined,
+  t: AppTranslate
+): string {
+  if (!resolved || !settings) return status?.label ?? 'Runtime'
+  return runtimeModelLabel(resolved.provider, resolved.model, settings, t)
+}
+
+type ManagedSshProject = AssistantProject & {
+  kind: 'user'
+  executionSpace: Extract<AssistantProject['executionSpace'], { kind: 'ssh' }>
+}
+
+export function isManagedSshProject(
+  project: AssistantProject | undefined
+): project is ManagedSshProject {
+  return project?.kind === 'user' && project.executionSpace.kind === 'ssh'
+}
+
+/** Resolves global → project → conversation layers into the selection a run uses. */
+export function resolveConversationRuntime(
+  project: AssistantProject | undefined,
+  conversationLayer: RuntimeSelectionLayer | undefined,
+  settings: RuntimeSettings,
+  uninstalled: readonly AgentRuntimeProvider[]
+): ResolvedRuntimeChoice {
+  return resolveRuntimeChoice(
+    settings,
+    { project: project?.runtimeSelection, conversation: conversationLayer },
+    { remote: isManagedSshProject(project), uninstalled }
+  )
 }
 
 export function sourceLabel(

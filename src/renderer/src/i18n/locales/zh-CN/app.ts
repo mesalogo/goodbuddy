@@ -271,7 +271,6 @@ export const app = {
     returnToPanel: '放回视图面板',
     returnToMain: '收回到主窗口',
     windowFailed: '无法打开独立窗口',
-    windowAttachments: '草稿中有 {{count}} 个附件，会随消息一起发送',
     minimize: '移出面板（任务继续运行）',
     close: '关闭视图面板',
     layout: '布局',
@@ -812,7 +811,8 @@ export const app = {
       fileCount: '第 {{current}} / {{total}} 个文件',
       progressLabel: '附件添加进度',
       waitBeforeSending: '附件仍在处理，请等待完成或跳过解析后再发送',
-      cancelImport: '取消文件导入'
+      cancelImport: '取消文件导入',
+      importBusy: '另一个会话正在添加文件，完成后再试'
     },
     removeAttachment: '移除 {{name}}',
     settings: '对话设置',

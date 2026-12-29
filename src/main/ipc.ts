@@ -254,6 +254,7 @@ import type {
 } from './remote-agent/remote-agent-connection-manager'
 import { placeAttachments } from './attachment-delivery'
 import type { AttachmentOriginal, ContextManager } from './context-manager'
+import { findConversationWindow } from './conversation-window'
 import type { KnowledgeService } from './knowledge/knowledge-service'
 import {
   parseDocument,
@@ -7882,9 +7883,12 @@ export function registerIpcHandlers(
     localToolEnvironmentService
   })
 
-  registerHandler(ipcChannels.contextSelectDirectories, async (event) => {
+  /** File dialogs open over the window the user chose them in. */
+  const dialogWindow = (conversationId?: string): BrowserWindow =>
+    (conversationId ? findConversationWindow(conversationId) : undefined) ?? window
+  registerHandler(ipcChannels.contextSelectDirectories, async (event, input: unknown) => {
     assertTrustedSender(event, window)
-    const result = await dialog.showOpenDialog(window, { properties: ['openDirectory', 'multiSelections'] })
+    const result = await dialog.showOpenDialog(dialogWindow(assistantIdSchema.optional().parse(input)), { properties: ['openDirectory', 'multiSelections'] })
     return result.canceled ? [] : result.filePaths
   })
 
@@ -7892,7 +7896,7 @@ export function registerIpcHandlers(
     assertTrustedSender(event, window)
     const conversationId = assistantIdSchema.optional().parse(input)
     contextImports += 1
-    return contextManager.selectFiles(window, (progress) => {
+    return contextManager.selectFiles(dialogWindow(conversationId), (progress) => {
       if (!event.sender.isDestroyed()) {
         event.sender.send(
           ipcChannels.contextFileSelectionProgress,

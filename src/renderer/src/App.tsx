@@ -71,11 +71,8 @@ import type { TFunction } from "i18next";
 import type {
   AgentEvent,
   AgentQuestionAnswer,
-  AgentRuntimeStatus,
   AppInfo,
   BrowserLiveState,
-  ContextAttachment,
-  ContextFileSelectionProgress,
   ConversationQueueDispatch,
   ConversationQueueUserInput,
   RuntimeControl,
@@ -83,17 +80,14 @@ import type {
 } from "../../shared/contracts";
 import {
   agentRuntimeSelectionKey,
-  compactRuntimeSelectionLayer,
   resolveRuntimeChoice,
   runtimeSelectionLayerSchema,
   type AgentRuntimeProvider,
-  type ResolvedRuntimeChoice,
   type RuntimeSelectionLayer,
 } from "../../shared/runtime-selection-contracts";
-import {
-  runtimeModelDetail,
-  runtimeModelLabel,
-} from "./runtime-selection";
+import { isManagedSshProject, resolveConversationRuntime } from "./runtime-selection";
+import { createRuntimeControlChoices } from "./runtime-control-choices";
+import { useConversationRuntime } from "./use-conversation-runtime";
 import { useUninstalledRuntimeProviders } from "./marketplace-runtime-inventory";
 import type {
   ActivityHistoryFilter,
@@ -155,18 +149,16 @@ import type { ComposerMenuOption } from "./ComposerMenuSelect";
 import { formatAttachmentSize } from "./composer-textarea";
 import type { ComposerInputElement } from './composer-input-dom';
 import { Composer } from "./Composer";
-import { useComposerActions } from "./use-composer-actions";
-import { useVoiceInput } from "./use-voice-input";
+import { useConversationComposer, withKnowledgeLibraryIds, type ConversationComposerHost } from "./use-conversation-composer";
 import { useHeartbeatCenter } from "./use-heartbeat-center";
 import { useWorkspaceChanges } from "./use-workspace-changes";
 import { useKnowledgeData } from "./use-knowledge-data";
+import { useConversationAttachments } from "./use-conversation-attachments";
 import { useConversationMediaDialogs } from "./use-conversation-media-dialogs";
-import { useRuntimeContextCompaction, useRuntimeNativeControls } from "./use-runtime-native-controls";
 import { useKnowledgeWorkspaceActions } from "./use-knowledge-workspace-actions";
 import { createTaskStore } from "./task-store";
 import {
   useAllTasks,
-  useConversationHasBusyTask,
   useProductTasks,
   useTaskActivityRows,
   useTaskStatusRows,
@@ -216,7 +208,7 @@ import { useWorkbarOpen } from "./use-workbar-open";
 import { awaitsNewConversation, conversationAfterDeletion, placeActiveConversation, shownConversationIds, useActiveConversationShown, useConversationView } from "./use-conversation-view";
 import { ConversationViewPanel } from "./ConversationViewPanel";
 import { ConversationDetachedNotice, ConversationDetachedWindows } from "./ConversationDetachedWindows";
-import { conversationQueueDefaults, retryInDraft, sendConversationDraft, type ConversationSendHost } from "./conversation-window-send";
+import { conversationQueueDefaults, imagePromptInDraft, retryInDraft, sendConversationDraft, type ConversationSendHost } from "./conversation-window-send";
 import { ConversationViewToolbar } from "./ConversationViewToolbar";
 import { SidebarFooter } from "./SidebarFooter";
 import {
@@ -481,13 +473,11 @@ const emptyTokenUsage: TokenUsageSummary = {
 const storageKey = "goodbuddy.conversations.v1";
 const legacyConversationBackupStorageKey = `${storageKey}.unmigrated-backup`;
 const emptyConversationTasks: AssistantTask[] = [];
-const emptyAttachments: ContextAttachment[] = [];
 type RightSidebarHandlers = Required<Pick<RightAssistantSidebarProps,
   | "onBeforeCloseNotes" | "onOpenSupervisionGraph" | "onContinueSupervision" | "onCreateCustomTask"
   | "onBackBrowser" | "onNavigateBrowser" | "onReloadBrowser" | "onStopLoadingBrowser"
   | "onOpenTask" | "onLoadOlderTasks"
 >>;
-const emptyImageReferences: AssistantArtifact[] = [];
 
 const activeProjectStorageKey = "goodbuddy.active-project.v1";
 
@@ -757,31 +747,6 @@ function finishLegacyConversationMigration(storedConversationIds: ReadonlySet<st
   localStorage.removeItem(storageKey);
 }
 
-/** Resolves global → project → conversation layers into the selection a run uses. */
-function resolveConversationRuntime(
-  project: AssistantProject | undefined,
-  conversationLayer: RuntimeSelectionLayer | undefined,
-  settings: RuntimeSettings,
-  uninstalled: readonly AgentRuntimeProvider[],
-): ResolvedRuntimeChoice {
-  return resolveRuntimeChoice(
-    settings,
-    { project: project?.runtimeSelection, conversation: conversationLayer },
-    { remote: isManagedSshProject(project), uninstalled },
-  );
-}
-
-type ManagedSshProject = AssistantProject & {
-  kind: "user";
-  executionSpace: Extract<AssistantProject["executionSpace"], { kind: "ssh" }>;
-};
-
-function isManagedSshProject(
-  project: AssistantProject | undefined,
-): project is ManagedSshProject {
-  return project?.kind === "user" && project.executionSpace.kind === "ssh";
-}
-
 function isProjectRecoveryUnsettled(
   state: RemoteProjectRecoveryState | undefined,
 ): boolean {
@@ -808,19 +773,6 @@ function remoteRecoveryStageOrder(
 
 function isOrdinaryLocalProject(project: AssistantProject): boolean {
   return project.kind === "user" && project.executionSpace.kind === "local";
-}
-
-/** The button label: the model; Composer adds the Runtime as a one-letter badge. */
-function runtimeChoiceLabel(
-  resolved: ResolvedRuntimeChoice | undefined,
-  settings: RuntimeSettings | undefined,
-  status: AgentRuntimeStatus | undefined,
-  t: TFunction<"app">,
-): string {
-  if (!resolved || !settings) {
-    return status?.label ?? "Runtime";
-  }
-  return runtimeModelLabel(resolved.provider, resolved.model, settings, t);
 }
 
 function formatAttachmentList(
@@ -1024,16 +976,8 @@ function App(): React.JSX.Element {
   // "all": the sidebar lists every project's conversations (remembered).
   const [allProjectsView, setAllProjectsView] = useAllProjectsView();
   const activeProjectIdRef = useRef(activeProjectId);
-  const runtimeStatusRequestRef = useRef(0);
-  const runtimeSwitchGenerationRef = useRef(0);
   const runtimeSetupPromptedRef = useRef(false);
-  const runtimeStatusCacheRef = useRef<
-    | {
-        key: string;
-        settings: RuntimeSettings;
-      }
-    | undefined
-  >(undefined);
+  const [runtimeControlChoices] = useState(createRuntimeControlChoices);
   const viewRef = useRef<WorkspaceView>("chat");
   // Drafts live outside App state: typing re-renders only the composer input.
   const [composerDrafts] = useState(createComposerDraftStore);
@@ -1054,8 +998,6 @@ function App(): React.JSX.Element {
   const startupUpdateCheckStartedRef = useRef(false);
   const startupReleaseNotesStartedRef = useRef(false);
   const [releaseNotes, setReleaseNotes] = useState<ReleaseNotesSnapshot>();
-  const [runtime, setRuntime] = useState<AgentRuntimeStatus>();
-  const [runtimeStatusKey, setRuntimeStatusKey] = useState("");
   const [runtimeSettings, setRuntimeSettings] = useState<RuntimeSettings>();
   // Runtimes uninstalled in the Application Center fall back like incompatible choices.
   const uninstalledRuntimes = useUninstalledRuntimeProviders();
@@ -1064,7 +1006,6 @@ function App(): React.JSX.Element {
     uninstalledRuntimesRef.current = uninstalledRuntimes;
   }, [uninstalledRuntimes]);
   const runtimeMenuButtonRef = useRef<HTMLButtonElement>(null);
-  const [runtimeSwitching, setRuntimeSwitching] = useState(false);
   const [appearanceTheme, setAppearanceTheme] =
     useState<AppearanceTheme>(loadAppearanceTheme);
   const [interfaceLayout, setInterfaceLayout] =
@@ -1539,12 +1480,6 @@ function App(): React.JSX.Element {
   const [branchingConversationId, setBranchingConversationId] = useState("");
   const [renamingConversationId, setRenamingConversationId] = useState("");
   const [notifications, notify] = useReducer(appNotificationReducer, []);
-  const { voiceListening, voiceRecording, toggleVoiceInput } = useVoiceInput({
-    activeId,
-    notify,
-    setInput,
-    setConversationInput,
-  });
   const {
     openImageViewer,
     showImage,
@@ -1568,86 +1503,12 @@ function App(): React.JSX.Element {
     },
     [notify],
   );
-  const [attachmentsByConversation, setAttachmentsByConversation] = useState<
-    Record<string, ContextAttachment[]>
-  >({});
-  const attachments = attachmentsByConversation[activeId] ?? emptyAttachments;
-  const [imageReferencesByConversation, setImageReferencesByConversation] = useState<Record<string, AssistantArtifact[]>>({});
-  const imageReferences = imageReferencesByConversation[activeId] ?? emptyImageReferences;
-  const attachmentsRef = useRef(new Map<string, ContextAttachment[]>());
-  const attachmentSaveQueue = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => {
-    const update = (conversationId: string, saved: ContextAttachment[]): void => {
-      attachmentsRef.current.set(conversationId, saved);
-      setAttachmentsByConversation((current) => ({ ...current, [conversationId]: saved }));
-    };
-    const stopDrafts = window.goodbuddy.context.onDraftChanged(update);
-    const stopAttachments = window.goodbuddy.context.onAttachmentChanged((changed) => {
-      for (const [conversationId, saved] of attachmentsRef.current) {
-        if (saved.some((item) => item.id === changed.id)) update(conversationId, saved.map((item) => item.id === changed.id ? changed : item));
-      }
-    });
-    return () => { stopDrafts(); stopAttachments(); };
-  }, []);
-  const loadAttachmentDraft = useCallback((conversationId: string): void => {
-    if (!conversationId || attachmentsRef.current.has(conversationId) || conversationStore.getConversation(conversationId)?.remote) return;
-    void window.goodbuddy.context.getDraft(conversationId).then((saved) => {
-      if (attachmentsRef.current.has(conversationId) || !saved.length) return;
-      attachmentsRef.current.set(conversationId, saved);
-      setAttachmentsByConversation((current) => ({ ...current, [conversationId]: saved }));
-    }).catch((error: unknown) => notify({ tone: 'error', message: error instanceof Error ? error.message : tRef.current("notices.attachmentDraftReadFailed") }));
-  }, [conversationStore, notify]);
-  useEffect(() => { loadAttachmentDraft(activeId); }, [activeId, loadAttachmentDraft]);
-  const updateConversationAttachments = useCallback(
-    (conversationId: string, update: SetStateAction<ContextAttachment[]>): void => {
-      const current = attachmentsRef.current.get(conversationId) ?? [];
-      const next = typeof update === "function" ? update(current) : update;
-      attachmentSaveQueue.current = attachmentSaveQueue.current.catch(() => undefined).then(async () => {
-        await conversationPersistence.idle();
-        const owner = conversationStore.getConversation(conversationId);
-        if (!owner || owner.remote) throw new Error(tRef.current("notices.attachmentTargetNotEditable"));
-        if (next.length && !conversationPersistence.acknowledged().has(conversationId)) {
-          await window.goodbuddy.conversations.saveLocal([{ header: toLocalConversationHeader(owner), messages: [] }]);
-        }
-        await window.goodbuddy.context.saveDraft(conversationId, next.map((attachment) => attachment.id));
-      });
-      void attachmentSaveQueue.current.catch((error: unknown) => notify({ tone: 'error', message: error instanceof Error ? error.message : tRef.current("notices.attachmentDraftSaveFailed") }));
-      if (next.length > 0) {
-        attachmentsRef.current.set(conversationId, next);
-      } else {
-        attachmentsRef.current.delete(conversationId);
-      }
-      setAttachmentsByConversation((values) => {
-        if (next.length > 0) {
-          return { ...values, [conversationId]: next };
-        }
-        const remaining = { ...values };
-        delete remaining[conversationId];
-        return remaining;
-      });
-    },
-    [conversationStore, conversationPersistence],
-  );
-  const updateAttachments = (update: SetStateAction<ContextAttachment[]>): void => updateConversationAttachments(activeId, update);
-  const [fileSelectionProgress, setFileSelectionProgress] =
-    useState<ContextFileSelectionProgress>();
-  const [selectingContextFiles, setSelectingContextFiles] = useState(false);
-  const selectingContextFilesRef = useRef(false);
-  const [attachmentOperations, setAttachmentOperations] = useState(0);
-  const attachmentOperationsRef = useRef(0);
-  const updateAttachmentBusy = useCallback((busy: boolean): void => {
-    attachmentOperationsRef.current = Math.max(0, attachmentOperationsRef.current + (busy ? 1 : -1));
-    setAttachmentOperations(attachmentOperationsRef.current);
-  }, []);
-  useEffect(
-    () =>
-      window.goodbuddy.context.onFileSelectionProgress((progress) => {
-        if (selectingContextFilesRef.current) {
-          setFileSelectionProgress(progress);
-        }
-      }),
-    [],
-  );
+  const conversationAttachments = useConversationAttachments({
+    conversations: conversationStore, persistence: conversationPersistence, onError: handleWindowControlError, tRef,
+  });
+  const attachmentActions = conversationAttachments.actions;
+  const { attachments, imageReferences } = conversationAttachments.view(activeId);
+  useEffect(() => { attachmentActions.load(activeId); }, [activeId, attachmentActions]);
   const [legacyActivityHistory] = useState(loadLegacyActivityHistory);
   const [activityStore] = useState(() => createActivityStore(legacyActivityHistory.records));
   const activityPanel = useActivityPanel(activityStore);
@@ -2151,49 +2012,10 @@ function App(): React.JSX.Element {
         : "",
     [assistantExperts],
   );
-  const selectedExpertId = resolveExpertSelection(activeConversation?.selectedExpertId);
-  const setSelectedExpertId = useCallback(
-    (value: string): void => {
-      setConversations((current) =>
-        current.map((conversation) =>
-          conversation.id === activeId &&
-          (conversation.selectedExpertId ?? "") !== value
-            ? {
-                ...conversation,
-                selectedExpertId: value ? value : undefined,
-                updatedAt: Date.now(),
-              }
-            : conversation,
-        ),
-      );
-    },
-    [activeId, setConversations],
-  );
   const enabledKnowledgeLibraryIds =
     activeConversation?.knowledgeLibraryIds ?? [];
   const setEnabledKnowledgeLibraryIds = useCallback(
-    (action: SetStateAction<string[]>): void => {
-      setConversations((current) =>
-        current.map((conversation) => {
-          if (conversation.id !== activeId) {
-            return conversation;
-          }
-          const previous = conversation.knowledgeLibraryIds ?? [];
-          const next = typeof action === "function" ? action(previous) : action;
-          if (
-            previous.length === next.length &&
-            previous.every((id, index) => id === next[index])
-          ) {
-            return conversation;
-          }
-          return {
-            ...conversation,
-            knowledgeLibraryIds: next,
-            updatedAt: Date.now(),
-          };
-        }),
-      );
-    },
+    (action: SetStateAction<string[]>): void => setConversations(withKnowledgeLibraryIds(activeId, action)),
     [activeId, setConversations],
   );
   const activeProject = useMemo(
@@ -2216,15 +2038,9 @@ function App(): React.JSX.Element {
     setWorkspacePreviewRequest((current) => ({ id: (current?.id ?? 0) + 1, path }));
     return true;
   }, [activeProjectId, conversationStore, projects, setAssistantSidebarOpen, setAssistantSidebarTab]);
-  const activeProjectUsesManagedSsh = isManagedSshProject(activeProject);
-  const activeProjectRecovery =
-    activeProjectUsesManagedSsh && activeProject
-      ? projectRecoveryByProjectId[activeProject.id]
-      : undefined;
-  const activeProjectRecoveryBlocked =
-    activeProjectUsesManagedSsh &&
-    (!projectRecoverySnapshotReady ||
-      isProjectRecoveryUnsettled(activeProjectRecovery));
+  const projectRecoveryBlocked = (project: AssistantProject | undefined): boolean =>
+    project !== undefined && isManagedSshProject(project) &&
+    (!projectRecoverySnapshotReady || isProjectRecoveryUnsettled(projectRecoveryByProjectId[project.id]));
   const cachedWorkspaceViewKeys = useMemo(
     () => new Set(cachedWorkspaceViews.map((entry) => entry.key)),
     [cachedWorkspaceViews],
@@ -2241,76 +2057,22 @@ function App(): React.JSX.Element {
     [activeId, cachedConversationViews],
   );
   const conversationPaneOrder = usePaneOrder(cachedConversationIds);
-  const activeRuntimeResolution = useMemo(
-    () =>
-      runtimeSettings
-        ? resolveConversationRuntime(
-            activeProject,
-            activeConversation?.runtimeSelection,
-            runtimeSettings,
-            uninstalledRuntimes,
-          )
-        : undefined,
-    [activeConversation?.runtimeSelection, activeProject, runtimeSettings, uninstalledRuntimes],
-  );
-  // Resolved selections are always concrete, so their key already reflects the model in effect.
-  const activeRuntimeSelection = activeRuntimeResolution?.selection;
-  const activeRuntimeSelectionKey = activeRuntimeSelection
-    ? agentRuntimeSelectionKey(activeRuntimeSelection)
-    : "";
-  const activeRuntimeSelectionRef = useRef(activeRuntimeSelection);
-  useEffect(() => {
-    activeRuntimeSelectionRef.current = activeRuntimeSelection;
-  }, [activeRuntimeSelection]);
-  const activeRuntimeLabel = runtimeChoiceLabel(
-    activeRuntimeResolution,
-    runtimeSettings,
-    runtime,
-    t,
-  );
-  // The model ID stays in the accessible name and tooltip; the visible label stays short.
-  const activeRuntimeModelDetail =
-    activeRuntimeResolution && runtimeSettings
-      ? runtimeModelDetail(
-          activeRuntimeResolution.provider,
-          activeRuntimeResolution.model,
-          runtimeSettings,
-          t,
-        )
-      : undefined;
-  const {
-    runtimeNativeSnapshot,
-    runtimeAgentOptions,
-    runtimePresetOptions,
-    runtimeActionOptions,
-    selectedRuntimeAgent,
-    selectedRuntimeCommand,
-    setSelectedRuntimeCommand,
-    selectedContinuePreset,
-    chooseRuntimeControl,
-    runtimeControlFor,
-    selectRuntimeAction,
-  } = useRuntimeNativeControls({
-    activeId,
-    projectId: activeProjectId,
-    remote: Boolean(activeConversation?.remote),
-    managedSsh: activeProjectUsesManagedSsh,
-    selection: activeRuntimeSelection,
-    selectionKey: activeRuntimeSelectionKey,
-    selectionRef: activeRuntimeSelectionRef,
-    setInput,
-    inputRef,
+  /** Opens the settings once when the Runtime cannot be used. */
+  const promptRuntimeSetup = useCallback((): void => {
+    if (runtimeSetupPromptedRef.current) return;
+    runtimeSetupPromptedRef.current = true;
+    setView("settings");
+  }, [setView]);
+  const activeRuntime = useConversationRuntime({
+    conversationId: activeId, conversation: activeConversation, project: activeProject, projectId: activeProjectId,
+    settings: runtimeSettings, uninstalled: uninstalledRuntimes, choices: runtimeControlChoices,
+    setInput, inputRef, menuButtonRef: runtimeMenuButtonRef, closeRuntimeMenu: composerMenus.closeRuntimeMenu,
+    setConversations, notify, onUnavailable: promptRuntimeSetup,
   });
-
-  useEffect(() => {
-    runtimeSwitchGenerationRef.current += 1;
-    const generation = runtimeSwitchGenerationRef.current;
-    queueMicrotask(() => {
-      if (runtimeSwitchGenerationRef.current === generation) {
-        setRuntimeSwitching(false);
-      }
-    });
-  }, [activeId]);
+  const {
+    runtime, runtimeStatusKey, runtimeSwitching, runtimeNativeSnapshot, selectedRuntimeCommand, setSelectedRuntimeCommand,
+    selection: activeRuntimeSelection, selectionKey: activeRuntimeSelectionKey, adoptStatus: adoptRuntimeStatus,
+  } = activeRuntime;
   // The committed active ID, or a just-created conversation until the next
   // commit, so repeated new-conversation requests reuse it.
   const conversationNavigationRef = useRef({ activeId });
@@ -2318,67 +2080,6 @@ function App(): React.JSX.Element {
   useEffect(() => {
     conversationNavigationRef.current = { activeId };
   }, [activeId]);
-
-  useEffect(() => {
-    const selection = activeRuntimeSelectionRef.current;
-    if (!selection || !runtimeSettings) {
-      return;
-    }
-    if (
-      runtimeStatusCacheRef.current?.key === activeRuntimeSelectionKey &&
-      runtimeStatusCacheRef.current.settings === runtimeSettings
-    ) {
-      return;
-    }
-    runtimeStatusCacheRef.current = {
-      key: activeRuntimeSelectionKey,
-      settings: runtimeSettings,
-    };
-    const requestId = runtimeStatusRequestRef.current + 1;
-    runtimeStatusRequestRef.current = requestId;
-    setRuntimeSwitching(false);
-    setRuntimeStatusKey("");
-    void window.goodbuddy.agent
-      .getStatus(selection)
-      .then((status) => {
-        if (runtimeStatusRequestRef.current !== requestId) {
-          return;
-        }
-        setRuntime(status);
-        setRuntimeStatusKey(activeRuntimeSelectionKey);
-        if (!status.available) {
-          notify({
-            tone: "error",
-            message: tRef.current("runtime.selectionUnavailable", {
-              label: status.label,
-              detail: status.detail,
-            }),
-            dedupeKey: "runtime-status",
-          });
-        }
-        if (!status.available && !runtimeSetupPromptedRef.current) {
-          runtimeSetupPromptedRef.current = true;
-          setView("settings");
-        }
-      })
-      .catch((reason: unknown) => {
-        if (runtimeStatusRequestRef.current !== requestId) {
-          return;
-        }
-        const detail = reason instanceof Error
-          ? reason.message
-          : tRef.current("runtime.errors.readStatus");
-        setRuntime({
-          id: "setup",
-          label: tRef.current("runtime.unavailable"),
-          available: false,
-          supportsToolExecution: false,
-          detail,
-        });
-        setRuntimeStatusKey(activeRuntimeSelectionKey);
-        notify({ tone: "error", message: detail, dedupeKey: "runtime-status" });
-      });
-  }, [activeRuntimeSelectionKey, runtimeSettings, setView, notify]);
 
   const startNewConversation = useCallback(
     (projectId?: string, preview?: { ready: (conversation: Conversation) => void }): boolean => {
@@ -2603,105 +2304,6 @@ function App(): React.JSX.Element {
     });
   }, [recordActivity, updateRequestActivity]);
 
-  /** Writes the conversation layer (undefined = follow the project) and refreshes status. */
-  const switchRuntime = useCallback(
-    async (layer: RuntimeSelectionLayer | undefined): Promise<void> => {
-      if (!runtimeSettings || !activeConversation || runtimeSwitching) {
-        return;
-      }
-      const nextLayer = compactRuntimeSelectionLayer(layer);
-      const resolved = resolveConversationRuntime(
-        activeProject,
-        nextLayer,
-        runtimeSettings,
-        uninstalledRuntimesRef.current,
-      );
-      const selection = resolved.selection;
-      runtimeMenuButtonRef.current?.focus();
-      setRuntimeSwitching(true);
-      composerMenus.closeRuntimeMenu();
-      const requestId = runtimeStatusRequestRef.current + 1;
-      runtimeStatusRequestRef.current = requestId;
-      const generation = runtimeSwitchGenerationRef.current;
-      try {
-        const status = await window.goodbuddy.agent.getStatus(selection);
-        if (
-          runtimeStatusRequestRef.current !== requestId ||
-          runtimeSwitchGenerationRef.current !== generation
-        ) {
-          return;
-        }
-        const selectionKey = agentRuntimeSelectionKey(selection);
-        runtimeStatusCacheRef.current = {
-          key: selectionKey,
-          settings: runtimeSettings,
-        };
-        const label = runtimeChoiceLabel(
-          resolved,
-          runtimeSettings,
-          status,
-          tRef.current,
-        );
-        setConversations((current) =>
-          current.map((conversation) =>
-            conversation.id === activeConversation.id
-              ? {
-                  ...conversation,
-                  runtimeSelection: nextLayer,
-                  updatedAt: Date.now(),
-                }
-              : conversation,
-          ),
-        );
-        setRuntime(status);
-        setRuntimeStatusKey(selectionKey);
-        notify({
-          tone: status.available ? "success" : "error",
-          message: status.available
-            ? tRef.current("runtime.switched", { label })
-            : tRef.current("runtime.selectionUnavailable", {
-                label,
-                detail: status.detail,
-              }),
-          dedupeKey: "runtime-switch",
-        });
-      } catch (reason) {
-        if (
-          runtimeStatusRequestRef.current !== requestId ||
-          runtimeSwitchGenerationRef.current !== generation
-        ) {
-          return;
-        }
-        notify({
-          tone: "error",
-          message:
-            reason instanceof Error
-              ? reason.message
-              : tRef.current("runtime.errors.switch"),
-          dedupeKey: "runtime-switch",
-        });
-      } finally {
-        if (
-          runtimeStatusRequestRef.current === requestId &&
-          runtimeSwitchGenerationRef.current === generation
-        ) {
-          setRuntimeSwitching(false);
-          requestAnimationFrame(() => {
-            runtimeMenuButtonRef.current?.focus();
-          });
-        }
-      }
-    },
-    [
-      activeConversation,
-      activeProject,
-      composerMenus,
-      runtimeSettings,
-      runtimeSwitching,
-      setConversations,
-    ],
-  );
-
   const refreshTokenUsage = useCallback(async (): Promise<void> => {
     setTokenUsage(await window.goodbuddy.usage.getTokenSummary());
   }, []);
@@ -2847,9 +2449,9 @@ function App(): React.JSX.Element {
           return;
         }
         await conversationPersistence.flushForQuit();
-        await attachmentSaveQueue.current;
+        await attachmentActions.saved();
       }),
-    [conversationStoreReady, persistActivityHistory, conversationPersistence],
+    [conversationStoreReady, persistActivityHistory, conversationPersistence, attachmentActions],
   );
 
   // Main's "data changed" notifications: conversation-refresh.ts re-reads
@@ -3420,17 +3022,9 @@ function App(): React.JSX.Element {
         const selectionKey = agentRuntimeSelectionKey(
           resolveRuntimeChoice(settings).selection,
         );
-        runtimeStatusCacheRef.current = {
-          key: selectionKey,
-          settings,
-        };
         setRuntimeSettings(settings);
-        setRuntime(status);
-        setRuntimeStatusKey(selectionKey);
-        if (!status.available && !runtimeSetupPromptedRef.current) {
-          runtimeSetupPromptedRef.current = true;
-          setView("settings");
-        }
+        adoptRuntimeStatus(selectionKey, settings, status);
+        if (!status.available) promptRuntimeSetup();
       })
       .catch(() =>
         notify({
@@ -3471,7 +3065,7 @@ function App(): React.JSX.Element {
       removeImageListener();
       removeOpenSettingsListener();
     };
-  }, [handleAgentEvent, setView, setConversations]);
+  }, [handleAgentEvent, adoptRuntimeStatus, promptRuntimeSetup, notify, setConversations, setView]);
 
   useEffect(() => {
     const browserApi = window.goodbuddy.browser;
@@ -3848,7 +3442,7 @@ function App(): React.JSX.Element {
       conversationPersistence.markDeleting(conversationId, true);
       try {
         await conversationPersistence.idle();
-        await attachmentSaveQueue.current;
+        await attachmentActions.saved();
         await window.goodbuddy.conversations.deleteLocal(conversationId);
         conversationPersistence.acknowledged().delete(conversationId);
       } catch {
@@ -3883,16 +3477,7 @@ function App(): React.JSX.Element {
       delete next[conversationId];
       return next;
     });
-    const draftAttachments = attachmentsRef.current.get(conversationId) ?? [];
-    attachmentsRef.current.delete(conversationId);
-    for (const attachment of draftAttachments) {
-      void window.goodbuddy.context.remove(attachment.id);
-    }
-    setAttachmentsByConversation((current) => {
-      const next = { ...current };
-      delete next[conversationId];
-      return next;
-    });
+    attachmentActions.discard(conversationId);
     composerDrafts.delete(conversationId);
     externalReferences.clear(conversationId);
     setConversationActivity(conversationId, false);
@@ -4115,7 +3700,7 @@ function App(): React.JSX.Element {
     if (!conversationPersistence.acknowledged().has(input.conversationId)) {
       throw new Error(t("notices.conversationPersistenceFailed"));
     }
-    await attachmentSaveQueue.current;
+    await attachmentActions.saved();
     await window.goodbuddy.conversationQueue.enqueueUser(input);
   };
   const submit = async (
@@ -4215,8 +3800,7 @@ function App(): React.JSX.Element {
       return;
     }
     const persona = personaMessage(prompt);
-    if (!queuedInput && (selectingContextFilesRef.current || attachmentOperationsRef.current > 0 ||
-      attachmentsRef.current.get(activeId)?.some((attachment) => attachment.parsingState === "parsing"))) {
+    if (!queuedInput && attachmentActions.pending(activeId)) {
       notify({
         tone: "info",
         message: t("composer.attachmentProgress.waitBeforeSending"),
@@ -4286,7 +3870,7 @@ function App(): React.JSX.Element {
       await releaseQueuedItem(t("runtime.notSelected"));
       return;
     }
-    const chosenControl = runtimeControlFor(conversationId, runtimeSelectionSnapshot);
+    const chosenControl = runtimeControlChoices.controlFor(conversationId, runtimeSelectionSnapshot);
     const runtimeControlSnapshot: RuntimeControl | undefined = queuedInput
       ? // A queued agent/command/preset only applies to the Runtime it was chosen for.
         queuedInput.runtimeControl?.provider === runtimeSelectionSnapshot.provider
@@ -4342,8 +3926,7 @@ function App(): React.JSX.Element {
         composerMenus.closeMenus();
         setInput("");
         if (referenceSnapshot.length > 0) externalReferences.clear(conversationId);
-        updateAttachments([]);
-        setImageReferencesByConversation(current => ({ ...current, [conversationId]: [] }));
+        attachmentActions.clear(conversationId);
         if (command) {
           setSelectedRuntimeCommand("");
         }
@@ -4656,42 +4239,11 @@ function App(): React.JSX.Element {
     [updateMessage, conversationStore, setAssistantTasks],
   );
 
-  const addContext = async (
-    action: () => Promise<ContextAttachment | ContextAttachment[]>,
-  ): Promise<void> => {
-    const conversationId = activeId;
-    setContextError(undefined);
-    try {
-      await conversationPersistence.idle();
-      if (!conversationPersistence.acknowledged().has(conversationId)) {
-        const owner = conversationStore.getState().find((conversation) => conversation.id === conversationId);
-        if (!owner || owner.remote) throw new Error(tRef.current("notices.attachmentTargetNotEditable"));
-        await window.goodbuddy.conversations.saveLocal([{ header: toLocalConversationHeader(owner), messages: owner.messages.map(toConversationMessage) }]);
-      }
-      const result = await action();
-      const selected = Array.isArray(result) ? result : [result];
-      const current = attachmentsRef.current.get(conversationId) ?? [];
-      const unique = selected.filter(
-        (item) => !current.some((existing) => existing.id === item.id),
-      );
-      updateAttachments([...current, ...unique]);
-    } catch (reason) {
-      notify({
-        tone: "error",
-        message: displayErrorMessage(reason, t("composer.errors.addContext")),
-      });
-    }
-  };
-
-  const addImageReference = useCallback((conversationId: string, artifact: AssistantArtifact): void =>
-    setImageReferencesByConversation(current => ({ ...current,
-      [conversationId]: [...(current[conversationId] ?? []).filter(item => item.id !== artifact.id), artifact].slice(-8),
-    })), []);
   const editImage = useCallback((artifact: AssistantArtifact): void => {
     setContextError(undefined);
-    addImageReference(activeConversationIdRef.current, artifact);
+    attachmentActions.addImage(activeConversationIdRef.current, artifact);
     inputRef.current?.focus();
-  }, [addImageReference]);
+  }, [attachmentActions]);
 
   const openImageModelSettings = useCallback((): void => {
     setSettingsInitialCategory("model");
@@ -4705,31 +4257,10 @@ function App(): React.JSX.Element {
 
   const reselectImageSources = useCallback((operation: ImageOperation): void => {
     if (operation.conversationId !== activeConversationIdRef.current) return;
-    setConversationInput(operation.conversationId, current => current || t("chat.images.recoveryPrompt", {
-      model: operation.modelProfileName ?? operation.modelName,
-      prompt: operation.input.prompt,
-    }));
+    imagePromptInDraft(composerDrafts, operation, t);
     inputRef.current?.focus();
     attachmentButtonRef.current?.click();
-  }, [setConversationInput, t]);
-
-  const selectContextFiles = async (paths?: string[]): Promise<void> => {
-    if (selectingContextFilesRef.current) {
-      return;
-    }
-    selectingContextFilesRef.current = true;
-    setSelectingContextFiles(true);
-    setFileSelectionProgress(undefined);
-    try {
-      await addContext(() => paths
-        ? window.goodbuddy.context.importFiles(paths, activeId)
-        : window.goodbuddy.context.selectFiles(activeId));
-    } finally {
-      selectingContextFilesRef.current = false;
-      setSelectingContextFiles(false);
-      setFileSelectionProgress(undefined);
-    }
-  };
+  }, [composerDrafts, t]);
 
   const createKnowledgeLibrary = async (
     input: Parameters<typeof window.goodbuddy.knowledge.createLibrary>[0],
@@ -5236,13 +4767,7 @@ function App(): React.JSX.Element {
       }
       activeRuns.current.clear();
       setActiveConversationIds(new Set());
-      for (const attachments of attachmentsRef.current.values()) {
-        for (const attachment of attachments) {
-          await window.goodbuddy.context.remove(attachment.id);
-        }
-      }
-      attachmentsRef.current.clear();
-      setAttachmentsByConversation({});
+      await attachmentActions.discardAll();
       for (const library of knowledgeSnapshot.libraries) {
         await window.goodbuddy.knowledge.deleteLibrary(library.id);
       }
@@ -5274,7 +4799,6 @@ function App(): React.JSX.Element {
         graphRelations: [],
         evidence: [],
       });
-      updateAttachments([]);
       setInput("");
       commitView("chat");
       notify({
@@ -5286,142 +4810,6 @@ function App(): React.JSX.Element {
       persistLocalConversationChanges();
     }
   };
-
-  const isRunning = activeConversation?.running ?? false;
-  const activeConversationQueueItems = useMemo(
-    () =>
-      conversationQueueItems.filter((item) => item.conversationId === activeId),
-    [activeId, conversationQueueItems],
-  );
-  const activeConversationHasBusyTask = useConversationHasBusyTask(taskStore, activeId);
-  const conversationExecutionRunning = isRunning || activeConversationHasBusyTask;
-  const handleConversationQueueError = useCallback(
-    (message: string): void => {
-      notify({
-        tone: "error",
-        message,
-      });
-    },
-    [notify],
-  );
-  const interruptConversationQueueItem = useCallback(
-    (itemId: string) =>
-      window.goodbuddy.conversationQueue.interruptAndRun(itemId),
-    [],
-  );
-  const removeConversationQueueItem = useCallback(
-    (itemId: string) => window.goodbuddy.conversationQueue.remove(itemId),
-    [],
-  );
-  const runtimeContextCompactAvailable =
-    activeRuntimeSelection?.provider === "model"
-      ? !activeConversation?.remote && runtimeSettings?.modelProfiles.some(
-          (profile) =>
-            profile.id === activeRuntimeSelection.profileId &&
-            profile.protocol !== "openai-images-generations",
-        ) === true
-      : (activeRuntimeSelection?.provider === "opencode" ||
-          activeRuntimeSelection?.provider === "continue") &&
-        runtimeNativeSnapshot?.context.manualCompact === true;
-  const { runtimeContextCompacting, compactRuntimeContext } = useRuntimeContextCompaction({
-    conversation: activeConversation,
-    selection: activeRuntimeSelection,
-    available: runtimeContextCompactAvailable,
-    running: isRunning,
-    ensureConversationHistory,
-    setConversations,
-    notify,
-  });
-
-  const nativeClientAvailable = activeProject?.executionSpace.kind === "local" && (activeRuntimeSelection?.provider === "continue" ||
-    activeRuntimeSelection?.provider === "opencode" ||
-    activeRuntimeSelection?.provider === "pi" ||
-    activeRuntimeSelection?.provider === "deepseek-harness");
-  const nativeClientContextKey = useMemo(() => JSON.stringify([
-    activeId, activeProjectId, activeRuntimeSelection, runtimeSettings,
-  ]), [activeId, activeProjectId, activeRuntimeSelection, runtimeSettings]);
-  const prepareNativeClientConversation = async (): Promise<string> => {
-    let conversation = conversationStore.getConversation(activeId);
-    if (!conversation) {
-      conversation = await new Promise<Conversation>((resolve, reject) => {
-        if (!startNewConversation(activeProjectId || undefined, { ready: resolve })) {
-          reject(new Error(t("notices.channelConversationAutomatic")));
-        }
-      });
-      setActiveId(conversation.id);
-    }
-    // Save the current selection before Main resolves the launch from its conversation ID.
-    const header = toLocalConversationHeader(conversation);
-    await conversationPersistence.enqueue(() =>
-      window.goodbuddy.conversations.saveLocal([{ header, messages: [] }]),
-    );
-    return conversation.id;
-  };
-
-  const composerActions = useComposerActions({
-    submit: () => void submit(),
-    stop: () => void stop(),
-    selectContextFiles: (paths) => void selectContextFiles(paths),
-    addContext: (action) => void addContext(action),
-    isSelectingContextFiles: () => selectingContextFilesRef.current,
-    setContextError,
-    removeAttachment: (attachmentId) => {
-      void window.goodbuddy.context.remove(attachmentId);
-      updateAttachments((current) => current.filter((item) => item.id !== attachmentId));
-    },
-    removeImageReference: (conversationId, artifactId) =>
-      setImageReferencesByConversation((current) => ({
-        ...current,
-        [conversationId]: (current[conversationId] ?? []).filter((item) => item.id !== artifactId),
-      })),
-    restoreQueueItem: async (conversationId, itemId) => {
-      await attachmentSaveQueue.current;
-      const restored = await window.goodbuddy.conversationQueue.restoreToDraft(itemId, "");
-      setConversationInput(conversationId, (current) =>
-        [current, restored.prompt].filter(Boolean).join("\n\n"));
-    },
-    interruptQueueItem: interruptConversationQueueItem,
-    removeQueueItem: removeConversationQueueItem,
-    queueError: handleConversationQueueError,
-    toggleVoiceInput,
-    startVoiceSession: () => void startVoiceSession(prepareNativeClientConversation, notify),
-    compactRuntimeContext: () => void compactRuntimeContext(),
-    openImageViewer,
-    openModelSettings: openImageModelSettings,
-    openRuntimeSettings,
-    setEnabledKnowledgeLibraryIds,
-    setStoryGraphEnabled: async (conversationId, enabled) => {
-      persistLocalConversationChanges();
-      await conversationPersistence.enqueue(async () => {
-        await window.goodbuddy.conversations.setStoryGraph({ conversationId, enabled });
-        setConversations((current) => current.map((conversation) =>
-          conversation.id === conversationId
-            ? { ...conversation, storyGraphEnabled: enabled, updatedAt: Date.now() }
-            : conversation));
-      });
-    },
-    setKnowledgeRetrievalMode: (mode) =>
-      setConversations((current) =>
-        current.map((conversation) =>
-          conversation.id === activeId
-            ? { ...conversation, knowledgeRetrievalMode: mode, updatedAt: Date.now() }
-            : conversation,
-        ),
-      ),
-    selectExpert: setSelectedExpertId,
-    selectRuntimeAgent: chooseRuntimeControl,
-    selectContinuePreset: chooseRuntimeControl,
-    selectRuntimeAction,
-    switchRuntime: (layer) => void switchRuntime(layer),
-    prepareNativeClientConversation,
-    openNativeTerminal: (terminal, origin) => {
-      const focus = activeProjectIdRef.current === origin.projectId &&
-        activeConversationIdRef.current === origin.conversationId && viewRef.current === "chat";
-      setNativeTerminals((current) => [...current, { terminal, focus }]);
-      if (focus) setAssistantSidebarOpen(true);
-    },
-    notify,
-  });
 
   const mainSidebarOpen = narrowWindow && sidebarOpen;
   const canResizePrimarySidebar = sidebarOpen && !narrowWindow;
@@ -5691,16 +5079,13 @@ function App(): React.JSX.Element {
   const conversationSendHost: ConversationSendHost = {
     drafts: composerDrafts, references: externalReferences, runtimeSettings, t,
     conversation: conversationStore.getConversation,
-    attachments: (owner) => attachmentsRef.current.get(owner) ?? emptyAttachments,
-    imageReferences: (owner) => imageReferencesByConversation[owner] ?? emptyImageReferences,
+    attachments: attachmentActions.get, attachmentsPending: attachmentActions.pending,
+    imageReferences: (owner) => conversationAttachments.view(owner).imageReferences,
     resolveRuntime: (conversation) => runtimeSettings && resolveConversationRuntime(
       projectOfConversation(conversation.id), conversation.runtimeSelection, runtimeSettings, uninstalledRuntimes).selection,
-    runtimeControl: runtimeControlFor,
+    runtimeControl: runtimeControlChoices.controlFor,
     resolveExpert: resolveExpertSelection, projectRecovering: isProjectRecovering, enqueue: enqueueConversationInput,
-    clearAttachments: (owner) => {
-      updateConversationAttachments(owner, []);
-      setImageReferencesByConversation((current) => ({ ...current, [owner]: [] }));
-    },
+    clearAttachments: attachmentActions.clear,
   };
   const messageEdit = useMessageEdit({
     conversations: conversationStore, persistence: conversationPersistence,
@@ -5842,6 +5227,46 @@ function App(): React.JSX.Element {
     openConversation(conversationId, (error) => { if (!error && shown) setTimeout(shown); });
   };
   const activeDetached = detachedConversationIds.includes(activeId);
+  /** What the inputs of the main window and of the conversation windows share. */
+  const composerHost: ConversationComposerHost = {
+    assistantExpertOptions, composerDrafts, conversationStore, externalInstances, persistence: conversationPersistence,
+    projectRecoveryBlocked, referenceSources, roleSelectionModelLabel, runtimeSettings, taskStore,
+    attachments: conversationAttachments,
+    conversationHint: composerConversationHint,
+    keyboardHint: composerKeyboardHint,
+    knowledgeLibraries: knowledgeSnapshot.libraries,
+    queueItems: conversationQueueItems,
+    referenceStore: externalReferences,
+    resolveExpert: resolveExpertSelection,
+    supervisorEnabled: applicationSettings?.heartbeatEnabled === true,
+    openImageViewer, openModelSettings: openImageModelSettings, openRuntimeSettings,
+    resolveReferenceSource: resolvePlatformApp,
+    openNativeTerminal: (terminal, origin) => {
+      const focus = activeProjectIdRef.current === origin.projectId &&
+        activeConversationIdRef.current === origin.conversationId && viewRef.current === "chat";
+      setNativeTerminals((current) => [...current, { terminal, focus }]);
+      if (focus) setAssistantSidebarOpen(true);
+    },
+    startVoiceSession: (prepareConversation) => void startVoiceSession(prepareConversation, notify),
+  };
+  const composerProps = useConversationComposer({
+    host: composerHost, conversationId: activeId, conversation: activeConversation, project: activeProject,
+    projectId: activeProjectId, runtime: activeRuntime, inputRef, attachmentButtonRef, runtimeMenuButtonRef,
+    menuStore: composerMenus, workspaceView: view, contextError, setContextError, notify,
+    submit: () => void submit(),
+    stop: () => void stop(),
+    prepareConversation: async () => {
+      const existing = conversationStore.getConversation(activeId);
+      if (existing) return existing;
+      const created = await new Promise<Conversation>((resolve, reject) => {
+        if (!startNewConversation(activeProjectId || undefined, { ready: resolve })) {
+          reject(new Error(t("notices.channelConversationAutomatic")));
+        }
+      });
+      setActiveId(created.id);
+      return created;
+    },
+  });
 
   const topbarActions = (
     <div className="topbar__actions">
@@ -5911,21 +5336,20 @@ function App(): React.JSX.Element {
         openImage: (src, title, trigger) => showImage({ src, title }, trigger)
       }}>
       <ConversationDetachedWindows
-        attachmentCount={(id) => (attachmentsByConversation[id]?.length ?? 0) + (imageReferencesByConversation[id]?.length ?? 0)}
-        drafts={composerDrafts}
+        choices={runtimeControlChoices}
+        composer={composerHost}
         hasWorkspaceFile={(id, href) => { const project = projectOfConversation(id); return Boolean(project && resolveWorkspaceLink(href, project.rootPath)); }}
-        onAddImage={addImageReference}
-        onLoadAttachments={loadAttachmentDraft}
+        onAddImage={attachmentActions.addImage}
+        onLoadAttachments={attachmentActions.load}
         onOpenFailed={(message) => notify({ tone: "error", message })}
-        onSend={(id) => sendConversationDraft(id, conversationSendHost)}
+        onSend={(id, options) => sendConversationDraft(id, conversationSendHost, options)}
         onShowInMain={showInMainWindow}
         onStop={(id, onError) => void stop(id, onError)}
         onViewed={(id) => { clearConversationCompleted(id); markConversationRead(id); }}
-        queueActions={{ onInterruptAndRun: interruptConversationQueueItem, onRemove: removeConversationQueueItem }}
-        queueItems={conversationQueueItems}
-        references={externalReferences}
+        projectOf={projectOfConversation}
         slotProps={conversationSlotProps}
         store={viewPanel}
+        uninstalledRuntimes={uninstalledRuntimes}
         unviewed={(id) => completedConversationIds.has(id) || failedConversationIds.has(id) || unreadConversationIds.has(id)}
       />
       {workbenchLayout && (
@@ -6321,64 +5745,10 @@ function App(): React.JSX.Element {
                           </span>
                         </div>
                       </div>
-                    ) : (
+                    ) : !activeDetached && (
                       <>
                         <Composer
-                          actions={composerActions}
-                          activeProjectId={activeProjectId}
-                          activeRuntimeSelection={activeRuntimeSelection}
-                          assistantExpertOptions={assistantExpertOptions}
-                          attachmentButtonRef={attachmentButtonRef}
-                          attachmentOperations={attachmentOperations}
-                          attachments={attachments}
-                          composerDrafts={composerDrafts}
-                          contextError={contextError}
-                          conversationHint={composerConversationHint}
-                          conversationId={activeId}
-                          conversationStore={conversationStore}
-                          executionRunning={conversationExecutionRunning}
-                          externalInstances={externalInstances}
-                          fileSelectionProgress={fileSelectionProgress}
-                          imageReferences={imageReferences}
-                          inputRef={inputRef}
-                          keyboardHint={composerKeyboardHint}
-                          knowledgeLibraries={knowledgeSnapshot.libraries}
-                          menuStore={composerMenus}
-                          nativeClientAvailable={nativeClientAvailable}
-                          nativeClientContextKey={nativeClientContextKey}
-                          projectRecoveryBlocked={activeProjectRecoveryBlocked}
-                          projectRuntimeSelection={activeProject?.runtimeSelection}
-                          projectUsesManagedSsh={activeProjectUsesManagedSsh}
-                          directoryHostId={activeProject?.executionSpace?.kind === 'ssh' ? activeProject.executionSpace.hostId : undefined}
-                          queueItems={activeConversationQueueItems}
-                          runtime={runtime}
-                          runtimeActionOptions={runtimeActionOptions}
-                          runtimeAgentOptions={runtimeAgentOptions}
-                          runtimeContextCompactAvailable={runtimeContextCompactAvailable}
-                          runtimeContextCompacting={runtimeContextCompacting}
-                          runtimeLabel={activeRuntimeLabel}
-              runtimeProvider={activeRuntimeResolution?.provider}
-                          roleSelectionModelLabel={roleSelectionModelLabel}
-                          runtimeMenuButtonRef={runtimeMenuButtonRef}
-                          runtimeModelDetail={activeRuntimeModelDetail}
-                          runtimeNativeSnapshot={runtimeNativeSnapshot}
-                          runtimePresetOptions={runtimePresetOptions}
-                          runtimeSettings={runtimeSettings}
-                          runtimeStatusKey={runtimeStatusKey}
-                          runtimeSwitching={runtimeSwitching}
-                          selectedContinuePreset={selectedContinuePreset}
-                          selectedExpertId={selectedExpertId}
-                          selectedRuntimeAgent={selectedRuntimeAgent}
-                          selectedRuntimeCommand={selectedRuntimeCommand}
-                          selectingContextFiles={selectingContextFiles}
-                          supervisorEnabled={applicationSettings?.heartbeatEnabled === true}
-                          updateAttachmentBusy={updateAttachmentBusy}
-                          voiceListening={voiceListening}
-                          voiceRecording={voiceRecording}
-                          workspaceView={view}
-                          referenceStore={externalReferences}
-                          referenceSources={referenceSources}
-                          onResolveReferenceSource={resolvePlatformApp}
+                          {...composerProps}
                         />
                         <SpeechTranscriptionPreview owner={activeId} />
                       </>

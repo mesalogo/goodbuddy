@@ -1,5 +1,6 @@
 import type { AssistantArtifact } from "../../shared/assistant-contracts";
 import type { ContextAttachment, ConversationQueueUserInput, RuntimeControl, RuntimeSettings } from "../../shared/contracts";
+import type { ImageOperation } from "../../shared/image-generation-contracts";
 import type { AgentRuntimeSelection } from "../../shared/runtime-selection-contracts";
 import type { TFunction } from "i18next";
 import type { Conversation } from "./chat-conversation";
@@ -9,6 +10,7 @@ import {
   personaPrompt,
   personaRetryDraft,
   promptWithReferences,
+  referenceDraftText,
   referenceKey,
   referencesInDraft,
   type ExternalReferenceStore,
@@ -20,6 +22,8 @@ export type ConversationSendHost = {
   references: ExternalReferenceStore;
   conversation: (conversationId: string) => Conversation | undefined;
   attachments: (conversationId: string) => readonly ContextAttachment[];
+  /** Files are still being added or read. */
+  attachmentsPending: (conversationId: string) => boolean;
   imageReferences: (conversationId: string) => readonly AssistantArtifact[];
   runtimeSettings: RuntimeSettings | undefined;
   resolveRuntime: (conversation: Conversation) => AgentRuntimeSelection | undefined;
@@ -57,12 +61,23 @@ export function conversationQueueDefaults(
   };
 }
 
+export type ConversationSendOptions = {
+  /** The OpenCode command chosen for this message. */
+  command?: { name: string };
+  /** Why the Runtime cannot take a message now; a persona answers without it. */
+  runtimeBlocked?: string;
+};
+
 /**
  * Sends the draft of any conversation, active or not. The message always goes
  * through the conversation's queue, which decides when it runs. Rejects with a
  * message for the user and keeps the draft when it cannot be sent.
  */
-export async function sendConversationDraft(conversationId: string, host: ConversationSendHost): Promise<void> {
+export async function sendConversationDraft(
+  conversationId: string,
+  host: ConversationSendHost,
+  { command, runtimeBlocked }: ConversationSendOptions = {},
+): Promise<void> {
   const { t } = host;
   const conversation = host.conversation(conversationId);
   if (!conversation) throw new Error(t("notices.conversationDeleted"));
@@ -70,25 +85,36 @@ export async function sendConversationDraft(conversationId: string, host: Conver
   if (conversation.projectId && host.projectRecovering(conversation.projectId)) {
     throw new Error(t("runtime.updatingRetry"));
   }
-  const attachments = host.attachments(conversationId).slice(0, 8);
-  if (attachments.some(attachment => attachment.parsingState === "parsing")) {
+  if (host.attachmentsPending(conversationId)) {
     throw new Error(t("composer.attachmentProgress.waitBeforeSending"));
   }
+  const attachments = host.attachments(conversationId).slice(0, 8);
   const draft = host.drafts.get(conversationId);
   const references = host.references.get(conversationId);
   const imageReferences = host.imageReferences(conversationId);
-  const persona = personaPrompt(draft.trim(), references, attachments.length + imageReferences.length > 0);
+  const persona = personaPrompt(draft.trim(), command ? [] : references, attachments.length + imageReferences.length > 0);
   if (persona && "error" in persona) throw new Error(t(`composer.persona.${persona.error}`));
-  const prompt = persona?.prompt ?? promptWithReferences(draft.trim(), references, t("composer.references.defaultPrompt"));
+  const commandArguments = command ? referenceDraftText(draft.trim(), references) : "";
+  const prompt = persona?.prompt ?? (command
+    ? `/${command.name}${commandArguments ? ` ${commandArguments}` : ""}`
+    : promptWithReferences(draft.trim(), references, t("composer.references.defaultPrompt")));
   if (!prompt) return;
   const defaults = conversationQueueDefaults(conversation, host);
   if (!defaults.runtimeSelection) throw new Error(t("runtime.notSelected"));
+  if (runtimeBlocked && !persona) throw new Error(runtimeBlocked);
+  if (command && defaults.runtimeSelection.provider === "opencode") {
+    const chosen = defaults.runtimeControl;
+    defaults.runtimeControl = {
+      ...(chosen?.provider === "opencode" ? chosen : { provider: "opencode" }),
+      command: { name: command.name, arguments: commandArguments },
+    };
+  }
 
   await host.enqueue({
     ...defaults,
     conversationId,
     ...(conversation.projectId ? { projectId: conversation.projectId } : {}),
-    includeMemoryContext: true,
+    includeMemoryContext: !command,
     workingDirectories: readDirectories(directoryStorageKey(conversation.projectId ?? "", conversationId)),
     prompt,
     attachments,
@@ -106,6 +132,14 @@ export async function sendConversationDraft(conversationId: string, host: Conver
     }
   }
   host.clearAttachments(conversationId);
+}
+
+/** Puts the prompt of a failed image back into its draft, unless something is typed there. */
+export function imagePromptInDraft(drafts: ComposerDraftStore, operation: ImageOperation, t: TFunction<"app">): void {
+  drafts.set(operation.conversationId, current => current || t("chat.images.recoveryPrompt", {
+    model: operation.modelProfileName ?? operation.modelName,
+    prompt: operation.input.prompt,
+  }));
 }
 
 /** Puts a sent message back into its conversation's draft, with the persona it was addressed to. */
