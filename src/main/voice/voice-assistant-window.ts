@@ -45,24 +45,30 @@ export function manageVoiceAssistantWindow(
       child.setAlwaysOnTop(true)
       child.showInactive()
     }
-    const hide = (): void => { if (!child.isDestroyed()) child.hide() }
+    // A minimized window can still report focus, and then nothing would show this one again.
+    const hide = (): void => { if (!child.isDestroyed() && !main.isMinimized()) child.hide() }
+    const onRestore = (): void => { if (main.isFocused()) hide() }
     const close = (): void => { if (!child.isDestroyed()) child.destroy() }
     // A reload of the main window leaves nobody to render into this one.
     const onNavigation = (details: { isMainFrame: boolean; isSameDocument: boolean }): void => {
       if (details.isMainFrame && !details.isSameDocument) close()
     }
     main.on('blur', show)
+    main.on('minimize', show)
     main.on('focus', hide)
+    main.on('restore', onRestore)
     main.webContents.on('did-start-navigation', onNavigation)
     main.webContents.on('render-process-gone', close)
     child.once('closed', () => {
       if (main.isDestroyed()) return
       main.removeListener('blur', show)
+      main.removeListener('minimize', show)
       main.removeListener('focus', hide)
+      main.removeListener('restore', onRestore)
       main.webContents.removeListener('did-start-navigation', onNavigation)
       main.webContents.removeListener('render-process-gone', close)
     })
-    if (!main.isFocused()) show()
+    if (main.isMinimized() || !main.isFocused()) show()
   })
 }
 

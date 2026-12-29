@@ -11,7 +11,9 @@ class FakeWindow extends EventEmitter {
   webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() })
   focused = false
   destroyed = false
+  minimized = false
   isFocused = (): boolean => this.focused
+  isMinimized = (): boolean => this.minimized
   isDestroyed = (): boolean => this.destroyed
   getBounds = vi.fn(() => ({ x: 0, y: 0, width: 1180, height: 760 }))
   setBounds = vi.fn()
@@ -55,6 +57,23 @@ describe('voice assistant window', () => {
     expect(setup({ frameName: 'other' }).child.showInactive).not.toHaveBeenCalled()
   })
 
+  it('stays visible while the main window is minimized, whatever its focus events say', () => {
+    const { main, child } = setup({ focused: true })
+    main.minimized = true
+    main.emit('minimize')
+    expect(child.showInactive).toHaveBeenCalledOnce()
+    main.emit('focus')
+    expect(child.hide).not.toHaveBeenCalled()
+
+    main.minimized = false
+    main.focused = false
+    main.emit('restore')
+    expect(child.hide).not.toHaveBeenCalled()
+    main.focused = true
+    main.emit('restore')
+    expect(child.hide).toHaveBeenCalledOnce()
+  })
+
   it('opens at the remembered place, but always on a display', () => {
     const size = { width: 360, height: 220 }
     expect(setup().child.setBounds).toHaveBeenCalledWith({ x: 1536, y: 796, ...size })
@@ -69,7 +88,7 @@ describe('voice assistant window', () => {
     expect(child.destroy).not.toHaveBeenCalled()
     main.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
     expect(child.destroy).toHaveBeenCalledOnce()
-    expect(main.listenerCount('blur') + main.listenerCount('focus')).toBe(0)
+    expect(main.eventNames()).toEqual([])
     expect(main.webContents.eventNames()).toEqual(['did-create-window'])
   })
 })
