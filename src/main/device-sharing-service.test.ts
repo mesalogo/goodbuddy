@@ -49,6 +49,7 @@ async function setup(timeout = 1000) {
     } else if (path.endsWith('/status')) value = devices[0]
     else if (path.endsWith('/devices')) value = { devices }
     else if (path.endsWith('/model-configs')) value = models
+    else if (path.endsWith('/catalog')) value = { apps: [storeApp(path.includes('/public/') ? 'public' : 'device')] }
     else { response.writeHead(404).end(); return }
     response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value))
   })
@@ -71,6 +72,7 @@ function item(routeType: 'gateway' | 'custom', id: string = routeType, overrides
   return { id, releaseId: `${id}-release`, name: `${routeType} config`, version: '1', model: 'chat', baseURL: `http://192.168.0.2/${routeType}/v1`,
     protocol: 'openai-chat-completions', routeType, authentication: 'client-supplied-api-key', ...overrides }
 }
+const storeApp = (name: string) => ({ id: name, name, description: '', category: 'runtime', publisher: 'Ops', versions: [{ version: '1.12.0' }] })
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 const paths = (requests: { path: string }[]) => requests.map(request => request.path.replace('/api/v1/device-sharing/', ''))
 
@@ -164,6 +166,35 @@ it('reports failures without advancing the applied revision and retries whole-ru
   requests.length = 0
   await context.restart().syncDistribution()
   expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
+})
+
+it('reads the store as this device and falls back to public entries only when the device has no access', async () => {
+  const { service, url, requests, authorizations, failPath } = await setup()
+  const unregistered = await service.getStoreCatalog()
+  expect(unregistered).toEqual({ serverUrl: url, apps: [{ ...storeApp('public'), versions: [{ version: '1.12.0', artifacts: [] }] }] })
+  expect(requests.map(request => request.path)).toEqual(['/api/v1/public/catalog'])
+  expect(authorizations.at(-1)).toBeUndefined()
+
+  await service.registerDevice()
+  const registered = await service.getStoreCatalog()
+  expect(registered.apps[0]!.name).toBe('device')
+  expect(registered.headers).toEqual({ Authorization: authorizations.at(-1), 'X-Device-Id': (await service.getSettings()).deviceId })
+
+  // Not approved, or a ShareServer without the device store.
+  for (const status of [401, 403, 404]) {
+    failPath('/store/catalog', status)
+    const fallback = await service.getStoreCatalog()
+    expect(fallback.apps[0]!.name).toBe('public')
+    expect(fallback.headers).toBeUndefined()
+    expect(authorizations.at(-1)).toBeUndefined()
+  }
+  failPath('/store/catalog', 500)
+  requests.length = 0
+  await expect(service.getStoreCatalog()).rejects.toThrow('HTTP 500')
+  expect(paths(requests)).toEqual(['store/catalog'])
+  failPath('/store/catalog', 404)
+  failPath('/public/catalog', 503)
+  await expect(service.getStoreCatalog()).rejects.toThrow('HTTP 503')
 })
 
 it('skips quietly while unregistered or not approved and never requests a key without gateway items', async () => {

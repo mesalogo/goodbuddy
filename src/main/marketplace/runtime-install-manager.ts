@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import {
   marketplaceRuntimeIds,
   marketplaceRuntimeIdSchema,
@@ -9,9 +9,12 @@ import {
   type MarketplaceRuntimeItem,
   type MarketplaceRuntimeProgress
 } from '../../shared/marketplace-runtime-contracts'
+import { isNewerVersion } from '../../shared/semantic-version'
 import { archiveRuntimeEntries, RUNTIME_ARCHIVE_MANIFEST, type ManagedRuntimeId } from './runtime-package-lock'
 import {
+  matchesRuntimeHost,
   parseRuntimeArchiveManifest,
+  supportsAppVersion,
   type RuntimeArchiveExtraction,
   type RuntimeArchiveManifest
 } from './runtime-archive'
@@ -47,10 +50,24 @@ export type RuntimeInstallManagerOptions = {
    * until the user installs it. Upgraded installations keep them installed.
    */
   freshInstall?: boolean
+  /** Checked against a package's `minAppVersion`. */
+  appVersion?: string
 }
 
-type InstalledRecord = { version: string; rootDirectory: string; bytes: number }
+type InstalledRecord = { version: string; rootDirectory: string; bytes: number; sha512: string }
 type BundledArchive = { manifest: RuntimeArchiveManifest; archivePath: string }
+
+/** A recorded installation that cannot be used; `version` is known when the record itself was readable. */
+class RuntimeInstallationError extends Error {
+  constructor(message: string, readonly version?: string, options?: ErrorOptions) {
+    super(message, options)
+  }
+}
+
+/** False for versions that cannot be compared, so the shipped archive wins. */
+function isNewer(version: string | undefined, than: string): boolean {
+  return version !== undefined && isNewerVersion(version, than)
+}
 
 function message(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/gu, ' ').slice(0, 400) ||
@@ -61,8 +78,9 @@ function message(error: unknown): string {
  * Installs Runtimes by extracting their prepared archive under
  * `<userData>/runtimes/<id>/versions/<version>`. A shipped archive counts as
  * installed unless the user uninstalled it; the extraction is created on install
- * or first use and reused across upgrades until the archive changes. Other
- * Runtime state in `<userData>/runtimes/<id>/` (for example Pi's agent
+ * or first use and reused across upgrades until the archive changes. A newer
+ * version installed from the store or an offline package replaces the shipped one
+ * until GoodBuddy ships the same or a newer version. Other Runtime state in `<userData>/runtimes/<id>/` (for example Pi's agent
  * directory) is left untouched by install and uninstall.
  */
 export class RuntimeInstallManager {
@@ -71,6 +89,8 @@ export class RuntimeInstallManager {
   readonly #operations = new Map<ManagedRuntimeId, Promise<unknown>>()
   readonly #progress = new Map<MarketplaceRuntimeId, MarketplaceRuntimeProgress>()
   readonly #errors = new Map<MarketplaceRuntimeId, string>()
+  /** Newer versions found damaged in this run; the shipped version replaced them. */
+  readonly #damaged = new Map<ManagedRuntimeId, string>()
   readonly #leases = new Map<string, number>()
   readonly #uninstalled = new Set<ManagedRuntimeId>()
   readonly #startup: Promise<void>
@@ -153,25 +173,40 @@ export class RuntimeInstallManager {
       pointer = JSON.parse(await readFile(join(this.runtimeDirectory(runtimeId), POINTER), 'utf8')) as typeof pointer
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-      throw new Error('Runtime 安装记录已损坏，请重新安装', { cause: error })
+      throw new RuntimeInstallationError('Runtime 安装记录已损坏，请重新安装', undefined, { cause: error })
     }
     if (typeof pointer.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(pointer.version)) {
-      throw new Error('Runtime 安装记录已损坏，请重新安装')
+      throw new RuntimeInstallationError('Runtime 安装记录已损坏，请重新安装')
     }
+    const { version } = pointer
     const rootDirectory = join(this.#versionsRoot(runtimeId), pointer.version)
-    const installed = JSON.parse(
-      await readFile(join(rootDirectory, INSTALLED_MANIFEST), 'utf8').catch(() => {
-        throw new Error('Runtime 安装文件缺失，请重新安装')
-      })
-    ) as { runtimeId?: unknown; version?: unknown; bytes?: unknown }
-    if (installed.runtimeId !== runtimeId || installed.version !== pointer.version) {
-      throw new Error('Runtime 安装记录不一致，请重新安装')
+    const installed = await this.#readInstalledManifest(rootDirectory)
+    if (!installed) throw new RuntimeInstallationError('Runtime 安装文件缺失，请重新安装', version)
+    if (installed.runtimeId !== runtimeId || installed.version !== version) {
+      throw new RuntimeInstallationError('Runtime 安装记录不一致，请重新安装', version)
     }
-    return {
-      version: pointer.version,
+    const record = {
+      version,
       rootDirectory,
-      bytes: typeof installed.bytes === 'number' ? installed.bytes : 0
+      bytes: typeof installed.bytes === 'number' ? installed.bytes : 0,
+      sha512: typeof installed.sha512 === 'string' ? installed.sha512 : ''
     }
+    if (!(await this.#entryExists(runtimeId, record))) {
+      throw new RuntimeInstallationError('Runtime 安装文件缺失，请重新安装', version)
+    }
+    return record
+  }
+
+  async #readInstalledManifest(rootDirectory: string): Promise<
+    { runtimeId?: unknown; version?: unknown; bytes?: unknown; sha512?: unknown } | undefined
+  > {
+    return readFile(join(rootDirectory, INSTALLED_MANIFEST), 'utf8')
+      .then((text) => JSON.parse(text) as { version?: unknown })
+      .catch(() => undefined)
+  }
+
+  #entryExists(runtimeId: ManagedRuntimeId, record: Pick<InstalledRecord, 'version' | 'rootDirectory'>): Promise<boolean> {
+    return lstat(this.#toInstalled(runtimeId, record).entryPath).then(() => true, () => false)
   }
 
   #toInstalled(runtimeId: ManagedRuntimeId, record: Pick<InstalledRecord, 'version' | 'rootDirectory'>): InstalledRuntime {
@@ -210,19 +245,22 @@ export class RuntimeInstallManager {
    * Later calls, and later GoodBuddy versions shipping a byte-identical archive,
    * reuse the extraction; the archive digest recorded at install time detects a
    * changed archive that keeps the same version (for example, updated
-   * dependencies). Without a shipped archive, an imported installation is used.
+   * dependencies). A newer installed version wins over the shipped archive; when its
+   * files are damaged, the shipped one replaces it. Without a shipped archive, an
+   * imported installation is used.
    */
   #prepare(runtimeId: ManagedRuntimeId): Promise<InstalledRuntime> {
     return this.#serialize(runtimeId, async () => {
       if (await this.#isUninstalled(runtimeId)) {
-        throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在应用中心的 Runtime 页面安装`)
+        throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在商店的 Runtime 页面安装`)
       }
-      const { bundled, user, userError } = await this.#readArchiveState(runtimeId)
+      const { bundled, user, userError, damagedVersion } = await this.#readArchiveState(runtimeId)
       if (user?.current) return this.#toInstalled(runtimeId, user)
       if (!bundled) {
         if (userError) throw userError
-        throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在应用中心的 Runtime 页面导入离线包`)
+        throw new Error(`${runtimeLabel(runtimeId)} 未安装，请在商店的 Runtime 页面安装`)
       }
+      if (damagedVersion) this.#damaged.set(runtimeId, damagedVersion)
       const staging = await this.#newStaging(runtimeId)
       try {
         return await this.#installArchive(runtimeId, bundled, staging)
@@ -243,6 +281,15 @@ export class RuntimeInstallManager {
   /** Verifies and extracts a prepared archive into `staging`, then publishes it. */
   async #installArchive(runtimeId: ManagedRuntimeId, source: BundledArchive, staging: string): Promise<InstalledRuntime> {
     const { manifest, archivePath } = source
+    // A running conversation keeps its version directory; switch back to it instead of replacing it.
+    const existing = join(this.#versionsRoot(runtimeId), manifest.version)
+    if (
+      this.#leases.has(existing) &&
+      (await this.#readInstalledManifest(existing))?.sha512 === manifest.sha512 &&
+      (await this.#entryExists(runtimeId, { version: manifest.version, rootDirectory: existing }))
+    ) {
+      return this.#activate(runtimeId, manifest.version)
+    }
     this.#setProgress(runtimeId, { phase: 'installing', completedBytes: 0, totalBytes: 0 })
     // Production passes a worker; the in-process fallback (tests) loads tar on demand.
     const extract = this.#options.extractArchive ??
@@ -252,7 +299,8 @@ export class RuntimeInstallManager {
       destination: staging,
       sha512: manifest.sha512,
       bytes: manifest.bytes,
-      expandedBytes: manifest.expandedBytes
+      expandedBytes: manifest.expandedBytes,
+      ...(manifest.executables ? { executables: manifest.executables } : {})
     })
     const installed = this.#toInstalled(runtimeId, { version: manifest.version, rootDirectory: staging })
     await lstat(installed.entryPath).catch(() => {
@@ -277,27 +325,32 @@ export class RuntimeInstallManager {
   }
 
   /**
-   * The shipped archive and the user installation. An installation is current when
-   * its entry exists and, with a shipped archive, it was extracted from that archive.
+   * The shipped archive and the user installation. With a shipped archive, an
+   * installation is current when it is newer or was extracted from that archive.
    */
   async #readArchiveState(runtimeId: ManagedRuntimeId): Promise<{
     bundled?: BundledArchive
     user?: InstalledRecord & { current: boolean }
     userError?: unknown
+    /** Set when the unusable installation was newer than the shipped archive. */
+    damagedVersion?: string
   }> {
     const bundled = await this.#readBundledArchive(runtimeId)
     let record: InstalledRecord | undefined
     try {
       record = await this.#readInstalled(runtimeId)
     } catch (userError) {
-      return { bundled, userError }
+      const version = userError instanceof RuntimeInstallationError ? userError.version : undefined
+      return {
+        bundled,
+        userError,
+        ...(bundled && isNewer(version, bundled.manifest.version) ? { damagedVersion: version } : {})
+      }
     }
     if (!record) return { bundled }
-    const entryExists = await lstat(this.#toInstalled(runtimeId, record).entryPath).then(() => true, () => false)
-    if (!entryExists) return { bundled, userError: new Error('Runtime 安装文件缺失，请重新安装') }
-    const recorded = await readFile(join(record.rootDirectory, INSTALLED_MANIFEST), 'utf8')
-      .then((text) => (JSON.parse(text) as { sha512?: unknown }).sha512, () => undefined)
-    const current = !bundled || (record.version === bundled.manifest.version && recorded === bundled.manifest.sha512)
+    const current = !bundled ||
+      isNewer(record.version, bundled.manifest.version) ||
+      (record.version === bundled.manifest.version && record.sha512 === bundled.manifest.sha512)
     return { bundled, user: { ...record, current } }
   }
 
@@ -310,17 +363,19 @@ export class RuntimeInstallManager {
   /**
    * A shipped archive means the Runtime is installed unless the user uninstalled
    * it: the extraction under userData is only a cache that `acquire` creates or
-   * repairs. Without a shipped archive, an imported installation is used.
+   * repairs. A newer installed version, or any installation without a shipped
+   * archive, is reported with source `user`.
    */
   async #item(runtimeId: ManagedRuntimeId): Promise<MarketplaceRuntimeItem> {
     const progress = this.#progress.get(runtimeId) ?? null
     const uninstalled = await this.#isUninstalled(runtimeId)
-    const { bundled, user, userError } = await this.#readArchiveState(runtimeId)
+    const { bundled, user, userError, damagedVersion } = await this.#readArchiveState(runtimeId)
+    const damaged = damagedVersion ?? this.#damaged.get(runtimeId)
     const common = {
       runtimeId,
       bundledVersion: bundled?.manifest.version ?? null,
       selectable: !uninstalled,
-      inUse: user ? (this.#leases.get(user.rootDirectory) ?? 0) > 0 : false,
+      inUse: this.#isLeased(runtimeId),
       progress
     }
     if (uninstalled) {
@@ -334,9 +389,10 @@ export class RuntimeInstallManager {
         error: this.#errors.get(runtimeId) ?? null
       }
     }
-    if (bundled) {
+    if (bundled && !(user?.current && isNewer(user.version, bundled.manifest.version))) {
       return {
         ...common,
+        ...(damaged ? { damagedVersion: damaged } : {}),
         state: progress ? 'installing' : 'installed',
         version: bundled.manifest.version,
         installedVersion: bundled.manifest.version,
@@ -361,6 +417,22 @@ export class RuntimeInstallManager {
     void this.getInventory().then(this.#options.onChange, () => undefined)
   }
 
+  /** Shows a store download on the Runtime; installed versions stay usable until the package is installed. */
+  reportDownload(runtimeId: MarketplaceRuntimeId, progress?: MarketplaceRuntimeProgress): void {
+    this.#errors.delete(runtimeId)
+    this.#setProgress(runtimeId, progress)
+  }
+
+  reportDownloadFailure(runtimeId: MarketplaceRuntimeId, error: unknown): void {
+    this.#errors.set(runtimeId, message(error))
+    this.#setProgress(runtimeId)
+  }
+
+  #isLeased(runtimeId: ManagedRuntimeId): boolean {
+    const versions = this.#versionsRoot(runtimeId) + sep
+    return [...this.#leases.keys()].some((key) => key.startsWith(versions))
+  }
+
   #setProgress(runtimeId: MarketplaceRuntimeId, progress?: MarketplaceRuntimeProgress): void {
     if (progress) this.#progress.set(runtimeId, progress)
     else this.#progress.delete(runtimeId)
@@ -380,6 +452,18 @@ export class RuntimeInstallManager {
     })
   }
 
+  /** Goes back to the shipped version and removes the newer one once no conversation uses it. */
+  restoreBundled(runtimeId: MarketplaceRuntimeId): Promise<InstalledRuntime> {
+    runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
+    const id = runtimeId
+    return this.#run(id, async (staging) => {
+      if (await this.#isUninstalled(id)) throw new Error(`${runtimeLabel(id)} 未安装`)
+      const bundled = await this.#readBundledArchive(id)
+      if (!bundled) throw new Error(`当前 GoodBuddy 未自带 ${runtimeLabel(id)} 安装包，无法恢复`)
+      return this.#installArchive(id, bundled, staging)
+    })
+  }
+
   /** Version offered for install and export: the shipped archive's, otherwise the imported one. */
   async runtimeVersion(runtimeId: MarketplaceRuntimeId): Promise<string> {
     runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
@@ -388,10 +472,10 @@ export class RuntimeInstallManager {
   }
 
   /**
-   * Installs an offline `.gbruntime` package exported by another GoodBuddy: a plain
-   * tar of the shipped manifest and `tar.zst` archive. When this GoodBuddy ships the
-   * archive, the package must match it exactly, since first use reinstalls the
-   * shipped copy otherwise.
+   * Installs a `.gbruntime` package downloaded from the store or exported by another
+   * GoodBuddy: a plain tar of the manifest and `tar.zst` archive. When this GoodBuddy
+   * ships the Runtime, the package must be newer or identical, since the shipped
+   * copy is used otherwise.
    */
   importArchive(runtimeId: MarketplaceRuntimeId, packagePath: string): Promise<InstalledRuntime> {
     runtimeId = marketplaceRuntimeIdSchema.parse(runtimeId)
@@ -414,9 +498,20 @@ export class RuntimeInstallManager {
         } catch {
           throw new Error('离线安装包缺少有效的清单或不属于所选 Runtime')
         }
+        if (!matchesRuntimeHost(manifest, process)) {
+          throw new Error(`安装包适用于 ${manifest.platform}/${manifest.arch}，不支持本机的 ${process.platform}/${process.arch}`)
+        }
+        if (!supportsAppVersion(manifest.minAppVersion, this.#options.appVersion)) {
+          throw new Error(`安装包需要 GoodBuddy ${manifest.minAppVersion} 或更高版本，请先更新 GoodBuddy`)
+        }
         const bundled = await this.#readBundledArchive(id)
-        if (bundled && (bundled.manifest.version !== manifest.version || bundled.manifest.sha512 !== manifest.sha512)) {
-          throw new Error(`离线安装包版本为 ${manifest.version}，与当前 GoodBuddy 自带的 ${bundled.manifest.version} 不一致`)
+        if (bundled && !isNewer(manifest.version, bundled.manifest.version)) {
+          if (manifest.version !== bundled.manifest.version) {
+            throw new Error(`安装包版本 ${manifest.version} 低于当前 GoodBuddy 自带的 ${bundled.manifest.version}`)
+          }
+          if (manifest.sha512 !== bundled.manifest.sha512) {
+            throw new Error(`安装包与当前 GoodBuddy 自带的 ${bundled.manifest.version} 版本相同，但内容不一致`)
+          }
         }
         return await this.#installArchive(id, { manifest, archivePath: join(unpacked, manifest.archive) }, staging)
       } finally {
@@ -449,7 +544,7 @@ export class RuntimeInstallManager {
     const id = runtimeId
     return this.#serialize(id, async () => {
       const versions = this.#versionsRoot(id)
-      if ([...this.#leases.keys()].some((key) => key.startsWith(versions))) {
+      if (this.#isLeased(id)) {
         throw new Error('Runtime 正在使用，请先结束相关对话后再卸载')
       }
       await this.#startup
@@ -457,6 +552,7 @@ export class RuntimeInstallManager {
       await rm(join(this.runtimeDirectory(id), POINTER), { force: true })
       await rm(versions, { recursive: true, force: true })
       this.#errors.delete(id)
+      this.#damaged.delete(id)
       this.#emit()
     })
   }
@@ -471,6 +567,7 @@ export class RuntimeInstallManager {
       try {
         const installed = await operation(staging)
         await this.#setUninstalled(runtimeId, false)
+        this.#damaged.delete(runtimeId)
         return installed
       } catch (error) {
         this.#errors.set(runtimeId, message(error))
@@ -497,6 +594,12 @@ export class RuntimeInstallManager {
       throw error
     }
     await rm(backup, { recursive: true, force: true }).catch(() => undefined)
+    return this.#activate(runtimeId, version)
+  }
+
+  /** Makes an extracted version current and removes the ones no conversation uses. */
+  async #activate(runtimeId: ManagedRuntimeId, version: string): Promise<InstalledRuntime> {
+    const versions = this.#versionsRoot(runtimeId)
     const pointer = join(this.runtimeDirectory(runtimeId), POINTER)
     const temporary = `${pointer}.${randomUUID()}.tmp`
     await writeFile(temporary, `${JSON.stringify({ version })}\n`)
@@ -508,7 +611,7 @@ export class RuntimeInstallManager {
         await rm(path, { recursive: true, force: true }).catch(() => undefined)
       }
     }
-    return this.#toInstalled(runtimeId, { version, rootDirectory: destination })
+    return this.#toInstalled(runtimeId, { version, rootDirectory: join(versions, version) })
   }
 }
 

@@ -69,15 +69,29 @@ export const app = {
     priority: { low: '低优先级', medium: '中优先级', high: '高优先级' }
   },
   applications: {
-    menuLabel: '应用',
+    menuLabel: '商店',
     alwaysShown: '始终显示', optional: '可选',
     manage: '管理应用与工具',
-    title: '应用中心', description: '管理内置应用、连接器、Skills、MCP 和可选 Runtime。',
-    tabs: { ariaLabel: '应用中心分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtime' },
+    title: '商店', description: '管理内置应用、连接器、Skills、MCP 和 Runtime，并查看所连接 ShareServer 提供的内容。',
+    tabs: { ariaLabel: '商店分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtime' },
     tabDescriptions: {
       skills: '导入、启用 Skills，并把它们分配给各个 Runtime。',
       mcp: '管理内置 MCP、直连模型工具、自定义 MCP Server 和电脑控制能力。',
       runtimes: '选择默认 Runtime，设置每个 Runtime 使用的模型和程序，并按需安装可选 Runtime。',
+    },
+    store: {
+      disabled: '开启设备共享并连接 ShareServer 后，可在这里更新 Runtime。',
+      enable: '设置设备共享',
+      loading: '正在读取 ShareServer 商店…',
+      sources: {
+        device: '商店内容来自 {{serverUrl}}',
+        public: '商店内容来自 {{serverUrl}}，仅显示公开内容；注册设备后可查看分配给你的内容'
+      },
+      failed: '无法读取 ShareServer 商店：{{detail}}',
+      unreachable: '无法连接，请检查地址和网络',
+      openSharing: '检查连接',
+      refresh: '刷新',
+      listings: '来自 ShareServer（仅供查看）'
     },
     runtimes: {
       builtinGroup: '内置 Runtime',
@@ -114,6 +128,22 @@ export const app = {
       installedSize: '占用 {{size}}',
       localOnly: '仅本地项目',
       bundled: '随 GoodBuddy 安装',
+      user: '来自商店或离线包',
+      bundledVersion: '内置版本 {{version}}',
+      restore: '恢复内置版本',
+      restoreNamed: '恢复 {{name}} 内置版本',
+      damaged: '已安装的 {{damaged}} 文件已损坏，当前使用内置版本 {{version}}。',
+      store: {
+        updateAvailable: '商店有新版本 {{version}}（{{size}}）',
+        installAvailable: '商店提供版本 {{version}}（{{size}}）',
+        update: '更新',
+        install: '从商店安装',
+        updateNamed: '更新 {{name}} 到 {{version}}',
+        installNamed: '从商店安装 {{name}} {{version}}',
+        requiresAppUpdate: '商店版本 {{version}} 需要 GoodBuddy {{minAppVersion}} 或更高版本',
+        unsupportedPlatform: '商店版本 {{version}} 不支持本机',
+        cancelNamed: '取消下载 {{name}}'
+      },
       states: {
         'not-installed': '未安装',
         installing: '安装中',
@@ -121,6 +151,7 @@ export const app = {
         broken: '安装已损坏'
       },
       progress: {
+        downloading: '正在下载',
         verifying: '正在校验',
         installing: '正在解压'
       },
@@ -128,7 +159,7 @@ export const app = {
       reinstall: '重新安装',
       uninstall: '卸载',
       confirmUninstallTitle: '卸载 {{name}}？',
-      confirmUninstall: '对话历史会保留。卸载后 {{name}} 不再出现在 Runtime 选择中，可随时在应用中心重新安装。',
+      confirmUninstall: '对话历史会保留。卸载后 {{name}} 不再出现在 Runtime 选择中，可随时在商店重新安装。',
       confirm: '确认卸载',
       cancel: '取消',
       importShort: '导入',
@@ -141,6 +172,7 @@ export const app = {
       notifications: {
         installed: '{{name}} 已安装',
         uninstalled: '{{name}} 已卸载',
+        restored: '{{name}} 已恢复为内置版本',
         exported: '离线安装包已导出',
         failed: '{{name}} 操作失败：{{detail}}'
       }
@@ -152,7 +184,7 @@ export const app = {
     pinHelp: '常驻只控制左侧捷径。',
     disableHelp: '关闭应用保留数据和常驻偏好，不停止已有请求或后台服务。',
     deviceSharingHelp: '测试阶段默认关闭。启用后可打开页面，向配置的 ShareServer 注册设备并分享知识库文档。关闭只隐藏入口并退出页面，不删除已分享的文件，也不停止已有请求。',
-    disabledPage: '应用已关闭', disabledPageDescription: '在应用中心重新开启后，这里会恢复原来的内容。', close: '关闭应用中心', retry: '重新读取', back: '返回应用中心',
+    disabledPage: '应用已关闭', disabledPageDescription: '在商店重新开启后，这里会恢复原来的内容。', close: '关闭商店', retry: '重新读取', back: '返回商店',
     search: '搜索内置应用', noResults: '未找到相关应用', clear: '清除搜索', builtin: '内置',
     enabled: '已启用', disabled: '已关闭', open: '打开', moveUp: '上移 {{name}}', moveDown: '下移 {{name}}',
     orderUpdated: '应用顺序已更新', loadFailed: '无法读取应用设置', saveFailed: '应用设置保存失败',
@@ -520,7 +552,7 @@ export const app = {
       incompatible: '所选模型与当前执行方式不兼容，已回退到 {{fallback}}',
       unavailable: '所选模型缺少 API Key，已回退到 {{fallback}}',
       provider: '远程项目支持直连模型、OpenCode 和 Continue，已回退到 {{fallback}}',
-      uninstalled: '所选 Runtime 未安装，已回退到 {{fallback}}；可在应用中心的 Runtime 页面重新安装'
+      uninstalled: '所选 Runtime 未安装，已回退到 {{fallback}}；可在商店的 Runtime 页面重新安装'
     },
     followGlobalAction: '改为跟随默认模型',
     missingProfile: '已删除的模型',
@@ -978,6 +1010,8 @@ export const app = {
     start: '开始实时对话',
     startDescription: '实时对话：直接说话，由当前 Agent 回答',
     startAssistant: '开始语音助手：用说话操作 GoodBuddy 和其他对话',
+    available: '语音助手已可用，点击窗口右上角的耳机图标开始',
+    addressNeeded: '语音助手已启用。在它的应用设置中填写语音服务地址后，窗口右上角才会出现图标',
     endAssistant: '{{state}} 点击结束语音助手',
     running: '{{name}}进行中',
     conversationRunning: '实时对话进行中，请先结束再开始语音助手',
@@ -985,7 +1019,7 @@ export const app = {
     openConversation: '返回对话',
     openAssistant: '打开助手对话',
     openTarget: '打开“{{title}}”',
-    pageUnavailable: '此页面未启用，请先在应用中心或设置中启用',
+    pageUnavailable: '此页面未启用，请先在商店或设置中启用',
     action: {
       sent: '已发给“{{title}}”',
       queued: '已在“{{title}}”中排队',

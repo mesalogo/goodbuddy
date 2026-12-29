@@ -49,6 +49,25 @@ function localFile(document: LocalDocument): string | undefined {
   return document.sourceLocation && !/^[a-z][a-z0-9+.-]*:\/\//iu.test(document.sourceLocation) ? document.sourceLocation : undefined
 }
 
+/** One installation package of a store entry; `url` is absolute or a path on the ShareServer. */
+const storeArtifactSchema = z.object({
+  id: z.string().min(1).max(200), runtimeId: z.string(), platform: z.string(), arch: z.string(), minAppVersion: z.string().optional(),
+  size: z.number().int().positive().max(2 * 1024 ** 3), sha512: z.string().regex(/^sha512-[A-Za-z0-9+/]{86}==$/), url: z.string().min(1).max(4096)
+})
+const storeCatalogSchema = z.object({ apps: z.array(z.object({
+  id: z.string(), name: z.string(), description: z.string(), category: z.string(), publisher: z.string(),
+  // ShareServer releases without installation packages omit `artifacts`.
+  versions: z.array(z.object({ version: z.string(), artifacts: z.array(storeArtifactSchema).default([]) }))
+})) })
+export type StoreArtifact = z.infer<typeof storeArtifactSchema>
+export type StoreApp = z.infer<typeof storeCatalogSchema>['apps'][number]
+export type StoreCatalogSource = {
+  serverUrl: string
+  /** Present when the catalog was read as this device; send them only to this ShareServer. */
+  headers?: Record<string, string>
+  apps: StoreApp[]
+}
+
 /** HTTP failure from ShareServer, keeping status and error code. */
 export class SharingHttpError extends Error {
   constructor(readonly status: number, readonly code: string | undefined, message: string) { super(message) }
@@ -226,6 +245,28 @@ export class DeviceSharingService {
     if (identity.registrationStatus !== 'approved') return { devices: [], registrationStatus: identity.registrationStatus ?? 'unregistered', ...account }
     const { devices } = await this.request(settings, 'devices', z.object({ devices: z.array(sharingDeviceSchema) }))
     return { devices, registrationStatus: identity.registrationStatus, ...account }
+  }
+
+  /** Published store entries as this device sees them; the public ones when it is not registered or approved. */
+  async getStoreCatalog(): Promise<StoreCatalogSource> {
+    const settings = await this.getSettings()
+    const serverUrl = settings.serverUrl.replace(/\/+$/, '')
+    const credential = await this.credential(settings)
+    if (credential) {
+      try {
+        const { apps } = await this.request(settings, 'store/catalog', storeCatalogSchema)
+        return { serverUrl, apps, headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId } }
+      } catch (error) {
+        // 404: this ShareServer predates the device store. Other failures are reported as they are.
+        if (!(error instanceof SharingHttpError && [401, 403, 404].includes(error.status))) throw error
+      }
+    }
+    const response = await fetch(`${serverUrl}/api/v1/public/catalog`, { redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs) })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new SharingHttpError(response.status, undefined, `Sharing HTTP ${response.status}`)
+    }
+    return { serverUrl, apps: storeCatalogSchema.parse(await response.json()).apps }
   }
 
   private requireKnowledge(): SharingKnowledgeAccess {

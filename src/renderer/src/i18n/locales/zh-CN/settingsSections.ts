@@ -260,7 +260,7 @@ export const settingsSections = {
       openModel: '前往模型设置',
       mcp: {
         ownTools: 'GoodBuddy 控制',
-        ownToolsDescription: '用来指挥其他对话和切换页面。语音助手始终可用；其他对话能否使用，在应用中心的 MCP 页设置',
+        ownToolsDescription: '用来指挥其他对话和切换页面。语音助手始终可用；其他对话能否使用，在商店的 MCP 页设置',
         tools: {
           goodbuddy_app_conversation_search: { name: '查找对话', description: '按关键词或状态查找，不给关键词时列出最近的对话' },
           goodbuddy_app_conversation_read: { name: '读取对话', description: '读取一个对话最近的消息和当前状态' },

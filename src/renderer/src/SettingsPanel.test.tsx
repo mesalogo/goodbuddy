@@ -104,7 +104,7 @@ function capabilityCenter({
 function openCapabilityTab(tab: 'Skills' | 'MCP'): void {
   fireEvent.click(
     within(
-      screen.getByRole('tablist', { name: '应用中心分类' })
+      screen.getByRole('tablist', { name: '商店分类' })
     ).getByRole('tab', { name: tab })
   )
 }
@@ -4843,7 +4843,7 @@ describe('SettingsPanel runtime files', () => {
     render(capabilityCenter())
 
     const capabilityTabs = screen.getByRole('tablist', {
-      name: '应用中心分类'
+      name: '商店分类'
     })
     expect(
       within(capabilityTabs)

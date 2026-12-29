@@ -335,6 +335,34 @@ describe('voice conversation', () => {
     expect(shown()).toBe(false)
   })
 
+  it('tells where the icon is only when a settings change makes it appear', async () => {
+    window.goodbuddy = { ...window.goodbuddy, voiceAssistant: {} as VoiceAssistantApi }
+    await loadVoiceSettings()
+    const onNotify = vi.fn()
+    const button = (enabled?: boolean): React.JSX.Element => (
+      <VoiceAssistantButton
+        applicationSettings={enabled === undefined ? undefined : { voiceAssistantEnabled: enabled } as ApplicationSettings}
+        onNotify={onNotify}
+        onToggle={vi.fn()}
+      />
+    )
+    const { rerender } = render(button())
+    await act(async () => {})
+    rerender(button(true))
+    expect(screen.getByRole('button', { name: '语音助手' })).toBeInTheDocument()
+    expect(onNotify).not.toHaveBeenCalled()
+
+    rerender(button(false))
+    expect(onNotify).not.toHaveBeenCalled()
+    rerender(button(true))
+    expect(onNotify).toHaveBeenCalledExactlyOnceWith({ tone: 'success', message: '语音助手已可用，点击窗口右上角的耳机图标开始' })
+
+    await act(() => saveVoiceSettings({ providers: { 'minicpm-o-4.5': { gatewayUrl: '' } } }))
+    expect(onNotify).toHaveBeenCalledOnce()
+    await act(() => saveVoiceSettings({ providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765' } } }))
+    expect(onNotify).toHaveBeenCalledTimes(2)
+  })
+
   it('releases the microphone when the user ends the session while it connects', async () => {
     let connected!: (value: { model: string }) => void
     api.start.mockReturnValue(new Promise((resolve) => { connected = resolve }))

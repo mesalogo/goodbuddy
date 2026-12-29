@@ -28,6 +28,7 @@ docs/agent-runtime/
 | [原生客户端](./design/native-client.md) | 在终端打开、Web 客户端、独立会话与启动/关闭规则 |
 | [Checklist 适配](./design/checklist.md) | 原生待办提取、成功更新、事件投影和恢复 |
 | [应用市场交付方向](./design/marketplace-delivery.md) | Runtime 安装管理（下载、离线导入、内置回退）；Pi 已实现，OpenCode v2、Droid 规划 |
+| [Runtime 商店交付](./design/runtime-store.md) | 从 ShareServer 商店下载安装 Codex、Claude Code、OMP 的实现设计（未编码） |
 | [直连模型](./providers/direct-model/README.md) | GoodBuddy 自有模型 Agent 的需求、能力与实现记录 |
 | [DeepSeek Harness](./providers/deepseek-harness/README.md) | 固定 Harness Host 与官方 Web 的接入设计和验证 |
 | [Factory Droid](./providers/factory-droid/README.md) | Droid 原生 SDK/daemon 接入设计、协议测试及未实现范围 |

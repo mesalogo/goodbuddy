@@ -15,25 +15,41 @@ const SCRIPT_FILES = [join(__dirname, "pi-resources.cjs"), join(__dirname, "runt
 /** Source maps and type declarations Pi never loads. */
 const EXCLUDED_FILES = /\.(?:map|d\.[cm]?ts)$/u;
 
-/** Loads the TypeScript lock without a separate compile step. */
-async function loadLock(projectDir, scratch) {
+/** Loads a TypeScript lock module of src/main/marketplace without a separate compile step. */
+async function loadLockModule(projectDir, scratch, name) {
   const { build } = require("esbuild");
-  const outfile = join(scratch, "runtime-package-lock.cjs");
+  const outfile = join(scratch, `${name}.cjs`);
   await build({
-    entryPoints: [join(projectDir, "src", "main", "marketplace", "runtime-package-lock.ts")],
+    entryPoints: [join(projectDir, "src", "main", "marketplace", `${name}.ts`)],
     bundle: true,
     platform: "node",
     format: "cjs",
     outfile,
     logLevel: "silent",
   });
-  return require(outfile).piPackageLock;
+  return require(outfile);
 }
 
 function keepPath(pkg, path) {
   if (EXCLUDED_FILES.test(path)) return false;
   if (!pkg.keep) return true;
   return pkg.keep.some((kept) => (kept.endsWith("/") ? path.startsWith(kept) : path === kept));
+}
+
+/** Unpacks the locked npm tarballs, trimmed, into `<tree>/node_modules`. */
+async function buildLockedTree(projectDir, lock, tree, downloadPackage) {
+  for (const pkg of lock.packages) {
+    const archive = await downloadPackage(projectDir, pkg.name, pkg.version, pkg.integrity);
+    const destination = join(tree, "node_modules", ...pkg.name.split("/"));
+    await mkdir(destination, { recursive: true });
+    await tar.x({
+      file: archive,
+      cwd: destination,
+      strip: 1,
+      // `filter` sees the path before `strip` (npm tarballs use a `package/` root).
+      filter: (path) => keepPath(pkg, path.replace(/^[^/]+\//u, "")),
+    });
+  }
 }
 
 /**
@@ -61,20 +77,9 @@ async function preparePiResources(projectDir, downloadPackage) {
   await mkdir(join(projectDir, ".runtime-resources"), { recursive: true });
   const scratch = await mkdtemp(join(projectDir, ".runtime-resources", "pi-staging-"));
   try {
-    const lock = await loadLock(projectDir, scratch);
+    const { piPackageLock: lock } = await loadLockModule(projectDir, scratch, "runtime-package-lock");
     const tree = join(scratch, "tree");
-    for (const pkg of lock.packages) {
-      const archive = await downloadPackage(projectDir, pkg.name, pkg.version, pkg.integrity);
-      const destination = join(tree, "node_modules", ...pkg.name.split("/"));
-      await mkdir(destination, { recursive: true });
-      await tar.x({
-        file: archive,
-        cwd: destination,
-        strip: 1,
-        // `filter` sees the path before `strip` (npm tarballs use a `package/` root).
-        filter: (path) => keepPath(pkg, path.replace(/^[^/]+\//u, "")),
-      });
-    }
+    await buildLockedTree(projectDir, lock, tree, downloadPackage);
     const output = join(scratch, "output");
     const manifest = await packRuntimeArchive(tree, output, { runtimeId: RUNTIME_ID, version: lock.version, label: "Pi" });
     await writeFile(join(output, "ready.json"), `${JSON.stringify({ sourceSha256, version: manifest.version }, null, 2)}\n`, "utf8");
@@ -87,7 +92,7 @@ async function preparePiResources(projectDir, downloadPackage) {
   }
 }
 
-module.exports = { preparePiResources, SCRIPT_FILES };
+module.exports = { preparePiResources, buildLockedTree, loadLockModule, SCRIPT_FILES };
 
 if (require.main === module) {
   // Development: node build/pi-resources.cjs prepares the bundled Pi archive once.

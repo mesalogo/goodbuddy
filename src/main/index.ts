@@ -140,6 +140,8 @@ import { RuntimeInstallManager } from './marketplace/runtime-install-manager'
 import { marketplaceRuntimeProviders } from '../shared/marketplace-runtime-contracts'
 import { extractRuntimeArchiveInWorker } from './marketplace/runtime-archive'
 import { registerMarketplaceRuntimeIpc } from './marketplace/marketplace-runtime-ipc'
+import { runRuntimeDownloadWorker } from './marketplace/runtime-download'
+import { RuntimeStoreService } from './marketplace/runtime-store-service'
 import { type PiRuntimeOptions } from './agent/pi-runtime'
 import {
   createStartupFailureDiagnostic,
@@ -1160,6 +1162,7 @@ if (hasSingleInstanceLock) {
     const runtimeInstallManager = new RuntimeInstallManager({
       userDataPath: app.getPath('userData'),
       freshInstall: freshInstallation,
+      appVersion: app.getVersion(),
       onChange: (inventory) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ipcChannels.marketplaceRuntimeChanged, inventory)
       },
@@ -1181,9 +1184,9 @@ if (hasSingleInstanceLock) {
       acquireInstallation: () => runtimeInstallManager.acquire('pi'),
       inspectInstallation: async () => {
         const item = (await runtimeInstallManager.getInventory()).runtimes.find((runtime) => runtime.runtimeId === 'pi')
-        return item?.state === 'installed'
+        return item?.installedVersion
           ? { available: true, detail: `Pi ${item.installedVersion} 已安装，将在首次使用时启动` }
-          : { available: false, detail: 'Pi 未安装，请在应用中心的 Runtime 页面安装' }
+          : { available: false, detail: 'Pi 未安装，请在商店的 Runtime 页面安装' }
       }
     }
     const startupKnowledgeService = new KnowledgeService({
@@ -1826,9 +1829,19 @@ if (hasSingleInstanceLock) {
     sharingService.startDistributionSync()
     stopDeviceSharingSync = () => sharingService.stopDistributionSync()
     removeDesktopUpdateIpc = registerDesktopUpdateIpc(mainWindow, desktopUpdateService)
-    removeMarketplaceRuntimeIpc = registerMarketplaceRuntimeIpc(mainWindow, runtimeInstallManager, () =>
-      // Close idle Pi Hosts first so install, update or uninstall does not find the version leased.
-      localRuntimeRegistry.closeMatching('pi:')
+    // Close idle Pi Hosts first so install, update or uninstall does not find the version leased.
+    const releaseIdleRuntimes = (): Promise<void> => localRuntimeRegistry.closeMatching('pi:')
+    const runtimeStoreService = new RuntimeStoreService({
+      readCatalog: () => sharingService.getStoreCatalog(),
+      manager: runtimeInstallManager,
+      downloadsPath: join(app.getPath('userData'), 'runtimes', '.downloads'),
+      appVersion: app.getVersion(),
+      download: (job, report) => runRuntimeDownloadWorker(join(mainModuleDirectory, 'runtime-download-worker.js'), job, report),
+      releaseIdleRuntimes
+    })
+    void runtimeStoreService.cleanupDownloads()
+    removeMarketplaceRuntimeIpc = registerMarketplaceRuntimeIpc(
+      mainWindow, runtimeInstallManager, runtimeStoreService, releaseIdleRuntimes
     )
     officeService = new OfficeService(mainWindow, join(mainModuleDirectory, 'office-file-worker.js'), async source => {
       if (source.kind === 'attachment') {

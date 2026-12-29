@@ -2,7 +2,7 @@ import { Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentRuntimeDetection, RuntimeSettings } from '../../shared/contracts'
-import type { MarketplaceRuntimeId } from '../../shared/marketplace-runtime-contracts'
+import type { MarketplaceRuntimeId, RuntimeStoreListing } from '../../shared/marketplace-runtime-contracts'
 import { marketplaceRuntimeProviders } from '../../shared/marketplace-runtime-contracts'
 import {
   agentRuntimeProviderSchema,
@@ -15,6 +15,8 @@ import { MarketplaceRuntimesSection } from './MarketplaceRuntimesSection'
 import { uninstalledRuntimeProviders, useMarketplaceRuntimeInventory } from './marketplace-runtime-inventory'
 import type { AppNotificationInput } from './notifications'
 import { RuntimeBrandIcon } from './RuntimeBrandIcon'
+import type { StoreCatalogState } from './store-catalog'
+import { StoreListings, StoreSourceStatus } from './StoreCatalogSections'
 
 /** Runtimes always present in GoodBuddy; Pi and DeepSeek Harness are listed with their package cards below. */
 const builtInProviders = agentRuntimeProviders.filter(
@@ -26,14 +28,23 @@ const packagedRuntimeIds = Object.fromEntries(
 
 /**
  * Application Center "Runtime" tab: the default Runtime, every Runtime with a
- * settings entry, and the installable Runtimes.
+ * settings entry, the installable Runtimes, and what the connected store offers.
  */
 export function AgentRuntimesSection({
+  store,
+  listings,
   onNotify,
-  onOpenSettings
+  onOpenSettings,
+  onEnableSharing,
+  onOpenSharing
 }: {
+  store: StoreCatalogState
+  /** Store Runtimes this GoodBuddy cannot install. */
+  listings: readonly RuntimeStoreListing[]
   onNotify?: (notification: AppNotificationInput) => void
   onOpenSettings: (provider: AgentRuntimeProvider) => void
+  onEnableSharing: () => void
+  onOpenSharing: () => void
 }): React.JSX.Element {
   const { t } = useTranslation(['app', 'settings'])
   const [settings, setSettings] = useState<RuntimeSettings>()
@@ -162,15 +173,18 @@ export function AgentRuntimesSection({
           ))}
         </div>
       </section>
+      <StoreSourceStatus store={store} onEnableSharing={onEnableSharing} onOpenSharing={onOpenSharing} />
       {/* Renders the "Installed" and "Available" groups. */}
       <MarketplaceRuntimesSection
         inventory={runtimeInventory.inventory}
         loadError={runtimeInventory.error}
+        offers={store.catalog?.offers}
         onInventory={runtimeInventory.setInventory}
         defaultRuntimeId={defaultProvider ? packagedRuntimeIds[defaultProvider] : undefined}
         onNotify={onNotify}
         onOpenSettings={(runtimeId) => onOpenSettings(marketplaceRuntimeProviders[runtimeId])}
       />
+      <StoreListings listings={listings} />
     </div>
   )
 }

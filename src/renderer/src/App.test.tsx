@@ -7450,13 +7450,13 @@ describe("App", () => {
         name: "选择知识库，本次已启用 1 个",
       }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '应用' }));
+    fireEvent.click(screen.getByRole('button', { name: '商店' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '知识库' } });
     // 知识库 is always enabled: its card only has a pin switch.
     // Device sharing also matches the search through its description.
     expect(within(screen.getByRole('dialog')).getAllByRole('switch').map(item => item.getAttribute('aria-label')).filter(label => label?.includes('知识库'))).toEqual(['知识库常驻左侧菜单']);
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }));
     openComposerOptions();
     expect(screen.getByRole('button', { name: '选择知识库，本次已启用 1 个' })).toBeInTheDocument();
     expect(document.querySelector('.composer__option-summary')).toHaveTextContent('每次先检索');
@@ -10270,7 +10270,7 @@ describe("App", () => {
     );
 
     // The switch now lives in the Hosts application settings.
-    fireEvent.click(screen.getByRole("button", { name: "应用" }));
+    fireEvent.click(screen.getByRole("button", { name: "商店" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "管理应用与工具" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "主机管理 应用设置" }),
@@ -15847,7 +15847,7 @@ describe("App", () => {
       expect(screen.queryByRole("button", { name: "应用设置" })).not.toBeInTheDocument();
       expect(api.updates.updateSettings).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "关闭设置" }));
-      fireEvent.click(screen.getByRole("button", { name: "应用" }));
+      fireEvent.click(screen.getByRole("button", { name: "商店" }));
       fireEvent.click(screen.getByRole("menuitem", { name: "管理应用与工具" }));
       fireEvent.click(screen.getByRole("button", { name: "魔法笔记 应用设置" }));
       const toggle = await screen.findByRole("switch", {
@@ -15887,9 +15887,9 @@ describe("App", () => {
     await screen.findByRole('button', { name: '魔法笔记' })
     const nav = () => within(screen.getByRole('navigation', { name: '主导航' })).getAllByRole('button').map(button => button.textContent)
     expect(nav()).toEqual(['对话', '魔法笔记', '知识库', '监督者', '主机管理', '运行记录'])
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
-    const dialog = screen.getByRole('dialog', { name: '应用中心' })
+    const dialog = screen.getByRole('dialog', { name: '商店' })
     expect(within(dialog).queryByRole('button', { name: /上移|下移/u })).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('switch', { name: '本机推理监控常驻左侧菜单' })).not.toBeInTheDocument()
     const pin = within(dialog).getByRole('switch', { name: '主机管理常驻左侧菜单' })
@@ -15904,25 +15904,25 @@ describe("App", () => {
     await waitFor(() => expect(within(dialog).getByRole('switch', { name: '主机管理常驻左侧菜单' })).toBeChecked())
     fireEvent.click(within(dialog).getByRole('switch', { name: '知识库常驻左侧菜单' }))
     await waitFor(() => expect(within(dialog).getByRole('switch', { name: '知识库常驻左侧菜单' })).not.toBeChecked())
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
     expect(nav()).toEqual(['对话', '魔法笔记', '监督者', '主机管理', '运行记录'])
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     expect(screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label') ?? item.textContent))
       .toEqual(['魔法笔记', '知识库', '监督者', '主机管理', '本机推理监控', '管理应用与工具', '应用设置'])
   })
 
   it('opens every app setting from the gear beside Manage Apps, and Manage Apps still opens the cards', async () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '应用设置' }))
     const tabs = await screen.findByRole('tablist', { name: '应用' })
     expect(within(tabs).getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true')
     expect(within(tabs).getByRole('tab', { name: 'OpenCode' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
 
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '管理应用与工具' }))
-    expect(await screen.findByRole('tablist', { name: '应用中心分类' })).toBeInTheDocument()
+    expect(await screen.findByRole('tablist', { name: '商店分类' })).toBeInTheDocument()
     expect(screen.queryByRole('tablist', { name: '应用' })).not.toBeInTheDocument()
   })
 
@@ -15933,7 +15933,7 @@ describe("App", () => {
     vi.mocked(updates.onSettingsChanged).mockImplementation(listener => { changed = listener; return vi.fn() })
     render(<App />)
     await screen.findByRole('button', { name: '监督者' })
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     await act(async () => {
       fireEvent.click(screen.getByRole('menuitem', { name: '设备共享（技术预览）' }))
       // This scenario tests settings events, not lazy-module compilation time.
@@ -15946,14 +15946,14 @@ describe("App", () => {
     expect(screen.getByRole('button', { name: '对话' })).toHaveAttribute('aria-current', 'page')
     await act(async () => changed(await updates.updateSettings({ deviceSharingEnabled: true })))
     expect(screen.queryByRole('heading', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     expect(screen.getByRole('menuitem', { name: '设备共享（技术预览）' })).toBeInTheDocument()
   })
 
   it('enables device sharing from Application Center and leaves its page when disabled', async () => {
     render(<App />)
     await screen.findByRole('button', { name: '监督者' })
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     expect(screen.queryByRole('menuitem', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     const row = screen.getByText('设备共享（技术预览）', { exact: true }).closest('article')!
@@ -15964,25 +15964,25 @@ describe("App", () => {
     fireEvent.click(enable)
     await waitFor(() => expect(enable).toBeChecked())
     expect(api.updates!.updateSettings).toHaveBeenCalledWith({ deviceSharingEnabled: true })
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '设备共享（技术预览）' }))
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '设备共享（技术预览）' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '注册本机' })).toBeEnabled()
     })
-    expect(screen.queryByRole('dialog', { name: '应用中心' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    expect(screen.queryByRole('dialog', { name: '商店' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '设备共享（技术预览） 应用设置' }))
     const disable = screen.getByRole('switch', { name: '启用应用' })
     await waitFor(() => expect(disable).toBeEnabled())
     fireEvent.click(disable)
     await waitFor(() => expect(disable).not.toBeChecked())
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
     expect(screen.queryByRole('heading', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '注册本机' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     expect(screen.queryByRole('menuitem', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
@@ -16003,7 +16003,7 @@ describe("App", () => {
       },
     }
     vi.mocked(updates.getSettings).mockResolvedValue({ ...external, applicationNavigation: { ...external.applicationNavigation, order: [...external.applicationNavigation.order] } })
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '主机管理 应用设置' }))
     const pin = screen.getByRole('switch', { name: '常驻左侧菜单' })
@@ -16036,7 +16036,7 @@ describe("App", () => {
     await screen.findByRole('button', { name: '监督者' })
     const reply = deferred<ApplicationSettings>()
     if (operation === 'read') vi.mocked(updates.getSettings).mockReturnValueOnce(reply.promise)
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '主机管理 应用设置' }))
     const pin = screen.getByRole('switch', { name: '常驻左侧菜单' })
@@ -16232,9 +16232,9 @@ describe("App", () => {
     fireEvent.click(screen.getByRole('button', { name: /^笔记搜索/ }))
     fireEvent.click(await screen.findByRole('button', { name: '新建笔记' }))
     fireEvent.change(screen.getByLabelText('笔记标题'), { target: { value: 'Unsaved quick note' } })
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
-    const center = await screen.findByRole('dialog', { name: '应用中心' })
+    const center = await screen.findByRole('dialog', { name: '商店' })
     fireEvent.click(within(center).getByRole('button', { name: /魔法笔记.*设置|设置.*魔法笔记/ }))
     const enabled = await screen.findByRole('switch', { name: /启用/ })
     const calls = vi.mocked(api.updates!.updateSettings).mock.calls.length
@@ -16326,7 +16326,7 @@ describe("App", () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '关闭设置' })).not.toBeInTheDocument()
     fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '魔法笔记' }))
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '知识库' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(await screen.findByLabelText('知识工作区')).toBeVisible()
@@ -16352,11 +16352,11 @@ describe("App", () => {
   it.each(['menu', 'center'])('opens local inference from %s as a modal preserving the workspace', async (entry) => {
     render(<App />)
     await waitFor(() => expect(api.updates!.getSettings).toHaveBeenCalled())
-    const nav = screen.getByRole('button', { name: '应用' })
+    const nav = screen.getByRole('button', { name: '商店' })
     expect(within(screen.getByRole('navigation', { name: '主导航' })).getAllByRole('button').map(button => button.textContent)).toEqual(['对话', '知识库', '监督者', '主机管理', '运行记录'])
     fireEvent.click(screen.getByRole('button', { name: '知识库' }))
     const workspace = await screen.findByLabelText('知识工作区')
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     if (entry === 'menu') fireEvent.click(screen.getByRole('menuitem', { name: '本机推理监控' }))
     else {
       fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
@@ -16382,7 +16382,7 @@ describe("App", () => {
     render(<App />)
     await screen.findByRole('button', { name: '监督者' })
     expect(within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('button', { name: '本机推理监控' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     expect(screen.getByRole('menuitem', { name: '本机推理监控' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '本机推理监控 应用设置' }))
@@ -16440,7 +16440,7 @@ describe("App", () => {
     render(<App />)
 
     expect(await screen.findByRole('button', { name: '监督者' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '监督者 应用设置' }))
     const enable = screen.getByRole('switch', { name: '启用应用' })
@@ -16453,14 +16453,14 @@ describe("App", () => {
         heartbeatEnabled: false,
       }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
     expect(
       within(screen.getByRole('navigation', { name: '主导航' })).queryByRole(
         'button',
         { name: '监督者' },
       ),
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     expect(screen.queryByRole('menuitem', { name: '监督者' })).not.toBeInTheDocument()
     expect(api.heartbeats.remove).not.toHaveBeenCalled()
     expect(await api.heartbeats.list()).toEqual([plan])
@@ -16475,15 +16475,15 @@ describe("App", () => {
     })
     render(<App />)
     const hostsNav = await screen.findByRole('button', { name: '主机管理' })
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '主机管理 应用设置' }))
     const pin = screen.getByRole('switch', { name: '常驻左侧菜单' })
     await waitFor(() => expect(pin).not.toBeDisabled())
     fireEvent.click(pin)
     await waitFor(() => expect(hostsNav).not.toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
-    const trigger = screen.getByRole('button', { name: '应用', expanded: false })
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
+    const trigger = screen.getByRole('button', { name: '商店', expanded: false })
     expect(trigger).toHaveFocus()
     expect(within(screen.getByRole('button', { name: '设置' })).getByText('设置')).toBeVisible()
     fireEvent.click(trigger)
@@ -16504,14 +16504,14 @@ describe("App", () => {
     expect((await api.updates!.getSettings()).applicationNavigation.pinned['remote-hosts']).toBe(false)
     await act(async () => changed(await api.updates!.updateSettings({ localInferenceEnabled: false })))
     fireEvent.click(screen.getByRole('button', { name: '关闭本机推理监控' }))
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     fireEvent.click(screen.getByRole('button', { name: '本机推理监控 应用设置' }))
     await waitFor(() => expect(screen.getByRole('switch', { name: '启用应用' })).not.toBeDisabled())
     fireEvent.click(screen.getByRole('switch', { name: '启用应用' }))
     await waitFor(() => expect(screen.getByRole('switch', { name: '启用应用' })).toBeChecked())
-    fireEvent.click(screen.getByRole('button', { name: '关闭应用中心' }))
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '本机推理监控' }))
     expect(await screen.findByRole('region', { name: '本机推理服务' })).toBeVisible()
   })
@@ -16519,7 +16519,7 @@ describe("App", () => {
   it('keeps confirmed application preferences and locks edits until an unknown save is read back', async () => {
     render(<App />)
     await screen.findByRole('button', { name: '知识库' })
-    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
     const updates = api.updates!
     fireEvent.click(screen.getByRole('button', { name: '主机管理 应用设置' }))

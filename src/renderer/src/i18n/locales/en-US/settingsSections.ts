@@ -273,7 +273,7 @@ export const settingsSections = {
       openModel: 'Open model settings',
       mcp: {
         ownTools: 'GoodBuddy control',
-        ownToolsDescription: 'For directing other conversations and switching pages. Always available to the voice assistant; the MCP page of the application center sets whether other conversations have it',
+        ownToolsDescription: 'For directing other conversations and switching pages. Always available to the voice assistant; the MCP page of the Store sets whether other conversations have it',
         tools: {
           goodbuddy_app_conversation_search: { name: 'Find conversations', description: 'Finds them by words or status, or lists the most recent ones' },
           goodbuddy_app_conversation_read: { name: 'Read a conversation', description: 'Reads the latest messages and the current status of a conversation' },

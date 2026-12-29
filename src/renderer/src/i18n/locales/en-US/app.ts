@@ -72,15 +72,29 @@ export const app = {
     priority: { low: 'Low priority', medium: 'Medium priority', high: 'High priority' }
   },
   applications: {
-    menuLabel: 'Apps',
+    menuLabel: 'Store',
     alwaysShown: 'Always shown', optional: 'Optional',
     manage: 'Manage Apps & Tools',
-    title: 'Application Center', description: 'Manage built-in apps, connectors, Skills, MCP, and optional Runtimes.',
-    tabs: { ariaLabel: 'Application Center categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtimes' },
+    title: 'Store', description: 'Manage built-in apps, connectors, Skills, MCP, and Runtimes, and see what the connected ShareServer offers.',
+    tabs: { ariaLabel: 'Store categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtimes' },
     tabDescriptions: {
       skills: 'Import and enable Skills, and assign them to each Runtime.',
       mcp: 'Manage built-in MCP, direct-model tools, custom MCP servers, and computer control.',
       runtimes: 'Choose the default Runtime, set the model and program each Runtime uses, and install optional Runtimes.',
+    },
+    store: {
+      disabled: 'Turn on device sharing and connect to a ShareServer to update Runtimes here.',
+      enable: 'Set up device sharing',
+      loading: 'Reading the ShareServer store…',
+      sources: {
+        device: 'Store content from {{serverUrl}}',
+        public: 'Store content from {{serverUrl}}, public items only. Register this device to see items assigned to you'
+      },
+      failed: 'Could not read the ShareServer store: {{detail}}',
+      unreachable: 'no connection. Check the address and network',
+      openSharing: 'Check connection',
+      refresh: 'Refresh',
+      listings: 'From ShareServer (view only)'
     },
     runtimes: {
       builtinGroup: 'Built-in Runtimes',
@@ -117,6 +131,22 @@ export const app = {
       installedSize: '{{size}} on disk',
       localOnly: 'Local projects only',
       bundled: 'Included with GoodBuddy',
+      user: 'From the store or an offline package',
+      bundledVersion: 'Included version {{version}}',
+      restore: 'Restore included version',
+      restoreNamed: 'Restore the included version of {{name}}',
+      damaged: 'The installed files of {{damaged}} are damaged. Using the included version {{version}}.',
+      store: {
+        updateAvailable: 'New version {{version}} in the store ({{size}})',
+        installAvailable: 'Version {{version}} in the store ({{size}})',
+        update: 'Update',
+        install: 'Install from store',
+        updateNamed: 'Update {{name}} to {{version}}',
+        installNamed: 'Install {{name}} {{version}} from the store',
+        requiresAppUpdate: 'Store version {{version}} needs GoodBuddy {{minAppVersion}} or later',
+        unsupportedPlatform: 'Store version {{version}} does not support this computer',
+        cancelNamed: 'Cancel the {{name}} download'
+      },
       states: {
         'not-installed': 'Not installed',
         installing: 'Installing',
@@ -124,6 +154,7 @@ export const app = {
         broken: 'Installation damaged'
       },
       progress: {
+        downloading: 'Downloading',
         verifying: 'Verifying',
         installing: 'Extracting'
       },
@@ -131,7 +162,7 @@ export const app = {
       reinstall: 'Reinstall',
       uninstall: 'Uninstall',
       confirmUninstallTitle: 'Uninstall {{name}}?',
-      confirmUninstall: 'Conversation history is kept. {{name}} no longer appears in Runtime choices until you install it again in the Application Center.',
+      confirmUninstall: 'Conversation history is kept. {{name}} no longer appears in Runtime choices until you install it again in the Store.',
       confirm: 'Uninstall',
       cancel: 'Cancel',
       importShort: 'Import',
@@ -144,6 +175,7 @@ export const app = {
       notifications: {
         installed: '{{name}} installed',
         uninstalled: '{{name}} uninstalled',
+        restored: '{{name}} restored to the included version',
         exported: 'Offline package exported',
         failed: '{{name}} operation failed: {{detail}}'
       }
@@ -155,7 +187,7 @@ export const app = {
     pinHelp: 'Pinning only controls the sidebar shortcut.',
     disableHelp: 'Disabling preserves data and pins without stopping existing requests or background services.',
     deviceSharingHelp: 'Off by default during testing. Enable to open the page, register this device with the configured ShareServer and share knowledge documents. Disabling hides the entry and leaves the page without deleting shared files or stopping existing requests.',
-    disabledPage: 'Application is disabled', disabledPageDescription: 'Turn it on again in the application center to restore this page.', close: 'Close application center', retry: 'Reload settings', back: 'Back to application center',
+    disabledPage: 'Application is disabled', disabledPageDescription: 'Turn it on again in the Store to restore this page.', close: 'Close Store', retry: 'Reload settings', back: 'Back to Store',
     search: 'Search built-in applications', noResults: 'No matching applications', clear: 'Clear search', builtin: 'Built-in',
     enabled: 'Enabled', disabled: 'Disabled', open: 'Open', moveUp: 'Move {{name}} up', moveDown: 'Move {{name}} down',
     orderUpdated: 'Application order updated', loadFailed: 'Could not load application settings', saveFailed: 'Could not save application settings',
@@ -534,7 +566,7 @@ export const app = {
       incompatible: 'The selected model does not work with this execution mode. Using {{fallback}} instead.',
       unavailable: 'The selected model has no API key. Using {{fallback}} instead.',
       provider: 'Remote projects support direct models, OpenCode and Continue. Using {{fallback}} instead.',
-      uninstalled: 'The selected Runtime is not installed. Using {{fallback}} instead; install it again in the Application Center Runtime tab.'
+      uninstalled: 'The selected Runtime is not installed. Using {{fallback}} instead; install it again in the Store Runtimes tab.'
     },
     followGlobalAction: 'Use the default model',
     missingProfile: 'Deleted model',
@@ -1019,6 +1051,8 @@ export const app = {
     start: 'Start voice conversation',
     startDescription: 'Voice conversation: speak and the current Agent answers',
     startAssistant: 'Start the voice assistant: control GoodBuddy and other conversations by speaking',
+    available: 'The voice assistant is ready. Click the headset icon at the top right of the window to start.',
+    addressNeeded: 'The voice assistant is on. Its icon appears at the top right of the window once you enter a voice service address in its application settings.',
     endAssistant: '{{state}} Click to end the voice assistant.',
     running: '{{name}} in progress',
     conversationRunning: 'A voice conversation is in progress. End it before starting the voice assistant.',
@@ -1026,7 +1060,7 @@ export const app = {
     openConversation: 'Back to conversation',
     openAssistant: 'Open assistant conversation',
     openTarget: 'Open “{{title}}”',
-    pageUnavailable: 'This page is not enabled. Enable it in the Application Center or in settings first.',
+    pageUnavailable: 'This page is not enabled. Enable it in the Store or in settings first.',
     action: {
       sent: 'Sent to “{{title}}”',
       queued: 'Queued in “{{title}}”',

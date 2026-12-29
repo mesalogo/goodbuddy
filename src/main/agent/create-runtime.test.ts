@@ -595,7 +595,7 @@ describe('createAgentRuntime model compatibility', () => {
       apiKey: 'pi-key'
     }
     const acquireInstallation = vi.fn(async () => {
-      throw new Error('Pi 未安装，请在应用中心的 Runtime 页面安装')
+      throw new Error('Pi 未安装，请在商店的 Runtime 页面安装')
     })
     const fork = vi.fn()
     const runtime = createAgentRuntime(
@@ -609,7 +609,7 @@ describe('createAgentRuntime model compatibility', () => {
           fork,
           fetch,
           acquireInstallation,
-          inspectInstallation: async () => ({ available: false, detail: 'Pi 未安装，请在应用中心的 Runtime 页面安装' })
+          inspectInstallation: async () => ({ available: false, detail: 'Pi 未安装，请在商店的 Runtime 页面安装' })
         }
       }
     )

@@ -285,7 +285,7 @@ describe('Application Center Runtime tab', () => {
 
   it('lists every Runtime, changes the default, and opens Runtime settings', async () => {
     render(center())
-    fireEvent.click(within(screen.getByRole('tablist', { name: '应用中心分类' })).getByRole('tab', { name: 'Runtime' }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '商店分类' })).getByRole('tab', { name: 'Runtime' }))
 
     const defaultSelect = await screen.findByRole('combobox', { name: '默认 Runtime' })
     fireEvent.change(defaultSelect, { target: { value: 'pi' } })
@@ -331,14 +331,14 @@ describe('Application Center Runtime tab', () => {
       deepseekHarness: { available: true, path: 'bundled://dsh', source: 'bundled', detail: '' }
     })
     render(center())
-    fireEvent.click(within(screen.getByRole('tablist', { name: '应用中心分类' })).getByRole('tab', { name: 'Runtime' }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '商店分类' })).getByRole('tab', { name: 'Runtime' }))
     expect(await screen.findByText('版本 1.20.0 · 自定义程序')).toBeInTheDocument()
     expect(screen.getByText('尚未就绪')).toBeInTheDocument()
   })
 
   it('groups Runtimes as built-in, installed and available to install', async () => {
     render(center())
-    fireEvent.click(within(screen.getByRole('tablist', { name: '应用中心分类' })).getByRole('tab', { name: 'Runtime' }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '商店分类' })).getByRole('tab', { name: 'Runtime' }))
     const builtin = await screen.findByRole('region', { name: '内置 Runtime' })
     expect(within(builtin).getByRole('button', { name: 'OpenCode 应用设置' })).toBeInTheDocument()
     // The bundled Pi has an installed copy, so it is listed as installed.
@@ -355,7 +355,7 @@ describe('Application Center Runtime tab', () => {
         installedBytes: null, selectable: false }]
     } as MarketplaceRuntimeInventory)
     render(center())
-    fireEvent.click(within(screen.getByRole('tablist', { name: '应用中心分类' })).getByRole('tab', { name: 'Runtime' }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '商店分类' })).getByRole('tab', { name: 'Runtime' }))
     const available = await screen.findByRole('region', { name: '可安装 Runtime' })
     expect(within(available).getByRole('button', { name: '安装 Pi' })).toBeInTheDocument()
     expect(within(available).getByRole('button', { name: '导入离线包 Pi' })).toBeInTheDocument()
@@ -365,7 +365,7 @@ describe('Application Center Runtime tab', () => {
   it('keeps DeepSeek Harness settings reachable when its install status cannot be read', async () => {
     vi.mocked(window.goodbuddy.marketplaceRuntimes!.getInventory).mockRejectedValueOnce(new Error('offline'))
     render(center())
-    fireEvent.click(within(screen.getByRole('tablist', { name: '应用中心分类' })).getByRole('tab', { name: 'Runtime' }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '商店分类' })).getByRole('tab', { name: 'Runtime' }))
     expect((await screen.findAllByText(/无法读取安装状态/u))).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'DeepSeek Harness 应用设置' }))
     expect(await screen.findByRole('heading', { level: 2, name: 'DeepSeek Harness' })).toBeInTheDocument()
@@ -374,7 +374,7 @@ describe('Application Center Runtime tab', () => {
   it('keeps Pi settings reachable when its install status cannot be read', async () => {
     vi.mocked(window.goodbuddy.marketplaceRuntimes!.getInventory).mockRejectedValueOnce(new Error('offline'))
     render(center())
-    fireEvent.click(within(screen.getByRole('tablist', { name: '应用中心分类' })).getByRole('tab', { name: 'Runtime' }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '商店分类' })).getByRole('tab', { name: 'Runtime' }))
     expect((await screen.findAllByText(/无法读取安装状态/u))).toHaveLength(2)
     expect(screen.getByRole('region', { name: '可选 Runtime（安装状态未知）' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Pi 应用设置' }))

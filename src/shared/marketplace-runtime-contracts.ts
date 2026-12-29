@@ -6,8 +6,8 @@ import type { AgentRuntimeProvider } from './runtime-selection-contracts'
  * (`dsh`, including its DS Web client) each ship as one prepared archive that is
  * extracted when installed or first used. Users can install, uninstall, import
  * an offline package, or export one for either. An uninstalled Runtime is not
- * offered in Runtime selectors.
- * See docs/agent-runtime/design/marketplace-delivery.md.
+ * offered in Runtime selectors. Pi can also be upgraded from the ShareServer store.
+ * See docs/agent-runtime/design/marketplace-delivery.md and runtime-store.md.
  */
 
 export const marketplaceRuntimeIds = ['pi', 'dsh'] as const
@@ -19,6 +19,9 @@ export const marketplaceRuntimeProviders: Record<MarketplaceRuntimeId, AgentRunt
   pi: 'pi',
   dsh: 'deepseek-harness'
 }
+
+/** Runtimes installable from the store; DeepSeek Harness only ships with GoodBuddy. */
+export const storeRuntimeIds: readonly MarketplaceRuntimeId[] = ['pi']
 
 export const RUNTIME_OFFLINE_PACKAGE_EXTENSION = '.gbruntime'
 
@@ -34,7 +37,7 @@ export type MarketplaceRuntimeInstallState = z.infer<
 
 export const marketplaceRuntimeProgressSchema = z
   .object({
-    phase: z.enum(['verifying', 'installing']),
+    phase: z.enum(['downloading', 'verifying', 'installing']),
     completedBytes: z.number().int().min(0),
     totalBytes: z.number().int().min(0)
   })
@@ -45,14 +48,16 @@ export const marketplaceRuntimeItemSchema = z
   .object({
     runtimeId: marketplaceRuntimeIdSchema,
     state: marketplaceRuntimeInstallStateSchema,
-    /** Version GoodBuddy ships and installs (or the imported version when none ships). */
+    /** Version in use, or the one GoodBuddy ships while the Runtime is uninstalled. */
     version: z.string(),
     installedVersion: z.string().nullable(),
     installedBytes: z.number().int().min(0).nullable(),
-    /** Installed from the archive shipped with GoodBuddy, or from an imported offline package. */
+    /** `bundled`: shipped with GoodBuddy. `user`: from the store or an offline package. */
     source: z.enum(['bundled', 'user']).nullable(),
     /** Version shipped with GoodBuddy, when the installer includes one. */
     bundledVersion: z.string().nullable(),
+    /** A newer installed version whose files are damaged; the shipped version is used instead. */
+    damagedVersion: z.string().optional(),
     /**
      * False after the user uninstalls the Runtime (and on a fresh GoodBuddy
      * installation until it is installed): Runtime selectors leave it out.
@@ -74,6 +79,46 @@ export const marketplaceRuntimeActionSchema = z
   .object({ runtimeId: marketplaceRuntimeIdSchema })
   .strict()
 
+/** The best package the store has for one Runtime on this machine. */
+export const runtimeStoreOfferSchema = z
+  .object({
+    runtimeId: marketplaceRuntimeIdSchema,
+    status: z.enum(['available', 'unsupported-platform', 'requires-app-update']),
+    version: z.string(),
+    /** Set only when `status` is `available`. */
+    artifactId: z.string().nullable(),
+    size: z.number().int().min(0).nullable(),
+    /** Set only when `status` is `requires-app-update`. */
+    minAppVersion: z.string().nullable()
+  })
+  .strict()
+export type RuntimeStoreOffer = z.infer<typeof runtimeStoreOfferSchema>
+
+/** A published store entry GoodBuddy lists but cannot install. */
+export const runtimeStoreListingSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string(),
+    category: z.string(),
+    publisher: z.string(),
+    version: z.string().nullable()
+  })
+  .strict()
+export type RuntimeStoreListing = z.infer<typeof runtimeStoreListingSchema>
+
+export type RuntimeStoreCatalog = {
+  serverUrl: string
+  /** `public` when this device is not registered or not approved. */
+  scope: 'device' | 'public'
+  offers: RuntimeStoreOffer[]
+  listings: RuntimeStoreListing[]
+}
+
+export const runtimeStoreInstallSchema = z
+  .object({ runtimeId: marketplaceRuntimeIdSchema, artifactId: z.string().min(1).max(200) })
+  .strict()
+
 export type MarketplaceRuntimeBridge = {
   getInventory: () => Promise<MarketplaceRuntimeInventory>
   install: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<void>
@@ -81,5 +126,12 @@ export type MarketplaceRuntimeBridge = {
   importPackage: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<boolean>
   exportPackage: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<boolean>
   uninstall: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<void>
+  /** Goes back from a newer installed version to the one shipped with GoodBuddy. */
+  restoreBundled: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<void>
+  /** Reads the catalog of the connected ShareServer; rejects when it cannot be reached. */
+  getStoreCatalog: () => Promise<RuntimeStoreCatalog>
+  /** Downloads and installs a store package; resolves false when the user cancels. */
+  installFromStore: (input: z.infer<typeof runtimeStoreInstallSchema>) => Promise<boolean>
+  cancelDownload: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<void>
   onChanged: (listener: (inventory: MarketplaceRuntimeInventory) => void) => () => void
 }

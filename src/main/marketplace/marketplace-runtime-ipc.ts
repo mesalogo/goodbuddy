@@ -3,14 +3,17 @@ import { z } from 'zod'
 import { ipcChannels } from '../../shared/ipc-channels'
 import {
   RUNTIME_OFFLINE_PACKAGE_EXTENSION,
-  marketplaceRuntimeActionSchema
+  marketplaceRuntimeActionSchema,
+  runtimeStoreInstallSchema
 } from '../../shared/marketplace-runtime-contracts'
 import { assertTrustedSender } from '../trusted-ipc-sender'
 import { runtimeLabel, type RuntimeInstallManager } from './runtime-install-manager'
+import type { RuntimeStoreService } from './runtime-store-service'
 
 export function registerMarketplaceRuntimeIpc(
   window: BrowserWindow,
   manager: RuntimeInstallManager,
+  store: RuntimeStoreService,
   releaseIdleRuntimes: () => Promise<void>
 ): () => void {
   const empty = z.undefined()
@@ -54,7 +57,19 @@ export function registerMarketplaceRuntimeIpc(
       const { runtimeId } = marketplaceRuntimeActionSchema.parse(input)
       await releaseIdleRuntimes()
       await manager.uninstall(runtimeId)
-    }
+    },
+    [ipcChannels.marketplaceRuntimeRestoreBundled]: async (input) => {
+      const { runtimeId } = marketplaceRuntimeActionSchema.parse(input)
+      await releaseIdleRuntimes()
+      await manager.restoreBundled(runtimeId)
+    },
+    [ipcChannels.marketplaceRuntimeStoreCatalog]: (input) => {
+      empty.parse(input)
+      return store.getCatalog()
+    },
+    [ipcChannels.marketplaceRuntimeStoreInstall]: (input) => store.install(runtimeStoreInstallSchema.parse(input)),
+    [ipcChannels.marketplaceRuntimeStoreCancel]: (input) =>
+      store.cancel(marketplaceRuntimeActionSchema.parse(input).runtimeId)
   }
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, input: unknown) => {

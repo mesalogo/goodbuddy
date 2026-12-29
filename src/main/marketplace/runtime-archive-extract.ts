@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
+import { chmod, mkdir, realpath, stat } from 'node:fs/promises'
+import { join, sep } from 'node:path'
 import { c as createTar, x as extractTar, type ReadEntry } from 'tar'
 import type { RuntimeArchiveExtraction } from './runtime-archive'
 
@@ -47,6 +48,15 @@ export async function extractRuntimeArchive(job: RuntimeArchiveExtraction): Prom
     }
   })
   if (problem) throw new Error(problem)
+  const root = await realpath(job.destination)
+  for (const path of job.executables ?? []) {
+    // Resolve links first: an archived symlink must not redirect chmod outside the installation.
+    const target = await realpath(join(root, ...path.split('/'))).catch(() => undefined)
+    if (!target?.startsWith(root + sep) || !(await stat(target)).isFile()) {
+      throw new Error(`Runtime 安装包缺少可执行文件：${path}`)
+    }
+    await chmod(target, 0o755)
+  }
 }
 
 /**

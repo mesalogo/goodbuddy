@@ -292,7 +292,7 @@ export class WecomCliService {
       }
       this.authorization = { state: 'unauthorized' }
       await this.emit()
-      throw new Error('企业微信授权已过期（850003），重新授权后仍不可用。请在“应用中心 › 企业微信 › 应用设置 › 连接”页重新扫码。')
+      throw new Error('企业微信授权已过期（850003），重新授权后仍不可用。请在“商店 › 企业微信 › 应用设置 › 连接”页重新扫码。')
     }
     return result
   }

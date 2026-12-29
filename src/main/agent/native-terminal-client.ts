@@ -219,7 +219,7 @@ export class NativeTerminalClient {
     let lease: RuntimeInstallationLease | undefined
     let runtimePath: string
     if (input.runtime === 'pi') {
-      if (!this.options.acquirePiInstallation) throw new Error('Pi 未安装，请在应用中心的 Runtime 页面安装')
+      if (!this.options.acquirePiInstallation) throw new Error('Pi 未安装，请在商店的 Runtime 页面安装')
       lease = await this.options.acquirePiInstallation()
       // The bundle's CLI entry sits next to the SDK entry the chat Host loads.
       runtimePath = join(dirname(lease.entryPath), 'cli.js')

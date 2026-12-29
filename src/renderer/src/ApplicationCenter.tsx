@@ -41,12 +41,17 @@ import {
   type ProjectChannel,
   type ProjectCreateInput,
 } from '../../shared/assistant-contracts'
+import type { RuntimeStoreListing } from '../../shared/marketplace-runtime-contracts'
 import { connectorBuiltinMcpServerIds } from '../../shared/builtin-mcp-servers'
+import { selectedVoiceProvider } from '../../shared/realtime-voice-contracts'
 import type { AppNotificationInput } from './notifications'
+import { useVoiceSettings } from './voice-settings-store'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { PageHeader, PageTabs, SegmentedControl } from './WorkspacePrimitives'
 import { ChannelIcon } from './ChannelIcon'
 import { RuntimeBrandIcon } from './RuntimeBrandIcon'
+import { storeListingTab, useStoreCatalog } from './store-catalog'
+import { StoreListings } from './StoreCatalogSections'
 import {
   agentRuntimeProviders,
   type AgentRuntimeProvider,
@@ -403,6 +408,7 @@ export function ApplicationCenter({
 }): React.JSX.Element {
   const { t } = useTranslation(['app', 'integrations'])
   const notify = onNotify ?? platform?.onNotify
+  const voice = useVoiceSettings()
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<ConfigurableApplicationId | ProjectChannel | 'obsidian' | RuntimeDetailId | undefined>(
     () => platform?.initialChannel
@@ -425,6 +431,9 @@ export function ApplicationCenter({
     setActiveTab(tab)
     setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]))
   }
+  const store = useStoreCatalog(capabilities !== undefined && isApplicationEnabled(settings, 'device-sharing'))
+  const storeListings = (tab: ApplicationCenterTab): RuntimeStoreListing[] =>
+    store.catalog?.listings.filter((listing) => storeListingTab(listing) === tab) ?? []
   const searchable = currentTab === 'builtin' || currentTab === 'connectors'
   const selectedRuntime = runtimeOfDetail(selected)
   const selectedChannel = selected && (projectChannels as readonly string[]).includes(selected)
@@ -479,6 +488,10 @@ export function ApplicationCenter({
     `Obsidian ${t('applications.descriptions.obsidian')}`
       .toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase())
+  const listingResults = searchable
+    ? storeListings(currentTab).filter(({ name, description }) =>
+        `${name} ${description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    : []
   const channelProjectIds = useMemo(
     () => new Set(platform?.projects.flatMap((project) =>
       project.kind === 'channel' && project.channel ? [project.channel] : []) ?? []),
@@ -488,7 +501,12 @@ export function ApplicationCenter({
     void onUpdate({ applicationNavigation: { ...navigation, pinned: { ...navigation.pinned, [id]: pinned } } })
   }
   const setEnabled = (id: ConfigurableApplicationId, enabled: boolean): void => {
-    void onUpdate({ [applicationDefinitions[id].enabled]: enabled })
+    void onUpdate({ [applicationDefinitions[id].enabled]: enabled }).then((saved) => {
+      // Without an address no icon appears, so the switch alone would seem to do nothing.
+      if (saved && enabled && id === voiceAssistantId && voice && selectedVoiceProvider(voice).gatewayUrl === '') {
+        notify?.({ tone: 'info', message: t('voiceSession.addressNeeded') })
+      }
+    })
   }
   // Settings detail mirrors the system settings dialog: every configurable
   // app in a vertical tab list, the selected app's settings on the right.
@@ -750,7 +768,7 @@ export function ApplicationCenter({
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
-              {(currentTab === 'builtin' ? results.length === 0 : platformResults.length === 0 && !localConnectorVisible) && (
+              {listingResults.length === 0 && (currentTab === 'builtin' ? results.length === 0 : platformResults.length === 0 && !localConnectorVisible) && (
                 <div>
                   <p>{t('applications.noResults')}</p>
                   <button
@@ -870,6 +888,7 @@ export function ApplicationCenter({
                   </div>
                 </section>
               )}
+              <StoreListings listings={listingResults} />
             </div>
           ) : null}
           {capabilities && (['skills', 'mcp', 'runtimes'] as const).map((tab) => visitedTabs.has(tab) && (
@@ -889,8 +908,12 @@ export function ApplicationCenter({
                   <SkillsSettingsSection />
                 ) : tab === 'runtimes' ? (
                   <AgentRuntimesSection
+                    store={store}
+                    listings={storeListings('runtimes')}
                     onNotify={notify}
                     onOpenSettings={(provider) => setSelected(runtimeDetailId(provider))}
+                    onEnableSharing={() => setSelected('device-sharing')}
+                    onOpenSharing={() => onOpen('device-sharing')}
                   />
                 ) : (
                   <McpSettingsSection
@@ -899,6 +922,7 @@ export function ApplicationCenter({
                   />
                 )}
               </Suspense>
+              {tab !== 'runtimes' && <StoreListings listings={storeListings(tab)} />}
             </section>
           ))}
         </div>

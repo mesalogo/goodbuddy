@@ -1,5 +1,10 @@
 # Runtime 应用市场交付方向
 
+> 2026-12-29：Codex、Claude Code 和 OMP 通过 ShareServer 商店在线下载，不做签名，见
+> [Runtime 商店交付](./runtime-store.md)。该决定取代本文中的签名目录方案，以及 Claude Code “不托管下载”
+> 的评估。Pi 和 DeepSeek Harness 仍按下文“归档 Runtime”随安装包提供；Pi 另可从商店升级到更高版本，实现后
+> 不再受下文“导入包须与自带版本一致”的限制。
+
 ## 决策与范围
 
 2026-10-25，用户确定将 OpenCode v2 和 Factory Droid 纳入未来应用市场的交付范围。

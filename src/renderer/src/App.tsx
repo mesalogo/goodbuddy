@@ -5287,7 +5287,7 @@ function App(): React.JSX.Element {
           <PanelRightOpen aria-hidden="true" size={18} />
         )}
       </button>
-      <VoiceAssistantButton applicationSettings={applicationSettings} onToggle={toggleVoiceAssistant} />
+      <VoiceAssistantButton applicationSettings={applicationSettings} onNotify={notify} onToggle={toggleVoiceAssistant} />
       <button
         aria-label={
           resolvedAppearanceTheme === "dark"

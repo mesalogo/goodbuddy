@@ -768,6 +768,10 @@ const desktopApi: DesktopApi = {
     importPackage: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeImport, input),
     exportPackage: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeExport, input),
     uninstall: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeUninstall, input),
+    restoreBundled: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeRestoreBundled, input),
+    getStoreCatalog: () => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeStoreCatalog),
+    installFromStore: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeStoreInstall, input),
+    cancelDownload: input => ipcRenderer.invoke(ipcChannels.marketplaceRuntimeStoreCancel, input),
     onChanged: listener => {
       const handler = (_event: Electron.IpcRendererEvent, inventory: import('../shared/marketplace-runtime-contracts').MarketplaceRuntimeInventory): void => listener(inventory)
       ipcRenderer.on(ipcChannels.marketplaceRuntimeChanged, handler)

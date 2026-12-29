@@ -1,8 +1,9 @@
 import { AudioLines, Hand, Headset, LoaderCircle, Mic, MicOff, PhoneOff } from 'lucide-react'
-import { memo, useEffect, useSyncExternalStore } from 'react'
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ApplicationSettings } from '../../shared/application-settings-contracts'
 import { isVoiceAssistantAvailable } from '../../shared/voice-assistant-contracts'
+import type { AppNotificationInput } from './notifications'
 import { loadVoiceSettings, useVoiceSettings } from './voice-settings-store'
 import {
   endVoiceSession,
@@ -109,8 +110,9 @@ export function VoiceSessionButton({ disabled, onStart }: {
 }
 
 /** Starts or ends the voice assistant from any page; shown once it is enabled and has a service address. */
-export function VoiceAssistantButton({ applicationSettings, onToggle }: {
+export function VoiceAssistantButton({ applicationSettings, onNotify, onToggle }: {
   applicationSettings: ApplicationSettings | undefined
+  onNotify?: (notification: AppNotificationInput) => void
   onToggle: () => void
 }): React.JSX.Element | null {
   const { t } = useTranslation('app')
@@ -125,8 +127,15 @@ export function VoiceAssistantButton({ applicationSettings, onToggle }: {
       : state === 'muted' ? MicOff
         : state === 'speaking' ? AudioLines : Headset
   const occupied = session !== undefined && !active
-  const available = applicationSettings !== undefined && voiceSettings !== undefined &&
-    isVoiceAssistantAvailable(applicationSettings, voiceSettings)
+  // Undefined until both settings were read.
+  const available = applicationSettings && voiceSettings && isVoiceAssistantAvailable(applicationSettings, voiceSettings)
+  const wasAvailable = useRef<boolean>(undefined)
+  // Tells where the icon is when a settings change makes it appear, not on every start.
+  useEffect(() => {
+    if (available === undefined) return
+    if (available && wasAvailable.current === false) onNotify?.({ tone: 'success', message: t('voiceSession.available') })
+    wasAvailable.current = available
+  }, [available, onNotify, t])
   if (!window.goodbuddy.voiceAssistant || !window.goodbuddy.realtimeVoice) return null
   // A running session can always be ended here, even if the assistant was just turned off.
   if (!available && !active) return null
