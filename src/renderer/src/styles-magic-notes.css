@@ -1788,7 +1788,22 @@
   background: var(--surface-raised);
 }
 
-/* Quill hardcodes #ccc on expanded pickers; .ql-snow keeps these rules more specific. */
+/* Quill hardcodes #ccc and #06c on toolbar controls; .ql-snow and .ql-formats keep these rules more specific. */
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-formats button:is(:hover, :focus, .ql-active),
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker-label:is(:hover, .ql-active),
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker-item:is(:hover, .ql-selected) {
+  color: var(--accent);
+}
+
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-formats button:is(:hover, :focus, .ql-active) .ql-stroke,
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker .ql-picker-label .ql-stroke {
+  stroke: currentColor;
+}
+
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-formats button:is(:hover, :focus, .ql-active) .ql-fill {
+  fill: currentColor;
+}
+
 .magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-options {
   border-color: var(--border-subtle);
   box-shadow: var(--shadow-dialog);
@@ -1796,6 +1811,7 @@
 
 .magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label {
   border-color: var(--accent-selected);
+  color: var(--text-primary);
 }
 
 .magic-note-editor__toolbar.ql-toolbar

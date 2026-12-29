@@ -123,10 +123,12 @@
 .magic-canvas-editor .canvas-flow-toolbar .ql-stroke { stroke: var(--text-secondary); }
 .magic-canvas-editor .canvas-flow-toolbar .ql-fill { fill: var(--text-secondary); }
 .magic-canvas-editor .canvas-flow-toolbar .ql-picker-options { color: var(--text-primary); background: var(--surface-raised); }
-/* Quill hardcodes #ccc on expanded pickers; .ql-snow keeps these rules more specific. */
+/* Quill hardcodes #ccc and #06c on toolbar controls; .ql-snow and .ql-formats keep these rules more specific. */
+.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-formats button:is(:hover, :focus, .ql-active), .magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker-label:is(:hover, .ql-active), .magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker-item:is(:hover, .ql-selected) { color: var(--accent); }
+.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-formats button:is(:hover, :focus, .ql-active) .ql-stroke, .magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker .ql-picker-label .ql-stroke { stroke: currentColor; }
+.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-formats button:is(:hover, :focus, .ql-active) .ql-fill { fill: currentColor; }
 .magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-options { border-color: var(--border-subtle); box-shadow: var(--shadow-dialog); }
-.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label { border-color: var(--accent-selected); }
-.magic-canvas-editor .canvas-flow-toolbar button.ql-active .ql-stroke { stroke: var(--accent); }
+.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label { border-color: var(--accent-selected); color: var(--text-primary); }
 .magic-canvas-content .canvas-note-tool-group, .magic-canvas-content .canvas-note-add-page, .magic-canvas-content .canvas-note-delete-page { display: none; }
 .magic-note-entry > .magic-canvas-content .canvas-note-root { border: 0; }
 .magic-note-entry > .magic-canvas-content .canvas-note-toolbar { background: transparent; border-bottom: 0; }
