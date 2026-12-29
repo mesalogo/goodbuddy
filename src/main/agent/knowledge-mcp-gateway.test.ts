@@ -747,12 +747,12 @@ describe('KnowledgeMcpGateway', () => {
     gateways.push(gateway)
     const signal = new AbortController().signal
     const call = vi.fn(async (name: string, input: unknown) => {
-      if (name === 'app_open') throw new Error('该页面未启用')
+      if (name === 'goodbuddy_app_open') throw new Error('该页面未启用')
       return { name, input }
     })
     const ordinary = gateway.grant('ordinary', [firstLibraryId], signal)!
-    expect(gateway.getAvailableToolNames(ordinary)).not.toContain('app_conversation_send')
-    await expect(gateway.callAppTool(ordinary, 'app_conversation_search', {})).rejects.toThrow('unavailable')
+    expect(gateway.getAvailableToolNames(ordinary)).not.toContain('goodbuddy_app_conversation_send')
+    await expect(gateway.callAppTool(ordinary, 'goodbuddy_app_conversation_search', {})).rejects.toThrow('unavailable')
     expect(() => gateway.bindAppTools({ requestId: 'assistant', call }, signal, ordinary)).toThrow('does not match')
 
     const shared = gateway.grant('assistant', [firstLibraryId], signal)!
@@ -770,17 +770,17 @@ describe('KnowledgeMcpGateway', () => {
       }))
       const tools = (await client.listTools()).tools
       expect(tools.map(tool => tool.name)).toEqual(appToolNames)
-      expect(tools.find(tool => tool.name === 'app_conversation_search')!.annotations).toMatchObject({ readOnlyHint: true })
-      expect(tools.find(tool => tool.name === 'app_conversation_stop')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
-      const found = await client.callTool({ name: 'app_conversation_search', arguments: { query: '报价' } })
+      expect(tools.find(tool => tool.name === 'goodbuddy_app_conversation_search')!.annotations).toMatchObject({ readOnlyHint: true })
+      expect(tools.find(tool => tool.name === 'goodbuddy_app_conversation_stop')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
+      const found = await client.callTool({ name: 'goodbuddy_app_conversation_search', arguments: { query: '报价' } })
       expect((found.content as Array<{ text: string }>)[0]!.text).toContain('报价')
-      expect(call).toHaveBeenCalledWith('app_conversation_search', { query: '报价' })
-      await expect(client.callTool({ name: 'app_open', arguments: { page: 'knowledge' } })).rejects.toThrow('该页面未启用')
+      expect(call).toHaveBeenCalledWith('goodbuddy_app_conversation_search', { query: '报价' })
+      await expect(client.callTool({ name: 'goodbuddy_app_open', arguments: { page: 'knowledge' } })).rejects.toThrow('该页面未启用')
     } finally {
       await client.close()
     }
     gateway.revoke(token)
-    await expect(gateway.callAppTool(token, 'app_conversation_search', {})).rejects.toThrow()
+    await expect(gateway.callAppTool(token, 'goodbuddy_app_conversation_search', {})).rejects.toThrow()
   })
 
   it('applies a real configuration plan over MCP without an authorizer', async () => {

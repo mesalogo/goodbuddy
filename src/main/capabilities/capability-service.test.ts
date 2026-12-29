@@ -167,6 +167,7 @@ describe('CapabilityService', () => {
     delete stored.obsidian
     delete stored.builtinMcpServers.obsidian
     delete stored.builtinMcpServers['story-graph']
+    delete stored.builtinMcpServers['goodbuddy-app']
     stored.version = version
     if (version === 5) {
       delete stored.builtinMcpServers['builtin-browser']
@@ -186,6 +187,9 @@ describe('CapabilityService', () => {
     expect(snapshot.warnings).toBeUndefined()
     expect(snapshot.builtinMcpServers).toContainEqual({
       id: 'obsidian', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi']
+    })
+    expect(snapshot.builtinMcpServers).toContainEqual({
+      id: 'goodbuddy-app', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi']
     })
     if (version !== 1) expect(snapshot.builtinMcpServers).toContainEqual({
       id: 'knowledge-base', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi']
@@ -391,6 +395,11 @@ describe('CapabilityService', () => {
         {
           id: 'goodbuddy-config',
           enabled: true,
+          assignments: ['model', 'opencode', 'continue', 'pi']
+        },
+        {
+          id: 'goodbuddy-app',
+          enabled: false,
           assignments: ['model', 'opencode', 'continue', 'pi']
         },
         {

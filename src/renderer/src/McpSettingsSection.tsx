@@ -524,7 +524,7 @@ export function McpSettingsSection({
     const panelId = `mcp-server-tools-${server.id}`
     const state = builtinMcpStates.get(server.id) ?? {
       id: server.id,
-      enabled: server.id !== 'obsidian' && server.id !== 'computer-use',
+      enabled: server.id !== 'obsidian' && server.id !== 'computer-use' && server.id !== 'goodbuddy-app',
       assignments:
         [...server.supportedAssignments] as CapabilityAssignments
     }
@@ -665,6 +665,15 @@ export function McpSettingsSection({
               ? t('mcp.browser.unsupported')
               : t('mcp.builtin.featureDisabled')}
           </p>
+        )}
+        {server.id === 'goodbuddy-app' && (
+          <>
+            <p>{t('mcp.appControl.note')}</p>
+            <p className="computer-capability-risk">
+              <CircleAlert aria-hidden="true" size={13} />
+              {t('mcp.appControl.risk')}
+            </p>
+          </>
         )}
         {server.id === 'computer-use' && (
           <p>{t('mcp.computerUse.browserNote')}</p>

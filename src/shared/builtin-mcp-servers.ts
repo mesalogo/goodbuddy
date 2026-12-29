@@ -8,6 +8,7 @@ import {
   magicNoteScopedDataTools
 } from './scoped-data-tools'
 import { goodbuddyConfigTools } from './goodbuddy-config-tools'
+import { appTools } from './app-tools'
 import { builtinModelTools } from './builtin-model-tools'
 import { obsidianScopedDataTools } from './obsidian-tools'
 import { storyGraphTools } from './story-graph-tools'
@@ -84,6 +85,15 @@ export const builtinMcpServers = [
       description: summary,
       access
     })),
+    supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
+    access: 'mixed',
+    authorization: 'conversation-scoped',
+    location: 'anywhere'
+  },
+  {
+    // The voice assistant always has these tools; the switch and assignments cover other conversations.
+    id: 'goodbuddy-app',
+    tools: appTools.map(({ name, summary, access }) => ({ name, description: summary, access })),
     supportedAssignments: ['model', 'opencode', 'continue', 'pi'],
     access: 'mixed',
     authorization: 'conversation-scoped',

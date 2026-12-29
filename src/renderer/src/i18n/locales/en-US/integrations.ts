@@ -401,6 +401,10 @@ export const integrations = {
         name: 'GoodBuddy settings',
         description: 'Find common configuration examples, read redacted settings, and manage preferences, Skills and MCP through a plan and a native confirmation.'
       },
+      'goodbuddy-app': {
+        name: 'GoodBuddy control',
+        description: 'Find and read other conversations, create them, send messages, stop tasks, and open conversations or pages in the window.'
+      },
       'builtin-browser': {
         name: 'Built-in browser',
         description: 'Lets assigned runtimes use GoodBuddy’s temporary isolated browser. It does not control browsers installed on this computer, and turning it off does not affect manual use in the browser workbar.'
@@ -519,6 +523,10 @@ export const integrations = {
       collapseGroup: 'Collapse tool group {{name}}',
       expandGroup: 'Expand tool group {{name}}',
       summary: 'Built-in GoodBuddy capability for direct models'
+    },
+    appControl: {
+      note: 'This switch and the assignments only affect ordinary conversations; the voice assistant always has these tools. Scheduled tasks, message channels, expert teams and work handed out by another conversation do not get them.',
+      risk: 'When enabled, assigned Runtimes can read conversations of other projects and send messages there as you, using the model and tools of that conversation, without asking before each call.'
     },
     computerUse: {
       unavailable: 'This installation does not include Cua Driver, or this platform is not supported',

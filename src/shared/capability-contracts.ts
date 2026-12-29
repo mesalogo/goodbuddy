@@ -41,6 +41,7 @@ export const builtinMcpServerIdSchema = z.enum([
   'knowledge-base',
   'magic-notes',
   'goodbuddy-config',
+  'goodbuddy-app',
   'builtin-browser',
   'obsidian',
   'computer-use'

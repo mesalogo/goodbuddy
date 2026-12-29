@@ -144,6 +144,11 @@ const legacyBuiltinMcpServerStatesSchema = z
 const builtinMcpServerStatesSchema =
   legacyBuiltinMcpServerStatesSchema.extend({
     'story-graph': builtinMcpServerStateSchema.extend({ assignments: capabilityAssignmentsSchema }).default({ enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] }),
+    // Lets a conversation act in others as the user, so it starts off.
+    'goodbuddy-app': builtinMcpServerStateSchema.default({
+      enabled: false,
+      assignments: ['model', 'opencode', 'continue', 'pi']
+    }),
     'builtin-browser': builtinMcpServerStateSchema,
     obsidian: builtinMcpServerStateSchema.default({
       enabled: false,
@@ -419,6 +424,7 @@ function defaultBuiltinMcpServerStates(
     'story-graph': { enabled: true, assignments: ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] },
     'magic-notes': defaultState(),
     'goodbuddy-config': defaultState(),
+    'goodbuddy-app': { ...defaultState(), enabled: false },
     obsidian: { ...defaultState(), enabled: false },
     'computer-use': { ...defaultState(), enabled: false },
     'builtin-browser': {
@@ -976,6 +982,7 @@ export class CapabilityService {
           obsidian: { vaultPath: '' },
           builtinMcpServers: {
             'story-graph': defaultBuiltinMcpServerStates()['story-graph'],
+            'goodbuddy-app': defaultBuiltinMcpServerStates()['goodbuddy-app'],
             obsidian: defaultBuiltinMcpServerStates().obsidian,
             'computer-use': defaultBuiltinMcpServerStates()['computer-use'],
             ...legacy.builtinMcpServers,

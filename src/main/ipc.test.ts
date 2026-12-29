@@ -9970,7 +9970,7 @@ describe('registerIpcHandlers agent terminal state', () => {
         bind: vi.fn(), reset: vi.fn(), getProject: vi.fn(), prepare: vi.fn(), setScreen: vi.fn(), onCommandResult: vi.fn(),
         isAssistantConversation: vi.fn(async (id: string) => id === assistantId),
         screenNote: vi.fn(async () => 'SCREEN NOTE'), callTool: vi.fn(async () => ({ total: 0 })),
-        claimRun: vi.fn((id?: string) => id ? voiceRun : undefined),
+        claimRun: vi.fn((id?: string) => id ? voiceRun : undefined), isDispatched: vi.fn<(id?: string) => boolean>(() => false),
         onQueueItemFailed: vi.fn(), onQueueItemRemoved: vi.fn()
       }
       const gateway = {
@@ -10001,20 +10001,52 @@ describe('registerIpcHandlers agent terminal state', () => {
         await start(targetId)
         await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledOnce())
         expect(gateway.bindAppTools).not.toHaveBeenCalled()
-        expect(JSON.stringify(runtime.run.mock.calls[0]![0])).not.toMatch(/SCREEN NOTE|app_\*/u)
+        expect(JSON.stringify(runtime.run.mock.calls[0]![0])).not.toMatch(/SCREEN NOTE|goodbuddy_app_\*/u)
 
         await start(assistantId, { requestId: '00000000-0000-4000-8000-000000000785' })
         await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledTimes(2))
         const request = runtime.run.mock.calls[1]![0] as unknown as Record<string, unknown>
         expect(request.prompt).toBe('SCREEN NOTE\n\n停掉这个')
-        expect(request.trustedInstructions).toContain('app_* tools')
+        expect(request.trustedInstructions).toContain('goodbuddy_app_* tools')
         expect(request).toMatchObject({ knowledgeCapabilityToken: 'app-token' })
         expect(request).not.toHaveProperty('excludeComputerUse')
         expect(harness.assistantDatabase.createTask).toHaveBeenLastCalledWith(expect.objectContaining({ instructions: '停掉这个' }))
         const binding = gateway.bindAppTools.mock.calls[0]![0] as { call: (name: string, input: unknown) => Promise<unknown> }
-        await binding.call('app_conversation_search', { query: '报价' })
-        expect(service.callTool).toHaveBeenCalledWith('app_conversation_search', { query: '报价' })
+        await binding.call('goodbuddy_app_conversation_search', { query: '报价' })
+        expect(service.callTool).toHaveBeenCalledWith('goodbuddy_app_conversation_search', { query: '报价' }, undefined)
         await vi.waitFor(() => expect(gateway.revoke).toHaveBeenCalledWith('app-token'))
+      } finally { await harness.dispose() }
+    })
+
+    it('gives other conversations the application tools when GoodBuddy Control is assigned', async () => {
+      const servers = vi.fn(async () => ['goodbuddy-app'])
+      const { harness, runtime, service, gateway, start } = assistantHarness(reply, true, { getEnabledBuiltinMcpServerIds: servers })
+      try {
+        await start(targetId)
+        await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledOnce())
+        const request = runtime.run.mock.calls[0]![0] as unknown as Record<string, unknown>
+        expect(request).toMatchObject({ prompt: '停掉这个', knowledgeCapabilityToken: 'app-token' })
+        expect(request.trustedInstructions).toContain('You are not told when work you handed to another conversation ends')
+        expect(request.trustedInstructions).not.toContain('You are the voice assistant')
+        expect(service.screenNote).not.toHaveBeenCalled()
+        const binding = gateway.bindAppTools.mock.calls[0]![0] as { call: (name: string, input: unknown) => Promise<unknown> }
+        await binding.call('goodbuddy_app_conversation_search', {})
+        expect(service.callTool).toHaveBeenCalledWith('goodbuddy_app_conversation_search', {},
+          expect.objectContaining({ conversationId: targetId }))
+        await vi.waitFor(() => expect(gateway.revoke).toHaveBeenCalledWith('app-token'))
+      } finally { await harness.dispose() }
+    })
+
+    it('does not give the application tools to work handed out by a conversation', async () => {
+      const setup = assistantHarness(reply, true, { getEnabledBuiltinMcpServerIds: vi.fn(async () => ['goodbuddy-app']) })
+      const { harness, runtime, service, gateway, start } = setup
+      service.isDispatched.mockImplementation((id) => id === itemId)
+      try {
+        await dispatch(setup)
+        await start(targetId, { queueItemId: itemId, prompt: '改短' })
+        await vi.waitFor(() => expect(runtime.run).toHaveBeenCalledOnce())
+        expect(service.isDispatched).toHaveBeenCalledWith(itemId)
+        expect(gateway.bindAppTools).not.toHaveBeenCalled()
       } finally { await harness.dispose() }
     })
 

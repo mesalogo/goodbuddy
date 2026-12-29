@@ -182,6 +182,26 @@ it('lists the image generation and save tools on the managed image card', async 
   expect(tools).toHaveTextContent(i18n.t('integrations:conversationImages.tools.save_image'))
 })
 
+it('shows GoodBuddy Control off by default and says what the switch covers', async () => {
+  const control = { id: 'goodbuddy-app', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi'] }
+  const getSnapshot = vi.fn().mockResolvedValue({ mcpServers: [], skills: [], builtinMcpServers: [control] })
+  const setBuiltinMcpServerEnabled = vi.fn().mockResolvedValue({
+    mcpServers: [], skills: [], builtinMcpServers: [{ ...control, enabled: true }]
+  })
+  vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot, setBuiltinMcpServerEnabled } })
+  render(<McpSettingsSection onOpenImageModelSettings={vi.fn()} />)
+  const toggle = await screen.findByRole('switch', {
+    name: i18n.t('integrations:mcp.builtin.enableAriaLabel', { name: 'GoodBuddy 控制' })
+  })
+  await waitFor(() => expect(toggle).toBeEnabled())
+  expect(toggle).not.toBeChecked()
+  expect(screen.getByText(i18n.t('integrations:mcp.appControl.note'))).toBeVisible()
+  expect(screen.getByText(i18n.t('integrations:mcp.appControl.risk'))).toBeVisible()
+  fireEvent.click(toggle)
+  await waitFor(() => expect(setBuiltinMcpServerEnabled).toHaveBeenCalledWith('goodbuddy-app', true))
+  await waitFor(() => expect(toggle).toBeChecked())
+})
+
 it('locks Computer Use when the driver is missing and warns once it can run', async () => {
   const computerUse = { id: 'computer-use', enabled: false, assignments: ['model', 'opencode', 'continue', 'pi'] }
   const getSnapshot = vi.fn().mockResolvedValue({

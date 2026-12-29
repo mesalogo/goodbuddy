@@ -11,6 +11,7 @@ describe('tool locations', () => {
       'knowledge-base': 'anywhere',
       'magic-notes': 'anywhere',
       'goodbuddy-config': 'anywhere',
+      'goodbuddy-app': 'anywhere',
       'builtin-browser': 'local',
       'computer-use': 'local'
     })

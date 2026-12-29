@@ -669,7 +669,7 @@ export class KnowledgeMcpGateway {
     })
   }
 
-  /** Adds the voice assistant's tools to a request, on its existing token when it has one. */
+  /** Adds the tools that control GoodBuddy to a request, on its existing token when it has one. */
   bindAppTools(binding: AppToolBinding, signal: AbortSignal, existingToken?: string): string {
     signal.throwIfAborted()
     if (existingToken) {
@@ -1895,12 +1895,12 @@ export class KnowledgeMcpGateway {
       case 'feishu_perm':
       case 'feishu_app_scopes':
         return this.callFeishuTool(token, name, input, signal)
-      case 'app_conversation_search':
-      case 'app_conversation_read':
-      case 'app_conversation_create':
-      case 'app_conversation_send':
-      case 'app_conversation_stop':
-      case 'app_open':
+      case 'goodbuddy_app_conversation_search':
+      case 'goodbuddy_app_conversation_read':
+      case 'goodbuddy_app_conversation_create':
+      case 'goodbuddy_app_conversation_send':
+      case 'goodbuddy_app_conversation_stop':
+      case 'goodbuddy_app_open':
         return this.callAppTool(token, name, input, signal)
     }
   }
@@ -1983,7 +1983,7 @@ export class KnowledgeMcpGateway {
                       name === 'goodbuddy_config_apply' ||
                       name === 'wecom_cli' ||
                       name === 'feishu_perm' ||
-                      name === 'app_conversation_stop' ||
+                      name === 'goodbuddy_app_conversation_stop' ||
                       name === 'note_delete' ||
                       name === 'note_entry_delete'
                   }

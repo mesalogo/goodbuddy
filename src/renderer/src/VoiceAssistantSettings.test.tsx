@@ -258,6 +258,8 @@ describe('voice assistant settings', () => {
         { id: 'computer-use', ...assigned, available: true },
         { id: 'knowledge-base', enabled: false, assignments: ['continue'] },
         { id: 'goodbuddy-config', enabled: true, assignments: ['opencode'] },
+        // Listed on its own, since the assistant has it whatever its switch says.
+        { id: 'goodbuddy-app', ...assigned },
         { id: 'magic-notes', ...assigned },
         { id: 'story-graph', ...assigned },
         { id: 'builtin-browser', ...assigned }
@@ -275,7 +277,7 @@ describe('voice assistant settings', () => {
     const servers = (): (string | null)[] => names(/可用的 MCP|MCP servers available/)
     expect(await screen.findByText('Continue 可用的 MCP')).toBeInTheDocument()
     await waitFor(() => expect(servers()).toEqual(['电脑操作', 'CRM']))
-    expect(names(/自带的对话工具/)).toEqual(['查找对话', '读取对话', '新建对话', '发送消息', '停止任务', '打开对话或页面'])
+    expect(names(/GoodBuddy 控制/)).toEqual(['查找对话', '读取对话', '新建对话', '发送消息', '停止任务', '打开对话或页面'])
     expect(screen.queryByRole('switch')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '管理' }))
     expect(props.onManageMcp).toHaveBeenCalledOnce()
@@ -300,6 +302,6 @@ describe('voice assistant settings', () => {
     expect(await screen.findByRole('option', { name: '男声' })).toBeInTheDocument()
     openTab('MCP')
     expect(await screen.findByText('能力服务未就绪')).toBeInTheDocument()
-    expect(screen.getByText('自带的对话工具')).toBeInTheDocument()
+    expect(screen.getByText('GoodBuddy 控制')).toBeInTheDocument()
   })
 })

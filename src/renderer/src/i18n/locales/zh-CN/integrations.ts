@@ -390,6 +390,10 @@ export const integrations = {
         name: 'GoodBuddy 配置',
         description: '发现常见配置示例，读取脱敏配置，并通过计划和原生确认管理应用偏好、Skills 与 MCP。'
       },
+      'goodbuddy-app': {
+        name: 'GoodBuddy 控制',
+        description: '查找和读取其他对话，新建对话、发送消息、停止任务，以及在窗口中打开对话或页面。'
+      },
       'builtin-browser': {
         name: '内置浏览器',
         description: '允许已分配的 Runtime 使用 GoodBuddy 临时隔离浏览器，不会控制客户端已安装的浏览器；关闭此能力不影响你在浏览器工作栏中手动操作。'
@@ -504,6 +508,10 @@ export const integrations = {
       collapseGroup: '收起工具组 {{name}}',
       expandGroup: '展开工具组 {{name}}',
       summary: 'GoodBuddy 直连模型内置能力'
+    },
+    appControl: {
+      note: '此开关和分配只影响普通对话；语音助手始终可以使用这组工具。定时任务、消息通道、专家团队，以及由其他对话分派的任务不提供。',
+      risk: '开启后，已分配的 Runtime 可以读取其他项目的对话，并以你的名义在其中发送消息，使用那个对话的模型和工具，调用前不会逐次询问。'
     },
     computerUse: {
       unavailable: '此安装包未包含 Cua Driver，或当前平台不受支持',

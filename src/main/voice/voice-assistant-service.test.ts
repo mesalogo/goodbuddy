@@ -108,38 +108,38 @@ describe('VoiceAssistantService', () => {
   it('finds and reads other conversations, newest first and shortened', async () => {
     const { conversationId: own } = await service.prepare()
     status.set(quote, 'running')
-    const all = await service.callTool('app_conversation_search', {}) as { conversations: { id: string }[] }
+    const all = await service.callTool('goodbuddy_app_conversation_search', {}) as { conversations: { id: string }[] }
     expect(all.conversations.map((item) => item.id)).toEqual([channelChat, report, quote])
-    await expect(service.callTool('app_conversation_search', { limit: 1 })).resolves.toMatchObject({
+    await expect(service.callTool('goodbuddy_app_conversation_search', { limit: 1 })).resolves.toMatchObject({
       total: 3, conversations: [{ id: channelChat }]
     })
-    await expect(service.callTool('app_conversation_search', { query: '报价' })).resolves.toMatchObject({
+    await expect(service.callTool('goodbuddy_app_conversation_search', { query: '报价' })).resolves.toMatchObject({
       total: 1, conversations: [{ id: quote, project: '销售', status: 'running' }]
     })
-    await expect(service.callTool('app_conversation_search', { status: 'waiting' })).resolves.toMatchObject({ total: 0 })
+    await expect(service.callTool('goodbuddy_app_conversation_search', { status: 'waiting' })).resolves.toMatchObject({ total: 0 })
 
     conversations.set(quote, conversation(quote, '报价', { messages: [
       { role: 'user', content: '旧消息', createdAt: 1 },
       { role: 'user', content: `开头${'问'.repeat(3_000)}`, createdAt: 2 },
       { role: 'assistant', content: `${'答'.repeat(3_000)}结论`, createdAt: 3 }
     ] }))
-    const read = await service.callTool('app_conversation_read', { conversation_id: quote, messages: 2 }) as {
+    const read = await service.callTool('goodbuddy_app_conversation_read', { conversation_id: quote, messages: 2 }) as {
       total_messages: number; messages: { content: string }[]
     }
     expect(read.total_messages).toBe(3)
     expect(read.messages).toHaveLength(2)
     expect(read.messages[0]!.content).toMatch(/^开头.*…$/u)
     expect(read.messages[1]!.content).toMatch(/^….*结论$/u)
-    await expect(service.callTool('app_conversation_read', { conversation_id: own })).rejects.toThrow('语音助手自己的对话')
+    await expect(service.callTool('goodbuddy_app_conversation_read', { conversation_id: own })).rejects.toThrow('语音助手自己的对话')
   })
 
   it('sends work, or queues it behind the running reply', async () => {
-    await expect(service.callTool('app_conversation_send', { conversation_id: quote, message: '改短第三节' }))
+    await expect(service.callTool('goodbuddy_app_conversation_send', { conversation_id: quote, message: '改短第三节' }))
       .resolves.toMatchObject({ title: '报价', state: 'started' })
     expect(host.enqueue).toHaveBeenCalledWith(quote, '改短第三节')
     expect(host.send).toHaveBeenLastCalledWith({ type: 'action', action: 'sent', conversationId: quote, title: '报价' })
     status.set(quote, 'running')
-    await expect(service.callTool('app_conversation_send', { conversation_id: quote, message: '再加一节' }))
+    await expect(service.callTool('goodbuddy_app_conversation_send', { conversation_id: quote, message: '再加一节' }))
       .resolves.toMatchObject({ state: 'queued' })
     expect(host.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'queued' }))
   })
@@ -147,35 +147,35 @@ describe('VoiceAssistantService', () => {
   it('never writes to or stops itself, message channels or missing conversations', async () => {
     const { conversationId: own } = await service.prepare()
     for (const [target, reason] of [[own, '语音助手自己的对话'], [channelChat, '消息通道'], [id(99), '对话不存在']] as const) {
-      await expect(service.callTool('app_conversation_send', { conversation_id: target, message: '你好' })).rejects.toThrow(reason)
-      await expect(service.callTool('app_conversation_stop', { conversation_id: target })).rejects.toThrow(reason)
+      await expect(service.callTool('goodbuddy_app_conversation_send', { conversation_id: target, message: '你好' })).rejects.toThrow(reason)
+      await expect(service.callTool('goodbuddy_app_conversation_stop', { conversation_id: target })).rejects.toThrow(reason)
     }
     expect(host.enqueue).not.toHaveBeenCalled()
     expect(host.stop).not.toHaveBeenCalled()
   })
 
   it('stops a running conversation and says when there was nothing to stop', async () => {
-    await expect(service.callTool('app_conversation_stop', { conversation_id: quote })).resolves.toEqual({ stopped: true, title: '报价' })
+    await expect(service.callTool('goodbuddy_app_conversation_stop', { conversation_id: quote })).resolves.toEqual({ stopped: true, title: '报价' })
     expect(host.stop).toHaveBeenCalledWith(quote)
     host.stop.mockReturnValue(false)
-    await expect(service.callTool('app_conversation_stop', { conversation_id: quote })).rejects.toThrow('没有正在执行的任务')
+    await expect(service.callTool('goodbuddy_app_conversation_stop', { conversation_id: quote })).rejects.toThrow('没有正在执行的任务')
   })
 
   it('creates a conversation in a named project or the one on screen', async () => {
     projects.push(project(id(3), '销售归档'), project(id(4), '研发'))
     await service.prepare()
-    await expect(service.callTool('app_conversation_create', { title: '新报价', project: '销售', message: '写一份报价' }))
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '新报价', project: '销售', message: '写一份报价' }))
       .resolves.toMatchObject({ project: '销售', title: '新报价', state: 'started' })
     expect(host.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'created', title: '新报价' }))
-    await expect(service.callTool('app_conversation_create', { title: '缺陷', project: '研' })).resolves.toMatchObject({ project: '研发' })
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '缺陷', project: '研' })).resolves.toMatchObject({ project: '研发' })
     expect(host.enqueue).toHaveBeenCalledOnce()
 
-    await expect(service.callTool('app_conversation_create', { title: '新对话', project: '售' })).rejects.toThrow('有多个匹配的项目')
-    await expect(service.callTool('app_conversation_create', { title: '新对话', project: '语音助手' })).rejects.toThrow('没有找到该项目')
-    await expect(service.callTool('app_conversation_create', { title: '新对话', project: '企业微信' })).rejects.toThrow('没有找到该项目')
-    await expect(service.callTool('app_conversation_create', { title: '新对话' })).rejects.toThrow('请指定项目')
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '新对话', project: '售' })).rejects.toThrow('有多个匹配的项目')
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '新对话', project: '语音助手' })).rejects.toThrow('没有找到该项目')
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '新对话', project: '企业微信' })).rejects.toThrow('没有找到该项目')
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '新对话' })).rejects.toThrow('请指定项目')
     service.setScreen({ page: 'chat', conversationId: quote })
-    await expect(service.callTool('app_conversation_create', { title: '新对话' })).resolves.toMatchObject({ project: '销售' })
+    await expect(service.callTool('goodbuddy_app_conversation_create', { title: '新对话' })).resolves.toMatchObject({ project: '销售' })
   })
 
   it('reports whether the window really opened the target', async () => {
@@ -185,17 +185,17 @@ describe('VoiceAssistantService', () => {
       })
     }
     answer()
-    await expect(service.callTool('app_open', { conversation_id: quote })).resolves.toEqual({ opened: true })
+    await expect(service.callTool('goodbuddy_app_open', { conversation_id: quote })).resolves.toEqual({ opened: true })
     expect(host.send).toHaveBeenLastCalledWith(expect.objectContaining({ target: { kind: 'conversation', conversationId: quote } }))
     answer('该页面未启用')
-    await expect(service.callTool('app_open', { page: 'knowledge' })).rejects.toThrow('该页面未启用')
-    await expect(service.callTool('app_open', {})).rejects.toThrow('只指定对话或页面中的一个')
-    await expect(service.callTool('app_open', { conversation_id: quote, page: 'chat' })).rejects.toThrow('只指定对话或页面中的一个')
-    await expect(service.callTool('app_open', { conversation_id: id(99) })).rejects.toThrow('对话不存在')
+    await expect(service.callTool('goodbuddy_app_open', { page: 'knowledge' })).rejects.toThrow('该页面未启用')
+    await expect(service.callTool('goodbuddy_app_open', {})).rejects.toThrow('只指定对话或页面中的一个')
+    await expect(service.callTool('goodbuddy_app_open', { conversation_id: quote, page: 'chat' })).rejects.toThrow('只指定对话或页面中的一个')
+    await expect(service.callTool('goodbuddy_app_open', { conversation_id: id(99) })).rejects.toThrow('对话不存在')
 
     vi.useFakeTimers()
     try {
-      const unanswered = expect(service.callTool('app_open', { page: 'chat' })).rejects.toThrow('界面没有响应')
+      const unanswered = expect(service.callTool('goodbuddy_app_open', { page: 'chat' })).rejects.toThrow('界面没有响应')
       await vi.advanceTimersByTimeAsync(10_000)
       await unanswered
     } finally {
@@ -216,11 +216,50 @@ describe('VoiceAssistantService', () => {
     expect(await service.screenNote()).toContain('the chat page')
   })
 
+  describe('used by another conversation', () => {
+    const caller = { conversationId: report, projectId: salesProject }
+
+    it('leaves out the caller and the assistant, and refuses to act on them', async () => {
+      const { conversationId: own } = await service.prepare()
+      const found = await service.callTool('goodbuddy_app_conversation_search', {}, caller) as { conversations: { id: string }[] }
+      expect(found.conversations.map((item) => item.id)).toEqual([channelChat, quote])
+      for (const [target, reason] of [[report, '这是当前对话'], [own, '语音助手自己的对话']] as const) {
+        await expect(service.callTool('goodbuddy_app_conversation_read', { conversation_id: target }, caller)).rejects.toThrow(reason)
+        await expect(service.callTool('goodbuddy_app_conversation_send', { conversation_id: target, message: '你好' }, caller)).rejects.toThrow(reason)
+        await expect(service.callTool('goodbuddy_app_conversation_stop', { conversation_id: target }, caller)).rejects.toThrow(reason)
+      }
+      expect(host.enqueue).not.toHaveBeenCalled()
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
+    it('creates in its own project, not in the one on screen', async () => {
+      projects.push(project(id(3), '研发'))
+      service.setScreen({ page: 'chat', conversationId: quote })
+      await expect(service.callTool('goodbuddy_app_conversation_create', { title: '缺陷' }, { conversationId: report, projectId: id(3) }))
+        .resolves.toMatchObject({ project: '研发' })
+      await expect(service.callTool('goodbuddy_app_conversation_create', { title: '缺陷' }, { conversationId: report }))
+        .rejects.toThrow('请指定项目')
+    })
+
+    it('hands out work without telling the voice assistant, and marks it until it starts', async () => {
+      await service.prepare()
+      await service.callTool('goodbuddy_app_conversation_send', { conversation_id: quote, message: '改短' }, caller)
+      expect(service.isDispatched('item-1')).toBe(true)
+      service.onQueueItemFailed('item-1', '模型不可用')
+      expect(service.isDispatched('item-1')).toBe(true)
+      expect(service.claimRun('item-1')).toBeUndefined()
+      expect(service.isDispatched('item-1')).toBe(false)
+      expect(service.isDispatched(undefined)).toBe(false)
+      expect(host.announce).not.toHaveBeenCalled()
+      expect(host.send).not.toHaveBeenCalled()
+    })
+  })
+
   describe('results of handed-out work', () => {
     let own: string
     beforeEach(async () => {
       own = (await service.prepare()).conversationId
-      await service.callTool('app_conversation_send', { conversation_id: quote, message: '改短' })
+      await service.callTool('goodbuddy_app_conversation_send', { conversation_id: quote, message: '改短' })
     })
     const event = (value: object): AgentEvent => value as AgentEvent
 
@@ -262,7 +301,7 @@ describe('VoiceAssistantService', () => {
     it('forgets removed items and cleared data', async () => {
       service.onQueueItemRemoved('item-1')
       expect(service.claimRun('item-1')).toBeUndefined()
-      await service.callTool('app_conversation_send', { conversation_id: quote, message: '改短' })
+      await service.callTool('goodbuddy_app_conversation_send', { conversation_id: quote, message: '改短' })
       service.reset()
       expect(service.claimRun('item-2')).toBeUndefined()
     })

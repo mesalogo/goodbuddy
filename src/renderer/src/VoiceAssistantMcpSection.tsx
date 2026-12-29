@@ -12,7 +12,7 @@ import { displayErrorMessage } from './error-message'
 import { useUninstalledRuntimeProviders } from './marketplace-runtime-inventory'
 import { runtimeProviderLabel } from './runtime-selection'
 
-/** The same conditions Main applies when it hands MCP servers to a Runtime. */
+/** The same conditions Main applies when it hands MCP servers to a Runtime. GoodBuddy Control has its own section. */
 function availableServers(
   snapshot: CapabilitySnapshot,
   target: RuntimeTarget,
@@ -20,7 +20,7 @@ function availableServers(
 ): { builtin: BuiltinMcpServerSummary[]; custom: McpServerSummary[] } {
   const builtin = (builtinMcpServers as readonly BuiltinMcpServerSummary[]).filter((server) => {
     const state = snapshot.builtinMcpServers?.find(({ id }) => id === server.id)
-    return state?.enabled === true && state.available !== false &&
+    return server.id !== 'goodbuddy-app' && state?.enabled === true && state.available !== false &&
       state.assignments.includes(target) && server.supportedAssignments.includes(target) &&
       (server.requiresFeature !== 'magic-notes' || settings.magicNotesEnabled) &&
       (server.id !== 'story-graph' || settings.heartbeatEnabled === true) &&
