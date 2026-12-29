@@ -22,7 +22,10 @@
             "**远程请求的流式稳定性更明确**：聊天请求在持续收到数据时可以运行更长时间，长时间没有任何响应或新数据时会明确超时。图片生成仍使用总时限，不会把流式空闲时限误用于图片生成。",
             "**HTTP 413 提供压缩提示**：工具轮次因请求过大收到 HTTP 413 时，GoodBuddy 会保留当前状态并提示压缩上下文，而不是只显示笼统的请求失败。"
             ,"**更完整的会话侧栏**：全部项目视图可以分步加载更多历史会话，项目活动改为紧凑计数，同时继续保留运行中、待处理和当前会话的可见性。",
-            "**语音助手交互改进**：恢复桌面语音助手的浮动入口，并缩短暂停后的转写和首次播报等待，使连续语音对话更快开始响应。"
+            "**语音助手交互改进**：恢复桌面语音助手的浮动入口，并缩短暂停后的转写和首次播报等待，使连续语音对话更快开始响应。",
+            "**独立会话窗口使用完整输入框**：在独立会话窗口中也可以使用附件、@ 提及，以及助手、模型和运行时选择；主窗口与独立窗口共享相同的会话输入行为。菜单和文件选择对话框会在发起它们的窗口中打开，并保持在较小窗口内可用。",
+            "**笔记和画布工具栏适配主题**：笔记和画布编辑器工具栏的悬停、聚焦、选中状态和展开下拉列表现在使用当前主题颜色，深色主题下图标不再偏暗，浅色主题下文字也保持可读。",
+            "**工具按钮和菜单边框更轻**：Runtime、知识库、终端、任务、画布等工具按钮以及菜单、浮层和提示框使用更轻的默认边框，悬停或打开时使用浅色强调边框，减少突兀的深色边框。"
           ],
           "fixes": [
             "**修正当前上下文用量偏低的问题**：Pi 和 DeepSeek Harness 现在会计入缓存读取和写入的 Token。Pi 调用报错或中止时，不再用这次调用的用量更新当前上下文。",
@@ -64,7 +67,10 @@
             "**Clearer streaming limits for remote requests**: Chat requests can run longer while data continues to arrive, and explicitly time out when no response or new data arrives for too long. Image generation keeps its total time limit instead of using the streaming idle limit.",
             "**Helpful guidance for HTTP 413**: When a tool round receives HTTP 413 because the request is too large, GoodBuddy keeps the current status and suggests compacting the context instead of showing only a generic request failure."
             ,"**A more complete conversation sidebar**: The All Projects view can load more historical conversations in steps and uses compact project-activity counts while keeping running, attention-needed, and current conversations visible.",
-            "**Improved Voice Assistant interaction**: Restored the desktop Voice Assistant’s floating entry point and shortened the pause-to-transcription and first-speech wait so realtime voice conversations respond sooner."
+            "**Improved Voice Assistant interaction**: Restored the desktop Voice Assistant’s floating entry point and shortened the pause-to-transcription and first-speech wait so realtime voice conversations respond sooner.",
+            "**Full composer in separate conversation windows**: Separate conversation windows now support attachments, @ mentions, and assistant, model, and Runtime choices just like the main window. Menus and file dialogs open in the window where they were invoked and remain usable in smaller windows.",
+            "**Theme-aware note and canvas toolbars**: Hover, focus, selected, and open-dropdown states in note and canvas editor toolbars now use the active theme colors, keeping dark-theme icons and light-theme labels readable.",
+            "**Lighter borders for tool buttons and menus**: Runtime, knowledge, terminal, task, canvas, and other tool buttons, along with menus, popovers, and tooltips, now use lighter default borders and a light accent border on hover or while open."
           ],
           "fixes": [
             "**Correct underreported context usage**: Pi and DeepSeek Harness now count cache reads and writes toward the current context. Failed or aborted Pi calls no longer update the current context figure.",
