@@ -376,7 +376,8 @@ const ConversationListRow = memo(function ConversationListRow({
             {conversation.pinned ? <PinOff size={14} /> : <Pin size={14} />}
             {t(conversation.pinned ? "conversation.actions.unpin" : "conversation.actions.pin")}
           </button>
-          <button
+          {/* A channel is answered in its own client, so the panel does not take it. */}
+          {!conversation.remote && <button
             role="menuitem"
             onClick={() => {
               handlers.closeActions(conversation.id);
@@ -386,7 +387,7 @@ const ConversationListRow = memo(function ConversationListRow({
           >
             <Grid2X2 aria-hidden="true" size={14} />
             {t("conversationViewPanel.addToPanel")}
-          </button>
+          </button>}
           <button
             role="menuitem"
             onClick={() => {

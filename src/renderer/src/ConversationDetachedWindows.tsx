@@ -18,6 +18,7 @@ import { displayErrorMessage } from "./error-message";
 import { useExternalReferences, type ExternalReferenceStore } from "./external-references";
 import { useStableHandlers } from "./stable-derived-value";
 import { useConversationHasBusyTask } from "./task-selectors";
+import { openConversationWindow } from "./use-conversation-view";
 import { useWindowDocument } from "./window-document";
 
 type Props = {
@@ -36,7 +37,7 @@ type Props = {
   onLoadAttachments: (conversationId: string) => void;
   onAddImage: (conversationId: string, artifact: AssistantArtifact) => void;
   onSend: (conversationId: string) => Promise<void>;
-  onStop: (conversationId: string) => void;
+  onStop: (conversationId: string, onError: (message: string) => void) => void;
   onViewed: (conversationId: string) => void;
   /** Shows a conversation in the main window, then calls `shown`. */
   onShowInMain: (conversationId: string, shown?: () => void) => void;
@@ -113,7 +114,7 @@ function DetachedComposer({
               <button
                 aria-label={t("composer.stop")}
                 className="send-button send-button--stop"
-                onClick={() => onStop(conversationId)}
+                onClick={() => onStop(conversationId, setError)}
                 title={t("composer.stop")}
                 type="button"
               >
@@ -177,8 +178,10 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
       host.onShowInMain(conversationId, () => slot.onOpenWorkspaceFile?.(href));
       return true;
     },
-    onEditMessage: (...args: Parameters<NonNullable<typeof slot.onEditMessage>>) =>
-      host.onShowInMain(conversationId, () => slot.onEditMessage?.(...args)),
+    onEditMessage: (...args: Parameters<NonNullable<typeof slot.onEditMessage>>) => {
+      showMainWindow();
+      slot.onEditMessage?.(...args);
+    },
     onAddToNote: (...args: Parameters<NonNullable<typeof slot.onAddToNote>>) =>
       host.onShowInMain(conversationId, () => slot.onAddToNote?.(...args)),
     onOpenSourceConversation: (id: string) => {
@@ -309,9 +312,14 @@ export function ConversationDetachedNotice({ store, conversationId }: {
   return (
     <div className="conversation-detached-notice">
       <p>{t("conversationViewPanel.detached")}</p>
-      <button className="secondary-button" onClick={() => store.attach(conversationId)} type="button">
-        {t(inPanel ? "conversationViewPanel.returnToPanel" : "conversationViewPanel.returnToMain")}
-      </button>
+      <div>
+        <button className="secondary-button" onClick={() => openConversationWindow(store, conversationId)} type="button">
+          {t("conversationViewPanel.showWindow")}
+        </button>
+        <button className="secondary-button" onClick={() => store.attach(conversationId)} type="button">
+          {t(inPanel ? "conversationViewPanel.returnToPanel" : "conversationViewPanel.returnToMain")}
+        </button>
+      </div>
     </div>
   );
 }

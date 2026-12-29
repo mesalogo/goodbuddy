@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChatHistoryPane, type ChatScrollSnapshot } from './ChatHistoryPane'
+import { ChatHistoryPane } from './ChatHistoryPane'
 import type { Message } from './ChatTimeline'
 import type { Conversation } from './chat-conversation'
-import { clearRowHeightCache, maxRenderedMessageCount } from './chat-message-window'
+import { clearRowHeightCache, maxRenderedMessageCount, rowHeightsFor } from './chat-message-window'
 
 vi.mock('./MarkdownRenderer', () => ({
   MarkdownRenderer: ({ children }: { children: string }) => <span>{children}</span>
@@ -135,7 +135,6 @@ function baseProps(messages: Message[], overrides: Partial<PaneProps> = {}): Pan
     onReselectImageSources: vi.fn(),
     onRespondQuestion: vi.fn(async () => undefined),
     onRetry: vi.fn(),
-    onScrollSnapshotChange: vi.fn(),
     onSetInput: vi.fn(),
     onVisibleMessageCountChange: vi.fn(),
     quickActions: [],
@@ -457,10 +456,9 @@ describe('ChatHistoryPane windowing', () => {
     }
   })
 
-  it('restores the reader position across hide/show and from a saved snapshot', async () => {
+  it('restores the reader position across hide/show and in another pane', async () => {
     const messages = makeMessages(2_000)
-    const onScrollSnapshotChange = vi.fn()
-    const { chat, container, rerender, props, unmount } = setup(messages, { onScrollSnapshotChange })
+    const { chat, container, rerender, props, unmount } = setup(messages)
     measure()
     act(() => { chat.scrollTop = 80_000; fireEvent.scroll(chat) })
     await frame()
@@ -480,12 +478,11 @@ describe('ChatHistoryPane windowing', () => {
     expect(chat.scrollTop).toBe(scrollTop)
     expect(rowTop(container, anchorId)).toBe(anchorTop)
 
+    // The view panel mounts its pane before this one is gone, so the position is known at any time.
+    expect(rowHeightsFor('conversation-1').scroll).toMatchObject({ pinnedToBottom: false, scrollTop, anchorMessageId: anchorId })
     unmount()
-    const snapshot = onScrollSnapshotChange.mock.calls.at(-1)?.[1] as ChatScrollSnapshot
-    expect(snapshot).toMatchObject({ pinnedToBottom: false, scrollTop, anchorMessageId: anchorId })
 
-    // A remounted pane (keep-alive eviction) restores from the snapshot.
-    const remounted = render(<ChatHistoryPane {...baseProps(messages, { scrollSnapshot: snapshot })} />)
+    const remounted = render(<ChatHistoryPane {...baseProps(messages)} />)
     expect(renderedIds(remounted.container)).toContain(anchorId)
     expect(remounted.container.querySelectorAll('.message').length).toBeLessThanOrEqual(maxRenderedMessageCount)
   })

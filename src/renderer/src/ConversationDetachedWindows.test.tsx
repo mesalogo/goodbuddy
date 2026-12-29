@@ -6,19 +6,23 @@ import type { Conversation } from "./chat-conversation";
 import { createComposerDraftStore } from "./composer-draft-store";
 import { createConversationStore } from "./conversation-store";
 import { createConversationViewPanelStore, type ConversationViewPanelStore } from "./conversation-view-panel-store";
-import { ConversationDetachedWindows } from "./ConversationDetachedWindows";
+import { ConversationDetachedNotice, ConversationDetachedWindows } from "./ConversationDetachedWindows";
 import type { ConversationHistorySlotProps } from "./ConversationHistorySlot";
 import { createExternalReferenceStore } from "./external-references";
+import { installBundledUiFonts } from "./fonts";
 import { createLiveMessageStore } from "./live-message-store";
 import { createTaskStore } from "./task-store";
 
+// jsdom has no fonts.
+vi.mock("./fonts", () => ({ installBundledUiFonts: vi.fn() }));
 // The conversation itself has tests of its own; here only its connection to the window matters.
 vi.mock("./ConversationHistorySlot", () => ({
-  ConversationHistorySlot: ({ conversationId, onOpenWorkspaceFile, onRetry }: ConversationHistorySlotProps) => (
+  ConversationHistorySlot: ({ conversationId, onEditMessage, onOpenWorkspaceFile, onRetry }: ConversationHistorySlotProps) => (
     <>
       <p>{`History ${conversationId}`}</p>
       <button onClick={() => onRetry("again")} type="button">Retry</button>
       <button onClick={() => { onOpenWorkspaceFile?.("notes.md"); }} type="button">File</button>
+      <button onClick={() => onEditMessage?.(conversationId, "message")} type="button">Edit</button>
     </>
   ),
 }));
@@ -29,6 +33,8 @@ let conversations: ReturnType<typeof createConversationStore>;
 let child: Window;
 let props: Props;
 const open = vi.fn<typeof window.open>();
+const app = { show: vi.fn(async () => undefined), showConversationWindow: vi.fn(async () => undefined) };
+const onEditMessage = vi.fn();
 const inChild = (): ReturnType<typeof within> => within(child.document.body);
 
 beforeEach(() => {
@@ -37,11 +43,13 @@ beforeEach(() => {
   child.close = vi.fn();
   open.mockReset().mockReturnValue(child);
   vi.stubGlobal("open", open);
+  vi.stubGlobal("goodbuddy", { app });
+  vi.clearAllMocks();
   store = createConversationViewPanelStore({ getItem: () => null, setItem: () => undefined });
   conversations = createConversationStore(["a", "b"].map(id =>
     ({ id, title: `Title ${id}`, updatedAt: 0, messages: [] }) as Conversation), createLiveMessageStore());
   const slot = {
-    store: conversations, taskStore: createTaskStore(), onOpenWorkspaceFile: vi.fn(() => true),
+    store: conversations, taskStore: createTaskStore(), onOpenWorkspaceFile: vi.fn(() => true), onEditMessage,
   } as unknown as ConversationHistorySlotProps;
   props = {
     store,
@@ -83,6 +91,7 @@ describe("conversation windows", () => {
     expect(child.document.documentElement).toHaveAttribute("lang", "zh-CN");
     expect(child.document.documentElement).toHaveAttribute("data-theme", "dark");
     expect(props.onLoadAttachments).toHaveBeenCalledWith("a");
+    expect(installBundledUiFonts).toHaveBeenCalledWith(child.document);
     delete document.documentElement.dataset.theme;
     await waitFor(() => expect(child.document.documentElement).not.toHaveAttribute("data-theme"));
     act(() => conversations.set(current => current.map(item => item.id === "a" ? { ...item, title: "Renamed" } : item)));
@@ -134,6 +143,30 @@ describe("conversation windows", () => {
     expect(props.drafts.get("a")).toBe("again");
     fireEvent.click(inChild().getByRole("button", { name: "File" }));
     expect(props.onShowInMain).toHaveBeenCalledExactlyOnceWith("a", expect.any(Function));
+  });
+
+  it("edits a message in the main window without changing what that shows", async () => {
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: "Edit" }));
+    expect(app.show).toHaveBeenCalledOnce();
+    expect(onEditMessage).toHaveBeenCalledExactlyOnceWith("a", "message");
+    expect(props.onShowInMain).not.toHaveBeenCalled();
+  });
+
+  it("says in the window that the task could not be stopped", async () => {
+    conversations.set(current => current.map(item => item.id === "a"
+      ? { ...item, messages: [{ id: "m", role: "assistant", content: "", state: "streaming", createdAt: 0 }] } : item));
+    await show({ onStop: (_id, onError) => onError("cannot stop") });
+    fireEvent.click(inChild().getByRole("button", { name: "停止生成" }));
+    expect(inChild().getByRole("alert")).toHaveTextContent("cannot stop");
+  });
+
+  it("can be brought to the front from the main window", () => {
+    store.detach("a");
+    render(<ConversationDetachedNotice conversationId="a" store={store} />);
+    fireEvent.click(screen.getByRole("button", { name: "显示窗口" }));
+    expect(app.showConversationWindow).toHaveBeenCalledExactlyOnceWith("a");
+    expect(store.getState().detachedIds).toEqual(["a"]);
   });
 
   it("counts as viewed only once the user is in the window", async () => {

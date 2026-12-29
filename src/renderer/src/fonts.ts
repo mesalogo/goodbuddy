@@ -6,12 +6,15 @@ const interFaces = [
   { style: 'italic', url: interItalicUrl }
 ] as const
 
-export function installBundledUiFonts(): void {
+/** Fonts belong to one document, so every window needs its own. */
+export function installBundledUiFonts(target: Document = document): void {
+  const view = target.defaultView as (Window & typeof globalThis) | null
+  if (!view) return
   for (const face of interFaces) {
-    document.fonts.add(
-      new FontFace(
+    target.fonts.add(
+      new view.FontFace(
         'Inter Variable',
-        `url("${face.url}") format("woff2-variations")`,
+        `url("${new URL(face.url, document.baseURI).href}") format("woff2-variations")`,
         {
           display: 'swap',
           style: face.style,

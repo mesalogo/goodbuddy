@@ -121,7 +121,7 @@ export function ConversationViewDividers({ layout, panel, onChange }: {
         aria-valuenow={Math.round(divider.position * 100)}
         className={`conversation-view-divider conversation-view-divider--${divider.direction}`}
         key={divider.key}
-        onDoubleClick={() => onChange(equalizeConversationViewSplit(layout, divider.path))}
+        onDoubleClick={() => onChange(equalizeConversationViewSplit(layout, divider, panel))}
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey || !range) return;
           const step = keyboardStepPx / pixels;

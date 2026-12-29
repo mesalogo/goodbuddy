@@ -57,6 +57,7 @@ export const ipcChannels = {
   appInfo: 'app:get-info',
   appShow: 'app:show',
   appHide: 'app:hide',
+  windowShowConversation: 'window:show-conversation',
   windowMinimize: 'window:minimize',
   windowToggleMaximize: 'window:toggle-maximize',
   windowClose: 'window:close',

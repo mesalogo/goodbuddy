@@ -22,7 +22,7 @@ export type PersonaReplyInput = {
   prompt: string
   persona: PersonaTarget
   question: string
-  releaseQueuedItem: () => Promise<void>
+  releaseQueuedItem: (reason?: string) => Promise<void>
 }
 
 /**
@@ -72,8 +72,9 @@ export async function dispatchPersonaReply(deps: PersonaReplyDependencies, input
           messages: item.messages.filter(message => message.id !== userMessage.id && message.id !== assistantMessage.id)
         }
       : item))
-    deps.notify({ tone: 'error', message: displayErrorMessage(error, t('notices.sendFailed')) })
-    await input.releaseQueuedItem()
+    const reason = displayErrorMessage(error, t('notices.sendFailed'))
+    deps.notify({ tone: 'error', message: reason })
+    await input.releaseQueuedItem(reason)
     return
   }
   const sources = result.status === 'completed' ? [

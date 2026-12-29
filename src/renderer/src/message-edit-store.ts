@@ -21,7 +21,8 @@ export type MessageEditHost = {
   persistence: ConversationPersistence
   flush: () => void
   unavailable: (conversationId: string) => string | undefined
-  queueDefaults: () => Pick<ConversationQueueUserInput, 'runtimeSelection' | 'runtimeControl' | 'expertId' | 'teamMode' | 'knowledgeLibraryIds' | 'smartRouting'>
+  /** What the edited conversation sends with; it need not be the active one. */
+  queueDefaults: (conversation: Conversation) => Pick<ConversationQueueUserInput, 'runtimeSelection' | 'runtimeControl' | 'expertId' | 'teamMode' | 'knowledgeLibraryIds' | 'smartRouting'>
   openConversation: (id: string) => void
   setDraft: (id: string, content: string) => void
   branchTitle: (source: Conversation) => string
@@ -108,7 +109,7 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
           publish({ ...state, branch })
         }
         const branch = state.branch!
-        const defaults = host.queueDefaults()
+        const defaults = host.queueDefaults(host.conversations.getConversation(state.conversationId) ?? branch)
         await window.goodbuddy.conversationQueue.enqueueUser({
           ...defaults,
           conversationId: branch.id, projectId: branch.projectId,

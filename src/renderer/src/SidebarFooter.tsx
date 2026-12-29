@@ -4,11 +4,13 @@ import { useTranslation } from "react-i18next";
 
 /** View panel, applications and settings, at the bottom of the sidebar or the application rail. */
 export function SidebarFooter({
-  iconsOnly, viewPanelShown, viewPanelAlerts, viewPanelShortcut, onToggleViewPanel,
+  iconsOnly, viewPanelReady, viewPanelShown, viewPanelAlerts, viewPanelShortcut, onToggleViewPanel,
   menuButtonRef, menuOpen, onMenuOpenChange, settingsShortcut, onPreloadSettings, onOpenSettings,
 }: {
   /** The rail hides the labels, so every entry needs a tooltip. */
   iconsOnly: boolean;
+  /** False until the conversations are loaded. */
+  viewPanelReady: boolean;
   viewPanelShown: boolean;
   /** Conversations that wait for the user or failed. */
   viewPanelAlerts: number;
@@ -27,6 +29,7 @@ export function SidebarFooter({
       <button
         aria-pressed={viewPanelShown}
         className={viewPanelShown ? "nav-item nav-item--active" : "nav-item"}
+        disabled={!viewPanelReady}
         onClick={onToggleViewPanel}
         title={t("navigation.viewPanelWithShortcut", { shortcut: viewPanelShortcut })}
         type="button"

@@ -22,7 +22,7 @@ import {
 } from "./conversation-view-layout";
 import { useConversationViewPanel, type ConversationViewPanelStore } from "./conversation-view-panel-store";
 import { ConversationDetachedNotice } from "./ConversationDetachedWindows";
-import { ConversationViewCellHeader } from "./ConversationViewCellHeader";
+import { ConversationViewCellHeader, conversationViewTitleId } from "./ConversationViewCellHeader";
 import { ConversationViewDividers } from "./ConversationViewDividers";
 import { ConversationViewWorkbarPlaceholder } from "./ConversationViewTabs";
 import { ConversationViewPicker, type ConversationViewProject } from "./ConversationViewPicker";
@@ -38,10 +38,9 @@ const firstLine = (draft: string): string => draft.trimStart().split("\n", 1)[0]
 const percent = (value: number): string => `${value * 100}%`;
 
 /** Stands where the composer will be once the cell is active; one composer serves the whole panel. */
-function ComposerPreview({ drafts, conversationId, remote, running, onActivate, onStop }: {
+function ComposerPreview({ drafts, conversationId, running, onActivate, onStop }: {
   drafts: ComposerDraftStore;
   conversationId: string;
-  remote: boolean;
   running: boolean;
   onActivate: () => void;
   onStop: () => void;
@@ -51,7 +50,7 @@ function ComposerPreview({ drafts, conversationId, remote, running, onActivate, 
   return (
     <div className="conversation-view-preview">
       <button className="conversation-view-preview__input" data-draft={Boolean(draft)} onClick={onActivate} type="button">
-        {draft || t(`conversationViewPanel.${remote ? "remotePlaceholder" : "inputPlaceholder"}`)}
+        {draft || t("conversationViewPanel.inputPlaceholder")}
       </button>
       {running && (
         <button
@@ -127,6 +126,8 @@ export type ConversationViewPanelProps = {
   conversationStore: ConversationStore;
   drafts: ComposerDraftStore;
   statuses: ConversationViewStatuses;
+  /** Conversations with a run to stop; waiting messages alone are none. */
+  busyIds: Pick<ReadonlySet<string>, "has">;
   projects: readonly ConversationViewProject[];
   activeId: string;
   activeProjectId: string;
@@ -146,7 +147,7 @@ export type ConversationViewPanelProps = {
  * below; the other cells show a preview of theirs.
  */
 export function ConversationViewPanel({
-  store, conversationStore, drafts, statuses, projects, activeId, activeProjectId, shown,
+  store, conversationStore, drafts, statuses, busyIds, projects, activeId, activeProjectId, shown,
   listItems, renderConversation, onActivate, onNewConversation, onStop,
 }: ConversationViewPanelProps): React.JSX.Element {
   const { t } = useTranslation("app");
@@ -228,6 +229,38 @@ export function ConversationViewPanel({
     };
   }, [composerHeight, composerLeft, composerTop, composerWidth]);
 
+  /** Moves the focus to what a cell offers while the composer is elsewhere. */
+  const focusCell = (leafId: string): void => {
+    const cell = canvasRef.current?.querySelector(`[data-leaf="${leafId}"]`);
+    const target = cell?.querySelector<HTMLElement>(
+      ".conversation-view-cell__add, .conversation-view-preview__input, .conversation-detached-notice button",
+    ) ?? cell?.querySelector<HTMLElement>(".conversation-view-cell__title");
+    target?.focus();
+  };
+  const conversationIn = (leafId: string | undefined): string | undefined =>
+    cells.find(({ leaf }) => leaf.id === leafId)?.leaf.conversationId;
+
+  // A cell that is emptied, closed or moved to a window takes the focused button with it.
+  // Nothing is activated for the user, because that marks a conversation as seen.
+  const opened = useRef(false);
+  const keepFocus = useEffectEvent((): void => {
+    const lost = !opened.current || !document.activeElement || document.activeElement === document.body;
+    opened.current = true;
+    if (!lost || !shown || pendingConversationId || pickerLeafId || !focusedLeafId) return;
+    if (conversationIn(focusedLeafId) !== activeId || detachedIds.includes(activeId)) focusCell(focusedLeafId);
+  });
+  useEffect(() => { keepFocus(); }, [layout, detachedIds, pendingConversationId, maximizedLeafId]);
+
+  // Typing in the composer means its cell, even if another one was looked at in between.
+  const onComposerFocus = useEffectEvent((): void => {
+    if (!pendingConversationId && activeCell) store.focus(activeCell.leaf.id);
+  });
+  useEffect(() => {
+    const composer = canvasRef.current?.parentElement?.querySelector(":scope > .composer-wrap");
+    composer?.addEventListener("focusin", onComposerFocus);
+    return () => composer?.removeEventListener("focusin", onComposerFocus);
+  }, []);
+
   const onKeyDown = useEffectEvent((event: KeyboardEvent): void => {
     if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('[aria-modal="true"], [role="menu"]'))) return;
     if (event.key === "Escape" && maximizedLeafId) {
@@ -239,10 +272,11 @@ export function ConversationViewPanel({
     if (!arrow || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     const leafId = store.focusAdjacent(arrow);
-    if (!leafId) return;
-    const conversationId = cells.find(({ leaf }) => leaf.id === leafId)?.leaf.conversationId;
-    if (conversationId) onActivate(conversationId, true);
-    else canvasRef.current?.querySelector<HTMLElement>(`[data-leaf="${leafId}"] .conversation-view-cell__add`)?.focus();
+    // While a conversation waits for a cell, the question moves along and nothing is activated.
+    if (!leafId || pendingConversationId) return;
+    const conversationId = conversationIn(leafId);
+    if (conversationId && !detachedIds.includes(conversationId)) onActivate(conversationId, true);
+    else focusCell(leafId);
   });
   useEffect(() => {
     if (!shown) return undefined;
@@ -252,10 +286,11 @@ export function ConversationViewPanel({
 
   const { activate } = useStableHandlers({
     activate: (leafId: string, focusComposer: boolean): void => {
-      const conversationId = cells.find(({ leaf }) => leaf.id === leafId)?.leaf.conversationId;
-      if (!conversationId || detachedIds.includes(conversationId)) return;
+      const conversationId = conversationIn(leafId);
       store.focus(leafId);
-      if (conversationId !== activeId || focusComposer) onActivate(conversationId, focusComposer);
+      if (!conversationId || pendingConversationId) return;
+      if (detachedIds.includes(conversationId)) focusCell(leafId);
+      else if (conversationId !== activeId || focusComposer) onActivate(conversationId, focusComposer);
     },
   });
 
@@ -264,7 +299,7 @@ export function ConversationViewPanel({
     const state = store.getState();
     const focused = measureConversationViewLayout(state.layout).cells
       .find(({ leaf }) => leaf.id === state.focusedLeafId)?.leaf.conversationId;
-    if (focused) onActivate(focused, true);
+    if (focused && !state.detachedIds.includes(focused)) onActivate(focused, true);
   };
 
   return (
@@ -288,6 +323,8 @@ export function ConversationViewPanel({
           const cellWidth = sizeOf(rect)?.width ?? Infinity;
           return (
             <section
+              aria-label={conversationId ? undefined : t("conversationViewPanel.emptyCell")}
+              aria-labelledby={conversationId && conversationViewTitleId(leaf.id)}
               className="conversation-view-cell"
               data-active={active}
               data-covered={covered}
@@ -297,6 +334,7 @@ export function ConversationViewPanel({
               data-tight={cellWidth <= tightCellWidth}
               inert={covered}
               key={conversationId ?? leaf.id}
+              role="group"
               style={{ left: percent(rect.x), top: percent(rect.y), width: percent(rect.width), height: percent(rect.height) }}
             >
               <ConversationViewCellHeader
@@ -335,7 +373,7 @@ export function ConversationViewPanel({
                     onClickCapture={() => activate(leaf.id, false)}
                     onFocusCapture={(event) => {
                       // A pointer press focuses first; its click activates without disturbing the target.
-                      if (event.target.matches(":focus-visible")) activate(leaf.id, false);
+                      if (!pending && event.target.matches(":focus-visible")) activate(leaf.id, false);
                     }}
                   >
                     {renderConversation(conversationId)}
@@ -354,8 +392,7 @@ export function ConversationViewPanel({
                         drafts={drafts}
                         onActivate={() => activate(leaf.id, true)}
                         onStop={() => onStop(conversationId)}
-                        remote={Boolean(conversation?.remote)}
-                        running={statuses.running.has(conversationId) || statuses.attention.has(conversationId)}
+                        running={busyIds.has(conversationId)}
                       />
                     )}
                   </div>
@@ -372,7 +409,7 @@ export function ConversationViewPanel({
             </section>
           );
         })}
-        {panel && !maximizedLeafId && <ConversationViewDividers layout={layout} onChange={store.setLayout} panel={panel} />}
+        {panel && !maximizedLeafId && <ConversationViewDividers layout={layout} onChange={store.resize} panel={panel} />}
       </div>
       {pickerLeafId && shown && (
         <ConversationViewPicker

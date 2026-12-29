@@ -1,6 +1,8 @@
 import { clipboard, type BrowserWindow, type ipcMain } from 'electron'
+import { assistantIdSchema } from '../shared/assistant-contracts'
 import { clipboardTextSchema } from '../shared/contracts'
 import { ipcChannels } from '../shared/ipc-channels'
+import { findConversationWindow } from './conversation-window'
 import { forwardPreviewEscape } from './preview-escape'
 import { assertTrustedSender } from './trusted-ipc-sender'
 import { showWindow } from './window'
@@ -28,6 +30,12 @@ export function registerWindowIpcHandlers(
   registerHandler(ipcChannels.appShow, (event) => {
     assertTrustedSender(event, window)
     showWindow(window)
+  })
+
+  registerHandler(ipcChannels.windowShowConversation, (event, input: unknown) => {
+    assertTrustedSender(event, window)
+    const conversationWindow = findConversationWindow(assistantIdSchema.parse(input))
+    if (conversationWindow) showWindow(conversationWindow)
   })
 
   registerHandler(ipcChannels.appHide, (event) => {

@@ -9,6 +9,10 @@ import type { ConversationViewDirection } from "./conversation-view-layout";
 import type { ConversationViewPanelStore } from "./conversation-view-panel-store";
 import { ConversationViewStatusDot } from "./ConversationViewStatusDot";
 import { ConversationViewTabs } from "./ConversationViewTabs";
+import { openConversationWindow } from "./use-conversation-view";
+
+/** The title names its cell and tells the buttons of the cells apart. */
+export const conversationViewTitleId = (leafId: string): string => `conversation-view-title-${leafId}`;
 
 const splitActions = [
   { direction: "horizontal", Icon: Columns2 },
@@ -44,6 +48,7 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
   const [menuOpen, setMenuOpen] = useState(false);
   const conversation = useConversation(conversationStore, conversationId ?? "");
   const defaultTitle = t("conversation.defaultTitle");
+  const titleId = conversationId && conversationViewTitleId(leafId);
   const title = conversation ? getConversationDisplayTitle(conversation, defaultTitle) : defaultTitle;
   const maximizeLabel = t(`conversationViewPanel.${maximized ? "restore" : "maximize"}`);
   const choose = (action: () => void) => () => {
@@ -60,6 +65,7 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
       {conversationId ? (
         <button
           className="conversation-view-cell__title"
+          id={titleId}
           onClick={() => onActivate(leafId, true)}
           onDoubleClick={() => store.toggleMaximized(leafId)}
           title={projectName ? `${title} · ${projectName}` : title}
@@ -83,6 +89,7 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
       {conversationId && (
         <>
           <button
+            aria-describedby={titleId}
             aria-label={maximizeLabel}
             className="icon-button conversation-view-cell__maximize"
             onClick={toggleMaximized}
@@ -92,6 +99,7 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
             {maximized ? <Minimize2 aria-hidden="true" size={14} /> : <Maximize2 aria-hidden="true" size={14} />}
           </button>
           <button
+            aria-describedby={titleId}
             aria-label={t("conversationViewPanel.minimize")}
             className="icon-button conversation-view-cell__minimize"
             onClick={() => store.minimize(leafId)}
@@ -104,6 +112,7 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
       )}
       <button
         aria-controls={menuOpen ? menuId : undefined}
+        aria-describedby={titleId}
         aria-expanded={menuOpen}
         aria-haspopup="menu"
         aria-label={t("conversationViewPanel.more")}
@@ -155,9 +164,9 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
             );
           })}
           {conversationId && (
-            <button onClick={choose(() => store.detach(conversationId))} role="menuitem" type="button">
+            <button onClick={choose(() => openConversationWindow(store, conversationId))} role="menuitem" type="button">
               <PictureInPicture2 aria-hidden="true" size={15} />
-              <span>{t("conversationViewPanel.openInWindow")}</span>
+              <span>{t(detached ? "conversationViewPanel.showWindow" : "conversationViewPanel.openInWindow")}</span>
             </button>
           )}
           <button onClick={choose(() => store.removeCell(leafId))} role="menuitem" type="button">

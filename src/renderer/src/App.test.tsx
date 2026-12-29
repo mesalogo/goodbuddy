@@ -305,6 +305,7 @@ const api: DesktopApi & RuntimeNativeClientApi = {
       shortcut: "Ctrl+Shift+Space",
     })),
     show: vi.fn(async () => {}),
+    showConversationWindow: vi.fn(async () => {}),
     hide: vi.fn(async () => {}),
     minimize: vi.fn(async () => {}),
     toggleMaximize: vi.fn(async () => {}),
@@ -1575,6 +1576,86 @@ describe("App", () => {
     await waitFor(() => {
       expect(api.context.getDraft).toHaveBeenCalledExactlyOnceWith(conversationId);
       expect(screen.getByText(attachment.name)).toBeInTheDocument();
+    });
+  });
+
+  describe("conversation view panel", () => {
+    const otherProject = { ...project, id: "00000000-0000-4000-8000-000000000480", name: "Other project" };
+    const saved = (index: number, title: string, owner = projectId) => ({
+      id: `00000000-0000-4000-8000-00000000049${index}`, projectId: owner, title, updatedAt: 100 - index,
+      messages: [{
+        id: `00000000-0000-4000-8000-00000000050${index}`, role: "user" as const, content: `Message ${title}`,
+        createdAt: 100, state: "complete" as const,
+      }],
+    });
+    const [first, second, third] = [saved(1, "First"), saved(2, "Second"), saved(3, "Third")];
+    const shownTitles = (): (string | null)[] =>
+      [...document.querySelectorAll(".conversation-view-cell__title strong")].map((title) => title.textContent);
+    const row = (title: string): HTMLElement =>
+      within(document.querySelector<HTMLElement>(".sidebar")!).getByText(title).closest("button")!;
+    const openPanel = async (): Promise<void> => {
+      localStorage.setItem("goodbuddy.conversation-view-layout.v1", JSON.stringify({
+        type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+        children: [{ type: "leaf", id: "left", conversationId: first!.id }, { type: "leaf", id: "right", conversationId: second!.id }],
+      }));
+      vi.mocked(api.projects.list).mockResolvedValueOnce([project, otherProject]);
+      vi.mocked(api.conversations.list).mockResolvedValueOnce([
+        first!, second!, third!, saved(4, "Elsewhere", otherProject.id),
+      ]);
+      render(<App />);
+      const entry = screen.getByRole("button", { name: "视图面板" });
+      await waitFor(() => expect(entry).toBeEnabled());
+      await screen.findAllByText("First");
+      fireEvent.click(entry);
+      await waitFor(() => expect(shownTitles()).toEqual(["First", "Second"]));
+    };
+
+    it("asks for a cell only for a conversation the user chose, and has no workspace to open without one", async () => {
+      await openPanel();
+      const workspace = screen.getByRole("button", { name: "切换助手工作栏" });
+      expect(workspace).toBeEnabled();
+      fireEvent.keyDown(document.body, { key: "b", ctrlKey: true });
+      selectProjectOption(otherProject.name);
+      await waitFor(() => expect(workspace).toBeDisabled());
+      expect(shownTitles()).toEqual(["First", "Second"]);
+      expect(screen.queryByRole("dialog", { name: "面板已满" })).toBeNull();
+
+      selectProjectOption(project.name);
+      await waitFor(() => expect(workspace).toBeEnabled());
+      fireEvent.click(row("Third"));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "面板已满" })).getByRole("button", { name: "替换当前格" }));
+      await waitFor(() => expect(shownTitles()).toEqual(["Third", "Second"]));
+    });
+
+    it("leaves the cell of a deleted conversation empty instead of moving another one there", async () => {
+      await openPanel();
+      fireEvent.keyDown(document.body, { key: "b", ctrlKey: true });
+      fireEvent.click(screen.getByLabelText("更多会话操作 First"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "删除对话 First" }));
+      fireEvent.click(screen.getByRole("button", { name: "确认永久删除对话 First" }));
+      await waitFor(() => expect(shownTitles()).toEqual(["Second"]));
+      expect(screen.getByRole("group", { name: "空格子" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: /^Second/u })).toHaveAttribute("data-active", "false");
+    });
+
+    it("keeps the search of the list while the user moves between cells", async () => {
+      await openPanel();
+      fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+      const search = await screen.findByPlaceholderText("搜索标题或消息");
+      expect(document.querySelector(".sidebar")).not.toHaveAttribute("inert");
+      fireEvent.change(search, { target: { value: "second" } });
+      fireEvent.click(within(screen.getByRole("group", { name: /^Second/u })).getByRole("button", { name: /^Second/u }));
+      await waitFor(() => expect(screen.getByRole("group", { name: /^Second/u })).toHaveAttribute("data-active", "true"));
+      expect(search).toHaveValue("second");
+    });
+
+    it("returns to the single conversation with the conversations entry", async () => {
+      await openPanel();
+      const entry = screen.getByRole("button", { name: "对话", hidden: true });
+      expect(entry).not.toHaveAttribute("aria-current");
+      fireEvent.click(entry);
+      await waitFor(() => expect(shownTitles()).toEqual([]));
+      expect(entry).toHaveAttribute("aria-current", "page");
     });
   });
 
@@ -7703,7 +7784,7 @@ describe("App", () => {
 
     vi.mocked(api.conversations.get).mockRejectedValueOnce(new Error("对话不存在"));
     const missingItemId = dispatchTo(crypto.randomUUID());
-    await waitFor(() => expect(api.conversationQueue.releaseUser).toHaveBeenCalledWith(missingItemId));
+    await waitFor(() => expect(api.conversationQueue.releaseUser).toHaveBeenCalledWith(missingItemId, expect.any(String)));
     expect(run).toHaveBeenCalledOnce();
   });
 

@@ -28,6 +28,15 @@ describe('conversation window places', () => {
     expect(await (await start()).loadConversationWindowBounds('a')).toEqual(bounds(2))
   })
 
+  it('are written at once when the app exits', async () => {
+    const state = await start()
+    await state.loadConversationWindowBounds('a')
+    state.saveConversationWindowBounds('a', bounds(1))
+    state.saveConversationWindowBounds('b', bounds(2))
+    await state.flushConversationWindowBounds()
+    expect(await stored()).toEqual({ a: bounds(1), b: bounds(2) })
+  })
+
   it('ignore an unreadable file and unusable values', async () => {
     await writeFile(file(), '{')
     expect(await (await start()).loadConversationWindowBounds('a')).toBeUndefined()

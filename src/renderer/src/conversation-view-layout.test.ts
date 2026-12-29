@@ -14,6 +14,7 @@ import {
   moveConversationViewDivider,
   parseConversationViewLayout,
   removeConversationViewLeaf,
+  resizeConversationViewLayout,
   splitConversationViewLeaf,
   type ConversationViewNode,
 } from "./conversation-view-layout";
@@ -83,10 +84,37 @@ describe("conversation view layout model", () => {
 
   it("equalizes one split without touching the others", () => {
     const layout = createConversationViewPreset(2, 2);
-    const key = measureConversationViewLayout(layout).dividers.find(divider => divider.path[0] === 0)!.key;
-    const uneven = moveConversationViewDivider(layout, key, 0.7, panel);
+    const divider = measureConversationViewLayout(layout).dividers.find(item => item.path[0] === 0)!;
+    const uneven = moveConversationViewDivider(layout, divider.key, 0.7, panel);
     expect(uneven).not.toEqual(layout);
-    expect(equalizeConversationViewSplit(uneven, [0])).toEqual(layout);
+    expect(equalizeConversationViewSplit(uneven, divider, panel)).toEqual(layout);
+  });
+
+  it("never evens out a cell below its minimum size", () => {
+    const base = createConversationViewPreset(1, 2);
+    // The right half holds two cells side by side, so it needs 560px of the 1000px.
+    const nested = splitConversationViewLeaf(
+      splitConversationViewLeaf(base, leafIdAt(base, 1), "vertical"), leafIdAt(base, 1), "horizontal");
+    const [outer] = measureConversationViewLayout(nested).dividers.filter(divider => divider.path.length === 0);
+    const widths = (width: number): number[] => {
+      const evened = equalizeConversationViewSplit(nested, outer!, { width, height: 800 });
+      return evened.type === "split" ? evened.sizes.map(size => Math.round(size * width)) : [];
+    };
+    expect(widths(1200)).toEqual([600, 600]);
+    expect(widths(1000)).toEqual([440, 560]);
+    expect(equalizeConversationViewSplit(nested, outer!, { width: 700, height: 800 })).toEqual(nested);
+  });
+
+  it("takes the sizes of a drag without undoing what happened to the cells meanwhile", () => {
+    const layout = createConversationViewPreset(1, 2, ["a"]);
+    const [divider] = measureConversationViewLayout(layout).dividers;
+    const dragged = moveConversationViewDivider(layout, divider!.key, 0.4, panel);
+    const filled = assignConversationViewLeaf(layout, leafIdAt(layout, 1), "b");
+    const resized = resizeConversationViewLayout(filled, dragged);
+    expect(conversationViewBoundIds(resized)).toEqual(["a", "b"]);
+    expect(measureConversationViewLayout(resized).cells[0]!.rect.width).toBeCloseTo(0.4);
+    const split = splitConversationViewLeaf(filled, leafIdAt(layout, 1), "horizontal");
+    expect(resizeConversationViewLayout(split, dragged)).toBe(split);
   });
 
   it("names the dimension that prevents a split or a preset", () => {

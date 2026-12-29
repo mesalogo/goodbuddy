@@ -1,6 +1,7 @@
 import { getConversationDisplayTitle, type Conversation } from "./chat-conversation";
 import { conversationViewBoundIds } from "./conversation-view-layout";
 import type { ConversationViewPanelState } from "./conversation-view-panel-store";
+import type { AssistantProject } from "../../shared/assistant-contracts";
 
 export type ConversationViewStatus = "attention" | "running" | "failed" | "completed";
 
@@ -12,6 +13,36 @@ export type ConversationViewItem = {
   projectId?: string;
   status?: ConversationViewStatus;
 };
+
+type ScopedConversation = Pick<Conversation, "projectId" | "remote">;
+
+/** Where a conversation may be shown. */
+export type ConversationViewScope<Project> = {
+  /** Projects whose conversations can be put in the panel. */
+  projects: readonly Project[];
+  /** Conversations of a channel are answered in its client, so they have no place in the panel. */
+  inPanel: (conversation: ScopedConversation) => boolean;
+  inWindow: (conversation: ScopedConversation) => boolean;
+};
+
+/** Leaves out archived projects and, like the sidebar, remote ones while they are turned off. */
+export function conversationViewScope<Project extends Pick<AssistantProject, "id" | "kind" | "status" | "executionSpace">>(
+  projects: readonly Project[],
+  remoteProjectsEnabled: boolean,
+): ConversationViewScope<Project> {
+  const visible = projects.filter(project => project.status !== "archived" &&
+    (project.kind === "channel" || project.executionSpace.kind !== "ssh" || remoteProjectsEnabled));
+  const kinds = new Map(visible.map(project => [project.id, project.kind]));
+  // Without any project the list has not arrived yet.
+  const inWindow = ({ projectId }: ScopedConversation): boolean =>
+    !projectId || projects.length === 0 || kinds.has(projectId);
+  return {
+    projects: visible.filter(project => project.kind !== "channel"),
+    inWindow,
+    inPanel: conversation => !conversation.remote && inWindow(conversation) &&
+      kinds.get(conversation.projectId ?? "") !== "channel",
+  };
+}
 
 /** Waiting for the user, then running, then finished work nobody has looked at. */
 const statusOrder: readonly ConversationViewStatus[] = ["attention", "running", "failed", "completed"];

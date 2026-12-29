@@ -12,6 +12,7 @@ import {
   parseConversationViewLayout,
   pruneConversationViewLeaves,
   removeConversationViewLeaf,
+  resizeConversationViewLayout,
   splitConversationViewLeaf,
   type ConversationViewDirection,
   type ConversationViewLeaf,
@@ -81,8 +82,8 @@ function loadLayout(storage: LayoutStorage | undefined): ConversationViewNode {
 
 const without = (ids: readonly string[], id: string): readonly string[] =>
   ids.includes(id) ? ids.filter(item => item !== id) : ids;
-const including = (ids: readonly string[], id: string): readonly string[] =>
-  ids.includes(id) ? ids : [...ids, id];
+const including = (ids: readonly string[], ...added: string[]): readonly string[] =>
+  added.every(id => ids.includes(id)) ? ids : [...new Set([...ids, ...added])];
 
 export function createConversationViewPanelStore(storage: LayoutStorage | undefined = browserStorage()) {
   let state: ConversationViewPanelState = {
@@ -158,6 +159,16 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
     return added.id;
   };
 
+  /** A cell that became free takes the conversation still waiting for one. */
+  const settlePending = (): void => {
+    const conversationId = state.pendingConversationId;
+    if (!conversationId) return;
+    const leaves = conversationViewLeaves(state.layout);
+    const empty = leaves.find(item => item.id === state.focusedLeafId && !item.conversationId)
+      ?? leaves.find(item => !item.conversationId);
+    if (empty) assign(empty.id, conversationId);
+  };
+
   return {
     getState: (): ConversationViewPanelState => state,
     subscribe(listener: () => void): () => void {
@@ -169,8 +180,9 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
 
     /**
      * Opens the panel. This is the only moment empty cells fill themselves;
-     * afterwards nothing moves without the user. A conversation the user chose
-     * comes before the others, even if it was taken off the panel earlier.
+     * afterwards nothing moves without the user. The conversation the user chose
+     * or is working in comes before the others, even if it was taken off the
+     * panel earlier; without a free cell it is listed as not placed.
      */
     open(candidateIds: readonly string[], exists: (conversationId: string) => boolean, chosenId?: string): void {
       const blocked = new Set([...state.removedIds, ...state.detachedIds]);
@@ -181,14 +193,17 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
       const leaves = conversationViewLeaves(layout);
       const focused = leaves.find(item => item.id === state.focusedLeafId && item.conversationId)
         ?? leaves.find(item => item.conversationId) ?? leaves[0];
-      const removedIds = chosenId ? without(state.removedIds, chosenId) : state.removedIds;
+      const removedIds = !chosenId ? state.removedIds
+        : leaves.some(item => item.conversationId === chosenId) ? without(state.removedIds, chosenId)
+          : including(state.removedIds, chosenId);
       update({ open: true, listOpen: false, layout, focusedLeafId: focused?.id, removedIds });
     },
     close(): void {
       update({ open: false, pickerLeafId: undefined, pendingConversationId: undefined, maximizedLeafId: undefined });
     },
-    setLayout(layout: ConversationViewNode): void {
-      update({ layout });
+    /** Takes the sizes only: a conversation may have moved into or out of a cell while a divider was dragged. */
+    resize(sized: ConversationViewNode): void {
+      if (sized !== state.layout) update({ layout: resizeConversationViewLayout(state.layout, sized) });
     },
     setListOpen(listOpen: boolean): void {
       update({ listOpen });
@@ -196,21 +211,24 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
     setSize(size: ConversationViewSize): void {
       if (size.width !== state.size?.width || size.height !== state.size.height) update({ size });
     },
-    /** Empties cells and windows whose conversation was deleted. */
-    prune(exists: (conversationId: string) => boolean): void {
-      const keep = (ids: readonly string[]): readonly string[] => ids.every(exists) ? ids : ids.filter(exists);
+    /**
+     * Empties cells and closes windows of conversations that are gone. A window
+     * may show conversations that have no place in the panel.
+     */
+    prune(exists: (conversationId: string) => boolean, inWindow = exists): void {
       update({
         layout: pruneConversationViewLeaves(state.layout, exists),
-        removedIds: keep(state.removedIds),
-        detachedIds: keep(state.detachedIds),
+        removedIds: state.removedIds.every(exists) ? state.removedIds : state.removedIds.filter(exists),
+        detachedIds: state.detachedIds.every(inWindow) ? state.detachedIds : state.detachedIds.filter(inWindow),
         workbars: Object.keys(state.workbars).every(exists)
           ? state.workbars
           : Object.fromEntries(Object.entries(state.workbars).filter(([id]) => exists(id))),
         pendingConversationId: state.pendingConversationId && exists(state.pendingConversationId)
           ? state.pendingConversationId : undefined,
       });
+      settlePending();
     },
-    /** Applies a grid; conversations keep their reading order and the rest leave the panel. */
+    /** Applies a grid; conversations keep their reading order and the rest are listed as not placed. */
     applyPreset(rows: number, columns: number): void {
       const ids = conversationViewBoundIds(state.layout);
       const focusedId = leaf(state.focusedLeafId)?.conversationId;
@@ -221,7 +239,9 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
         focusedLeafId: (leaves.find(item => focusedId && item.conversationId === focusedId) ?? leaves[0])?.id,
         maximizedLeafId: undefined,
         pickerLeafId: undefined,
+        removedIds: including(state.removedIds, ...ids.slice(rows * columns)),
       });
+      settlePending();
     },
     focus(leafId: string): void {
       if (leaf(leafId)) update({ focusedLeafId: leafId });
@@ -240,7 +260,11 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
       update({ pickerLeafId: leafId });
     },
     assign,
-    split,
+    split(leafId: string, direction: ConversationViewDirection): string | undefined {
+      const added = split(leafId, direction);
+      settlePending();
+      return added;
+    },
     /**
      * Shows a conversation: where it already is, else in an empty cell. When
      * the panel is full the layout stays and the user decides.
@@ -264,11 +288,22 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
         assign(empty.id, conversationId);
         return "placed";
       }
-      update({ pendingConversationId: conversationId });
+      update({
+        pendingConversationId: conversationId,
+        focusedLeafId: focused?.id ?? conversationViewLeaves(state.layout)[0]?.id,
+      });
       return "full";
     },
+    /** Shows a conversation only if it already has a cell; it never takes one. */
+    reveal(conversationId: string): void {
+      const current = leafOf(conversationId);
+      update({ pendingConversationId: undefined, ...(current && { focusedLeafId: current.id }) });
+    },
+    /** Leaves the panel as it is; the conversation stays within reach in the list of those not placed. */
     cancelPending(): void {
-      update({ pendingConversationId: undefined });
+      const conversationId = state.pendingConversationId;
+      if (!conversationId) return;
+      update({ pendingConversationId: undefined, removedIds: including(state.removedIds, conversationId) });
     },
     replaceWithPending(): void {
       if (state.pendingConversationId && state.focusedLeafId) assign(state.focusedLeafId, state.pendingConversationId);
@@ -286,6 +321,7 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
         layout: clearConversationViewLeaf(state.layout, leafId),
         removedIds: including(state.removedIds, conversationId),
       });
+      settlePending();
     },
     /** Closes a cell and gives its space to the neighbours. */
     removeCell(leafId: string): void {
@@ -300,6 +336,7 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
         focusedLeafId,
         removedIds: target.conversationId ? including(state.removedIds, target.conversationId) : state.removedIds,
       });
+      settlePending();
     },
     detach(conversationId: string): void {
       update({

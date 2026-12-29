@@ -151,6 +151,7 @@ import {
   DshNpmExtensionInstaller,
   DshNpmMarketplaceCatalog
 } from './agent/dsh-extension-marketplace'
+import { flushConversationWindowBounds } from './conversation-window-state'
 import { registerDesktopNotificationActivation } from './desktop-notification'
 import {
   isInstalledWindowsBuild,
@@ -1991,7 +1992,8 @@ app.on('before-quit', (event) => {
           () => startupSubagentService?.dispose(),
           () => imageGenerationService?.dispose(),
           () => nativeClientCoordinator?.dispose(),
-          () => startupContextManager?.dispose()
+          () => startupContextManager?.dispose(),
+          flushConversationWindowBounds
         ],
         [
           () => runtime?.detachForApplicationExit(),

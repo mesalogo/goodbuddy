@@ -107,8 +107,63 @@ describe("conversation view panel store", () => {
     store.open(["a", "b", "c"], always);
     store.applyPreset(1, 2);
     expect(bound()).toEqual(["a", "b"]);
+    expect(store.getState().removedIds).toEqual(["c"]);
     store.applyPreset(3, 3);
     expect(bound()).toEqual(["a", "b"]);
+  });
+
+  it("lists the current conversation as not placed when the panel opens without room for it", () => {
+    store.applyPreset(1, 2);
+    store.open(["a", "b"], always);
+    store.close();
+    store.open([], always, "c");
+    expect(bound()).toEqual(["a", "b"]);
+    expect(store.getState().removedIds).toEqual(["c"]);
+  });
+
+  it("gives a cell that becomes free to the conversation waiting for one", () => {
+    store.applyPreset(1, 2);
+    const freeings: (() => void)[] = [
+      () => store.minimize(leafId(1)),
+      () => store.prune(id => id !== "b"),
+      () => store.applyPreset(2, 2),
+      () => store.split(leafId(0), "vertical"),
+    ];
+    for (const free of freeings) {
+      store = create();
+      store.applyPreset(1, 2);
+      store.open(["a", "b"], always);
+      store.place("c");
+      free();
+      expect(bound()).toContain("c");
+      expect(store.getState().pendingConversationId).toBeUndefined();
+    }
+  });
+
+  it("keeps a conversation within reach when the user cancels the question of a full panel", () => {
+    store.applyPreset(1, 2);
+    store.open(["a", "b"], always);
+    store.place("c");
+    store.cancelPending();
+    expect(bound()).toEqual(["a", "b"]);
+    expect(store.getState()).toMatchObject({ pendingConversationId: undefined, removedIds: ["c"] });
+  });
+
+  it("reveals a conversation without giving it a cell", () => {
+    store.open(["a", "b"], always);
+    store.reveal("c");
+    expect(bound()).toEqual(["a", "b"]);
+    store.reveal("b");
+    expect(store.getState().focusedLeafId).toBe(leafId(1));
+  });
+
+  it("closes a window only when its conversation may have none", () => {
+    store.open(["a"], always);
+    store.detach("ding");
+    store.prune(id => id === "a", id => id === "ding");
+    expect(store.getState().detachedIds).toEqual(["ding"]);
+    store.prune(id => id === "a");
+    expect(store.getState().detachedIds).toEqual([]);
   });
 
   it("remembers the workbar tab of every conversation until the tab or the conversation is gone", () => {

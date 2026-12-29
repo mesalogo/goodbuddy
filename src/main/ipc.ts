@@ -1157,14 +1157,14 @@ export function registerIpcHandlers(
     supervisionExperiences: () => requireSupervision().supervisionExperiences(),
     supervisionSuggestions: () => requireSupervision().supervisionSuggestions()
   }
-  const notifyDesktop = async (options: NotificationConstructorOptions): Promise<void> => {
+  const notifyDesktop = async (options: NotificationConstructorOptions, conversationId: string): Promise<void> => {
     try {
       if ((await applicationSettingsStore?.get())?.desktopNotificationsEnabled === false) return
     } catch {
       // A notification preference read must not change the task's terminal result.
       return
     }
-    showDesktopNotificationWhenUnfocused(window, options)
+    showDesktopNotificationWhenUnfocused(window, options, conversationId)
   }
   type ActiveRequestLease = {
     controller: AbortController
@@ -2779,7 +2779,7 @@ export function registerIpcHandlers(
           origin === 'channel'
             ? '结果已回复，并保存到远程通道会话。'
             : '结果已保存到成果工作栏和委派记录。'
-      })
+      }, runtimeConversationId)
       return {
         status: 'completed',
         output,
@@ -2816,7 +2816,7 @@ export function registerIpcHandlers(
           origin === 'channel'
             ? '打开 GoodBuddy 查看远程通道会话详情。'
             : '打开 GoodBuddy 任务工作栏查看详情。'
-      })
+      }, runtimeConversationId)
       return {
         status: cancelled ? 'cancelled' : 'failed',
         error: message
@@ -4711,7 +4711,7 @@ export function registerIpcHandlers(
             await notifyDesktop({
               title: 'GoodBuddy 任务已完成',
               body: '回复已生成，可返回会话查看。'
-            })
+            }, request.conversationId)
             if (
               provenance === undefined &&
               !window.isDestroyed()
@@ -4806,7 +4806,7 @@ export function registerIpcHandlers(
             ? 'GoodBuddy 任务已取消'
             : 'GoodBuddy 任务失败',
           body: '打开任务工作栏查看详情。'
-        })
+        }, request.conversationId)
         if (
           !runtimeErrorPersistedRemotely &&
           !window.isDestroyed()
@@ -7007,9 +7007,10 @@ export function registerIpcHandlers(
 
   registerHandler(
     ipcChannels.conversationQueueReleaseUser,
-    async (event, input: unknown) => {
+    async (event, input: unknown, reason: unknown) => {
       assertTrustedSender(event, window)
       const itemId = assistantIdSchema.parse(input)
+      const error = z.string().optional().parse(reason)?.slice(0, 1000)
       const item = await assistantDatabase.getConversationQueueItem(itemId)
       // Speech that did not start was already taken out of the queue.
       if (!item && realtimeVoiceService) return
@@ -7034,6 +7035,7 @@ export function registerIpcHandlers(
         }
       }
       await releaseQueueItem(itemId)
+      if (item && error) conversationQueueErrors.set(itemId, error)
       if (item) {
         const payloadJson =
           await assistantDatabase.getConversationUserQueuePayloadJson(itemId)

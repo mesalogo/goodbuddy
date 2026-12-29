@@ -17,14 +17,47 @@ export const maxRenderedMessageCount = 60;
 /** Viewport height assumed before the scroll container has been measured. */
 export const fallbackViewportHeight = 800;
 
+/** Where the reader was in a conversation. */
+export type ChatScrollSnapshot = {
+  pinnedToBottom: boolean;
+  scrollTop: number;
+  /**
+   * First row visible at the viewport top and its offset from the viewport
+   * top. Restoring by row survives estimated spacer heights changing.
+   */
+  anchorMessageId?: string;
+  anchorOffset?: number;
+};
+
 export function overscanFor(viewportHeight: number): number {
   return Math.max(320, Math.round(viewportHeight * 0.75));
 }
 
+/** What is remembered about the layout of one conversation, whatever pane shows it. */
 export class MessageRowHeights {
   private readonly sizes = new Map<string, number>();
   private estimateValue = estimatedMessageRowHeight;
   private viewportValue = 0;
+  private scrollValue: ChatScrollSnapshot | undefined;
+  private navigationValue: number | undefined;
+
+  /** Kept on every scroll: a pane taking over reads it before the old one unmounts. */
+  get scroll(): ChatScrollSnapshot | undefined {
+    return this.scrollValue;
+  }
+
+  rememberScroll(snapshot: ChatScrollSnapshot): void {
+    this.scrollValue = snapshot;
+  }
+
+  /** The last note navigation that was followed, so another pane does not follow it again. */
+  get followedNavigation(): number | undefined {
+    return this.navigationValue;
+  }
+
+  rememberNavigation(requestId: number): void {
+    this.navigationValue = requestId;
+  }
 
   /** Last measured viewport height, or the fallback before any measurement. */
   get viewport(): number {

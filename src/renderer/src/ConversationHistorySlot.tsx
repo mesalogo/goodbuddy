@@ -6,11 +6,13 @@ import type {
 } from "../../shared/assistant-contracts";
 import { ChatHistoryPane } from "./ChatHistoryPane";
 import type { Conversation } from "./chat-conversation";
+import { useConversationArtifactIds } from "./conversation-selectors";
 import { useConversation, type ConversationStore } from "./conversation-store";
 import { ConversationTaskStrip } from "./ConversationTaskStrip";
 import { displayErrorMessage } from "./error-message";
 import { RuntimeChecklistStrip } from "./RuntimeChecklistStrip";
 import { useArtifactById } from "./task-selectors";
+import { useArtifactHydration } from "./task-sync";
 import type { TaskStore } from "./task-store";
 
 function ConversationHistoryLoader({ conversationId, active, load }: {
@@ -46,6 +48,8 @@ export type ConversationHistorySlotProps = PaneProps & {
   store: ConversationStore;
   /** Artifacts are read here, so a new result re-renders the panes, not App. */
   taskStore: TaskStore;
+  /** Artifacts being loaded anywhere in the window. */
+  hydratingArtifactIds: { current: Set<string> };
   loadHistory: (conversationId: string) => Promise<Conversation>;
   tasks: AssistantTask[];
   schedules: AssistantSchedule[];
@@ -66,6 +70,7 @@ export const ConversationHistorySlot = memo(function ConversationHistorySlot({
   conversationId,
   store,
   taskStore,
+  hydratingArtifactIds,
   loadHistory,
   tasks,
   schedules,
@@ -79,6 +84,8 @@ export const ConversationHistorySlot = memo(function ConversationHistorySlot({
   const conversation = useConversation(store, conversationId);
   const sourceConversation = useConversation(store, conversation?.branch?.sourceConversationId ?? '');
   const artifactById = useArtifactById(taskStore);
+  useArtifactHydration(
+    taskStore, useConversationArtifactIds(store, paneProps.active ? conversationId : ""), hydratingArtifactIds);
   const remote = Boolean(conversation?.remote);
   const selectedTaskId = tasks.some(task => task.id === selectedAssistantTaskId)
     ? selectedAssistantTaskId : undefined;

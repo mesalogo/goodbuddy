@@ -36,7 +36,24 @@ export async function loadConversationWindowBounds(key: string): Promise<Convers
   return value
 }
 
-async function flush(): Promise<void> {
+let writing = Promise.resolve()
+
+/** Writes the places that still wait for their delay, before the app exits. */
+export async function flushConversationWindowBounds(): Promise<void> {
+  if (timers.size > 0) {
+    for (const timer of timers.values()) clearTimeout(timer)
+    timers.clear()
+    flush()
+  }
+  await writing
+}
+
+/** One write at a time, because all of them use the same temporary file. */
+function flush(): void {
+  writing = writing.then(write)
+}
+
+async function write(): Promise<void> {
   const target = filePath()
   const temporary = `${target}.tmp`
   try {
@@ -56,6 +73,6 @@ export function saveConversationWindowBounds(key: string, bounds: ConversationWi
   if (current) clearTimeout(current)
   timers.set(key, setTimeout(() => {
     timers.delete(key)
-    void flush()
+    flush()
   }, 250))
 }

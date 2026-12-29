@@ -18,6 +18,7 @@ import {
   dragConversationViewDividers,
 } from "./ConversationViewDividers";
 import { ConversationViewPanel } from "./ConversationViewPanel";
+import type { ConversationViewProject } from "./ConversationViewPicker";
 import { createLiveMessageStore } from "./live-message-store";
 
 const always = (): boolean => true;
@@ -41,7 +42,11 @@ function Body({ id }: { id: string }): React.JSX.Element {
   return <button type="button">{`Body ${id}`}</button>;
 }
 
-function Panel({ running = [] }: { running?: string[] }): React.JSX.Element {
+function Panel({ running = [], busy = running, projects = [{ id: "p", name: "Project", local: true }] }: {
+  running?: string[];
+  busy?: string[];
+  projects?: ConversationViewProject[];
+}): React.JSX.Element {
   const [activeId, setActiveId] = useState("a");
   const statuses: ConversationViewStatuses = {
     attention: new Set(), running: new Set(running), failed: new Set(), completed: new Set(),
@@ -51,6 +56,7 @@ function Panel({ running = [] }: { running?: string[] }): React.JSX.Element {
       <ConversationViewPanel
         activeId={activeId}
         activeProjectId="p"
+        busyIds={new Set(busy)}
         conversationStore={conversations}
         drafts={drafts}
         listItems={() => orderConversationViewItems(conversations.getState(), statuses, "New")}
@@ -61,7 +67,7 @@ function Panel({ running = [] }: { running?: string[] }): React.JSX.Element {
         }}
         onNewConversation={onNewConversation}
         onStop={onStop}
-        projects={[{ id: "p", name: "Project", canCreate: true }]}
+        projects={projects}
         renderConversation={id => <Body id={id} />}
         shown
         statuses={statuses}
@@ -159,6 +165,59 @@ describe("ConversationViewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "替换当前格" }));
     expect(bound()).toEqual(["a", "d", "b"]);
     expect(activeTitles()).toEqual(["Title d"]);
+  });
+
+  it("only moves the question while a conversation waits for a cell", () => {
+    store.applyPreset(1, 2);
+    render(<Panel />);
+    act(() => { store.place("c"); });
+    expect(cell(0)).toContainElement(screen.getByRole("dialog", { name: "面板已满" }));
+    fireEvent.click(screen.getByRole("button", { name: "Body b" }));
+    expect(cell(1)).toContainElement(screen.getByRole("dialog", { name: "面板已满" }));
+    fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+    expect(cell(0)).toContainElement(screen.getByRole("dialog", { name: "面板已满" }));
+    expect(onActivate).not.toHaveBeenCalled();
+    fireEvent.click(within(cell(1)).getByRole("button", { name: /^Title b/u }));
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith("b", true);
+    expect(store.getState().removedIds).toEqual(["c"]);
+  });
+
+  it("keeps the focus in the panel when the focused button goes away, without activating a cell", () => {
+    render(<Panel />);
+    const minimize = within(cell(0)).getByRole("button", { name: /移出面板/u });
+    minimize.focus();
+    fireEvent.click(minimize);
+    expect(within(cell(0)).getByRole("button", { name: "添加会话" })).toHaveFocus();
+    act(() => store.detach("b"));
+    act(() => store.focus(leafId(1)));
+    fireEvent.click(within(cell(1)).getByRole("button", { name: /^Title b/u }));
+    expect(cell(1).querySelector(".conversation-detached-notice button")).toHaveFocus();
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it("names every cell and tells its buttons apart", () => {
+    render(<Panel />);
+    expect(screen.getByRole("group", { name: /^Title a/u })).toBe(cell(0));
+    expect(screen.getAllByRole("group", { name: "空格子" })).toHaveLength(2);
+    expect(within(cell(1)).getByRole("button", { name: "放大" })).toHaveAccessibleDescription(/^Title b/u);
+  });
+
+  it("offers to stop a run, not messages that only wait", () => {
+    render(<Panel busy={[]} running={["b"]} />);
+    expect(within(cell(1)).queryByRole("button", { name: "停止生成" })).toBeNull();
+  });
+
+  it("starts new conversations in a project on this computer when the current one cannot be used", () => {
+    render(<Panel projects={[{ id: "ssh", name: "Remote", local: false }, { id: "here", name: "Here", local: true }]} />);
+    fireEvent.click(within(cell(2)).getByRole("button", { name: "添加会话" }));
+    const picker = screen.getByRole("dialog", { name: "选择会话" });
+    fireEvent.click(within(picker).getByRole("button", { name: /新建对话.*Here/u }));
+    expect(onNewConversation).toHaveBeenLastCalledWith("here");
+    fireEvent.click(within(cell(2)).getByRole("button", { name: "添加会话" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "按项目筛选" }), { target: { value: "ssh" } });
+    fireEvent.click(screen.getByRole("button", { name: /新建对话.*Remote/u }));
+    expect(onNewConversation).toHaveBeenLastCalledWith("ssh");
   });
 
   it("names the dimension that prevents a split in the menu of the cell", () => {

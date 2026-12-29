@@ -26,6 +26,8 @@ export function useWorkbarOpen({ store, activeId, activeIdRef, view, viewRef }: 
   viewRef: RefObject<string>;
 }): {
   open: boolean;
+  /** False while the panel has no cell for the active conversation, so there is nothing to open. */
+  available: boolean;
   setOpen: (open: boolean) => void;
   tab: AssistantSidebarTab;
   setTab: (tab: AssistantSidebarTab) => void;
@@ -65,6 +67,7 @@ export function useWorkbarOpen({ store, activeId, activeIdRef, view, viewRef }: 
 
   return {
     open: panelShown ? celled && recordOpen : sideOpen,
+    available: celled || !panelShown,
     setOpen,
     tab,
     setTab,

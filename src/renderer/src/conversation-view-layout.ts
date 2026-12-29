@@ -292,8 +292,38 @@ export function moveConversationViewDivider(
   }));
 }
 
-export function equalizeConversationViewSplit(root: ConversationViewNode, path: readonly number[]): ConversationViewNode {
-  return updateSplit(root, path, split => ({ ...split, sizes: equalSizes(split.children.length) }));
+/** Evens out a split; a child that needs more than an equal share keeps its minimum. */
+export function equalizeConversationViewSplit(
+  root: ConversationViewNode,
+  divider: Pick<ConversationViewDivider, "path" | "bounds">,
+  panel: ConversationViewSize,
+): ConversationViewNode {
+  return updateSplit(root, divider.path, split => {
+    const extent = split.direction === "horizontal"
+      ? divider.bounds.width * panel.width : divider.bounds.height * panel.height;
+    const minimums = split.children.map(child => minimumExtent(child, split.direction) / extent);
+    const kept = new Set<number>();
+    for (;;) {
+      const rest = minimums.reduce((left, minimum, index) => kept.has(index) ? left - minimum : left, 1);
+      const share = rest / (minimums.length - kept.size);
+      const short = minimums.findIndex((minimum, index) => !kept.has(index) && minimum > share + 1e-6);
+      if (short < 0) return { ...split, sizes: minimums.map((minimum, index) => kept.has(index) ? minimum : share) };
+      // Nothing to even out when the split has no more than its minimum.
+      if (kept.size === minimums.length - 1) return split;
+      kept.add(short);
+    }
+  });
+}
+
+/** Takes the sizes of another version of the same splits; a layout whose cells changed meanwhile stays as it is. */
+export function resizeConversationViewLayout(root: ConversationViewNode, sized: ConversationViewNode): ConversationViewNode {
+  const visit = (node: ConversationViewNode, source: ConversationViewNode | undefined): ConversationViewNode | undefined => {
+    if (node.type === "leaf") return source?.type === "leaf" && source.id === node.id ? node : undefined;
+    if (source?.type !== "split" || source.direction !== node.direction || source.children.length !== node.children.length) return undefined;
+    const children = node.children.map((child, index) => visit(child, source.children[index]));
+    return children.every(child => child !== undefined) ? { ...node, sizes: source.sizes, children } : undefined;
+  };
+  return visit(root, sized) ?? root;
 }
 
 /** Which dimension is too small to split a cell, or undefined when it can be split. */

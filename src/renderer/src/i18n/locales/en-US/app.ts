@@ -273,6 +273,7 @@ export const app = {
     cancel: 'Cancel',
     addToPanel: 'Add to view panel',
     openInWindow: 'Open in separate window',
+    showWindow: 'Show window',
     returnToPanel: 'Return to view panel',
     returnToMain: 'Return to main window',
     windowFailed: 'The separate window could not be opened',
@@ -290,7 +291,7 @@ export const app = {
       height: 'This cell is not tall enough'
     },
     unplaced: 'Not placed',
-    unplacedEmpty: 'Every conversation has a place',
+    unplacedEmpty: 'Nothing is waiting to be placed',
     status: {
       attention: 'Waiting for you',
       running: 'Running',
@@ -314,11 +315,11 @@ export const app = {
     },
     removeCell: 'Close this cell',
     inputPlaceholder: 'Type a message',
-    remotePlaceholder: 'Reply to the remote conversation',
+    emptyCell: 'Empty cell',
     full: 'The panel is full',
     fullHint: 'Where should “{{title}}” go?',
     replace: 'Replace this cell',
-    detached: 'Open in a separate window',
+    detached: 'Opened in a separate window',
     tabs: 'Conversation and workspace',
     conversationTab: 'Conversation',
     showHere: 'Click to show it here'

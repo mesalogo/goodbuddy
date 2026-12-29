@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findConversationWindow } from './conversation-window'
 import {
   registerDesktopNotificationActivation,
   showDesktopNotificationWhenUnfocused
@@ -38,9 +39,21 @@ vi.mock('electron', async () => {
   }
 })
 
+vi.mock('./conversation-window', () => ({ findConversationWindow: vi.fn() }))
+
+const fakeWindow = (focused = false) => ({
+  isDestroyed: vi.fn(() => false),
+  isFocused: vi.fn(() => focused),
+  isMinimized: vi.fn(() => false),
+  restore: vi.fn(),
+  show: vi.fn(),
+  focus: vi.fn()
+})
+
 describe('showDesktopNotificationWhenUnfocused', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(findConversationWindow).mockReset()
     notificationMocks.activationHandler = undefined
     notificationMocks.isSupported.mockReturnValue(true)
     notificationMocks.instances.length = 0
@@ -63,6 +76,41 @@ describe('showDesktopNotificationWhenUnfocused', () => {
 
     expect(shown).toBe(false)
     expect(notificationMocks.show).not.toHaveBeenCalled()
+  })
+
+  it('suppresses a notification only for the conversation whose own window is focused', () => {
+    vi.mocked(findConversationWindow).mockImplementation(id => id === 'a' ? fakeWindow(true) as never : undefined)
+    expect(showDesktopNotificationWhenUnfocused(fakeWindow() as never, { title: '任务已完成' }, 'a')).toBe(false)
+    expect(showDesktopNotificationWhenUnfocused(fakeWindow() as never, { title: '任务已完成' }, 'b')).toBe(true)
+  })
+
+  it.each(['notification', 'app'])('shows only the own window of the conversation when the %s hears of the click first', (first) => {
+    vi.useFakeTimers()
+    try {
+      const main = fakeWindow()
+      const own = fakeWindow()
+      vi.mocked(findConversationWindow).mockReturnValue(own as never)
+      registerDesktopNotificationActivation(main as never, 'win32')
+      showDesktopNotificationWhenUnfocused(main as never, { title: '任务已完成' }, 'a')
+      const click = (): void => { notificationMocks.instances[0]!.emit('click', {}) }
+      if (first === 'notification') click()
+      notificationMocks.activationHandler?.()
+      if (first === 'app') click()
+      vi.advanceTimersByTime(1_000)
+      expect(own.show).toHaveBeenCalledOnce()
+      expect(main.show).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows GoodBuddy when the own window was closed before the click', () => {
+    const main = fakeWindow()
+    vi.mocked(findConversationWindow).mockReturnValue(fakeWindow() as never)
+    showDesktopNotificationWhenUnfocused(main as never, { title: '任务已完成' }, 'a')
+    vi.mocked(findConversationWindow).mockReturnValue(undefined)
+    notificationMocks.instances[0]!.emit('click', {})
+    expect(main.show).toHaveBeenCalledOnce()
   })
 
   it('shows desktop notifications while GoodBuddy is unfocused', () => {

@@ -523,6 +523,15 @@ describe('ConversationSidebar all-projects view', () => {
     expect(remote.querySelector('.project-tree__host')).toHaveClass('project-tree__host--disconnected')
   })
 
+  it('offers a channel conversation a window of its own, but not the view panel', () => {
+    const { update } = setupAll({ conversationActionsId: 'l1' })
+    expect(screen.getByRole('menuitem', { name: '添加到视图面板' })).toBeInTheDocument()
+    update({ conversationActionsId: 'w1' })
+    expect(screen.queryByRole('menuitem', { name: '添加到视图面板' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: '在独立窗口中打开' }))
+    expect(handlers.openInWindow).toHaveBeenCalledExactlyOnceWith('w1')
+  })
+
   it('shows only the dot for a ready host and keeps the state in the tooltip', async () => {
     vi.stubGlobal('goodbuddy', {
       sshHosts: {

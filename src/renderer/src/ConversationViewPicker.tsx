@@ -8,7 +8,7 @@ import { activateModalFocus, trapTabFocus } from "./dialog-focus";
 
 const maximumRows = 100;
 
-export type ConversationViewProject = { id: string; name: string; /** Remote projects cannot start conversations here. */ canCreate: boolean };
+export type ConversationViewProject = { id: string; name: string; /** Runs on this computer. */ local: boolean };
 
 /** Chooses what an empty cell shows: a new conversation or one of any project. */
 export function ConversationViewPicker({ items, placedIds, projects, initialProjectId, onSelect, onCreate, onClose }: {
@@ -28,7 +28,8 @@ export function ConversationViewPicker({ items, placedIds, projects, initialProj
   useEffect(() => activateModalFocus(() => searchRef.current), []);
 
   const projectById = new Map(projects.map(project => [project.id, project]));
-  const newProject = projectById.get(projectFilter || initialProjectId || "");
+  const newProject = projectById.get(projectFilter) ?? projectById.get(initialProjectId ?? "")
+    ?? projects.find(project => project.local) ?? projects[0];
   const needle = query.trim().toLocaleLowerCase();
   const matches = items.filter(item =>
     (!projectFilter || item.projectId === projectFilter) &&
@@ -77,7 +78,7 @@ export function ConversationViewPicker({ items, placedIds, projects, initialProj
         <div className="conversation-view-picker__list">
           <button
             className="conversation-view-picker__row conversation-view-picker__row--new"
-            disabled={!newProject?.canCreate}
+            disabled={!newProject}
             onClick={() => { if (newProject) onCreate(newProject.id); }}
             type="button"
           >

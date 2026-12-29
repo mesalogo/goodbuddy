@@ -360,7 +360,7 @@ describe('terminal IPC boundary', () => {
   })
 })
 
-type InvokeHandler = (event: unknown, input?: unknown) => unknown
+type InvokeHandler = (event: unknown, input?: unknown, extra?: unknown) => unknown
 type KnowledgeGrantMock = (
   requestId: string,
   libraryIds: readonly string[],
@@ -9451,6 +9451,21 @@ describe('registerIpcHandlers agent terminal state', () => {
       beforeStorageCall.delete(harness.assistantDatabase)
       await expect(harness.handler!(event, { requestId: crypto.randomUUID(), conversationId, prompt: 'retry', knowledgeLibraryIds: [] })).resolves.toBeUndefined()
     } finally { release(); await pending; await harness.dispose() }
+  })
+
+  it('lists a queued message that did not start with the reason', async () => {
+    const harness = createHarness({ runtimeId: 'model', capability: 'chat', supportsToolExecution: false,
+      async *run(request: { requestId: string }) { yield { requestId: request.requestId, type: 'done' } as const }
+    })
+    const event = trustedEvent(harness.webContents), conversationId = crypto.randomUUID(), itemId = crypto.randomUUID()
+    const item = { id: itemId, conversationId, source: 'user' as const, label: 'queued', createdAt: new Date().toISOString() }
+    harness.assistantDatabase.getConversationQueueItem.mockReturnValue(item)
+    try {
+      await electronMocks.handlers.get(ipcChannels.conversationQueueReleaseUser)!(event, itemId, 'x'.repeat(2000))
+      harness.assistantDatabase.listConversationQueueItems.mockReturnValueOnce([item])
+      await expect(electronMocks.handlers.get(ipcChannels.conversationQueueList)!(event, conversationId))
+        .resolves.toEqual([{ ...item, error: 'x'.repeat(1000) }])
+    } finally { await harness.dispose() }
   })
 
   it('reserves manual compaction before its first storage read and releases failed preparation', async () => {

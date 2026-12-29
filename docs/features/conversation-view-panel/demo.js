@@ -1,3 +1,4 @@
+/* global ResizeObserver, clearTimeout, document, innerHeight, localStorage, location, setInterval, setTimeout, URL, window */
 'use strict'
 // 视图面板交互 Demo：全部为模拟数据，不连接 GoodBuddy。
 

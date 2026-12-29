@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  RuntimeControl,
   RuntimeCustomizationSettings,
   RuntimeNativeSnapshot,
 } from "../../shared/contracts";
@@ -64,11 +65,35 @@ export function useRuntimeNativeControls({
   );
   const runtimeNativeRetryScopesRef = useRef(new Set<string>());
   const [runtimeNativeRetry, setRuntimeNativeRetry] = useState(0);
-  const [selectedRuntimeAgent, setSelectedRuntimeAgent] = useState("");
+  // The OpenCode agent or Continue preset of each conversation, for the Runtime it was
+  // chosen for. Kept until the app closes: the view panel and conversation windows work in
+  // several conversations at once.
+  const [choices, setChoices] =
+    useState<Readonly<Record<string, { selectionKey: string; value: string }>>>({});
   const [selectedRuntimeCommand, setSelectedRuntimeCommand] = useState("");
-  const [selectedContinuePreset, setSelectedContinuePreset] = useState("");
   const runtimeCustomizationRequestRef = useRef(0);
   const provider = selection?.provider;
+  const choice = choices[activeId];
+  const chosen = choice?.selectionKey === selectionKey ? choice.value : "";
+  const selectedRuntimeAgent = provider === "opencode" ? chosen : "";
+  const selectedContinuePreset = provider === "continue" ? chosen : "";
+  const chooseRuntimeControl = useCallback(
+    (value: string): void =>
+      setChoices((current) => ({ ...current, [activeId]: { selectionKey, value } })),
+    [activeId, selectionKey],
+  );
+  /** The agent or preset for the next message of any conversation. */
+  const runtimeControlFor = (
+    conversationId: string,
+    target: AgentRuntimeSelection,
+  ): RuntimeControl | undefined => {
+    const made = choices[conversationId];
+    if (!made?.value || made.selectionKey !== agentRuntimeSelectionKey(target)) return undefined;
+    if (target.provider === "opencode") return { provider: "opencode", agent: made.value };
+    return target.provider === "continue"
+      ? { provider: "continue", presetId: made.value }
+      : undefined;
+  };
 
   // Conversation refreshes replace the conversation object, so the runtime
   // selection identity changes without the selection itself changing. Keying
@@ -86,9 +111,7 @@ export function useRuntimeNativeControls({
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
-        setSelectedRuntimeAgent("");
         setSelectedRuntimeCommand("");
-        setSelectedContinuePreset("");
       }
     });
     return () => { cancelled = true; };
@@ -331,11 +354,11 @@ export function useRuntimeNativeControls({
     runtimePresetOptions,
     runtimeActionOptions,
     selectedRuntimeAgent,
-    setSelectedRuntimeAgent,
     selectedRuntimeCommand,
     setSelectedRuntimeCommand,
     selectedContinuePreset,
-    setSelectedContinuePreset,
+    chooseRuntimeControl,
+    runtimeControlFor,
     selectRuntimeAction,
   };
 }

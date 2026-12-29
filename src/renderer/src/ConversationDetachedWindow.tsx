@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { conversationWindowPrefix } from "../../shared/conversation-window-contract";
+import { installBundledUiFonts } from "./fonts";
 import { mirrorDocument, WindowDocumentContext } from "./window-document";
 
 /** Renders its children into a window of their own for as long as it is mounted. */
@@ -34,6 +35,7 @@ export function ConversationDetachedWindow({
       }
       windowRef.current = child;
       const stopMirroring = mirrorDocument(child.document);
+      installBundledUiFonts(child.document);
       const root = child.document.createElement("div");
       root.className = "conversation-detached-root";
       child.document.body.append(root);

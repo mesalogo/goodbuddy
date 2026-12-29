@@ -7,7 +7,10 @@ import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { hasParsingAttachment, type MessageEditStore } from './message-edit-store'
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
 
-export function MessageEditDialog({ store, unavailable }: { store: MessageEditStore; unavailable?: string }): React.JSX.Element | null {
+export function MessageEditDialog({ store, unavailableReason }: {
+  store: MessageEditStore
+  unavailableReason: (conversationId: string) => string | undefined
+}): React.JSX.Element | null {
   const state = useSyncExternalStore(store.subscribe, store.getState)
   const { t } = useTranslation('app')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -17,6 +20,7 @@ export function MessageEditDialog({ store, unavailable }: { store: MessageEditSt
   useEffect(() => open ? activateModalFocus(() => input.current) : undefined, [open])
   if (!state) return null
   const busy = state.submitting || state.addingFiles
+  const unavailable = unavailableReason(state.branch?.id ?? state.conversationId)
   return createPortal(<div className="custom-task-dialog" onKeyDown={event => {
     if (event.key === 'Escape') { event.stopPropagation(); if (!busy) void store.cancel() }
     if (event.key === 'Tab' && dialog.current) trapTabFocus(event, dialog.current)

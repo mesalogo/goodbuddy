@@ -246,6 +246,9 @@ const desktopApi: DesktopApi = {
     show: async () => {
       await ipcRenderer.invoke(ipcChannels.appShow)
     },
+    showConversationWindow: async (conversationId) => {
+      await ipcRenderer.invoke(ipcChannels.windowShowConversation, conversationId)
+    },
     hide: async () => {
       await ipcRenderer.invoke(ipcChannels.appHide)
     },
@@ -1378,10 +1381,11 @@ const desktopApi: DesktopApi = {
         itemId
       )
     },
-    releaseUser: async (itemId: string) => {
+    releaseUser: async (itemId: string, error?: string) => {
       await ipcRenderer.invoke(
         ipcChannels.conversationQueueReleaseUser,
-        itemId
+        itemId,
+        error
       )
     },
     ready: async (conversationId: string) => {

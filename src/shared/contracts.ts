@@ -1947,6 +1947,8 @@ export type DesktopApi = {
   app: {
     getInfo: () => Promise<AppInfo>
     show: () => Promise<void>
+    /** Brings the window of its own that shows this conversation to the front. */
+    showConversationWindow: (conversationId: string) => Promise<void>
     hide: () => Promise<void>
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<void>
@@ -2309,7 +2311,8 @@ export type DesktopApi = {
     ) => Promise<ConversationQueueItem>
     remove: (itemId: string) => Promise<void>
     interruptAndRun: (itemId: string) => Promise<void>
-    releaseUser: (itemId: string) => Promise<void>
+    /** Returns an item that did not start to the queue; `error` is shown with it there. */
+    releaseUser: (itemId: string, error?: string) => Promise<void>
     ready: (conversationId: string) => Promise<void>
     onChanged: (
       listener: (conversationId?: string) => void

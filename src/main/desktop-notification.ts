@@ -3,11 +3,16 @@ import {
   type BrowserWindow,
   type NotificationConstructorOptions
 } from 'electron'
+import { findConversationWindow } from './conversation-window'
 import { showWindow } from './window'
 
 const MAX_RETAINED_NOTIFICATIONS = 64
 const NOTIFICATION_RETENTION_MS = 15 * 60_000
+/** Windows reports one click twice: to the notification and to the app. */
+const ACTIVATION_PAIR_MS = 200
 const activeNotifications = new Map<Notification, () => void>()
+const conversationNotifications = new Set<Notification>()
+let conversationWindowActivatedAt = -Infinity
 const pendingWindowActivations = new WeakSet<BrowserWindow>()
 
 function activateWindow(window: BrowserWindow): void {
@@ -44,17 +49,29 @@ export function registerDesktopNotificationActivation(
     return
   }
   Notification.handleActivation(() => {
-    activateWindow(window)
+    const activate = (): void => {
+      // The click already brought the conversation's own window to the front.
+      if (performance.now() - conversationWindowActivatedAt < ACTIVATION_PAIR_MS) return
+      activateWindow(window)
+    }
+    // The notification may hear of the click after the app does.
+    if (conversationNotifications.size > 0) setTimeout(activate, ACTIVATION_PAIR_MS / 2)
+    else activate()
   })
 }
 
+/** With a conversation, its own window counts as well: in focus it needs no notification, and a click shows it. */
 export function showDesktopNotificationWhenUnfocused(
   window: BrowserWindow,
-  options: NotificationConstructorOptions
+  options: NotificationConstructorOptions,
+  conversationId?: string
 ): boolean {
+  const conversationWindow = (): BrowserWindow | undefined =>
+    conversationId ? findConversationWindow(conversationId) : undefined
   if (
     window.isDestroyed() ||
     window.isFocused() ||
+    conversationWindow()?.isFocused() ||
     !Notification.isSupported()
   ) {
     return false
@@ -69,6 +86,7 @@ export function showDesktopNotificationWhenUnfocused(
       retentionTimer = undefined
     }
     activeNotifications.delete(notification)
+    conversationNotifications.delete(notification)
     notification.removeListener('click', handleClick)
     notification.removeListener('close', release)
     notification.removeListener('failed', release)
@@ -84,7 +102,9 @@ export function showDesktopNotificationWhenUnfocused(
   }
   const handleClick = (): void => {
     try {
-      activateWindow(window)
+      const target = conversationWindow()
+      if (target) conversationWindowActivatedAt = performance.now()
+      activateWindow(target ?? window)
     } finally {
       release()
     }
@@ -94,6 +114,7 @@ export function showDesktopNotificationWhenUnfocused(
     activeNotifications.values().next().value?.()
   }
   activeNotifications.set(notification, dismiss)
+  if (conversationWindow()) conversationNotifications.add(notification)
   retentionTimer = setTimeout(dismiss, NOTIFICATION_RETENTION_MS)
   retentionTimer.unref?.()
 

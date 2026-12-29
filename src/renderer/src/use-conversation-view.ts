@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { AssistantProject } from "../../shared/assistant-contracts";
+import type { Conversation } from "./chat-conversation";
 import type { ConversationActivity } from "./conversation-activity";
 import type { ConversationListRowHandlers } from "./ConversationSidebar";
-import type { ConversationStore } from "./conversation-store";
+import { useConversationStoreSelector, type ConversationStore } from "./conversation-store";
 import {
+  conversationViewScope,
   orderConversationViewItems,
   type ConversationViewItem,
   type ConversationViewStatuses,
@@ -13,6 +16,7 @@ import {
   type ConversationViewPanelState,
   type ConversationViewPanelStore,
 } from "./conversation-view-panel-store";
+import { sameArrayItems } from "./stable-derived-value";
 
 /** Conversations the panel or its windows show now; their messages must stay loaded. */
 export function shownConversationIds(store: ConversationViewPanelStore): readonly string[] {
@@ -47,16 +51,42 @@ export function useActiveConversationShown(store: ConversationViewPanelStore, ac
   return shown && inUse;
 }
 
-/** Brings a conversation that becomes active into the open panel. */
+/**
+ * Brings a conversation that becomes active into the open panel, or closes the
+ * panel for a channel, which only the single view shows. Without `takeCell`
+ * the panel follows only when the conversation already has a cell.
+ */
 export function placeActiveConversation(
   store: ConversationViewPanelStore,
   conversationStore: ConversationStore,
   conversationId: string,
+  takeCell = true,
 ): void {
-  if (!store.getState().open || !conversationStore.getConversation(conversationId)) return;
-  // A conversation deleted a moment ago must not keep its cell occupied.
-  store.prune(id => Boolean(conversationStore.getConversation(id)));
-  store.place(conversationId);
+  if (!store.getState().open) return;
+  const conversation = conversationStore.getConversation(conversationId);
+  if (!conversationId || conversation?.remote) store.close();
+  else if (conversation && takeCell) store.place(conversationId);
+  else store.reveal(conversationId);
+}
+
+/**
+ * The conversation that follows a deleted active one. An open panel keeps its
+ * cells as they are, so a conversation shown in one of them is passed over.
+ */
+export function conversationAfterDeletion(
+  store: ConversationViewPanelStore,
+  remaining: readonly Conversation[],
+): Conversation | undefined {
+  const { open, layout } = store.getState();
+  const shown = new Set(open ? conversationViewBoundIds(layout) : []);
+  return remaining.find(conversation => !shown.has(conversation.id));
+}
+
+/** Gives a conversation a window of its own, or brings the one it has to the front. */
+export function openConversationWindow(store: ConversationViewPanelStore, conversationId: string): void {
+  if (store.getState().detachedIds.includes(conversationId)) {
+    void window.goodbuddy.app.showConversationWindow(conversationId);
+  } else store.detach(conversationId);
 }
 
 /** True when an empty cell has the focus and the unused conversation already fills another one. */
@@ -69,12 +99,15 @@ export function awaitsNewConversation(store: ConversationViewPanelStore, unusedC
 
 /** Connects the panel store to the conversations: their status, opening and clean-up. */
 export function useConversationView({
-  store, conversationStore, conversationsReady, defaultTitle, activeId, chatShown,
-  activities, queuedIds, completedIds, failedIds, onActivate, onShowChat,
+  store, conversationStore, conversationsReady, projects, remoteProjectsEnabled, defaultTitle, activeId, chatShown,
+  activities, queuedIds, completedIds, failedIds, onActivate, onShowChat, onFocusComposer,
 }: {
   store: ConversationViewPanelStore;
   conversationStore: ConversationStore;
+  /** False until the saved conversations are loaded; the panel would empty its cells before that. */
   conversationsReady: boolean;
+  projects: readonly AssistantProject[];
+  remoteProjectsEnabled: boolean;
   defaultTitle: string;
   activeId: string;
   chatShown: boolean;
@@ -86,10 +119,13 @@ export function useConversationView({
   /** Shows the conversation on the chat page, from wherever the user is. */
   onActivate: (conversationId: string, focusComposer: boolean) => void;
   onShowChat: () => void;
+  onFocusComposer: () => void;
 }): {
   statuses: ConversationViewStatuses;
   /** Waiting or failed conversations, for the badge on the entry button. */
   alertCount: number;
+  /** Projects to choose a conversation from. */
+  projects: readonly AssistantProject[];
   listItems: () => ConversationViewItem[];
   toggle: () => void;
   close: () => void;
@@ -97,38 +133,64 @@ export function useConversationView({
   listHandlers: Pick<ConversationListRowHandlers, "showInPanel" | "openInWindow">;
 } {
   const tracking = useConversationViewPanel(store, state => state.open || state.detachedIds.length > 0);
+  const scope = useMemo(() => conversationViewScope(projects, remoteProjectsEnabled), [projects, remoteProjectsEnabled]);
+  const trackedIds = useMemo(
+    () => new Set([...activities.keys(), ...queuedIds, ...completedIds, ...failedIds]),
+    [activities, completedIds, failedIds, queuedIds]);
+  const selectTracked = useCallback((conversations: readonly Conversation[]): readonly string[] => conversations
+    .filter(conversation => trackedIds.has(conversation.id) && scope.inPanel(conversation))
+    .map(conversation => conversation.id), [scope, trackedIds]);
+  const shownIds = useConversationStoreSelector(conversationStore, selectTracked, sameArrayItems<string>);
   const statuses = useMemo((): ConversationViewStatuses => {
-    const attention = new Set<string>();
-    const running = new Set(queuedIds);
-    for (const [id, { status }] of activities) (status === "running" ? running : attention).add(id);
-    return { attention, running, failed: failedIds, completed: completedIds };
-  }, [activities, completedIds, failedIds, queuedIds]);
+    const shown = new Set(shownIds);
+    const only = (ids: Iterable<string>): Set<string> => new Set([...ids].filter(id => shown.has(id)));
+    const active = [...activities];
+    return {
+      attention: only(active.filter(([, { status }]) => status !== "running").map(([id]) => id)),
+      running: only([...queuedIds, ...active.filter(([, { status }]) => status === "running").map(([id]) => id)]),
+      failed: only(failedIds),
+      completed: only(completedIds),
+    };
+  }, [activities, completedIds, failedIds, queuedIds, shownIds]);
 
+  // The projects are checked on their own changes only: a conversation of a project
+  // added a moment ago is in the store before this component knows the project.
+  useEffect(() => {
+    if (!conversationsReady || !tracking) return;
+    const byId = new Map(conversationStore.getState().map(conversation => [conversation.id, conversation]));
+    const allowed = (check: (conversation: Conversation) => boolean) => (id: string): boolean => {
+      const conversation = byId.get(id);
+      return Boolean(conversation && check(conversation));
+    };
+    store.prune(allowed(scope.inPanel), allowed(scope.inWindow));
+  }, [conversationStore, conversationsReady, scope, store, tracking]);
   useEffect(() => {
     if (!conversationsReady || !tracking) return undefined;
-    const prune = (): void => {
-      const ids = new Set(conversationStore.getState().map(conversation => conversation.id));
-      store.prune(id => ids.has(id));
-    };
-    prune();
-    return conversationStore.subscribe(prune);
+    return conversationStore.subscribe(() => {
+      const remoteById = new Map(conversationStore.getState().map(({ id, remote }) => [id, Boolean(remote)]));
+      store.prune(id => remoteById.get(id) === false, id => remoteById.has(id));
+    });
   }, [conversationStore, conversationsReady, store, tracking]);
 
   const listItems = (): ConversationViewItem[] =>
-    orderConversationViewItems(conversationStore.getState(), statuses, defaultTitle);
+    orderConversationViewItems(conversationStore.getState().filter(scope.inPanel), statuses, defaultTitle);
   const returnFocus = useRef<HTMLElement>(null);
   const close = (): void => {
     store.close();
-    requestAnimationFrame(() => returnFocus.current?.focus());
+    requestAnimationFrame(() => {
+      const target = returnFocus.current;
+      if (target?.isConnected && target !== document.body) target.focus();
+      else onFocusComposer();
+    });
   };
-  const open = (chosenId?: string): void => {
+  const open = (chosenId: string): void => {
     returnFocus.current = document.activeElement as HTMLElement | null;
     const items = listItems();
     const ids = new Set(items.map(item => item.id));
     store.open(
-      [...items.filter(item => item.status).map(item => item.id), ...(ids.has(activeId) ? [activeId] : [])],
+      items.filter(item => item.status).map(item => item.id),
       id => ids.has(id),
-      chosenId,
+      ids.has(chosenId) && !store.getState().detachedIds.includes(chosenId) ? chosenId : undefined,
     );
   };
   const toggle = (): void => {
@@ -137,27 +199,27 @@ export function useConversationView({
       else onShowChat();
       return;
     }
-    open();
-    const { layout, focusedLeafId } = store.getState();
-    const target = conversationViewBoundIds(layout).includes(activeId)
-      ? activeId
-      : conversationViewLeaves(layout).find(leaf => leaf.id === focusedLeafId)?.conversationId;
-    if (target) onActivate(target, true);
+    if (!conversationsReady) return;
+    open(activeId);
+    // Another conversation is activated by the user only: activating marks it as seen.
+    if (showsActiveConversation(store.getState(), activeId)) onActivate(activeId, true);
     else if (!chatShown) onShowChat();
   };
 
   return {
     statuses,
     alertCount: new Set([...statuses.attention, ...statuses.failed]).size,
+    projects: scope.projects,
     listItems,
     toggle,
     close,
     listHandlers: {
       showInPanel: (id) => {
+        if (!conversationsReady) return;
         if (!store.getState().open) open(id);
         onActivate(id, true);
       },
-      openInWindow: store.detach,
+      openInWindow: (id) => openConversationWindow(store, id),
     },
   };
 }

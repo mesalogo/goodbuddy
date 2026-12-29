@@ -55,7 +55,7 @@ describe("useWorkbarOpen", () => {
     });
     show({ activeId: "c" });
     act(() => result.current.setOpen(true));
-    expect(result.current).toMatchObject({ open: false, panelConversationId: undefined });
+    expect(result.current).toMatchObject({ open: false, available: false, panelConversationId: undefined });
     expect(store.getState().workbars.c).toBeUndefined();
     show({ activeId: "a" });
     expect(result.current.open).toBe(true);
@@ -76,9 +76,9 @@ describe("useWorkbarOpen", () => {
   it("uses the switch beside the page while another page covers the panel", () => {
     const { result, show } = setup();
     act(() => store.open(["a"], () => true));
-    show({ view: "notes" });
+    show({ activeId: "c", view: "notes" });
     act(() => result.current.setOpen(true));
-    expect(result.current).toMatchObject({ open: true, inCell: false });
+    expect(result.current).toMatchObject({ open: true, available: true, inCell: false });
     expect(store.getState().workbars).toEqual({});
   });
 

@@ -30,6 +30,7 @@ import {
   rowAtViewportTop,
   rowHeightsFor,
   tailRange,
+  type ChatScrollSnapshot,
   type MessageRowHeights,
   type MessageWindowRange,
 } from "./chat-message-window";
@@ -49,17 +50,6 @@ type ChatQuickAction = {
   title: string;
   description: string;
   prompt: string;
-};
-
-export type ChatScrollSnapshot = {
-  pinnedToBottom: boolean;
-  scrollTop: number;
-  /**
-   * First row visible at the viewport top and its offset from the viewport
-   * top. Restoring by row survives estimated spacer heights changing.
-   */
-  anchorMessageId?: string;
-  anchorOffset?: number;
 };
 
 type ViewState =
@@ -171,11 +161,9 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   onOpenImage,
   onRespondQuestion,
   onRetry,
-  onScrollSnapshotChange,
   onSetInput,
   onVisibleMessageCountChange,
   quickActions,
-  scrollSnapshot,
   taskStrip,
   visibleMessageCount,
 }: {
@@ -206,14 +194,9 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     answers?: AgentQuestionAnswer[],
   ) => Promise<void>;
   onRetry: (content: string) => void;
-  onScrollSnapshotChange: (
-    conversationId: string,
-    snapshot: ChatScrollSnapshot,
-  ) => void;
   onSetInput: (value: string) => void;
   onVisibleMessageCountChange: (conversationId: string, count: number) => void;
   quickActions: ChatQuickAction[];
-  scrollSnapshot?: ChatScrollSnapshot;
   taskStrip?: ReactNode;
   visibleMessageCount: number;
 }): React.JSX.Element {
@@ -222,14 +205,16 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   const listId = `chat-message-list-${conversation.id}`;
   const messages = conversation.messages;
   const total = messages.length;
-  // Measured row heights outlive the pane, so a conversation reopened after
-  // keep-alive eviction lays out with real heights.
+  // Measured row heights and the reading position outlive the pane, so a
+  // conversation reopened after keep-alive eviction, or moved into or out of
+  // the view panel, lays out with real heights where the reader was.
   const heights = rowHeightsFor(conversation.id);
+  const [scrollSnapshot] = useState(() => heights.scroll);
+  const [followedNavigation] = useState(() => heights.followedNavigation);
   const scrollRef = useRef<HTMLElement>(null);
   const contextRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(scrollSnapshot?.pinnedToBottom ?? true);
-  const latestScrollSnapshotRef = useRef(scrollSnapshot);
   const restorePendingRef = useRef(true);
   const wasActiveRef = useRef(false);
   const followFrameRef = useRef<number | undefined>(undefined);
@@ -286,7 +271,8 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   }, [messages]);
 
   const navigationTarget =
-    noteMessageNavigation?.conversationId === conversation.id
+    noteMessageNavigation?.conversationId === conversation.id &&
+    noteMessageNavigation.requestId !== followedNavigation
       ? noteMessageNavigation
       : undefined;
   const navigationIndex = navigationTarget
@@ -566,6 +552,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     // Position the committed target before a queued scroll frame can replace
     // its virtualized row and leave us focusing a detached element.
     navigationScrolledRef.current = navigationTarget.requestId;
+    heights.rememberNavigation(navigationTarget.requestId);
     pinnedToBottomRef.current = false;
     element.scrollIntoView?.({ block: 'center' });
     element.tabIndex = -1;
@@ -573,7 +560,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     // Keep the target mounted while it has focus, and remember the place.
     setKeptMessageIds([navigationTarget.messageId]);
     captureAnchor(navigationTarget.messageId);
-  }, [active, captureAnchor, navigationTarget, view, visibleMessageCount]);
+  }, [active, captureAnchor, heights, navigationTarget, view, visibleMessageCount]);
 
   // Keep a bounded set of recently interacted rows mounted. Disclosure state
   // lives outside the rows, while pending questions are independently pinned.
@@ -710,33 +697,17 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       const pinnedToBottom = distanceFromBottom <= chatBottomProximity;
       const anchor = anchorRef.current;
       const scrollTop = scrollContainer.scrollTop;
-      latestScrollSnapshotRef.current = {
+      // A hidden pane has no layout and would report the bottom.
+      if (scrollContainer.scrollHeight > 0) heights.rememberScroll({
         pinnedToBottom,
         scrollTop,
         ...(anchor
           ? { anchorMessageId: anchor.id, anchorOffset: anchor.top - (scrollTop - anchor.scrollTop) }
           : {}),
-      };
+      });
       return pinnedToBottom;
     },
-    [],
-  );
-
-  const handleScrollRef = useCallback(
-    (element: HTMLElement | null): void => {
-      const previous = scrollRef.current;
-      if (previous && previous !== element) {
-        saveScrollPosition(previous);
-        if (!element && latestScrollSnapshotRef.current) {
-          onScrollSnapshotChange(
-            conversation.id,
-            latestScrollSnapshotRef.current,
-          );
-        }
-      }
-      scrollRef.current = element;
-    },
-    [conversation.id, onScrollSnapshotChange, saveScrollPosition],
+    [heights],
   );
 
   /**
@@ -922,7 +893,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     } else if (activated && !pinnedToBottomRef.current) {
       // Hidden panes may lose scrollTop when the browser detaches or re-lays
       // them out; restore the reader's last position instead of the top.
-      const saved = latestScrollSnapshotRef.current;
+      const saved = heights.scroll;
       if (saved && !saved.pinnedToBottom) {
         restore(saved);
         return;
@@ -1110,7 +1081,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
         className="chat"
         id={listId}
         onScroll={updateScrollPosition}
-        ref={handleScrollRef}
+        ref={scrollRef}
       >
         <div className="chat-content" ref={listRef}>
           {conversation.branch && (

@@ -4,7 +4,7 @@ import type { ContextAttachment, RuntimeSettings } from "../../shared/contracts"
 import type { AgentRuntimeSelection } from "../../shared/runtime-selection-contracts";
 import type { Conversation } from "./chat-conversation";
 import { createComposerDraftStore } from "./composer-draft-store";
-import { retryInDraft, sendConversationDraft, type ConversationSendHost } from "./conversation-window-send";
+import { conversationQueueDefaults, retryInDraft, sendConversationDraft, type ConversationSendHost } from "./conversation-window-send";
 import { createExternalReferenceStore, formatPersonaFooter, referenceToken } from "./external-references";
 
 const runtime = { provider: "model", profileId: "text" } as AgentRuntimeSelection;
@@ -24,6 +24,7 @@ beforeEach(() => {
     imageReferences: () => [],
     runtimeSettings: undefined,
     resolveRuntime: () => runtime,
+    runtimeControl: () => undefined,
     resolveExpert: id => id ?? "",
     projectRecovering: () => false,
     enqueue,
@@ -54,6 +55,32 @@ describe("sending from a conversation window", () => {
     finish();
     await sent;
     expect(host.drafts.get("a")).toBe("second");
+  });
+
+  it("does not send text again that was continued while the message was being queued", async () => {
+    const sentReference = { provider: "local", id: "sent", title: "Sent" } as const;
+    const nextReference = { provider: "local", id: "next", title: "Next" } as const;
+    host.references.add("a", sentReference);
+    const draft = `first ${referenceToken(sentReference)}`;
+    host.drafts.set("a", draft);
+    enqueue.mockImplementation(async () => {
+      host.references.add("a", nextReference);
+      host.drafts.set("a", `${draft} and ${referenceToken(nextReference)}`);
+    });
+    await sendConversationDraft("a", host);
+    expect(host.drafts.get("a")).toBe(` and ${referenceToken(nextReference)}`);
+    expect(host.references.get("a")).toEqual([nextReference]);
+  });
+
+  it("sends the agent chosen in its own conversation, never the default instead", async () => {
+    const opencode = { provider: "opencode" } as AgentRuntimeSelection;
+    const runtimeControl = vi.fn((id: string) => id === "a" ? { provider: "opencode", agent: "plan" } as const : undefined);
+    const change = { resolveRuntime: () => opencode, runtimeControl };
+    host.drafts.set("a", "hello");
+    await sendConversationDraft("a", { ...host, ...change });
+    expect(runtimeControl).toHaveBeenCalledWith("a", opencode);
+    expect(enqueue.mock.lastCall![0]).toMatchObject({ runtimeControl: { provider: "opencode", agent: "plan" } });
+    expect(conversationQueueDefaults(host.conversation("b")!, { ...host, ...change })).not.toHaveProperty("runtimeControl");
   });
 
   it("keeps the draft and the attachments when queueing fails", async () => {

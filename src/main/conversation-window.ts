@@ -3,6 +3,14 @@ import { conversationWindowPrefix } from '../shared/conversation-window-contract
 import { loadConversationWindowBounds, saveConversationWindowBounds } from './conversation-window-state'
 import { forwardPreviewEscape } from './preview-escape'
 
+const windows = new Map<string, BrowserWindow>()
+
+/** The window that shows a conversation, if it has one of its own. */
+export function findConversationWindow(conversationId: string): BrowserWindow | undefined {
+  const window = windows.get(`${conversationWindowPrefix}${conversationId}`)
+  return window?.isDestroyed() ? undefined : window
+}
+
 export function allowConversationWindow({ frameName, url }: Pick<HandlerDetails, 'frameName' | 'url'>): WindowOpenHandlerResponse | undefined {
   if (!frameName.startsWith(conversationWindowPrefix) || url !== 'about:blank') return undefined
   return {
@@ -30,6 +38,7 @@ export function manageConversationWindow(main: BrowserWindow, openLink: (details
   let count = 0
   main.webContents.on('did-create-window', (child, { frameName }) => {
     if (!frameName.startsWith(conversationWindowPrefix)) return
+    windows.set(frameName, child)
     // A covered or hidden main window would otherwise update them about once a second.
     if (count++ === 0) main.webContents.setBackgroundThrottling(false)
     void loadConversationWindowBounds(frameName).then(saved => {
@@ -59,6 +68,7 @@ export function manageConversationWindow(main: BrowserWindow, openLink: (details
     main.once('closed', close)
     child.once('closed', () => {
       count--
+      if (windows.get(frameName) === child) windows.delete(frameName)
       if (main.isDestroyed()) return
       if (count === 0) main.webContents.setBackgroundThrottling(true)
       main.webContents.removeListener('did-start-navigation', onNavigation)

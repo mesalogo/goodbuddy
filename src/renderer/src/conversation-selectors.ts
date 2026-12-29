@@ -173,8 +173,6 @@ export type ActiveConversationView = Pick<
   /** Any message is still streaming. */
   running: boolean;
   messageCount: number;
-  /** Artifact IDs referenced by messages, for hydration. */
-  artifactIds: readonly string[];
 };
 
 const artifactIdsByMessages = new WeakMap<readonly Message[], string[]>();
@@ -188,6 +186,21 @@ function referencedArtifactIds(messages: readonly Message[]): string[] {
     artifactIdsByMessages.set(messages, ids);
   }
   return ids;
+}
+
+const noArtifactIds: string[] = [];
+
+/** Artifact IDs referenced by the messages of a conversation, for hydration. */
+export function useConversationArtifactIds(store: ConversationStore, conversationId: string): readonly string[] {
+  const selector = useCallback((conversations: Conversation[]): readonly string[] => {
+    const conversation = conversations.find((candidate) => candidate.id === conversationId);
+    return conversation ? referencedArtifactIds(conversation.messages) : noArtifactIds;
+  }, [conversationId]);
+  const subscribe = useCallback(
+    (listener: () => void) => store.subscribeConversation(conversationId, listener),
+    [conversationId, store],
+  );
+  return useConversationStoreSelector(store, selector, sameArrayItems<string>, subscribe);
 }
 
 export function selectActiveConversationView(
@@ -210,7 +223,6 @@ export function selectActiveConversationView(
     historyLoaded: !conversation.messageSummary,
     running: conversation.messages.some((message) => message.state === "streaming"),
     messageCount: conversation.messageSummary?.count ?? conversation.messages.length,
-    artifactIds: referencedArtifactIds(conversation.messages),
   };
 }
 
@@ -233,7 +245,6 @@ export function sameActiveConversationView(
     left.running === right.running && left.messageCount === right.messageCount &&
     sameArrayItems(left.knowledgeLibraryIds ?? [], right.knowledgeLibraryIds ?? []) &&
     (left.knowledgeLibraryIds === undefined) === (right.knowledgeLibraryIds === undefined) &&
-    sameArrayItems(left.artifactIds, right.artifactIds) &&
     sameData(left.runtimeSelection, right.runtimeSelection) &&
     sameData(left.remote, right.remote) && sameData(left.branch, right.branch) &&
     sameData(left.contextMetrics, right.contextMetrics) &&
@@ -259,7 +270,7 @@ export function useActiveConversationView(
 
 /**
  * The fields of one conversation the composer shows. Unlike the active
- * conversation view it leaves out the message count and artifact IDs, so a
+ * conversation view it leaves out the message count, so a
  * new message or a tool result does not re-render the composer.
  */
 export type ComposerConversationView = Pick<

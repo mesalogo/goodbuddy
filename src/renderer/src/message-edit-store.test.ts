@@ -29,7 +29,7 @@ function fixture() {
   Object.defineProperty(window, 'goodbuddy', { configurable: true, value: { conversations: { branchLocal }, conversationQueue: { enqueueUser }, context: { remove, saveDraft, selectFiles, onAttachmentChanged } } })
   const openConversation = vi.fn(), setDraft = vi.fn(), unavailable = vi.fn<() => string | undefined>(() => undefined)
   const store = createMessageEditStore(() => ({ conversations, persistence, flush: () => persistence.persist(), unavailable,
-    queueDefaults: () => ({ knowledgeLibraryIds: [] }), openConversation, setDraft, branchTitle: () => 'branch', fallbackError: () => 'failed' }))
+    queueDefaults: conversation => ({ knowledgeLibraryIds: [`library of ${conversation.id}`] }), openConversation, setDraft, branchTitle: () => 'branch', fallbackError: () => 'failed' }))
   return { source, conversations, branchLocal, enqueueUser, saveDraft, selectFiles, remove, attachmentListeners, openConversation, setDraft, unavailable, store }
 }
 
@@ -56,7 +56,9 @@ it('registers the destination before early queue dispatch and submits once with 
   await Promise.all([f.store.submit(), f.store.submit()])
   expect(f.branchLocal).toHaveBeenCalledExactlyOnceWith({ sourceConversationId: 'source', beforeMessageId: 'edit', title: 'branch' })
   expect(f.enqueueUser).toHaveBeenCalledTimes(1)
-  expect(f.enqueueUser).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'branch', prompt: 'new question', attachments: f.source.messages[2]!.attachments }))
+  expect(f.enqueueUser).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'branch', prompt: 'new question', attachments: f.source.messages[2]!.attachments,
+    // What the edited conversation uses, whichever one is active.
+    knowledgeLibraryIds: ['library of source'] }))
   expect(f.openConversation).toHaveBeenCalledWith('branch')
   expect(f.conversations.getConversation('source')).toBe(f.source)
   expect(f.store.getState()).toBeUndefined()

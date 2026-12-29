@@ -3,7 +3,7 @@ import type { BrowserWindow } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { conversationWindowPrefix } from '../shared/conversation-window-contract'
 import { ipcChannels } from '../shared/ipc-channels'
-import { allowConversationWindow, manageConversationWindow } from './conversation-window'
+import { allowConversationWindow, findConversationWindow, manageConversationWindow } from './conversation-window'
 import { loadConversationWindowBounds, saveConversationWindowBounds } from './conversation-window-state'
 
 const workArea = { x: 0, y: 0, width: 1920, height: 1040 }
@@ -84,6 +84,15 @@ describe('conversation window', () => {
     expect(throttle.mock.calls).toEqual([[false], [true]])
     openChild(main)
     expect(throttle).toHaveBeenLastCalledWith(false)
+  })
+
+  it('can be found by its conversation while it exists', () => {
+    const main = createMain()
+    const child = openChild(main)
+    expect(findConversationWindow('a')).toBe(child)
+    expect(findConversationWindow('b')).toBeUndefined()
+    child.destroy()
+    expect(findConversationWindow('a')).toBeUndefined()
   })
 
   it('returns to its remembered place, but always on a display', async () => {
