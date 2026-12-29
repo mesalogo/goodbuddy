@@ -42,7 +42,7 @@
   color: var(--text-secondary);
   font: inherit;
   background: var(--surface-raised);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
   cursor: pointer;
 }
@@ -55,7 +55,8 @@
 .terminal-panel__inline-form button:hover:not(:disabled),
 .terminal-panel__error button:hover:not(:disabled) {
   color: var(--text-primary);
-  border-color: var(--accent);
+  background: var(--accent-subtle);
+  border-color: var(--accent-selected);
 }
 
 .terminal-panel__toolbar button:focus-visible,

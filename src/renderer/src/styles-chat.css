@@ -284,7 +284,7 @@
   min-height: 28px;
   align-items: center;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-default);
   border-radius: 6px;
   background: var(--surface-raised);
   color: var(--text-secondary);
@@ -3595,7 +3595,7 @@
   width: min(100%, 300px);
   max-height: min(480px, 60vh);
   padding: var(--space-3);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   overflow-y: auto;
   background: var(--surface-raised);
@@ -3904,7 +3904,7 @@
   min-width: 0;
   align-items: center;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--text-primary);
@@ -3915,14 +3915,15 @@
   user-select: none;
 }
 
-.model-button:hover:not(:disabled) {
-  border-color: var(--accent);
+.model-button:hover:not(:disabled),
+.model-button[aria-expanded="true"] {
+  border-color: var(--accent-selected);
   background: var(--accent-subtle);
   color: var(--accent);
 }
 
 .model-button:disabled {
-  border-color: var(--border-default);
+  border-color: var(--border-subtle);
   background: var(--surface-muted);
   color: var(--text-muted);
   cursor: default;
@@ -3951,7 +3952,7 @@
   max-height: min(420px, 60vh);
   flex-direction: column;
   padding: var(--space-2);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   overflow-y: auto;
   background: var(--surface-raised);
@@ -4300,7 +4301,7 @@
   min-width: var(--composer-context-compact-width);
   min-height: 26px;
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
   align-items: center;
   justify-content: center;
@@ -4311,7 +4312,7 @@
 }
 
 .composer-context-compact:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--accent-selected);
   background: var(--accent-subtle);
   color: var(--accent);
 }
@@ -4428,10 +4429,10 @@
   width: max-content;
   max-width: 320px;
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-dialog);
   color: var(--text-secondary);
   flex-direction: column;
   gap: 2px;
@@ -4584,7 +4585,7 @@
   max-height: calc(100vh - 16px);
   overflow: auto;
   padding: var(--space-1);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   box-shadow: var(--shadow-dialog);
@@ -4940,8 +4941,9 @@
   padding: 4px;
   color: var(--text-primary);
   background: var(--surface-raised);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
+  box-shadow: var(--shadow-dialog);
 }
 .composer__tool-group .composer-attachment-picker button {
   display: flex;

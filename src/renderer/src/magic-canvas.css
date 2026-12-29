@@ -88,7 +88,7 @@
 .magic-canvas-editor .canvas-note-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .magic-canvas-editor .canvas-note-color { width: 34px; }
 .magic-canvas-editor .canvas-note-page-counter { min-width: 48px; color: var(--text-secondary); text-align: center; font-size: var(--font-body); font-variant-numeric: tabular-nums; }
-.magic-canvas-editor button:hover:not(:disabled), .magic-canvas-open:hover { background: var(--accent-subtle); border-color: var(--accent); }
+.magic-canvas-editor button:hover:not(:disabled), .magic-canvas-open:hover { background: var(--accent-subtle); border-color: var(--accent-selected); }
 .magic-canvas-editor .canvas-note-button.canvas-note-active { background: var(--accent-subtle); border-color: var(--accent-selected); color: var(--accent); }
 .magic-canvas-editor .canvas-note-delete-confirm { color: var(--danger); border-color: var(--danger-border); background: var(--danger-subtle); }
 .magic-canvas-editor :disabled { opacity: .5; cursor: not-allowed; }
@@ -122,7 +122,10 @@
 .magic-canvas-editor .canvas-flow-toolbar .ql-picker { color: var(--text-primary); }
 .magic-canvas-editor .canvas-flow-toolbar .ql-stroke { stroke: var(--text-secondary); }
 .magic-canvas-editor .canvas-flow-toolbar .ql-fill { fill: var(--text-secondary); }
-.magic-canvas-editor .canvas-flow-toolbar .ql-picker-options { color: var(--text-primary); background: var(--surface-raised); border-color: var(--border-control); box-shadow: var(--shadow-card); }
+.magic-canvas-editor .canvas-flow-toolbar .ql-picker-options { color: var(--text-primary); background: var(--surface-raised); }
+/* Quill hardcodes #ccc on expanded pickers; .ql-snow keeps these rules more specific. */
+.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-options { border-color: var(--border-subtle); box-shadow: var(--shadow-dialog); }
+.magic-canvas-editor .canvas-flow-toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label { border-color: var(--accent-selected); }
 .magic-canvas-editor .canvas-flow-toolbar button.ql-active .ql-stroke { stroke: var(--accent); }
 .magic-canvas-content .canvas-note-tool-group, .magic-canvas-content .canvas-note-add-page, .magic-canvas-content .canvas-note-delete-page { display: none; }
 .magic-note-entry > .magic-canvas-content .canvas-note-root { border: 0; }
@@ -131,7 +134,8 @@
 .magic-canvas-region:focus-visible { outline-width: 3px; }
 .magic-canvas-region__hint { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%); padding: var(--space-1) var(--space-3); border-radius: var(--radius-control); background: var(--surface-raised); box-shadow: var(--shadow-card); color: var(--text-primary); font-size: var(--font-caption); white-space: nowrap; pointer-events: none; }
 .magic-canvas-region__box { position: absolute; border: 2px solid var(--accent); background: rgb(255 255 255 / 25%); box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%); pointer-events: none; }
-.magic-canvas-open { align-self: flex-end; margin-bottom: var(--space-2); padding-inline: var(--space-3); }
+.magic-canvas-open { align-self: flex-end; margin-bottom: var(--space-2); padding-inline: var(--space-3); border-color: var(--border-default); }
+.magic-canvas-open:hover { border-color: var(--accent-selected); }
 @container magic-note-canvas (width <= 560px) {
   .magic-canvas-editor .canvas-note-navigation { flex-basis: 100%; }
   .magic-canvas-editor .canvas-note-viewport { padding: var(--space-2); }
@@ -157,7 +161,11 @@
   height: 16px;
 }
 
-.canvas-flow-attachment:hover,
+.canvas-flow-attachment:hover {
+  border-color: var(--accent-selected, #bfdbfe);
+  text-decoration: underline;
+}
+
 .canvas-flow-attachment:focus-visible {
   border-color: var(--accent, #2563eb);
   text-decoration: underline;

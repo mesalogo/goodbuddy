@@ -3,7 +3,7 @@
   box-sizing: border-box;
   overflow-y: auto;
   padding: var(--space-2);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--text-primary);

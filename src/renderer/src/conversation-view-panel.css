@@ -433,7 +433,7 @@
 }
 
 .conversation-view-cell__add:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-selected);
   background: var(--accent-subtle);
   color: var(--accent);
 }

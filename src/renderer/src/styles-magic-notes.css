@@ -241,7 +241,7 @@
 }
 
 .magic-note-tag-chip--toggle:hover:not(:disabled) {
-  border-color: var(--border-control);
+  border-color: var(--accent-selected);
   color: var(--text-primary);
 }
 
@@ -340,7 +340,7 @@
   min-height: 22px;
   align-items: center;
   padding: 0 var(--space-2);
-  border: 1px dashed var(--border-control);
+  border: 1px dashed var(--border-default);
   border-radius: 999px;
   background: transparent;
   color: var(--text-muted);
@@ -350,7 +350,8 @@
 }
 
 .magic-note-tag-add:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--accent-selected);
+  background: var(--accent-subtle);
   color: var(--accent);
 }
 
@@ -391,7 +392,7 @@
   overflow: auto;
   margin: 0;
   padding: var(--space-1);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover, var(--shadow-dialog));
@@ -1785,7 +1786,16 @@
 .magic-note-editor__toolbar.ql-toolbar .ql-picker-options {
   color: var(--text-primary);
   background: var(--surface-raised);
-  border-color: var(--border-control);
+}
+
+/* Quill hardcodes #ccc on expanded pickers; .ql-snow keeps these rules more specific. */
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-options {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-dialog);
+}
+
+.magic-note-editor__toolbar.ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label {
+  border-color: var(--accent-selected);
 }
 
 .magic-note-editor__toolbar.ql-toolbar
