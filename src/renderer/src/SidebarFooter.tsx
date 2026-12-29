@@ -62,7 +62,6 @@ export function SidebarFooter({
         <span>{t("applications.menuLabel")}</span>
         <ChevronUp aria-hidden="true" size={16} />
       </button>
-      <div className="sidebar-footer__divider" aria-hidden="true" />
       <button
         aria-label={t("navigation.settings")}
         className="nav-item"
