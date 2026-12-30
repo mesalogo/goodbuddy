@@ -33,6 +33,7 @@ export const distributionSyncIntervalMs = 60_000
 /** Used until the user enters an address; a ShareServer on this computer listens here. */
 export const defaultShareServerUrl = 'http://127.0.0.1:8787'
 const minSyncIntervalMs = 15_000, maxSyncIntervalMs = 60 * 60_000
+const modelProtocolHeader = 'openai-chat-completions,openai-responses,anthropic-messages'
 
 /** Deterministic local profile id, shared with the former manual import so old imports become managed. */
 export function managedModelProfileId(serverUrl: string, itemId: string): string {
@@ -202,7 +203,7 @@ export class DeviceSharingService {
     if (!credential) throw new Error('请先注册此设备。')
     const response = await fetch(`${settings.serverUrl.replace(/\/+$/, '')}/api/v1/device-sharing/${path}`, {
       method: options?.method ?? (body === undefined ? 'GET' : 'POST'),
-      headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId, ...(body === undefined || body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId, ...(path === 'heartbeat' || path === 'model-configs' ? { 'X-GoodBuddy-Model-Protocols': modelProtocolHeader } : {}), ...(body === undefined || body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
       redirect: 'error',
       signal: options?.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeout ?? this.timeoutMs)]) : AbortSignal.timeout(options?.timeout ?? this.timeoutMs)
