@@ -161,6 +161,24 @@ describe('ContextManager', () => {
     } finally { await f.close() }
   })
 
+  it('recovers the parsing queue when persisting a failed state throws', async () => {
+    const f = await parsingFixture()
+    try {
+      vi.spyOn(f.assets, 'update').mockImplementationOnce(() => { throw new Error('disk full') })
+      f.calls[0]!.reject(new Error('文档已加密'))
+      await vi.waitFor(() => expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ id: f.id, parsingState: 'failed' })))
+
+      const [next] = await f.manager.importFiles([f.path], undefined, f.conversation)
+      await f.manager.saveDraft(f.conversation, [next!.id])
+      await vi.waitFor(() => expect(f.calls).toHaveLength(2))
+      f.calls[1]!.resolve(parsedDocument('Next document'))
+      await vi.waitFor(() => expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ id: next!.id, kind: 'text' })))
+    } finally {
+      await f.manager.dispose()
+      await f.close()
+    }
+  })
+
   it('stops parsing a removed attachment and still parses the next one', async () => {
     const f = await parsingFixture()
     try {

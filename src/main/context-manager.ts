@@ -464,7 +464,11 @@ export class ContextManager {
   private startParsing(id: string, sourcePath?: string): void {
     const controller = new AbortController()
     this.parsing.set(id, controller)
-    this.parsingQueue = this.parsingQueue.then(async () => {
+    // A failed state write must not poison the serial queue for every later
+    // attachment.  The queue is deliberately self-healing because parsing is
+    // independent per attachment and a transient storage failure is not a
+    // reason to strand unrelated files in `parsing` forever.
+    this.parsingQueue = this.parsingQueue.catch(() => undefined).then(async () => {
       try {
         controller.signal.throwIfAborted()
         // Deleting a project clears memory while attachments of other conversations keep parsing.
@@ -478,7 +482,17 @@ export class ContextManager {
       } catch (error) {
         if (controller.signal.aborted) return
         // Storage rejects only when the attachment is already gone or the disk is unavailable.
-        await this.setParsingState(id, 'failed', parsingErrorMessage(error)).catch(() => undefined)
+        const parsingError = parsingErrorMessage(error)
+        await this.setParsingState(id, 'failed', parsingError).catch(() => {
+          // Keep the in-memory state usable when the persistence layer is the
+          // part that failed.  This also emits the change so the renderer can
+          // stop blocking send/remove on a stale `parsing` flag.
+          const context = this.contexts.get(id)
+          if (!context) return
+          context.parsingState = 'failed'
+          context.parsingError = parsingError
+          this.onAttachmentChanged?.(this.toPublic(context))
+        })
       } finally {
         if (this.parsing.get(id) === controller) this.parsing.delete(id)
       }
@@ -513,13 +527,20 @@ export class ContextManager {
       return
     }
     // From here the result is committed; skipping no longer has an effect.
-    this.parsing.delete(id)
     const context: StoredTextContext = {
       ...file, kind: 'text', content, size, preview: textPreview(content),
       parsingState: undefined, parsingError: undefined,
       ...(resultId ? { resultId: id, completeness: parsedCompleteness(parsed) } : {})
     }
-    if (resultId && !await this.assets!.applyParsed(this.toPublic(context), JSON.stringify(context), resultId)) return
+    if (resultId && !await this.assets!.applyParsed(this.toPublic(context), JSON.stringify(context), resultId)) {
+      // The attachment was removed while parsing.  Do not leave a controller
+      // or a stale `parsing` state behind; the caller that removed it already
+      // owns the visible removal.
+      return
+    }
+    // Only clear the running marker after the result has been committed.  A
+    // failed/late commit must remain cancellable until this point.
+    this.parsing.delete(id)
     if (this.contexts.has(id)) {
       this.contexts.set(id, context)
       this.totalBytes += size

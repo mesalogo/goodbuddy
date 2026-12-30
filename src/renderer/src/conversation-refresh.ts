@@ -74,8 +74,11 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshInFlight = false;
   let refreshQueued = false;
+  let tasksDirty = true;
+  let schedulesDirty = true;
+  let conversationsDirty = true;
 
-  const queueRefresh = (): void => {
+  const queueRefresh = (kind: "all" | "conversations" | "tasks" = "all"): void => {
     // While hidden, the next visible refresh supersedes every display-only
     // update. Persistence and agent events continue through their own paths.
     if (doc.visibilityState === "hidden") {
@@ -83,6 +86,11 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
     }
     refreshSequence += 1;
     refreshQueued = true;
+    if (kind === "all" || kind === "tasks") {
+      tasksDirty = true;
+      schedulesDirty = true;
+    }
+    if (kind === "all" || kind === "conversations") conversationsDirty = true;
     if (refreshInFlight || refreshTimer !== undefined) {
       return;
     }
@@ -124,24 +132,31 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
     }
     refreshInFlight = true;
     refreshQueued = false;
+    const readTasks = tasksDirty;
+    const readSchedules = schedulesDirty;
+    const readConversations = conversationsDirty;
+    tasksDirty = false;
+    schedulesDirty = false;
+    conversationsDirty = false;
     const sequence = refreshSequence;
     const current = (): boolean => active && sequence === refreshSequence;
     const pinRevision = deps.pinState().revision;
-    const tasksRefresh = api.listTasks()
+    const reads: Promise<unknown>[] = [];
+    if (readTasks) reads.push(api.listTasks()
       .then((tasks) => {
         if (current()) deps.onTasks(tasks);
       })
       .catch(() => {
         if (current()) deps.onError("tasks");
-      });
-    const schedulesRefresh = api.listSchedules()
+      }));
+    if (readSchedules) reads.push(api.listSchedules()
       .then((schedules) => {
         if (current()) deps.onSchedules(schedules);
       })
       .catch(() => {
         if (current()) deps.onError("schedules");
-      });
-    const conversationsRefresh = api.listSummaries([...deps.retainedConversationIds()])
+      }));
+    if (readConversations) reads.push(api.listSummaries([...deps.retainedConversationIds()])
       .then((persisted) => {
         if (!current()) {
           return;
@@ -178,8 +193,8 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
       })
       .catch(() => {
         if (current()) deps.onError("conversations");
-      });
-    void Promise.allSettled([tasksRefresh, schedulesRefresh, conversationsRefresh]).finally(() => {
+      }));
+    void Promise.allSettled(reads).finally(() => {
       refreshInFlight = false;
       if (active && refreshQueued) {
         queueRefresh();
@@ -192,8 +207,8 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
       queueRefresh();
     }
   };
-  const removeConversations = api.onConversationsChanged(queueRefresh);
-  const removeQueue = api.onQueueChanged(queueRefresh);
+  const removeConversations = api.onConversationsChanged(() => queueRefresh("conversations"));
+  const removeQueue = api.onQueueChanged(() => queueRefresh("tasks"));
   target.addEventListener("focus", refreshWhenVisible);
   doc.addEventListener("visibilitychange", refreshWhenVisible);
   return () => {
