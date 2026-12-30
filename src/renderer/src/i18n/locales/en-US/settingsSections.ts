@@ -859,7 +859,7 @@ export const settingsSections = {
   skills: {
     title: 'Skills',
     description:
-      'Works with direct models, OpenCode, Continue, and DeepSeek Harness',
+      'Works with every Runtime',
     runtimeLabels: {
       model: 'Model',
       opencode: 'OpenCode',
@@ -878,12 +878,8 @@ export const settingsSections = {
     },
     listLabel: 'Skills list',
     notice:
-      'Newly imported Skills are enabled by default and assigned to the direct model, OpenCode, Continue, and DeepSeek Harness.',
+      'Newly installed or imported Skills are enabled by default and assigned to every Runtime. Enabled Skills take up conversation context, so turn off the ones you do not need.',
     loading: 'Loading Skills…',
-    source: {
-      builtin: 'Built in',
-      imported: 'Imported'
-    },
     versionMissing: 'Version not specified',
     enableAria: 'Enable {{name}}',
     enabled: 'Enabled',

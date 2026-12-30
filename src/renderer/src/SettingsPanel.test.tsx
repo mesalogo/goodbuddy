@@ -4714,7 +4714,8 @@ describe('SettingsPanel runtime files', () => {
         assignments: enabled ? ['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] : []
       }
     }
-    getCapabilitySnapshot.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(snapshot)
+    // Skills and MCP share one read; a second value would leak into the next test.
+    getCapabilitySnapshot.mockResolvedValueOnce(snapshot)
     const onOpenImageModelSettings = vi.fn()
     render(capabilityCenter({ onOpenImageModelSettings }))
     openCapabilityTab('Skills')
@@ -4862,10 +4863,8 @@ describe('SettingsPanel runtime files', () => {
     ).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('文档写作')).toBeInTheDocument()
     expect(
-      screen.getByText(/新导入的 Skill 默认启用/)
-    ).toHaveTextContent(
-      '分配给直连模型、OpenCode、Continue 和 DeepSeek Harness'
-    )
+      screen.getByText(/新安装或导入的 Skill 默认启用，并分配给全部 Runtime/)
+    ).toBeInTheDocument()
     expect(
       screen.getByLabelText('DeepSeek Harness')
     ).toBeChecked()

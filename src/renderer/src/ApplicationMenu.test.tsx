@@ -8,7 +8,7 @@ import { isBrowserViewportOccluded } from './browser-viewport-occlusion'
 const settings = applicationSettingsSchema.parse({
   checkUpdatesOnStartup: false, updateSource: 'github', modelDownloadSource: 'modelscope',
   localToolEnvironment: defaultLocalToolEnvironmentSettings,
-  conversationHtmlRenderingEnabled: true, remoteProjectsEnabled: false,
+  conversationHtmlRenderingEnabled: true, remoteProjectsEnabled: false, deviceSharingEnabled: false,
 })
 function Harness({ value = settings, pending = false, error, onOpen = vi.fn(), onManage = vi.fn(), onSettings, onRetry = vi.fn() }: {
   value?: ApplicationSettings | null; pending?: boolean; error?: string
@@ -39,17 +39,17 @@ it('offers an app settings shortcut beside Manage Apps', () => {
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 })
 
-it('only shows device sharing when explicitly enabled and removes it on disable', () => {
+it('shows device sharing only while it is enabled', () => {
   const onOpen = vi.fn()
   const { rerender } = render(<Harness onOpen={onOpen} />)
   fireEvent.click(screen.getByText('Launcher'))
-  expect(screen.queryByRole('menuitem', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: '设备共享' })).not.toBeInTheDocument()
   rerender(<Harness value={{ ...settings, deviceSharingEnabled: true }} onOpen={onOpen} />)
-  fireEvent.click(screen.getByRole('menuitem', { name: '设备共享（技术预览）' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '设备共享' }))
   expect(onOpen).toHaveBeenCalledWith('device-sharing')
   fireEvent.click(screen.getByText('Launcher'))
   rerender(<Harness value={{ ...settings, deviceSharingEnabled: false }} onOpen={onOpen} />)
-  expect(screen.queryByRole('menuitem', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: '设备共享' })).not.toBeInTheDocument()
 })
 
 it('lists Hosts once settings load, even while remote capability is off', () => {

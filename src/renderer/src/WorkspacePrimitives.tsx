@@ -24,6 +24,8 @@ export type PageTab<T extends string> = {
   id: T
   label: string
   count?: number
+  /** Read instead of the bare number, for example "1 update". */
+  countLabel?: string
   icon?: ReactNode
 }
 
@@ -272,7 +274,10 @@ export function PageTabs<T extends string>({
           )}
           {tab.label}
           {tab.count ? (
-            <span className="page-tabs__count">{tab.count}</span>
+            <>
+              <span aria-hidden={tab.countLabel ? true : undefined} className="page-tabs__count">{tab.count}</span>
+              {tab.countLabel && <span className="sr-only">{tab.countLabel}</span>}
+            </>
           ) : null}
         </button>
       ))}

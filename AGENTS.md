@@ -413,6 +413,32 @@ validation are not substitutes for this development-time check.
 The detailed scenario rules are documented in
 [`docs/features/remote-host/technical-design.md`](./docs/features/remote-host/technical-design.md).
 
+### Client and ShareServer joint development
+
+For work that needs GoodBuddy and a running ShareServer together, develop and
+run the server side directly in `~/my_git/goodbuddy-shareserver` on the shared
+Host above, and run the GoodBuddy client locally against the Host's IP address.
+
+- Connection settings are in the Git-ignored `.env.dev.remote-host` at this
+  repository's root (`DEV_REMOTE_*`: LAN and VPN addresses, user, password,
+  ShareServer directory, temporary directory). Try the LAN address first, then
+  VPN. If the file is missing, ask the user for it.
+- Supply the password through `SSH_ASKPASS`; never print it or put it on a
+  command line.
+- On Windows, run `scripts/mount-remote-dev.ps1` to mount the remote workspace at
+  `../remote-dev-dir` (needs WinFsp and rclone), and edit its files there. Rerun
+  the script after a disconnect; `-Unmount` removes the mount.
+- Run git, repository-wide searches, npm, tests, builds, and Docker on the Host
+  over SSH, not through the mount. The mount shows everything on the Host,
+  including live data and secrets, so never delete or move directories in bulk
+  there.
+- Before editing, check `git status` in both the remote and local ShareServer
+  checkouts. Bring over uncommitted local work first, and do not edit the same
+  change in both places.
+- The Host also runs the live `goodbuddy-shareserver` Compose project. Use a
+  separate port, data directory, and disposable database for development, and
+  update the live deployment only when the user asks.
+
 Before committing or pushing, inspect `git status`, `git diff`, and
 `git diff --cached`. Do not commit secrets, local databases, logs, generated
 credentials, or private user artifacts.

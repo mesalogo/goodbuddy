@@ -148,6 +148,10 @@ Pi 默认无子代理工具，不注册 `goodbuddy_subagent`，不加载官方 s
 
 ## 8. 打包与安装
 
+2026-12-30 起，Pi 可从商店或离线包升级到高于内置的版本，规则与发布步骤见
+[商店交付](../../design/runtime-store.md#pi-升级)。更换版本时，`LocalRuntimeRegistry.closeMatching('pi:')` 关闭空闲
+宿主，进行中的回答完成后再关闭；对话配置保持有效，下一次请求启动新宿主并按聊天历史重建会话。
+
 2026-12-13 改为归档交付：`build/pi-resources.cjs` 把锁定版本裁剪后打成
 `.runtime-resources/marketplace/pi/{pi.tar.zst, runtime-archive.json}`，`extraResources` 复制为
 `resources/runtimes/pi/`；`RuntimeInstallManager` 在安装或首次使用时解压到 userData，没有在线下载、zip 离线包

@@ -20,6 +20,8 @@ import type {
   ObsidianSettings,
   ObsidianConnectionTestResult,
   SkillImportKind,
+  McpStoreInstall,
+  SkillStoreInstall,
   WebSearchTestResult
 } from './capability-contracts'
 import {
@@ -2462,6 +2464,10 @@ export type DesktopApi = {
     selectObsidianVault: () => Promise<string | null>
     getSnapshot: () => Promise<CapabilitySnapshot>
     importSkill: (kind: SkillImportKind) => Promise<CapabilitySnapshot>
+    /** Installs a Skill from the connected ShareServer, or replaces its earlier store version. */
+    installStoreSkill: (input: SkillStoreInstall) => Promise<CapabilitySnapshot>
+    /** Adds an MCP service of the connected ShareServer; it is used with this device's registration. */
+    installStoreMcp: (input: McpStoreInstall) => Promise<CapabilitySnapshot>
     removeSkill: (skillId: string) => Promise<CapabilitySnapshot>
     setSkillEnabled: (
       skillId: string,

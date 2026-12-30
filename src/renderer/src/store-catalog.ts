@@ -1,19 +1,33 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { RuntimeStoreCatalog, RuntimeStoreListing } from '../../shared/marketplace-runtime-contracts'
+import type { StoreCatalog } from '../../shared/marketplace-runtime-contracts'
 
 export type StoreCatalogState = {
   /** `disabled`: device sharing is off, so the ShareServer is not contacted. */
   status: 'disabled' | 'loading' | 'ready' | 'error'
-  catalog?: RuntimeStoreCatalog
+  catalog?: StoreCatalog
   error?: unknown
   reload: () => void
+}
+
+/**
+ * The rank of each card when the store was last read, so cards keep their place
+ * after an action; they are ranked again when the store is refreshed or reopened.
+ */
+export function useSettledRanks<Key>(
+  entries: readonly (readonly [Key, number])[] | undefined,
+  settled: boolean
+): ReadonlyMap<Key, number> | undefined {
+  const [ranks, setRanks] = useState<ReadonlyMap<Key, number>>()
+  const ready = entries !== undefined && settled
+  if (ready !== (ranks !== undefined)) setRanks(ready ? new Map(entries) : undefined)
+  return ranks
 }
 
 /** The connected ShareServer's store catalog, read when the store opens and on request. */
 export function useStoreCatalog(enabled: boolean): StoreCatalogState {
   const bridge = window.goodbuddy?.marketplaceRuntimes
   const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{ attempt: number; catalog?: RuntimeStoreCatalog; error?: unknown }>()
+  const [result, setResult] = useState<{ attempt: number; catalog?: StoreCatalog; error?: unknown }>()
   const active = enabled && bridge !== undefined
   useEffect(() => {
     if (!active) return
@@ -37,17 +51,4 @@ export function useStoreCatalog(enabled: boolean): StoreCatalogState {
   return result.catalog
     ? { status: 'ready', catalog: result.catalog, reload }
     : { status: 'error', error: result.error, reload }
-}
-
-export type StoreListingTab = 'builtin' | 'connectors' | 'skills' | 'mcp' | 'runtimes'
-
-/** The store tab that lists an entry; ShareServer also allows custom categories. */
-export function storeListingTab({ category }: Pick<RuntimeStoreListing, 'category'>): StoreListingTab {
-  switch (category) {
-    case 'runtime': return 'runtimes'
-    case 'skill': return 'skills'
-    case 'mcp': return 'mcp'
-    case 'plugin': return 'connectors'
-    default: return 'builtin'
-  }
 }

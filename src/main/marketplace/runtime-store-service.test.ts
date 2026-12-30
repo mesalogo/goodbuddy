@@ -26,11 +26,11 @@ async function setup(apps: StoreApp[], source: Partial<StoreCatalogSource> = {})
   roots.push(downloadsPath)
   const events: string[] = []
   const manager = {
-    importArchive: vi.fn<(runtimeId: string, path: string) => Promise<never>>(async () => { events.push('import'); return {} as never }),
+    importArchive: vi.fn<(runtimeId: string, path: string, origin?: string) => Promise<never>>(async () => { events.push('import'); return {} as never }),
     reportDownload: vi.fn(),
     reportDownloadFailure: vi.fn()
   }
-  const readCatalog = vi.fn(async (): Promise<StoreCatalogSource> => ({ serverUrl: 'http://10.0.0.2:8088', apps, ...source }))
+  const readCatalog = vi.fn(async (): Promise<StoreCatalogSource> => ({ serverUrl: 'http://10.0.0.2:8088', member: true, apps, ...source }))
   const download = vi.fn((job: RuntimeDownloadJob, report: (progress: RuntimeDownloadProgress) => void): RuntimeDownloadTask => ({
     completion: writeFile(job.destination, 'package').then(() => report({ phase: 'verifying', completedBytes: job.size })),
     cancel: async () => undefined
@@ -64,7 +64,7 @@ describe('RuntimeStoreService catalog', () => {
       .toMatchObject([{ status: 'requires-app-update', version: '1.12.0', minAppVersion: '0.20.0', artifactId: null }])
   })
 
-  it('lists everything it cannot install without download details', async () => {
+  it('offers only what it can install and keeps credentials in Main', async () => {
     const { service } = await setup([
       app('Pi', { '1.12.0': [artifact('pi')] }),
       app('Codex', { '0.9.0': [], '0.10.0': [artifact('codex', { runtimeId: 'codex' })] }),
@@ -73,12 +73,15 @@ describe('RuntimeStoreService catalog', () => {
     ], { headers: { Authorization: 'Bearer device' } })
     const catalog = await service.getCatalog()
     expect(catalog).toMatchObject({ serverUrl: 'http://10.0.0.2:8088', scope: 'device' })
-    expect(catalog.listings).toEqual([
-      { id: 'Codex', name: 'Codex', description: 'Codex description', category: 'runtime', publisher: 'Ops', version: '0.10.0' },
-      { id: 'DSH', name: 'DSH', description: 'DSH description', category: 'runtime', publisher: 'Ops', version: '1.0.0' },
-      { id: 'Writing', name: 'Writing', description: 'Writing description', category: 'skill', publisher: 'Ops', version: null }
-    ])
+    expect(catalog.offers.map(({ runtimeId }) => runtimeId)).toEqual(['pi'])
     expect(JSON.stringify(catalog)).not.toContain('Bearer')
+  })
+
+  it('tells a device without a member and one without access apart', async () => {
+    const scope = async (source: Partial<StoreCatalogSource>) => (await (await setup([], source)).service.getCatalog()).scope
+    expect(await scope({ headers: { Authorization: 'Bearer device' }, member: false })).toBe('anonymous')
+    expect(await scope({ member: false })).toBe('public')
+    expect(await scope({ member: false, connected: false })).toBe('none')
   })
 })
 
@@ -91,7 +94,7 @@ describe('RuntimeStoreService install', () => {
     expect(job).toMatchObject({ url: 'http://10.0.0.2:8088/api/v1/device-sharing/store/artifacts/a', headers, size: 10 })
     expect(manager.reportDownload).toHaveBeenLastCalledWith('pi', { phase: 'verifying', completedBytes: 10, totalBytes: 10 })
     expect(events).toEqual(['release', 'import'])
-    expect(manager.importArchive).toHaveBeenCalledWith('pi', job.destination)
+    expect(manager.importArchive).toHaveBeenCalledWith('pi', job.destination, 'store')
     expect(await readdir(downloadsPath)).toEqual([])
   })
 

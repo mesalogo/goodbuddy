@@ -101,6 +101,41 @@ describe('LocalRuntimeRegistry', () => {
     await registry.dispose()
   })
 
+  it('continues open conversations on a new process after closing matching Runtimes', async () => {
+    const registry = new LocalRuntimeRegistry()
+    const hosts = [fixture(), fixture(), fixture()]
+    const other = fixture()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    hosts[1]!.runtime.run = async function* (request) {
+      await pending
+      yield { requestId: request.requestId, type: 'done' }
+    }
+    const create = vi.fn(() => hosts[create.mock.calls.length - 1]!.runtime)
+    const facade = registry.acquire('pi:profile', {}, '/one', create)
+    const unrelated = registry.acquire('opencode:profile', {}, '/one', () => other.runtime)
+    await run(facade, 'a')
+    await run(unrelated, 'b')
+
+    // Idle: closed before the call returns, so the installed version is no longer in use.
+    await registry.closeMatching('pi:')
+    expect(hosts[0]!.runtime.dispose).toHaveBeenCalledOnce()
+    const active = run(facade, 'a')
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+
+    // Running: the reply finishes first.
+    await registry.closeMatching('pi:')
+    expect(hosts[1]!.runtime.dispose).not.toHaveBeenCalled()
+    release()
+    expect(await active).toEqual([{ requestId: 'a', type: 'done' }])
+    await vi.waitFor(() => expect(hosts[1]!.runtime.dispose).toHaveBeenCalledOnce())
+    expect(await run(facade, 'a')).toEqual([{ requestId: 'a', type: 'done' }])
+    expect(create).toHaveBeenCalledTimes(3)
+    expect(hosts[2]!.runtime.dispose).not.toHaveBeenCalled()
+    expect(other.runtime.dispose).not.toHaveBeenCalled()
+    await registry.dispose()
+  })
+
   it('does not renew or reacquire an idle owner during passive status polling', async () => {
     vi.useFakeTimers()
     const registry = new LocalRuntimeRegistry(100)

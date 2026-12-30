@@ -399,6 +399,8 @@ export const ipcChannels = {
   capabilitiesTestObsidianConnection: 'capabilities:obsidian:test',
   capabilitiesSelectObsidianVault: 'capabilities:obsidian:select-vault',
   capabilitiesImportSkill: 'capabilities:skill:import',
+  capabilitiesInstallStoreSkill: 'capabilities:skill:install-from-store',
+  capabilitiesInstallStoreMcp: 'capabilities:mcp:install-from-store',
   capabilitiesRemoveSkill: 'capabilities:skill:remove',
   capabilitiesToggleSkill: 'capabilities:skill:toggle',
   capabilitiesAssignSkill: 'capabilities:skill:assign',

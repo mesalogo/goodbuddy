@@ -2,8 +2,9 @@
 
 > 2026-12-29：Codex、Claude Code 和 OMP 通过 ShareServer 商店在线下载，不做签名，见
 > [Runtime 商店交付](./runtime-store.md)。该决定取代本文中的签名目录方案，以及 Claude Code “不托管下载”
-> 的评估。Pi 和 DeepSeek Harness 仍按下文“归档 Runtime”随安装包提供；Pi 另可从商店升级到更高版本，实现后
-> 不再受下文“导入包须与自带版本一致”的限制。
+> 的评估。Pi 和 DeepSeek Harness 仍按下文“归档 Runtime”随安装包提供；Pi 另可从商店或离线包升级到
+> 更高版本（2026-12-30 已实现），不再受下文“导入包须与自带版本一致”的限制。Skill 和 MCP 也可从商店安装。“应用中心”已改名为“商店”，现行界面以该文
+> 第 3 节为准。
 
 ## 决策与范围
 
@@ -81,7 +82,7 @@ Pi 的 892 个散文件。
 - Pi 宿主 bootstrap 加入 `asarUnpack`，打包后从 `app.asar.unpacked` 启动，与 DSH 宿主一致。
 - 运行：安装或首次使用时解压到 `userData/runtimes/pi/versions/<version>`，之后复用；归档 sha512 变化时
   重新解压。`userData/runtimes/pi/agent` 等 Pi 状态在版本目录之外，卸载时保留。
-- 安装状态和应用中心操作见下文“归档 Runtime”，Pi 与 DeepSeek Harness 相同。
+- 安装状态和商店操作见下文“归档 Runtime”，Pi 与 DeepSeek Harness 相同。
 - `build-release.cjs` 校验产物中有 Pi 归档清单，且归档大小与清单一致；便携版同样检查这两个文件。
 
 以下为 12-11 的市场按需安装实现与原方案，保留作历史参考。
@@ -92,24 +93,21 @@ DS Web 依赖 773 个 npm 包、嵌套版本和目标平台原生模块，无法
 因此在构建机准备好后随安装包附带一个 `resources/runtimes/dsh/dsh.tar.zst` 和
 `runtime-archive.json` 清单（打包与解压细节见
 [原生客户端设计](./native-client.md)）。Pi 使用相同格式（`resources/runtimes/pi/pi.tar.zst`）。
-应用中心 Runtime 页显示 Pi 和“DeepSeek Harness”两张卡片（DeepSeek Harness 不再同时出现在
-“内置 Runtime”），按是否已安装分在“已安装 Runtime”或“可安装 Runtime”中；所有 Runtime 卡片等高，
-描述固定两行、版本信息固定一行，完整文本在悬停提示中。齿轮打开各自设置：
+两者在商店中各有一张卡片，界面见[商店页](./runtime-store.md#3-商店页)：
 
 - 安装状态：由 `userData/runtimes/<id>/uninstalled` 标记决定。没有标记且 GoodBuddy 自带归档即为
   “已安装”（`source: bundled`），首次使用时才解压。**升级用户**（已有 `assistant.sqlite`）默认已安装，
   无需操作；**全新安装**启动时为两个 Runtime 写入标记，默认未安装。
-- 安装：解压自带归档并删除标记，完全离线；卸载：有运行中的请求时阻止，删除版本目录并写入标记，
+- 安装：解压自带归档并删除标记，完全离线；卸载：先关闭空闲进程，有回答进行中或终端打开时阻止；删除版本目录并写入标记，
   Pi 状态、DS Web 历史和设置保留。卸载状态跨重启保留。
 - 未安装的 Runtime 不出现在默认 Runtime 选择和对话、项目 Runtime 选择器中；已保存为该 Runtime 的
-  项目、会话或全局默认在解析时回退（原因 `uninstalled`），并提示到应用中心安装。Main 和 Renderer
+  项目、会话或全局默认在解析时回退（原因 `uninstalled`），并提示到商店安装。Main 和 Renderer
   使用同一个 `runtime-selection-contracts.ts` 解析。
-- 卡片按钮：已安装时为“卸载”，未安装且自带归档时为“安装”；“导入”“导出”始终显示，没有自带归档时
-  导出不可用。未自带归档时（如裁剪过的安装包）只能离线导入，导入后为 `source: user`。“卸载”先在应用中心
-  之上弹出确认对话框，默认聚焦“取消”，Escape 只关闭确认框。
+- 安装来源记为 `bundled`、`store` 或 `offline`。未自带归档时（如裁剪过的安装包）可离线导入，Pi 还可从商店安装。
+  “卸载”先弹出确认对话框，默认聚焦“取消”，Escape 只关闭确认框。
 - 导出：把自带的清单和归档打成不压缩的 tar，扩展名仍为 `.gbruntime`。
-- 导入：只接受顶层的 `runtime-archive.json` 和 `*.tar.zst`，按清单校验后安装；GoodBuddy 自带归档时，
-  导入包的版本和 sha512 必须与之一致。没有在线下载，也没有更新提示。
+- 导入：只接受顶层的 `runtime-archive.json` 和 `*.tar.zst`，按清单校验后安装；DeepSeek Harness
+  导入包的版本和 sha512 必须与自带归档一致，没有在线下载；Pi 可导入更高版本，见[Pi 升级](./runtime-store.md#pi-升级)。
 
 **2026-12-11 已实现（M1–M3），2026-12-13 已由上文归档交付取代**。当时的实现：没有签名目录和
 `.gbruntime` 资源包发布流程；GoodBuddy 主包锁定上游 npm tarball 的版本与 sha512，直接从 npm 官方源

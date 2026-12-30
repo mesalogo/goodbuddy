@@ -554,6 +554,7 @@ export const integrations = {
       editTitle: '编辑 MCP Server',
       addTitle: '添加 MCP Server',
       closeAriaLabel: '关闭 MCP 编辑器',
+      storeNotice: '从 ShareServer 商店安装，地址和访问凭据由设备共享管理。',
       name: '名称',
       description: '说明',
       transport: '传输方式',

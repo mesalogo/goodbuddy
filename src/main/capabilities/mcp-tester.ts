@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { McpServerTestResult } from '../../shared/capability-contracts'
 import type { ResolvedMcpServer } from './capability-service'
-import { createMcpTransport } from './mcp-client-transport'
+import { createMcpTransport, StoreMcpError } from './mcp-client-transport'
 import type { LaunchEnvironmentProvider } from '../local-tool-environment'
 
 const MCP_TEST_TOTAL_TIMEOUT_MS = 12_000
@@ -129,6 +129,7 @@ export async function testMcpServer(
     if (timedOut) {
       throw new Error('MCP 连接测试超时', { cause: error })
     }
+    if (error instanceof StoreMcpError) throw error
     throw new Error(
       error instanceof Error &&
       /unauthorized|401|403/iu.test(error.message)

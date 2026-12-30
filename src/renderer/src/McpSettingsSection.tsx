@@ -47,8 +47,12 @@ import {
   toolLocations,
   type ToolLocation
 } from '../../shared/tool-location'
+import { isStoreMcpServer } from '../../shared/store-mcp'
+import type { CapabilityState } from './capability-snapshot'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
+import { displayErrorMessage } from './error-message'
 import { InlineHelp } from './InlineHelp'
+import { SourceTag } from './SourceTag'
 import { PageTabs } from './WorkspacePrimitives'
 
 const configurableMcpTargets: RuntimeTarget[] = [
@@ -68,6 +72,8 @@ type McpSettingsTab =
 
 type McpEditor = {
   id?: string
+  /** From the ShareServer store: its address and sign-in are not edited. */
+  store?: boolean
   name: string
   description: string
   enabled: boolean
@@ -98,6 +104,7 @@ const emptyEditor: McpEditor = {
 function editorFromServer(server: McpServerSummary): McpEditor {
   return {
     id: server.id,
+    store: isStoreMcpServer(server),
     name: server.name,
     description: server.description,
     enabled: server.enabled,
@@ -111,6 +118,8 @@ function editorFromServer(server: McpServerSummary): McpEditor {
     clearToken: false
   }
 }
+
+const editButtonId = (serverId: string): string => `mcp-custom-edit-${serverId}`
 
 const toolLocationIcons = {
   local: Laptop,
@@ -163,7 +172,10 @@ export function McpSettingsSection({
   onOpenImageModelSettings,
   magicNotesEnabled = false,
   connectorServerIds,
-  onOpenConnectorSettings
+  onOpenConnectorSettings,
+  capabilities,
+  focusedServer,
+  onFocused
 }: {
   onOpenImageModelSettings: () => void
   magicNotesEnabled?: boolean
@@ -174,6 +186,11 @@ export function McpSettingsSection({
   connectorServerIds?: readonly BuiltinMcpServerId[]
   /** Show compact application cards with a settings entry instead of the form. */
   onOpenConnectorSettings?: () => void
+  /** The state shared with the Store view; without it this section reads its own. */
+  capabilities?: CapabilityState
+  /** Brings this custom server into view and focuses its edit button, then calls `onFocused`. */
+  focusedServer?: string
+  onFocused?: () => void
 }): React.JSX.Element {
   const connectorMode = connectorServerIds !== undefined
   const visibleBuiltinServers = builtinMcpServers.filter((server) =>
@@ -209,7 +226,9 @@ export function McpSettingsSection({
     unavailable: t('mcp.diagnosticStatuses.unavailable'),
     disabled: t('mcp.diagnosticStatuses.disabled')
   }
-  const [snapshot, setSnapshot] = useState<CapabilitySnapshot>()
+  const [ownSnapshot, setOwnSnapshot] = useState<CapabilitySnapshot>()
+  const snapshot = capabilities ? capabilities.snapshot : ownSnapshot
+  const setSnapshot = capabilities?.update ?? setOwnSnapshot
   const [obsidianPath, setObsidianPath] = useState<string>()
   const [obsidianResult, setObsidianResult] = useState<ObsidianConnectionTestResult>()
   const [obsidianError, setObsidianError] = useState<string>()
@@ -218,7 +237,10 @@ export function McpSettingsSection({
   const specifiedVault = obsidianSpecified ?? Boolean(snapshot?.obsidian?.vaultPath)
   const [editor, setEditor] = useState<McpEditor>()
   const [busy, setBusy] = useState<string>()
-  const [error, setError] = useState<string>()
+  const [ownError, setError] = useState<string>()
+  const error = ownError ?? (capabilities?.loadError === undefined
+    ? undefined
+    : displayErrorMessage(capabilities.loadError, t('mcp.errors.load')))
   const [testResults, setTestResults] = useState<
     Record<string, McpServerTestResult>
   >({})
@@ -232,6 +254,7 @@ export function McpSettingsSection({
   >({})
   const [activeTab, setActiveTab] =
     useState<McpSettingsTab>('builtin')
+  if (focusedServer && activeTab !== 'custom') setActiveTab('custom')
   const editorDialogRef = useRef<HTMLDivElement>(null)
   const editorNameRef = useRef<HTMLInputElement>(null)
   const editorTriggerRef = useRef<HTMLButtonElement | undefined>(
@@ -250,18 +273,24 @@ export function McpSettingsSection({
     })
   }
 
+  const shared = capabilities !== undefined
   useEffect(() => {
+    if (shared) return
     void window.goodbuddy.capabilities
       .getSnapshot()
-      .then(setSnapshot)
+      .then(setOwnSnapshot)
       .catch((reason: unknown) => {
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : tRef.current('mcp.errors.load')
-        )
+        setError(displayErrorMessage(reason, tRef.current('mcp.errors.load')))
       })
-  }, [])
+  }, [shared])
+
+  useEffect(() => {
+    if (!focusedServer || !snapshot) return
+    const target = document.getElementById(editButtonId(focusedServer))
+    target?.closest('article')?.scrollIntoView?.({ block: 'center' })
+    target?.focus({ preventScroll: true })
+    onFocused?.()
+  }, [focusedServer, onFocused, snapshot])
 
   useEffect(() => {
     if (!editorOpen) {
@@ -283,11 +312,7 @@ export function McpSettingsSection({
       setSnapshot(await operation())
       return true
     } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : t('mcp.errors.operation')
-      )
+      setError(displayErrorMessage(reason, t('mcp.errors.operation')))
       return false
     } finally {
       setBusy(undefined)
@@ -378,9 +403,7 @@ export function McpSettingsSection({
         return next
       })
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : t('mcp.errors.test')
-      )
+      setError(displayErrorMessage(reason, t('mcp.errors.test')))
     } finally {
       setBusy(undefined)
     }
@@ -555,6 +578,7 @@ export function McpSettingsSection({
           <div>
             <span className="tool-location-title">
               <strong>{name}</strong>
+              <SourceTag source="builtin" />
               <ToolLocationBadge location={server.location} />
             </span>
             <small>
@@ -876,6 +900,7 @@ export function McpSettingsSection({
                   <div className="application-card__copy">
                     <span className="tool-location-title">
                       <strong>{name}</strong>
+                      <SourceTag source="builtin" />
                       <ToolLocationBadge location={server.location} />
                     </span>
                     <p>{t(`applications.descriptions.${server.id}`, { ns: 'app' })}</p>
@@ -1033,6 +1058,7 @@ export function McpSettingsSection({
               <div>
                 <span className="tool-location-title">
                   <strong>{t('conversationImages.title')}</strong>
+                  <SourceTag source="builtin" />
                   <ToolLocationBadge location="anywhere" />
                 </span>
                 <small>{t('conversationImages.managed')}</small>
@@ -1170,6 +1196,7 @@ export function McpSettingsSection({
                     <div>
                       <span className="tool-location-title">
                         <strong>{t('mcp.webSearch.title')}</strong>
+                        <SourceTag source="builtin" />
                         <ToolLocationBadge location={group.location} />
                       </span>
                       <small>{t('mcp.webSearch.subtitle')}</small>
@@ -1311,6 +1338,7 @@ export function McpSettingsSection({
                   <div>
                     <span className="tool-location-title">
                       <strong>{groupName}</strong>
+                      <SourceTag source="builtin" />
                       <ToolLocationBadge location={group.location} />
                     </span>
                     <small>
@@ -1439,6 +1467,10 @@ export function McpSettingsSection({
               value={editor.description}
             />
           </label>
+          {editor.store ? (
+            <p className="settings-notice">{t('mcp.editor.storeNotice')}</p>
+          ) : (
+          <>
           <label className="field">
             <span>{t('mcp.editor.transport')}</span>
             <select
@@ -1535,6 +1567,8 @@ export function McpSettingsSection({
               )}
             </>
           )}
+          </>
+          )}
           <label className="toggle-row">
             <input
               checked={editor.enabled}
@@ -1549,6 +1583,8 @@ export function McpSettingsSection({
             />
             <span>{t('mcp.editor.enable')}</span>
           </label>
+          {!editor.store && (
+          <>
           <label className="toggle-row">
             <input
               aria-label={t('mcp.editor.allowDynamicTools')}
@@ -1567,6 +1603,8 @@ export function McpSettingsSection({
           <p className="settings-notice">
             {t('mcp.editor.allowDynamicToolsDescription')}
           </p>
+          </>
+          )}
           <div className="runtime-assignments">
             <small>{t('mcp.editor.assignTo')}</small>
             {configurableMcpTargets.map(
@@ -1651,6 +1689,7 @@ export function McpSettingsSection({
                   <div>
                     <span className="tool-location-title">
                       <strong>{server.name}</strong>
+                      <SourceTag source={isStoreMcpServer(server) ? 'shareServer' : 'custom'} />
                       <ToolLocationBadge
                         location={customMcpServerLocation(server)}
                       />
@@ -1704,6 +1743,7 @@ export function McpSettingsSection({
                       name: server.name
                     })}
                     disabled={Boolean(busy) || Boolean(editor)}
+                    id={editButtonId(server.id)}
                     onClick={(event) =>
                       openEditor(
                         editorFromServer(server),

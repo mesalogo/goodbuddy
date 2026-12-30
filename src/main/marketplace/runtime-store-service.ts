@@ -4,15 +4,16 @@ import { join } from 'node:path'
 import {
   storeRuntimeIds,
   type MarketplaceRuntimeId,
-  type RuntimeStoreCatalog,
-  type RuntimeStoreListing,
-  type RuntimeStoreOffer
+  type RuntimeStoreOffer,
+  type StoreCatalog
 } from '../../shared/marketplace-runtime-contracts'
-import { compareSemanticVersions } from '../../shared/semantic-version'
+import { newestVersionsFirst } from '../../shared/semantic-version'
 import type { StoreApp, StoreArtifact, StoreCatalogSource } from '../device-sharing-service'
 import { matchesRuntimeHost, supportsAppVersion } from './runtime-archive'
 import type { RuntimeDownloadJob, RuntimeDownloadProgress, RuntimeDownloadTask } from './runtime-download'
 import type { RuntimeInstallManager } from './runtime-install-manager'
+import { mcpOffers } from './mcp-store'
+import { skillOffers } from './skill-store'
 
 const UNFINISHED_DOWNLOAD_MAX_AGE_MS = 7 * 24 * 60 * 60_000
 
@@ -30,20 +31,7 @@ export type RuntimeStoreServiceOptions = {
 type StoreOperation = { phase: 'downloading' | 'installing'; cancelled: boolean; task?: RuntimeDownloadTask }
 type Candidate = { version: string; artifact: StoreArtifact }
 
-/** Newest first; versions GoodBuddy cannot compare are left out. */
-function sortedByVersion<T extends { version: string }>(items: readonly T[]): T[] {
-  return items
-    .filter(({ version }) => {
-      try {
-        return compareSemanticVersions(version, version) === 0
-      } catch {
-        return false
-      }
-    })
-    .sort((left, right) => compareSemanticVersions(right.version, left.version))
-}
-
-/** Reads the ShareServer catalog and installs Runtime packages from it. */
+/** Reads the ShareServer catalog and installs Runtime packages from it. Skills: `skill-store.ts`; MCP: `mcp-store.ts`. */
 export class RuntimeStoreService {
   readonly #options: RuntimeStoreServiceOptions
   readonly #host: { platform: string; arch: string }
@@ -54,30 +42,19 @@ export class RuntimeStoreService {
     this.#host = { platform: options.platform ?? process.platform, arch: options.arch ?? process.arch }
   }
 
-  async getCatalog(): Promise<RuntimeStoreCatalog> {
-    const { serverUrl, headers, apps } = await this.#options.readCatalog()
+  async getCatalog(): Promise<StoreCatalog> {
+    const { serverUrl, headers, member, connected, apps } = await this.#options.readCatalog()
     return {
       serverUrl,
-      scope: headers ? 'device' : 'public',
+      scope: connected === false ? 'none' : !headers ? 'public' : member ? 'device' : 'anonymous',
       offers: storeRuntimeIds.flatMap((runtimeId) => this.#offer(runtimeId, apps) ?? []),
-      listings: apps.filter((app) => !this.#installable(app)).map((app): RuntimeStoreListing => ({
-        id: app.id,
-        name: app.name,
-        description: app.description,
-        category: app.category,
-        publisher: app.publisher,
-        version: (sortedByVersion(app.versions)[0] ?? app.versions[0])?.version ?? null
-      }))
+      skills: skillOffers(apps, this.#host.platform),
+      mcpServers: mcpOffers({ serverUrl, apps })
     }
   }
 
-  #installable(app: StoreApp): boolean {
-    return app.versions.some(({ artifacts }) =>
-      artifacts.some(({ runtimeId }) => (storeRuntimeIds as readonly string[]).includes(runtimeId)))
-  }
-
   #candidates(runtimeId: MarketplaceRuntimeId, apps: readonly StoreApp[]): Candidate[] {
-    return sortedByVersion(apps.flatMap((app) => app.versions.flatMap(({ version, artifacts }) =>
+    return newestVersionsFirst(apps.flatMap((app) => app.versions.flatMap(({ version, artifacts }) =>
       artifacts.filter((artifact) => artifact.runtimeId === runtimeId).map((artifact) => ({ version, artifact })))))
   }
 
@@ -127,7 +104,7 @@ export class RuntimeStoreService {
       operation.phase = 'installing'
       await this.#options.releaseIdleRuntimes()
       // A failed installation keeps the verified file, so a retry does not download it again.
-      await manager.importArchive(runtimeId, job.destination)
+      await manager.importArchive(runtimeId, job.destination, 'store')
       await rm(job.destination, { force: true }).catch(() => undefined)
       return true
     } catch (error) {

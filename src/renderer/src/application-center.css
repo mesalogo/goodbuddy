@@ -4,7 +4,7 @@
   height: auto;
   max-height: calc(100vh - 2 * var(--space-4));
 }
-/* Skills and MCP are long, editable lists: keep a stable frame while switching. */
+/* Keep one frame while switching between areas and tabs. */
 .settings-backdrop .settings-panel.application-center.application-center--capabilities {
   height: min(900px, calc(100vh - 2 * var(--space-4)));
 }
@@ -43,6 +43,13 @@
   font-size: var(--font-section-title);
 }
 
+/* Groups the Installed area for assistive technology without a box of its own. */
+.application-center__area {
+  display: contents;
+}
+.application-center :is(.application-center__area, .application-center__body)[hidden] {
+  display: none;
+}
 .application-center__body {
   overflow: auto;
   min-height: 0;
@@ -167,6 +174,20 @@
   align-content: start;
   gap: 2px;
   min-width: 0;
+}
+.application-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+}
+/* Quiet on purpose: the source is background information. */
+.source-tag {
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  font-weight: 400;
+  white-space: nowrap;
 }
 .application-card__copy strong {
   font-size: var(--font-section-title);
@@ -418,16 +439,12 @@
   letter-spacing: 0.02em;
 }
 /* Runtime tab: default Runtime selector above the Runtime cards. */
+.agent-runtimes-section {
+  display: grid;
+  gap: var(--space-4);
+}
 .agent-runtimes-section__default {
   max-width: 360px;
-}
-.agent-runtimes-section .application-center__group:first-of-type {
-  margin-top: var(--space-4);
-}
-.agent-runtime-card .application-card__icon,
-.marketplace-runtime-card .application-card__icon {
-  display: inline-grid;
-  place-items: center;
 }
 .channel-application-settings {
   display: grid;
@@ -485,34 +502,29 @@
   flex-wrap: wrap;
 }
 
-
-/* Application Center Runtime tab: every Runtime card has the same height, with a
-   two-line description and a one-line meta row (full text in the title tooltip). */
-.agent-runtimes-section [role='listitem'] {
+/* Runtime cards in a row share one height: a two-line description (full text in the
+   title tooltip) and the version, which wraps when it names several sources. */
+.runtime-cards > [role='listitem'] {
   display: grid;
+  min-width: 0;
 }
-.agent-runtime-card .application-card__description,
-.marketplace-runtime-card .application-card__description {
+.runtime-card .application-card__copy {
+  flex: 1;
+}
+.runtime-card .runtime-card__description {
   min-height: calc(2em * 1.55);
 }
-.agent-runtime-card .marketplace-runtime-card__meta,
-.marketplace-runtime-card .marketplace-runtime-card__meta {
+.runtime-card .runtime-card__version {
   display: block;
   min-height: 1.55em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-.marketplace-runtime-card__state {
-  margin-left: var(--space-2);
+.runtime-card__state {
   color: var(--text-secondary);
   font-size: var(--font-caption);
   font-weight: 500;
 }
-.marketplace-runtime-card .application-card__copy {
-  flex: 1;
-}
-.marketplace-runtime-card__progress {
+.runtime-card__progress {
   display: flex !important;
   flex-wrap: wrap;
   align-items: center;
@@ -520,17 +532,11 @@
   color: var(--text-secondary);
   font-size: var(--font-caption);
 }
-/* Store version or shipped version, with its action on the right. */
-.marketplace-runtime-card__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-  color: var(--text-secondary);
-  font-size: var(--font-caption);
+.runtime-card__progress progress {
+  flex: 1;
+  min-width: 80px;
 }
-.marketplace-runtime-card :is(.marketplace-runtime-card__row, .marketplace-runtime-card__progress) button,
+.runtime-card__progress button,
 .store-source button {
   flex: 0 0 auto;
   min-height: 28px;
@@ -538,12 +544,34 @@
   padding: 0 var(--space-3);
   white-space: nowrap;
 }
+.runtime-card :is(.runtime-card__error, .runtime-card__notice) {
+  display: block;
+}
+.runtime-card .runtime-card__error {
+  color: var(--danger, #b42318);
+}
+.runtime-card .application-card__footer {
+  gap: var(--space-2);
+}
+/* Same size as the built-in apps' Open button, so all footers keep the shared height. */
+.runtime-card .application-card__footer > :is(.primary-button, .secondary-button) {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+}
+.store-area {
+  display: grid;
+  gap: var(--space-4);
+}
+.store-area > :is(.application-center__group, .application-center__search) {
+  margin-block: 0;
+}
 .store-source {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-4);
   color: var(--text-secondary);
   font-size: var(--font-caption);
 }
@@ -554,22 +582,4 @@
 }
 .store-source--error > span {
   color: var(--danger, #b42318);
-}
-.marketplace-runtime-card__progress progress {
-  flex: 1;
-  min-width: 80px;
-}
-.marketplace-runtime-card__error {
-  color: var(--danger, #b42318) !important;
-}
-.marketplace-runtime-card .application-card__footer {
-  gap: var(--space-2);
-}
-/* Same size as the built-in apps' Open button, so footers with and without
-   actions keep the shared 48px height. */
-.marketplace-runtime-card .application-card__footer > :is(.primary-button, .secondary-button) {
-  min-height: 30px;
-  height: 30px;
-  padding: 0 var(--space-3);
-  white-space: nowrap;
 }

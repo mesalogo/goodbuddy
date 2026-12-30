@@ -283,6 +283,32 @@ it('labels where each built-in, direct-model and custom tool source runs', async
   expect(tooltip).toHaveTextContent(i18n.t('integrations:mcp.location.customRule'))
 })
 
+it('edits a store server without its address and sign-in', async () => {
+  const common = { description: '', enabled: true, allowDynamicTools: false, assignments: ['model'], transport: 'http' }
+  const server = { ...common, id: 'store', name: 'Search', url: 'http://10.0.0.2:8088/api/v1/device-sharing/store/mcp/search', secretConfigured: false }
+  const snapshot = { skills: [], mcpServers: [server, { ...common, id: 'own', name: 'Own', url: 'https://mcp.example.com/mcp', secretConfigured: false }] }
+  const saveMcpServer = vi.fn(async () => snapshot)
+  vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot: vi.fn(async () => snapshot), saveMcpServer } })
+  render(<McpSettingsSection onOpenImageModelSettings={vi.fn()} />)
+  fireEvent.click(screen.getByRole('tab', { name: i18n.t('integrations:mcp.tabs.custom') }))
+  const edit = (name: string) => screen.findByRole('button', { name: i18n.t('integrations:mcp.custom.editAriaLabel', { name }) })
+  const card = (await edit('Search')).closest('article')!
+  expect(card).toHaveTextContent('ShareServer')
+  expect((await edit('Own')).closest('article')).toHaveTextContent('自行添加')
+
+  fireEvent.click(await edit('Search'))
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByText(i18n.t('integrations:mcp.editor.storeNotice'))).toBeVisible()
+  expect(within(dialog).queryByText(i18n.t('integrations:mcp.editor.transport'))).toBeNull()
+  expect(within(dialog).queryByLabelText(i18n.t('integrations:mcp.editor.allowDynamicTools'))).toBeNull()
+  expect(within(dialog).queryByDisplayValue(server.url)).toBeNull()
+  fireEvent.click(within(dialog).getByRole('switch', { name: i18n.t('integrations:mcp.editor.enable') }))
+  fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('integrations:mcp.editor.save') }))
+  await waitFor(() => expect(saveMcpServer).toHaveBeenCalledWith('store', expect.objectContaining({
+    transport: 'http', url: server.url, enabled: false, allowDynamicTools: false, secret: { action: 'keep' }
+  })))
+})
+
 it('removes the redundant MCP title and places the custom action in content', async () => {
   const getSnapshot = vi.fn().mockResolvedValue({ mcpServers: [], skills: [] })
   vi.stubGlobal('goodbuddy', { capabilities: { getSnapshot } })

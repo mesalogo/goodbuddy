@@ -7,6 +7,9 @@ export function formatModelPackageBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
   }
+  if (bytes > 0 && bytes < 1024 * 1024) {
+    return `${Math.ceil(bytes / 1024)} KB`
+  }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 

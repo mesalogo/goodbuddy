@@ -1,11 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ResolvedMcpServer } from './capability-service'
 
 const transportMocks = vi.hoisted(() => ({
   stdio: vi.fn(function StdioClientTransport(options: unknown) {
     return { kind: 'stdio', options }
   }),
-  http: vi.fn(),
+  http: vi.fn(function StreamableHTTPClientTransport(url: URL, options: unknown) {
+    return { kind: 'http', url, options }
+  }),
   sse: vi.fn()
 }))
 
@@ -19,7 +21,47 @@ vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
   SSEClientTransport: transportMocks.sse
 }))
 
-import { createMcpTransport, MCP_STDIO_MAX_MESSAGE_BYTES } from './mcp-client-transport'
+import { createMcpTransport, MCP_STDIO_MAX_MESSAGE_BYTES, StoreMcpError } from './mcp-client-transport'
+
+describe('store MCP transport', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const url = 'http://10.0.0.2:8088/api/v1/device-sharing/store/mcp/search'
+  const storeFetch = (storeHeaders: () => Promise<Record<string, string>>): typeof fetch => {
+    createMcpTransport({ transport: 'http', url, secretConfigured: false, storeHeaders } as unknown as ResolvedMcpServer)
+    return (transportMocks.http.mock.lastCall![1] as { fetch: typeof fetch }).fetch
+  }
+
+  it('signs every request in with the current device credentials and never follows a redirect', async () => {
+    const request = vi.fn<typeof fetch>(async () => new Response('{}'))
+    vi.stubGlobal('fetch', request)
+    let issued = 0
+    const send = storeFetch(async () => ({ Authorization: `Bearer device-${++issued}`, 'X-Device-Id': 'd1' }))
+    await send(url, { method: 'POST', headers: { Accept: 'application/json' } })
+    await send(url, { method: 'POST' })
+    expect(request.mock.calls.map(([, init]) => new Headers(init?.headers).get('Authorization'))).toEqual(['Bearer device-1', 'Bearer device-2'])
+    const init = request.mock.calls[0]![1]!
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error' })
+    expect(Object.fromEntries(new Headers(init.headers))).toMatchObject({ accept: 'application/json', 'x-device-id': 'd1' })
+  })
+
+  it('explains a missing registration, a refusal and a removed service', async () => {
+    const request = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', request)
+    const unregistered = storeFetch(async () => { throw new Error('请先注册') })(url)
+    await expect(unregistered).rejects.toThrow('请先注册')
+    await expect(unregistered).rejects.toBeInstanceOf(StoreMcpError)
+    expect(request).not.toHaveBeenCalled()
+
+    const send = storeFetch(async () => ({}))
+    for (const [status, message] of [[401, '拒绝了访问'], [403, '拒绝了访问'], [404, '已从商店移除']] as const) {
+      request.mockResolvedValueOnce(new Response('{}', { status }))
+      await expect(send(url)).rejects.toThrow(message)
+    }
+    // Everything else is left to the MCP client, such as the 405 for its optional event stream.
+    request.mockResolvedValueOnce(new Response(null, { status: 405 }))
+    expect((await send(url)).status).toBe(405)
+  })
+})
 
 describe('MCP client transport', () => {
   it('keeps raw custom stdio on the SDK default environment', () => {

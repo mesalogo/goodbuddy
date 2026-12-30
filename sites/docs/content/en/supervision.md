@@ -4,7 +4,7 @@ Supervision reviews completed work, highlights changes and issues, and records s
 
 ## Enablement and scope
 
-Enable Supervisor in the app center, then choose the default text model or an existing text connection in Settings. The first review requires an explicit project, conversation, and time range. Automatic supervision can target Global or selected projects; changing the active project does not change a saved scope.
+Enable Supervisor under **Store → Installed**, then choose the default text model or an existing text connection in Settings. The first review requires an explicit project, conversation, and time range. Automatic supervision can target Global or selected projects; changing the active project does not change a saved scope.
 
 ## Review and story graph
 

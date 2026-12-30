@@ -924,6 +924,10 @@ if (hasSingleInstanceLock) {
       secureCipher,
       {
         getSavedModelProfiles: () => settingsStore.getSavedModelProfiles(),
+        getStoreMcpHeaders: async (url) => {
+          if (!deviceSharingService) throw new Error('设备共享尚未就绪，请稍后重试')
+          return deviceSharingService.getStoreMcpHeaders(url)
+        },
         // Built by build/cua-driver-resources.cjs; run it once in development.
         computerUse: resolveCuaDriverInstallation({
           appPath: app.getAppPath(),
@@ -1186,7 +1190,7 @@ if (hasSingleInstanceLock) {
         const item = (await runtimeInstallManager.getInventory()).runtimes.find((runtime) => runtime.runtimeId === 'pi')
         return item?.installedVersion
           ? { available: true, detail: `Pi ${item.installedVersion} 已安装，将在首次使用时启动` }
-          : { available: false, detail: 'Pi 未安装，请在商店的 Runtime 页面安装' }
+          : { available: false, detail: 'Pi 未安装，请在商店中安装' }
       }
     }
     const startupKnowledgeService = new KnowledgeService({

@@ -2,7 +2,7 @@ import { CONVERSATION_NOT_FOUND_CODE, withIpcNotFound } from '../shared/error-co
 import { startScheduleRunLimit } from './assistant/schedule-run-limit'
 import { registerKnowledgeIpcHandlers } from './knowledge/knowledge-ipc'
 import type { DesktopUpdateService } from './desktop-update-service'
-import type { DeviceSharingService } from './device-sharing-service'
+import type { DeviceSharingService, StoreCatalogSource } from './device-sharing-service'
 import { registerModelSettingsIpcHandlers } from './model-settings-ipc'
 import { knowledgeReferenceKey, toKnowledgeReference } from '../shared/knowledge-reference'
 import { buildRuntimeHistory } from '../shared/runtime-history'
@@ -205,6 +205,8 @@ import {
 } from './agent/knowledge-mcp-gateway'
 import type { CapabilityService } from './capabilities/capability-service'
 import { registerCapabilityIpcHandlers } from './capabilities/capability-ipc'
+import { storeMcpServerInput } from './marketplace/mcp-store'
+import { downloadStoreSkill } from './marketplace/skill-store'
 import type { RuntimeExtensionStore } from './agent/runtime-extension-store'
 import type { ShortcutSettingsService } from './shortcut-settings-service'
 import {
@@ -1123,7 +1125,7 @@ export function registerIpcHandlers(
   feishuService?: Pick<FeishuToolService, 'getEnabledCategories' | 'getSettings'>,
   getOfficeService?: () => import('./office-service').OfficeService | undefined,
   desktopUpdateService?: DesktopUpdateService,
-  getDeviceSharingService?: () => Pick<DeviceSharingService, 'chatPersona'> | undefined,
+  getDeviceSharingService?: () => Pick<DeviceSharingService, 'chatPersona' | 'getStoreCatalog'> | undefined,
   realtimeVoiceService?: RealtimeVoiceService,
   voiceAssistantService?: VoiceAssistantService
 ): () => Promise<void> {
@@ -7889,9 +7891,26 @@ export function registerIpcHandlers(
     await assistantDatabase.removeExpert(assistantIdSchema.parse(input))
   })
 
+  // Read for every installation: an entry may have been withdrawn, or this device's access may have changed.
+  const readStoreCatalog = async (): Promise<StoreCatalogSource> => {
+    const sharing = getDeviceSharingService?.()
+    if (!sharing) throw new Error('设备共享尚未就绪，请稍后重试')
+    return sharing.getStoreCatalog()
+  }
   registerCapabilityIpcHandlers(registerHandler, window, {
     capabilityService,
     refreshCapabilities,
+    installStoreSkill: async (input) =>
+      capabilityService.installStoreSkill(
+        await downloadStoreSkill(await readStoreCatalog(), input)
+      ),
+    installStoreMcp: async ({ url }) => {
+      const server = storeMcpServerInput(await readStoreCatalog(), url)
+      const snapshot = await capabilityService.getSnapshot()
+      return snapshot.mcpServers.some((item) => item.transport !== 'stdio' && item.url === url)
+        ? snapshot
+        : capabilityService.saveMcpServer(undefined, server)
+    },
     onRuntimeSettingsChanged,
     runtimeExtensionStore,
     knowledgeGateway,

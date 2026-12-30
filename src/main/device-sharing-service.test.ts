@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { DeviceSharingService, managedModelProfileId } from './device-sharing-service'
+import { defaultShareServerUrl, DeviceSharingService, managedModelProfileId } from './device-sharing-service'
 import type { SharingDevice, SharingModelDistribution } from '../shared/device-sharing-contracts'
 import { RuntimeSettingsStore } from './runtime-settings-store'
 
@@ -18,6 +18,7 @@ async function setup(timeout = 1000) {
   const devices: SharingDevice[] = []
   const models: SharingModelDistribution = { revision: 'r1', gatewayKeyActive: true, items: [] }
   const heartbeatExtra: { checkIntervalSeconds?: number } = {}
+  const catalogOverrides: { signedIn?: boolean; apps?: unknown[] } = {}
   const requests: { path: string; method: string; body: Record<string, unknown> }[] = []
   const pathFailures = new Map<string, { status: number; code: string }>()
   let issuedKeys = 0
@@ -49,7 +50,7 @@ async function setup(timeout = 1000) {
     } else if (path.endsWith('/status')) value = devices[0]
     else if (path.endsWith('/devices')) value = { devices }
     else if (path.endsWith('/model-configs')) value = models
-    else if (path.endsWith('/catalog')) value = { apps: [storeApp(path.includes('/public/') ? 'public' : 'device')] }
+    else if (path.endsWith('/catalog')) value = { apps: [storeApp(path.includes('/public/') ? 'public' : 'device')], ...catalogOverrides }
     else { response.writeHead(404).end(); return }
     response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value))
   })
@@ -62,7 +63,7 @@ async function setup(timeout = 1000) {
   const changes: number[] = []
   const service = new DeviceSharingService(file, 'test-version', timeout, modelSettings, () => { changes.push(1) })
   await service.saveSettings({ name: 'Desktop', serverUrl: url })
-  return { service, file, modelsFile, url, requests, devices, models, heartbeatExtra, modelSettings, authorizations, changes,
+  return { service, file, modelsFile, url, requests, devices, models, heartbeatExtra, catalogOverrides, modelSettings, authorizations, changes,
     restart: () => new DeviceSharingService(file, 'restarted', timeout, modelSettings),
     failPath: (suffix: string, status = 0, code = 'TEST') => { if (status) pathFailures.set(suffix, { status, code }); else pathFailures.delete(suffix) },
     fail: (code: number) => { failure = code }, stall: () => { stall = true } }
@@ -171,7 +172,7 @@ it('reports failures without advancing the applied revision and retries whole-ru
 it('reads the store as this device and falls back to public entries only when the device has no access', async () => {
   const { service, url, requests, authorizations, failPath } = await setup()
   const unregistered = await service.getStoreCatalog()
-  expect(unregistered).toEqual({ serverUrl: url, apps: [{ ...storeApp('public'), versions: [{ version: '1.12.0', artifacts: [] }] }] })
+  expect(unregistered).toEqual({ serverUrl: url, member: false, apps: [{ ...storeApp('public'), versions: [{ version: '1.12.0', artifacts: [] }] }] })
   expect(requests.map(request => request.path)).toEqual(['/api/v1/public/catalog'])
   expect(authorizations.at(-1)).toBeUndefined()
 
@@ -195,6 +196,66 @@ it('reads the store as this device and falls back to public entries only when th
   failPath('/store/catalog', 404)
   failPath('/public/catalog', 503)
   await expect(service.getStoreCatalog()).rejects.toThrow('HTTP 503')
+})
+
+it('reports no ShareServer instead of an error until an address was entered', async () => {
+  const { service, file } = await setup()
+  const offline = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'))
+  cleanup.push(async () => offline.mockRestore())
+  await expect(service.getStoreCatalog()).rejects.toThrow('fetch failed')
+  const fresh = new DeviceSharingService(`${file}.new`, 'test-version')
+  expect(await fresh.getStoreCatalog()).toEqual({ serverUrl: defaultShareServerUrl, member: false, connected: false, apps: [] })
+  // Reading the store never registers the device.
+  await expect(readFile(`${file}.new.credentials`, 'utf8')).rejects.toThrow('ENOENT')
+})
+
+it('leaves out an unreadable Skill entry without hiding the rest of the store', async () => {
+  const { service, catalogOverrides } = await setup()
+  const skill = { skillId: 'minutes', size: 378, sha512: `sha512-${'A'.repeat(86)}==`, url: '/api/v1/public/skills/minutes' }
+  const entry = (name: string, value: unknown) => ({ ...storeApp(name), category: 'skill', versions: [{ version: '1.0.0', platform: 'all', skill: value }] })
+  catalogOverrides.signedIn = true
+  catalogOverrides.apps = [
+    entry('good', skill),
+    entry('bad-id', { ...skill, skillId: '../minutes' }),
+    entry('external-url', { ...skill, url: 'https://example.com/minutes.zip' }),
+    entry('bad-hash', { ...skill, sha512: 'sha512-short' }),
+    entry('too-large', { ...skill, size: 11 * 1024 ** 2 }),
+    storeApp('runtime')
+  ]
+  await service.registerDevice()
+  const catalog = await service.getStoreCatalog()
+  expect(catalog.member).toBe(true)
+  expect(catalog.apps.map(app => [app.name, app.versions[0]!.skill])).toEqual([
+    ['good', skill], ['bad-id', undefined], ['external-url', undefined], ['bad-hash', undefined], ['too-large', undefined], ['runtime', undefined]
+  ])
+})
+
+it('leaves out an unusable MCP address without hiding the entry', async () => {
+  const { service, catalogOverrides } = await setup()
+  const mcp = { url: '/api/v1/device-sharing/store/mcp/search', toolCount: 3 }
+  catalogOverrides.apps = [
+    { ...storeApp('good'), mcp },
+    { ...storeApp('external'), mcp: { ...mcp, url: 'https://example.com/api/v1/device-sharing/store/mcp/search' } },
+    { ...storeApp('other-path'), mcp: { ...mcp, url: '/mcp-proxy/search' } },
+    { ...storeApp('bad-count'), mcp: { ...mcp, toolCount: -1 } }
+  ]
+  expect((await service.getStoreCatalog()).apps.map(app => [app.name, app.mcp])).toEqual([
+    ['good', mcp], ['external', undefined], ['other-path', undefined], ['bad-count', undefined]
+  ])
+})
+
+it('gives the device credentials only to MCP services of the current ShareServer', async () => {
+  const { service, url, authorizations } = await setup()
+  const mcpUrl = `${url}/api/v1/device-sharing/store/mcp/search`
+  await expect(service.getStoreMcpHeaders(mcpUrl)).rejects.toThrow('注册当前设备')
+  await service.registerDevice()
+  await service.getStoreCatalog()
+  await expect(service.getStoreMcpHeaders(mcpUrl)).resolves.toEqual({ Authorization: authorizations.at(-1), 'X-Device-Id': (await service.getSettings()).deviceId })
+  for (const other of ['http://example.com/api/v1/device-sharing/store/mcp/search', `${url}/api/v1/device-sharing/store/mcp/../catalog`]) {
+    await expect(service.getStoreMcpHeaders(other)).rejects.toThrow('不属于当前连接的 ShareServer')
+  }
+  await service.saveSettings({ name: 'Desktop', serverUrl: (await setup()).url })
+  await expect(service.getStoreMcpHeaders(mcpUrl)).rejects.toThrow('不属于当前连接的 ShareServer')
 })
 
 it('skips quietly while unregistered or not approved and never requests a key without gateway items', async () => {

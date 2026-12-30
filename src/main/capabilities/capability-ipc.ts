@@ -11,15 +11,19 @@ import {
   computerCapabilityIdSchema,
   mcpServerIdSchema,
   mcpServerInputSchema,
+  mcpStoreInstallSchema,
   obsidianSettingsSchema,
   obsidianConnectionTestResultSchema,
   skillAssignmentsInputSchema,
   skillIdSchema,
   skillImportKindSchema,
+  skillStoreInstallSchema,
   skillToggleInputSchema,
   type CapabilitySnapshot,
   type CapabilityDiagnosticReport,
   type McpServerTestResult,
+  type McpStoreInstall,
+  type SkillStoreInstall,
   type WebSearchTestResult
 } from '../../shared/capability-contracts'
 import {
@@ -48,6 +52,8 @@ export function registerCapabilityIpcHandlers(
   {
     capabilityService,
     refreshCapabilities,
+    installStoreSkill,
+    installStoreMcp,
     onRuntimeSettingsChanged,
     runtimeExtensionStore,
     knowledgeGateway,
@@ -59,6 +65,8 @@ export function registerCapabilityIpcHandlers(
       operation: Promise<CapabilitySnapshot>,
       reconfigureRuntime?: boolean
     ) => Promise<CapabilitySnapshot>
+    installStoreSkill: (input: SkillStoreInstall) => Promise<CapabilitySnapshot>
+    installStoreMcp: (input: McpStoreInstall) => Promise<CapabilitySnapshot>
     onRuntimeSettingsChanged: () => Promise<void>
     runtimeExtensionStore?: RuntimeExtensionStore
     knowledgeGateway?: Pick<KnowledgeMcpGateway, 'revokeObsidianCapabilities'>
@@ -131,6 +139,26 @@ export function registerCapabilityIpcHandlers(
       }
       return refreshCapabilities(
         capabilityService.importSkill(result.filePaths[0])
+      )
+    }
+  )
+
+  registerHandler(
+    ipcChannels.capabilitiesInstallStoreSkill,
+    (event, input: unknown): Promise<CapabilitySnapshot> => {
+      assertTrustedSender(event, window)
+      return refreshCapabilities(
+        installStoreSkill(skillStoreInstallSchema.parse(input))
+      )
+    }
+  )
+
+  registerHandler(
+    ipcChannels.capabilitiesInstallStoreMcp,
+    (event, input: unknown): Promise<CapabilitySnapshot> => {
+      assertTrustedSender(event, window)
+      return refreshCapabilities(
+        installStoreMcp(mcpStoreInstallSchema.parse(input))
       )
     }
   )

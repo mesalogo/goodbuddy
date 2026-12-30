@@ -12,7 +12,7 @@
 | 执行方式 | `provider`：`model`（直连模型）、`opencode`、`continue`、`deepseek-harness`、`pi` |
 | 模型选择 | `{ kind: 'profile', profileId }` 或 `{ kind: 'runtime-config' }`（Runtime 自有配置） |
 | 选择层 | `RuntimeSelectionLayer = { provider?, model? }`，两个字段都可缺省 |
-| 全局默认模型 | 每个执行方式的默认模型：直连用 `defaultModelProfileId`（设置 → 模型连接），其余用 `opencodeModelSource` / `continueModelSource` / `deepseekHarnessModelSource` / `piModelSource`（应用中心 → Runtime） |
+| 全局默认模型 | 每个执行方式的默认模型：直连用 `defaultModelProfileId`（设置 → 模型连接），其余用 `opencodeModelSource` / `continueModelSource` / `deepseekHarnessModelSource` / `piModelSource`（商店 → 已安装 → Runtime） |
 | 具体选择 | 解析结果 `AgentRuntimeSelection`，包含确定的 `provider`，以及 `profileId` 或 `runtimeConfig: true` 之一 |
 
 ## 2. 分层与优先级（已实现）
@@ -62,12 +62,12 @@
 - 会话存在单独选择时，底栏显示“本会话单独选择”和“恢复为项目默认”；输入区按钮不在图标与 Runtime 名称之间添加圆点。
 - 模型列按最长列表预留高度，悬停切换执行方式时菜单不跳动；列内超出部分滚动，底栏
   固定在两栏下方。长名称单行截断，完整名称和模型 ID 通过 `title` 与可访问名称提供。
-- “Runtime 设置…”在应用中心打开当前 Runtime 的详情页（2026-12-15 起；此前打开“设置 → 模型连接”）。
+- “Runtime 设置…”在商店弹窗中打开当前 Runtime 的详情页（2026-12-15 起；此前打开“设置 → 模型连接”）。
 - 键盘：左右键在两栏间切换，上下 / Home / End 在栏内移动，Esc 关闭并还焦点。
 
-### 3.3 Runtime 设置（应用中心）
+### 3.3 Runtime 设置（商店）
 
-2026-12-15 起 Runtime 设置从系统设置移到“管理应用 → Runtime”，系统设置不再有 Agent Runtime
+2026-12-15 起 Runtime 设置从系统设置移到应用中心，2026-12-30 起位于“商店 → 已安装 → Runtime”，系统设置不再有 Agent Runtime
 分类：
 
 - 页签顶部的“默认 Runtime”可选全部五种 Runtime，选择后立即保存。会话和项目已有的执行方式
@@ -102,7 +102,7 @@
 
 ## 6. 全局默认执行方式
 
-`RuntimeSettings.provider` 保存应用中心 Runtime 页签中的“默认 Runtime”。新安装或恢复默认
+`RuntimeSettings.provider` 保存“商店 → 已安装 → Runtime”中的“默认 Runtime”。新安装或恢复默认
 Runtime 设置时使用 `opencode`。模型连接和凭据由对应的模型设置管理。
 
 | 位置 | 用途 |

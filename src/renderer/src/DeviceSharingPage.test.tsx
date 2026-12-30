@@ -81,7 +81,7 @@ it('checks now on request and reports an unreachable server', async () => {
   sharing.checkDistributionNow.mockRejectedValueOnce(new Error('fetch failed'))
   fireEvent.click(within(section).getByRole('button', { name: '立即检查' }))
   expect(await within(section).findByRole('alert')).toHaveTextContent('无法连接服务器：fetch failed')
-  expect(within(section).getByText('暂无下发的模型配置')).toBeInTheDocument()
+    expect(within(section).getByText('暂无下发的模型配置')).toBeInTheDocument()
   expect(sharing.checkDistributionNow).toHaveBeenCalledTimes(2)
 })
 it('preserves unsaved input on failure', async () => {

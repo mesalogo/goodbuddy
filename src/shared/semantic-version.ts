@@ -35,6 +35,21 @@ export function isNewerVersion(version: string, than: string): boolean {
   }
 }
 
+/** Newest first; versions GoodBuddy cannot compare are left out. */
+export function newestVersionsFirst<T extends { version: string }>(
+  items: readonly T[]
+): T[] {
+  return items
+    .filter(({ version }) => {
+      try {
+        return compareSemanticVersions(version, version) === 0
+      } catch {
+        return false
+      }
+    })
+    .sort((left, right) => compareSemanticVersions(right.version, left.version))
+}
+
 /** Ordering for the `major.minor.patch[-prerelease]` versions GoodBuddy publishes; throws on anything else. */
 export function compareSemanticVersions(
   left: string,

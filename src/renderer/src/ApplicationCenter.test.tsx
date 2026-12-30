@@ -11,10 +11,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   MarketplaceRuntimeInventory,
   MarketplaceRuntimeItem,
-  RuntimeStoreCatalog,
-  RuntimeStoreListing,
+  McpStoreOffer,
   RuntimeStoreOffer,
+  SkillStoreOffer,
+  StoreCatalog,
 } from '../../shared/marketplace-runtime-contracts'
+import type { CapabilitySnapshot, McpServerSummary, SkillSummary } from '../../shared/capability-contracts'
 import { changeUiLocale } from './i18n'
 import {
   applicationSettingsSchema,
@@ -37,6 +39,8 @@ const settings = applicationSettingsSchema.parse({
   localToolEnvironment: defaultLocalToolEnvironmentSettings,
   conversationHtmlRenderingEnabled: true,
   remoteProjectsEnabled: false,
+  // Most tests below exercise the Installed view, which opens first without device sharing.
+  deviceSharingEnabled: false,
 })
 const props = () => ({
   settings,
@@ -59,7 +63,7 @@ describe('Application Center', () => {
     render(<ApplicationCenter {...handlers} />)
     const work = document.querySelector<HTMLElement>('.application-center__cards')!
     expect(within(work).getAllByRole('article').map((item) => item.querySelector('strong')?.textContent))
-      .toEqual(['魔法笔记', '知识库', '监督者', '主机管理', '本机推理监控', '设备共享（技术预览）'])
+      .toEqual(['魔法笔记', '知识库', '监督者', '主机管理', '本机推理监控', '设备共享'])
     expect(screen.queryByRole('button', { name: /上移|下移/u })).not.toBeInTheDocument()
     for (const item of within(work).getAllByRole('article')) expect(item).not.toHaveAttribute('draggable')
     const notes = card('魔法笔记')
@@ -115,15 +119,15 @@ describe('Application Center', () => {
     const handlers = props()
     const { rerender } = render(<ApplicationCenter {...handlers} />)
     expect(isApplicationEnabled(undefined, 'device-sharing')).toBe(false)
-    const sharing = card('设备共享（技术预览）')
-    expect(within(sharing).getByRole('switch', { name: '设备共享（技术预览）常驻左侧菜单' })).not.toBeChecked()
-    expect(within(sharing).getByRole('button', { name: '打开设备共享（技术预览）' })).toBeDisabled()
-    fireEvent.click(within(sharing).getByRole('switch', { name: '启用设备共享（技术预览）' }))
+    const sharing = card('设备共享')
+    expect(within(sharing).getByRole('switch', { name: '设备共享常驻左侧菜单' })).not.toBeChecked()
+    expect(within(sharing).getByRole('button', { name: '打开设备共享' })).toBeDisabled()
+    fireEvent.click(within(sharing).getByRole('switch', { name: '启用设备共享' }))
     expect(handlers.onUpdate).toHaveBeenLastCalledWith({ deviceSharingEnabled: true })
     rerender(<ApplicationCenter {...handlers} settings={{ ...settings, deviceSharingEnabled: true }} />)
-    fireEvent.click(within(card('设备共享（技术预览）')).getByRole('button', { name: '打开设备共享（技术预览）' }))
+    fireEvent.click(within(card('设备共享')).getByRole('button', { name: '打开设备共享' }))
     expect(handlers.onOpen).toHaveBeenCalledWith('device-sharing')
-    fireEvent.click(within(card('设备共享（技术预览）')).getByRole('button', { name: '设备共享（技术预览） 应用设置' }))
+    fireEvent.click(within(card('设备共享')).getByRole('button', { name: '设备共享 应用设置' }))
     expect(screen.getByRole('switch', { name: '常驻左侧菜单' })).toBeInTheDocument()
   })
 
@@ -469,231 +473,54 @@ describe('Application Center', () => {
     expect(screen.getByText('文档写作')).toBeVisible()
   })
 
-  it('installs Pi from the archive shipped with GoodBuddy and shows its installed state', async () => {
-    const item: MarketplaceRuntimeItem = {
-      runtimeId: 'pi', state: 'not-installed', version: '1.7.0', installedVersion: null, installedBytes: null,
-      source: null, bundledVersion: '1.7.0', selectable: false, inUse: false, error: null, progress: null,
-    }
-    let inventory: { runtimes: MarketplaceRuntimeItem[] } = { runtimes: [item] }
-    const install = vi.fn(async () => {
-      inventory = { runtimes: [{ ...item, state: 'installed', installedVersion: '1.7.0', installedBytes: 17_000_000, source: 'bundled', selectable: true }] }
-    })
-    const onNotify = vi.fn()
-    Object.defineProperty(window, 'goodbuddy', {
-      configurable: true,
-      value: {
-        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
-        channels: {
-          getSnapshot: vi.fn(() => new Promise(() => undefined)),
-          onStatusChanged: vi.fn(() => () => undefined),
-          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
-          onWeixinBindingChanged: vi.fn(() => () => undefined),
-        },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
-        marketplaceRuntimes: {
-          getInventory: vi.fn(async () => inventory),
-          install,
-          importPackage: vi.fn(),
-          exportPackage: vi.fn(),
-          uninstall: vi.fn(),
-          onChanged: vi.fn(() => () => undefined),
-        },
-      },
-    })
-    render(
-      <ApplicationCenter
-        {...props()}
-        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify }}
-        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
-        initialTab="runtimes"
-      />,
-    )
-    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
-    expect(await within(panel).findByText('未安装')).toBeInTheDocument()
-    expect(within(panel).getByText(/不提供待办清单、子代理和结构化提问/u)).toBeInTheDocument()
-    expect(within(panel).getByRole('heading', { name: '可安装 Runtime' })).toBeInTheDocument()
-    fireEvent.click(within(panel).getByRole('button', { name: '安装 Pi' }))
-    await waitFor(() => expect(install).toHaveBeenCalledWith({ runtimeId: 'pi' }))
-    expect(await within(panel).findByText('已安装')).toBeInTheDocument()
-    expect(within(panel).getByRole('button', { name: '卸载 Pi' })).toBeEnabled()
-    expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 已安装' })
-  })
-
-  it('shows the DeepSeek Harness shipped with GoodBuddy as installed with uninstall, import and export', async () => {
-    const item: MarketplaceRuntimeItem = {
-      runtimeId: 'dsh', state: 'installed', version: '0.3.0-rc.2', installedVersion: '0.3.0-rc.2', installedBytes: 517_000_000,
-      source: 'bundled', bundledVersion: '0.3.0-rc.2', selectable: true, inUse: false, error: null, progress: null,
-    }
-    Object.defineProperty(window, 'goodbuddy', {
-      configurable: true,
-      value: {
-        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
-        channels: {
-          getSnapshot: vi.fn(() => new Promise(() => undefined)),
-          onStatusChanged: vi.fn(() => () => undefined),
-          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
-          onWeixinBindingChanged: vi.fn(() => () => undefined),
-        },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
-        marketplaceRuntimes: {
-          getInventory: vi.fn(async () => ({ runtimes: [item] })),
-          install: vi.fn(),
-          importPackage: vi.fn(),
-          exportPackage: vi.fn(),
-          uninstall: vi.fn(),
-          onChanged: vi.fn(() => () => undefined),
-        },
-      },
-    })
-    render(
-      <ApplicationCenter
-        {...props()}
-        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify: vi.fn() }}
-        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
-        initialTab="runtimes"
-      />,
-    )
-    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
-    expect(await within(panel).findByText('已安装')).toBeInTheDocument()
-    expect(within(panel).getByText(/0\.3\.0-rc\.2.*随 GoodBuddy 安装/u)).toBeInTheDocument()
-    expect(within(panel).getByRole('button', { name: '导出离线包 DeepSeek Harness' })).toBeEnabled()
-    expect(within(panel).getByRole('button', { name: '导入离线包 DeepSeek Harness' })).toBeEnabled()
-    expect(within(panel).queryByRole('button', { name: '安装 DeepSeek Harness' })).toBeNull()
-    expect(within(panel).getByRole('button', { name: '卸载 DeepSeek Harness' })).toBeEnabled()
-  })
-
-  it('offers only offline import for DeepSeek Harness when GoodBuddy does not ship it', async () => {
-    const item: MarketplaceRuntimeItem = {
-      runtimeId: 'dsh', state: 'not-installed', version: '', installedVersion: null, installedBytes: null,
-      source: null, bundledVersion: null, selectable: true, inUse: false, error: null, progress: null,
-    }
-    Object.defineProperty(window, 'goodbuddy', {
-      configurable: true,
-      value: {
-        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
-        channels: {
-          getSnapshot: vi.fn(() => new Promise(() => undefined)),
-          onStatusChanged: vi.fn(() => () => undefined),
-          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
-          onWeixinBindingChanged: vi.fn(() => () => undefined),
-        },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
-        marketplaceRuntimes: {
-          getInventory: vi.fn(async () => ({ runtimes: [item] })),
-          install: vi.fn(),
-          importPackage: vi.fn(),
-          exportPackage: vi.fn(),
-          uninstall: vi.fn(),
-          onChanged: vi.fn(() => () => undefined),
-        },
-      },
-    })
-    render(
-      <ApplicationCenter
-        {...props()}
-        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify: vi.fn() }}
-        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
-        initialTab="runtimes"
-      />,
-    )
-    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
-    expect(await within(panel).findByText('未安装')).toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: '安装 DeepSeek Harness' })).toBeNull()
-    expect(within(panel).getByRole('button', { name: '导入离线包 DeepSeek Harness' })).toBeEnabled()
-    expect(within(panel).getByRole('button', { name: '导出离线包 DeepSeek Harness' })).toBeDisabled()
-  })
-
-  it('uninstalls the Pi bundled with GoodBuddy and offers to install it again', async () => {
-    const item: MarketplaceRuntimeItem = {
-      runtimeId: 'pi', state: 'installed', version: '1.7.0', installedVersion: '1.7.0', installedBytes: 17_000_000,
-      source: 'bundled', bundledVersion: '1.7.0', selectable: true, inUse: false, error: null, progress: null,
-    }
-    let inventory: { runtimes: MarketplaceRuntimeItem[] } = { runtimes: [item] }
-    const uninstall = vi.fn(async () => {
-      inventory = { runtimes: [{ ...item, state: 'not-installed', installedVersion: null, installedBytes: null, source: null, selectable: false }] }
-    })
-    Object.defineProperty(window, 'goodbuddy', {
-      configurable: true,
-      value: {
-        capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
-        channels: {
-          getSnapshot: vi.fn(() => new Promise(() => undefined)),
-          onStatusChanged: vi.fn(() => () => undefined),
-          getWeixinBinding: vi.fn(async () => ({ status: 'stopped' })),
-          onWeixinBindingChanged: vi.fn(() => () => undefined),
-        },
-        settings: { getRuntime: vi.fn(() => new Promise(() => undefined)), detectAgentRuntimes: vi.fn(() => new Promise(() => undefined)) },
-        marketplaceRuntimes: {
-          getInventory: vi.fn(async () => inventory),
-          install: vi.fn(),
-          importPackage: vi.fn(),
-          exportPackage: vi.fn(),
-          uninstall,
-          onChanged: vi.fn(() => () => undefined),
-        },
-      },
-    })
-    render(
-      <ApplicationCenter
-        {...props()}
-        platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify: vi.fn() }}
-        capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
-        initialTab="runtimes"
-      />,
-    )
-    const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
-    expect(await within(panel).findByText('已安装')).toBeInTheDocument()
-    const card = within(panel).getByRole('button', { name: '卸载 Pi' }).closest('[role="listitem"]') as HTMLElement
-    expect(within(card).getByText(/随 GoodBuddy 安装/u)).toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: '安装 Pi' })).toBeNull()
-    fireEvent.click(within(panel).getByRole('button', { name: '卸载 Pi' }))
-    const confirmDialog = screen.getByRole('alertdialog', { name: '卸载 Pi？' })
-    expect(within(confirmDialog).getByRole('button', { name: '取消' })).toHaveFocus()
-    fireEvent.keyDown(confirmDialog, { key: 'Escape' })
-    expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(uninstall).not.toHaveBeenCalled()
-    fireEvent.click(within(panel).getByRole('button', { name: '卸载 Pi' }))
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认卸载' }))
-    await waitFor(() => expect(uninstall).toHaveBeenCalledWith({ runtimeId: 'pi' }))
-    expect(await within(panel).findByRole('button', { name: '安装 Pi' })).toBeEnabled()
-    expect(within(panel).getByText('未安装')).toBeInTheDocument()
-  })
-
-  describe('with a ShareServer store', () => {
+  describe('Store and Installed views', () => {
     const pi: MarketplaceRuntimeItem = {
       runtimeId: 'pi', state: 'installed', version: '1.7.0', installedVersion: '1.7.0', installedBytes: 17_000_000,
-      source: 'bundled', bundledVersion: '1.7.0', selectable: true, inUse: false, error: null, progress: null,
+      source: 'bundled', bundledVersion: '1.7.0', selectable: true, error: null, progress: null,
+    }
+    const notInstalled = { state: 'not-installed', installedVersion: null, installedBytes: null, source: null, selectable: false } as const
+    const dsh: MarketplaceRuntimeItem = {
+      ...pi, runtimeId: 'dsh', version: '0.3.0-rc.2', installedVersion: '0.3.0-rc.2', bundledVersion: '0.3.0-rc.2',
     }
     const offer: RuntimeStoreOffer = {
       runtimeId: 'pi', status: 'available', version: '1.12.0', artifactId: 'a1', size: 4_319_232, minAppVersion: null,
     }
-    const listing = (name: string, category: string): RuntimeStoreListing =>
-      ({ id: name, name, description: `${name} 说明`, category, publisher: '运维', version: '1.0.0' })
-    const catalog = (overrides: Partial<RuntimeStoreCatalog> = {}): RuntimeStoreCatalog =>
-      ({ serverUrl: 'http://192.168.0.23:8088', scope: 'device', offers: [offer], listings: [], ...overrides })
+    const catalog = (overrides: Partial<StoreCatalog> = {}): StoreCatalog =>
+      ({ serverUrl: 'http://192.168.0.23:8088', scope: 'device', offers: [offer], skills: [], mcpServers: [], ...overrides })
 
     function open(options: {
-      item?: MarketplaceRuntimeItem
-      getStoreCatalog?: () => Promise<RuntimeStoreCatalog>
+      items?: MarketplaceRuntimeItem[]
+      getStoreCatalog?: () => Promise<StoreCatalog>
+      skills?: SkillSummary[]
+      mcpServers?: McpServerSummary[]
       sharing?: boolean
       tab?: 'builtin' | 'connectors' | 'skills' | 'mcp' | 'runtimes'
     } = {}) {
-      let inventory: MarketplaceRuntimeInventory = { runtimes: [options.item ?? pi] }
+      let inventory: MarketplaceRuntimeInventory = { runtimes: options.items ?? [pi] }
       let changed: (inventory: MarketplaceRuntimeInventory) => void = () => undefined
       const bridge = {
         getInventory: vi.fn(async () => inventory),
-        install: vi.fn(), importPackage: vi.fn(), exportPackage: vi.fn(), uninstall: vi.fn(),
+        install: vi.fn(async () => undefined),
+        importPackage: vi.fn(async () => true),
+        exportPackage: vi.fn(async () => true),
+        uninstall: vi.fn(async () => undefined),
         restoreBundled: vi.fn(async () => undefined),
         getStoreCatalog: vi.fn(options.getStoreCatalog ?? (async () => catalog())),
         installFromStore: vi.fn(async () => true),
         cancelDownload: vi.fn(async () => undefined),
         onChanged: vi.fn((listener: typeof changed) => { changed = listener; return () => undefined }),
       }
+      const capabilities = {
+        getSnapshot: vi.fn(() => options.skills || options.mcpServers
+          ? Promise.resolve({ skills: options.skills ?? [], mcpServers: options.mcpServers ?? [] } as unknown as CapabilitySnapshot)
+          : new Promise<CapabilitySnapshot>(() => undefined)),
+        installStoreSkill: vi.fn<(input: { skillId: string; version: string }) => Promise<CapabilitySnapshot>>(),
+        installStoreMcp: vi.fn<(input: { url: string }) => Promise<CapabilitySnapshot>>(),
+      }
       Object.defineProperty(window, 'goodbuddy', {
         configurable: true,
         value: {
-          capabilities: { getSnapshot: vi.fn(() => new Promise(() => undefined)) },
+          capabilities,
           channels: {
             getSnapshot: vi.fn(() => new Promise(() => undefined)),
             onStatusChanged: vi.fn(() => () => undefined),
@@ -712,123 +539,351 @@ describe('Application Center', () => {
           settings={{ ...settings, deviceSharingEnabled: options.sharing ?? true }}
           platform={{ projects: [], onOpenChannel: vi.fn(), onUpdateProject: vi.fn(), onNotify }}
           capabilities={{ magicNotesEnabled: true, onOpenImageModelSettings: vi.fn() }}
-          initialTab={options.tab ?? 'runtimes'}
+          initialTab={options.tab}
         />,
       )
-      const update = (item: MarketplaceRuntimeItem): void => {
-        inventory = { runtimes: [item] }
+      const set = (...items: MarketplaceRuntimeItem[]): void => { inventory = { runtimes: items } }
+      const update = (...items: MarketplaceRuntimeItem[]): void => {
+        set(...items)
         act(() => changed(inventory))
       }
-      return { bridge, handlers, onNotify, update }
+      return { bridge, capabilities, handlers, onNotify, set, update }
     }
+    const areaTab = (name: RegExp): HTMLElement =>
+      within(screen.getByRole('tablist', { name: '商店视图' })).getByRole('tab', { name })
+    const showStore = (): HTMLElement => {
+      fireEvent.click(areaTab(/^商店$/u))
+      return screen.getByRole('tabpanel', { name: '商店' })
+    }
+    const runtimeCard = async (panel: HTMLElement, name: string): Promise<HTMLElement> =>
+      (await within(panel).findByText(name, { selector: 'strong' })).closest('article')!
+    const more = (card: HTMLElement, name: string): HTMLElement => {
+      fireEvent.click(within(card).getByRole('button', { name: `${name} 更多操作` }))
+      return screen.getByRole('menu', { name: `${name} 更多操作` })
+    }
+    const entries = (menu: HTMLElement): (string | null)[] =>
+      within(menu).getAllByRole('menuitem').map((entry) => entry.textContent)
 
-    it('does not contact ShareServer while device sharing is off and leads to its settings', async () => {
-      const { bridge } = open({ sharing: false })
-      expect(await screen.findByText('已安装')).toBeInTheDocument()
-      expect(bridge.getStoreCatalog).not.toHaveBeenCalled()
-      expect(screen.queryByRole('button', { name: /更新 Pi/u })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: '设置设备共享' }))
-      expect(screen.getByRole('dialog', { name: '设备共享（技术预览）' })).toBeInTheDocument()
+    it('opens on the Store when connected and on Installed otherwise or for a requested tab', async () => {
+      const first = open()
+      expect(areaTab(/^商店$/u)).toHaveAttribute('aria-selected', 'true')
+      expect(await within(screen.getByRole('tabpanel', { name: '商店' })).findByText('已连接 http://192.168.0.23:8088')).toBeInTheDocument()
+      expect(screen.queryByRole('tablist', { name: '商店分类' })).toBeNull()
+      expect(first.bridge.getStoreCatalog).toHaveBeenCalledOnce()
+      cleanup()
+      open({ sharing: false })
+      expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('tablist', { name: '商店分类' })).toBeInTheDocument()
+      cleanup()
+      open({ tab: 'mcp' })
+      expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('tab', { name: 'MCP' })).toHaveAttribute('aria-selected', 'true')
     })
 
-    it('updates Pi from the store, shows the download, and restores the shipped version', async () => {
-      const { bridge, onNotify, update } = open()
-      expect(await screen.findByText('商店内容来自 http://192.168.0.23:8088')).toBeInTheDocument()
+    it('offers shipped Runtimes without a ShareServer and leads to its settings', async () => {
+      const { bridge, onNotify, set } = open({ sharing: false, items: [{ ...pi, ...notInstalled }] })
+      const panel = showStore()
+      const card = await runtimeCard(panel, 'Pi')
+      expect(card).toHaveTextContent('内置')
+      expect(card).toHaveTextContent('未安装')
+      expect(card).toHaveTextContent('版本 1.7.0 · 仅本地项目')
+      expect(within(card).getByText(/不提供待办清单、子代理和结构化提问/u)).toBeInTheDocument()
+      set(pi)
+      fireEvent.click(within(card).getByRole('button', { name: '安装 Pi' }))
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 已安装' }))
+      expect(bridge.install).toHaveBeenCalledWith({ runtimeId: 'pi' })
+      expect(await within(card).findByRole('button', { name: 'Pi 应用设置' })).toBeEnabled()
+      expect(card).toHaveTextContent('已安装')
+      expect(bridge.getStoreCatalog).not.toHaveBeenCalled()
+      fireEvent.click(within(panel).getByRole('button', { name: '设置设备共享' }))
+      expect(screen.getByRole('dialog', { name: '设备共享' })).toBeInTheDocument()
+    })
+
+    it('updates Pi, shows the download, and restores the shipped version', async () => {
+      const { bridge, onNotify, set, update } = open({ items: [dsh, pi] })
+      const order = () => within(panel).getAllByRole('article').map((entry) => entry.querySelector('strong')?.textContent)
+      const panel = showStore()
+      const card = await runtimeCard(panel, 'Pi')
+      expect(await within(card).findByRole('button', { name: 'Pi 更新到 1.12.0' })).toHaveTextContent('更新到 1.12.0')
+      // Updates come first, in both views, and are counted on the Installed tab.
+      expect(order()).toEqual(['Pi', 'DeepSeek Harness'])
+      expect(areaTab(/^已安装/u)).toHaveAccessibleName(/1 个更新$/u)
+
       let finish!: (installed: boolean) => void
       bridge.installFromStore.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-      fireEvent.click(await screen.findByRole('button', { name: '更新 Pi 到 1.12.0' }))
+      fireEvent.click(within(card).getByRole('button', { name: 'Pi 更新到 1.12.0' }))
       expect(bridge.installFromStore).toHaveBeenCalledWith({ runtimeId: 'pi', artifactId: 'a1' })
-      expect(screen.queryByRole('button', { name: '更新 Pi 到 1.12.0' })).toBeNull()
+      expect(within(card).getByRole('button', { name: 'Pi 更新到 1.12.0' })).toBeDisabled()
 
-      update({ ...pi, state: 'installing', progress: { phase: 'downloading', completedBytes: 1_000_000, totalBytes: 4_319_232 } })
-      expect(screen.getByRole('progressbar', { name: '正在下载' })).toHaveAttribute('value', '1000000')
-      // The installed version stays in its group while the new one is downloaded.
-      expect(screen.getByRole('heading', { name: '已安装 Runtime' })).toBeInTheDocument()
-      update({ ...pi, state: 'installing', progress: { phase: 'installing', completedBytes: 0, totalBytes: 0 } })
-      expect(screen.queryByRole('progressbar')).toBeNull()
-      expect(screen.queryByRole('button', { name: '取消下载 Pi' })).toBeNull()
+      update(dsh, { ...pi, state: 'installing', progress: { phase: 'downloading', completedBytes: 1_000_000, totalBytes: 4_319_232 } })
+      expect(within(card).getByRole('progressbar', { name: '正在下载' })).toHaveAttribute('value', '1000000')
+      update(dsh, { ...pi, state: 'installing', progress: { phase: 'installing', completedBytes: 0, totalBytes: 0 } })
+      expect(within(card).queryByRole('progressbar')).toBeNull()
+      expect(within(card).queryByRole('button', { name: '取消下载 Pi' })).toBeNull()
 
-      update({ ...pi, version: '1.12.0', installedVersion: '1.12.0', source: 'user' })
+      const updated: MarketplaceRuntimeItem = { ...pi, version: '1.12.0', installedVersion: '1.12.0', source: 'store' }
+      update(dsh, updated)
       await act(async () => finish(true))
-      expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 已安装' })
-      expect(screen.queryByRole('button', { name: /更新 Pi/u })).toBeNull()
-      expect(screen.getByText('内置版本 1.7.0')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: '恢复 Pi 内置版本' }))
+      expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 1.12.0 已安装' })
+      // The card stays where it was clicked until the store is refreshed.
+      expect(order()).toEqual(['Pi', 'DeepSeek Harness'])
+      const current = await runtimeCard(panel, 'Pi')
+      expect(within(current).queryByRole('button', { name: /更新到/u })).toBeNull()
+      // Pi ships with GoodBuddy, so it stays built-in; the version says where it came from.
+      expect(current).toHaveTextContent('内置')
+      expect(current).toHaveTextContent('版本 1.12.0，来自 ShareServer · 内置版本 1.7.0 · 仅本地项目')
+      expect(areaTab(/^已安装/u)).toHaveAccessibleName('已安装')
+
+      const menu = more(current, 'Pi')
+      expect(entries(menu)).toEqual(['恢复内置版本 1.7.0', '导入离线包', '导出离线包', '卸载'])
+      set(dsh, pi)
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '恢复内置版本 1.7.0' }))
       await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: 'Pi 已恢复为内置版本' }))
       expect(bridge.restoreBundled).toHaveBeenCalledWith({ runtimeId: 'pi' })
     })
 
     it('cancels a download without announcing an installation', async () => {
       const { bridge, onNotify, update } = open()
+      const card = await runtimeCard(showStore(), 'Pi')
       let finish!: (installed: boolean) => void
       bridge.installFromStore.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-      fireEvent.click(await screen.findByRole('button', { name: '更新 Pi 到 1.12.0' }))
+      fireEvent.click(await within(card).findByRole('button', { name: 'Pi 更新到 1.12.0' }))
       update({ ...pi, state: 'installing', progress: { phase: 'downloading', completedBytes: 0, totalBytes: 0 } })
-      fireEvent.click(screen.getByRole('button', { name: '取消下载 Pi' }))
+      fireEvent.click(within(card).getByRole('button', { name: '取消下载 Pi' }))
       expect(bridge.cancelDownload).toHaveBeenCalledWith({ runtimeId: 'pi' })
       update(pi)
       await act(async () => finish(false))
-      expect(await screen.findByRole('button', { name: '更新 Pi 到 1.12.0' })).toBeEnabled()
+      expect(within(card).getByRole('button', { name: 'Pi 更新到 1.12.0' })).toBeEnabled()
       expect(onNotify).not.toHaveBeenCalled()
     })
 
-    it('offers the store version beside the shipped one while Pi is not installed', async () => {
-      const { bridge } = open({ item: { ...pi, state: 'not-installed', installedVersion: null, installedBytes: null, source: null, selectable: false } })
-      fireEvent.click(await screen.findByRole('button', { name: '从商店安装 Pi 1.12.0' }))
+    it('installs the newest usable version when Pi is not installed', async () => {
+      const { bridge } = open({ items: [{ ...pi, ...notInstalled }] })
+      const card = await runtimeCard(showStore(), 'Pi')
+      expect(await within(card).findByText(/^版本 1\.12\.0，来自 ShareServer · 内置版本 1\.7\.0 · .+ · 仅本地项目$/u)).toBeInTheDocument()
+      fireEvent.click(within(card).getByRole('button', { name: '安装 Pi' }))
       await waitFor(() => expect(bridge.installFromStore).toHaveBeenCalledWith({ runtimeId: 'pi', artifactId: 'a1' }))
-      expect(await screen.findByRole('button', { name: '安装 Pi' })).toBeEnabled()
+      expect(bridge.install).not.toHaveBeenCalled()
+      // Nothing to list, update or count until it is installed.
+      expect(areaTab(/^已安装/u)).toHaveAccessibleName('已安装')
     })
 
     it.each([
-      [{ status: 'requires-app-update', minAppVersion: '0.20.0' }, '商店版本 1.12.0 需要 GoodBuddy 0.20.0 或更高版本'],
-      [{ status: 'unsupported-platform' }, '商店版本 1.12.0 不支持本机'],
-    ] as const)('explains a version that cannot be installed: %o', async (overrides, text) => {
-      open({ getStoreCatalog: async () => catalog({ offers: [{ ...offer, artifactId: null, size: null, ...overrides }] }) })
-      expect(await screen.findByText(text)).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /更新 Pi/u })).toBeNull()
+      [{ status: 'requires-app-update', minAppVersion: '0.20.0' }, '版本 1.12.0 需要 GoodBuddy 0.20.0 或更高版本'],
+      [{ status: 'unsupported-platform' }, '版本 1.12.0 不支持本机'],
+    ] as const)('explains a version that cannot be used: %o', async (overrides, text) => {
+      const getStoreCatalog = async () => catalog({ offers: [{ ...offer, artifactId: null, size: null, ...overrides }] })
+      open({ getStoreCatalog })
+      const installed = await runtimeCard(showStore(), 'Pi')
+      expect(await within(installed).findByText(text)).toBeInTheDocument()
+      expect(within(installed).getByRole('button', { name: 'Pi 应用设置' })).toBeEnabled()
+      cleanup()
+      // Without a shipped package there is nothing else to install.
+      open({ getStoreCatalog, items: [{ ...pi, ...notInstalled, version: '', bundledVersion: null }] })
+      const missing = await runtimeCard(showStore(), 'Pi')
+      const install = await within(missing).findByRole('button', { name: '安装 Pi' })
+      expect(install).toBeDisabled()
+      expect(install).toHaveAccessibleDescription(text)
+      expect(missing).toHaveTextContent('ShareServer')
     })
 
     it('says when the shipped version replaced a damaged one', async () => {
-      open({ item: { ...pi, damagedVersion: '1.12.0' } })
-      expect(await screen.findByText('已安装的 1.12.0 文件已损坏，当前使用内置版本 1.7.0。')).toHaveAttribute('role', 'alert')
-      expect(await screen.findByRole('button', { name: '更新 Pi 到 1.12.0' })).toBeEnabled()
+      open({ items: [{ ...pi, damagedVersion: '1.12.0' }] })
+      const card = await runtimeCard(showStore(), 'Pi')
+      expect(within(card).getByRole('alert')).toHaveTextContent('已安装的 1.12.0 文件已损坏，当前使用内置版本 1.7.0。')
+      expect(await within(card).findByRole('button', { name: 'Pi 更新到 1.12.0' })).toBeEnabled()
     })
 
     it('keeps local Runtimes usable when the store cannot be read and reads it again on request', async () => {
       const { bridge, handlers } = open({ getStoreCatalog: async () => { throw new Error('fetch failed') } })
-      expect(await screen.findByText(/^无法读取 ShareServer 商店：/u)).toBeInTheDocument()
-      expect(await screen.findByRole('button', { name: '卸载 Pi' })).toBeEnabled()
-      fireEvent.click(screen.getByRole('button', { name: '检查连接' }))
+      const panel = showStore()
+      expect(await within(panel).findByText(/^无法读取 ShareServer 商店：/u)).toBeInTheDocument()
+      expect(await within(panel).findByRole('button', { name: 'Pi 应用设置' })).toBeEnabled()
+      fireEvent.click(within(panel).getByRole('button', { name: '检查连接' }))
       expect(handlers.onOpen).toHaveBeenCalledWith('device-sharing')
       bridge.getStoreCatalog.mockResolvedValueOnce(catalog({ scope: 'public' }))
-      fireEvent.click(screen.getByRole('button', { name: '刷新' }))
-      expect(await screen.findByText(/仅显示公开内容/u)).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '更新 Pi 到 1.12.0' })).toBeEnabled()
+      fireEvent.click(within(panel).getByRole('button', { name: '刷新' }))
+      expect(await within(panel).findByText(/仅显示公开内容/u)).toBeInTheDocument()
+      expect(within(panel).getByRole('button', { name: 'Pi 更新到 1.12.0' })).toBeEnabled()
       expect(bridge.getStoreCatalog).toHaveBeenCalledTimes(2)
     })
 
-    it('lists other store entries under their tab and includes them in search', async () => {
-      const { bridge } = open({
-        tab: 'builtin',
-        getStoreCatalog: async () => catalog({ listings: [
-          listing('Codex', 'runtime'), listing('写作技能', 'skill'), listing('工单 MCP', 'mcp'),
-          listing('网盘插件', 'plugin'), listing('报表应用', 'application'), listing('自定义条目', '内部工具'),
-        ] }),
+    it('leads to the connection when no ShareServer address was entered yet', async () => {
+      const { handlers } = open({ getStoreCatalog: async () => catalog({ serverUrl: 'http://127.0.0.1:8787', scope: 'none', offers: [] }) })
+      const panel = showStore()
+      expect(await within(panel).findByText('连接 ShareServer 后，可在这里安装它提供的内容和更新。')).toBeInTheDocument()
+      expect(within(panel).queryByRole('alert')).toBeNull()
+      expect(await within(panel).findByRole('button', { name: 'Pi 应用设置' })).toBeEnabled()
+      fireEvent.click(within(panel).getByRole('button', { name: '连接 ShareServer' }))
+      expect(handlers.onOpen).toHaveBeenCalledWith('device-sharing')
+    })
+
+    it('uninstalls from the Installed view after confirmation and leaves reinstalling to the Store', async () => {
+      const { bridge, set } = open({ sharing: false, tab: 'runtimes' })
+      const panel = screen.getByRole('tabpanel', { name: 'Runtime' })
+      const card = await runtimeCard(panel, 'Pi')
+      fireEvent.click(within(more(card, 'Pi')).getByRole('menuitem', { name: '卸载' }))
+      const dialog = screen.getByRole('alertdialog', { name: '卸载 Pi？' })
+      expect(within(dialog).getByRole('button', { name: '取消' })).toHaveFocus()
+      fireEvent.keyDown(dialog, { key: 'Escape' })
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(screen.getByRole('dialog', { name: '商店' })).toBeInTheDocument()
+      expect(within(card).getByRole('button', { name: 'Pi 更多操作' })).toHaveFocus()
+      expect(bridge.uninstall).not.toHaveBeenCalled()
+      fireEvent.click(within(more(card, 'Pi')).getByRole('menuitem', { name: '卸载' }))
+      set({ ...pi, ...notInstalled })
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认卸载' }))
+      await waitFor(() => expect(within(panel).queryByText('Pi', { selector: 'strong' })).toBeNull())
+      expect(bridge.uninstall).toHaveBeenCalledWith({ runtimeId: 'pi' })
+      expect(await within(showStore()).findByRole('button', { name: '安装 Pi' })).toBeEnabled()
+    })
+
+    it('reports why a Runtime in use cannot be uninstalled and keeps it installed', async () => {
+      const { bridge, onNotify } = open({ sharing: false })
+      const card = await runtimeCard(showStore(), 'Pi')
+      bridge.uninstall.mockRejectedValueOnce(new Error('Pi 正在使用'))
+      fireEvent.click(within(more(card, 'Pi')).getByRole('menuitem', { name: '卸载' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认卸载' }))
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith(
+        expect.objectContaining({ tone: 'error', message: expect.stringContaining('Pi 正在使用') })
+      ))
+      await waitFor(() => expect(within(card).getByRole('button', { name: 'Pi 更多操作' })).toBeEnabled())
+    })
+
+    it('closes only the menu on Escape', async () => {
+      const { handlers } = open({ sharing: false, items: [dsh] })
+      const card = await runtimeCard(showStore(), 'DeepSeek Harness')
+      const menu = more(card, 'DeepSeek Harness')
+      expect(entries(menu)).toEqual(['导入离线包', '导出离线包', '卸载'])
+      fireEvent.keyDown(within(menu).getAllByRole('menuitem')[0]!, { key: 'Escape' })
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(within(card).getByRole('button', { name: 'DeepSeek Harness 更多操作' })).toHaveFocus()
+      expect(handlers.onClose).not.toHaveBeenCalled()
+    })
+
+    describe('Skills', () => {
+      const skillOffer = (skillId: string, name: string, version = '1.0.0'): SkillStoreOffer =>
+        ({ skillId, name, description: `${name}的说明`, publisher: '运维组', version, size: 2048, requires: [] })
+      const installed = (id: string, name: string, overrides: Partial<SkillSummary> = {}): SkillSummary => ({
+        id, name, description: name, tags: [], source: 'imported', digest: 'd', enabled: true, assignments: ['model'], ...overrides
       })
-      const listed = (): (string | null | undefined)[] => {
-        const region = screen.queryByRole('region', { name: '来自 ShareServer（仅供查看）' })
-        return region ? within(region).getAllByRole('article').map((entry) => entry.querySelector('strong')?.textContent) : []
-      }
-      await waitFor(() => expect(listed()).toEqual(['报表应用', '自定义条目']))
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '报表' } })
-      expect(listed()).toEqual(['报表应用'])
-      expect(screen.queryByText('未找到相关应用')).toBeNull()
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
-      for (const [tab, names] of [['连接器', ['网盘插件']], ['Skills', ['写作技能']], ['MCP', ['工单 MCP']], ['Runtime', ['Codex']]] as const) {
-        fireEvent.click(screen.getByRole('tab', { name: tab }))
-        await waitFor(() => expect(listed()).toEqual(names))
-      }
-      expect(bridge.getStoreCatalog).toHaveBeenCalledOnce()
+      const names = (panel: HTMLElement): (string | null | undefined)[] =>
+        within(within(panel).getByRole('region', { name: 'Skills' })).getAllByRole('article')
+          .map((entry) => entry.querySelector('strong')?.textContent)
+
+      it('installs and updates Skills and leads to their settings', async () => {
+        const old = installed('weekly', '周报', { storeVersion: '1.0.0' })
+        const skills = [skillOffer('own', '同名'), { ...skillOffer('minutes', '纪要'), requires: ['browser'] }, skillOffer('weekly', '周报', '1.1.0')]
+        const { capabilities, onNotify } = open({
+          getStoreCatalog: async () => catalog({ offers: [], skills }),
+          skills: [old, installed('own', '我的 Skill')],
+        })
+        const panel = showStore()
+        const minutes = await runtimeCard(panel, '纪要')
+        expect(names(panel)).toEqual(['周报', '纪要', '同名'])
+        expect(minutes).toHaveTextContent('版本 1.0.0 · 运维组 · 2 KB')
+        expect(minutes).toHaveTextContent('需要：browser')
+        expect(areaTab(/^已安装/u)).toHaveAccessibleName(/1 个更新$/u)
+
+        const added = installed('minutes', '纪要', { storeVersion: '1.0.0' })
+        capabilities.installStoreSkill.mockResolvedValueOnce({ skills: [old, installed('own', '我的 Skill'), added] } as unknown as CapabilitySnapshot)
+        fireEvent.click(within(minutes).getByRole('button', { name: '安装 纪要' }))
+        // One at a time.
+        expect(within(panel).getByRole('button', { name: '周报 更新到 1.1.0' })).toBeDisabled()
+        await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: '纪要 1.0.0 已安装并启用' }))
+        expect(capabilities.installStoreSkill).toHaveBeenCalledWith({ skillId: 'minutes', version: '1.0.0' })
+        expect(names(panel)).toEqual(['周报', '纪要', '同名'])
+
+        capabilities.installStoreSkill.mockRejectedValueOnce(new Error('此 Skill 版本已从商店移除，请刷新后重试'))
+        fireEvent.click(within(panel).getByRole('button', { name: '周报 更新到 1.1.0' }))
+        await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'error', message: '周报 安装失败：此 Skill 版本已从商店移除，请刷新后重试' }))
+
+        const conflict = within(panel).getByRole('button', { name: '同名 设置' })
+        expect(conflict).toHaveAccessibleDescription('已有自行添加的同名 Skill“我的 Skill”，删除后才能安装此版本。')
+        fireEvent.click(conflict)
+        expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+        await waitFor(() => expect(screen.getByRole('switch', { name: '启用 我的 Skill' })).toHaveFocus())
+      })
+
+      it('searches Runtimes and Skills together', async () => {
+        open({ getStoreCatalog: async () => catalog({ scope: 'anonymous', skills: [skillOffer('minutes', '纪要'), skillOffer('weekly', '周报')] }), skills: [] })
+        const panel = showStore()
+        await runtimeCard(panel, '周报')
+        expect(within(panel).getByText(/用成员账号注册此设备后可查看组织内的内容/u)).toBeInTheDocument()
+        const search = within(panel).getByRole('searchbox', { name: '搜索商店' })
+        fireEvent.change(search, { target: { value: '周报' } })
+        expect(names(panel)).toEqual(['周报'])
+        expect(within(panel).queryByRole('region', { name: 'Runtime' })).toBeNull()
+        fireEvent.change(search, { target: { value: 'pi' } })
+        expect(within(panel).getByRole('region', { name: 'Runtime' })).toBeInTheDocument()
+        expect(within(panel).queryByRole('region', { name: 'Skills' })).toBeNull()
+        fireEvent.change(search, { target: { value: '没有' } })
+        expect(within(panel).getByText('未找到相关内容')).toBeInTheDocument()
+        fireEvent.click(within(panel).getByRole('button', { name: '清除搜索' }))
+        expect(names(panel)).toEqual(['纪要', '周报'])
+      })
+    })
+
+    describe('MCP', () => {
+      const mcpOffer = (id: string, name: string): McpStoreOffer => ({
+        url: `http://192.168.0.23:8088/api/v1/device-sharing/store/mcp/${id}`, name, description: `${name}的说明`, publisher: '运维组', toolCount: 3
+      })
+      const installed = ({ url, name }: McpStoreOffer): McpServerSummary => ({
+        id: `id-${name}`, name, description: '', enabled: true, allowDynamicTools: false, assignments: ['model'], transport: 'http', url, secretConfigured: false
+      })
+      const names = (panel: HTMLElement): (string | null | undefined)[] =>
+        within(within(panel).getByRole('region', { name: 'MCP' })).getAllByRole('article')
+          .map((entry) => entry.querySelector('strong')?.textContent)
+      const wiki = mcpOffer('wiki', '百科')
+      const search = mcpOffer('search', '检索')
+
+      it('installs an MCP and leads to its settings', async () => {
+        const { capabilities, onNotify } = open({ getStoreCatalog: async () => catalog({ mcpServers: [wiki, search] }), mcpServers: [installed(wiki)] })
+        const panel = showStore()
+        const card = await runtimeCard(panel, '检索')
+        expect(names(panel)).toEqual(['检索', '百科'])
+        expect(card).toHaveTextContent('3 个工具 · 运维组')
+        expect(card).toHaveTextContent('ShareServer')
+
+        capabilities.installStoreMcp.mockRejectedValueOnce(new Error('此 MCP 已从商店移除，请刷新后重试'))
+        fireEvent.click(within(card).getByRole('button', { name: '安装 检索' }))
+        await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'error', message: '检索 安装失败：此 MCP 已从商店移除，请刷新后重试' }))
+
+        capabilities.installStoreMcp.mockResolvedValueOnce({ skills: [], mcpServers: [installed(wiki), installed(search)] } as unknown as CapabilitySnapshot)
+        fireEvent.click(within(card).getByRole('button', { name: '安装 检索' }))
+        await waitFor(() => expect(onNotify).toHaveBeenCalledWith({ tone: 'success', message: '检索 已安装并启用' }))
+        expect(capabilities.installStoreMcp).toHaveBeenLastCalledWith({ url: search.url })
+        expect(names(panel)).toEqual(['检索', '百科'])
+        expect(card).toHaveTextContent('已安装')
+
+        fireEvent.click(within(card).getByRole('button', { name: '检索 设置' }))
+        expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+        await waitFor(() => expect(screen.getByRole('button', { name: '编辑 检索' })).toHaveFocus())
+        // The Installed view shows the same state without reading it again.
+        expect(capabilities.getSnapshot).toHaveBeenCalledOnce()
+      })
+
+      it('asks an unregistered device to register first and is part of the search', async () => {
+        open({ getStoreCatalog: async () => catalog({ scope: 'public', mcpServers: [wiki, search] }), mcpServers: [installed(wiki)] })
+        const panel = showStore()
+        const install = within(await runtimeCard(panel, '检索')).getByRole('button', { name: '安装 检索' })
+        expect(install).toBeDisabled()
+        expect(install).toHaveAccessibleDescription('在“设备共享”中注册此设备后，才能安装和使用 MCP。')
+        expect(within(panel).getByRole('button', { name: '百科 设置' })).toBeEnabled()
+        fireEvent.change(within(panel).getByRole('searchbox', { name: '搜索商店' }), { target: { value: '百科' } })
+        expect(names(panel)).toEqual(['百科'])
+        expect(within(panel).queryByRole('region', { name: 'Runtime' })).toBeNull()
+      })
+    })
+
+    it('offers only offline import for a Runtime that is neither shipped nor in the store', async () => {
+      const { bridge } = open({ items: [{ ...dsh, ...notInstalled, version: '', bundledVersion: null, selectable: true }] })
+      const card = await runtimeCard(showStore(), 'DeepSeek Harness')
+      expect(within(card).queryByRole('button', { name: '安装 DeepSeek Harness' })).toBeNull()
+      expect(card.querySelector('.source-tag')).toBeNull()
+      expect(entries(more(card, 'DeepSeek Harness'))).toEqual(['设置'])
+      fireEvent.click(within(card).getByRole('button', { name: '导入离线包 DeepSeek Harness' }))
+      await waitFor(() => expect(bridge.importPackage).toHaveBeenCalledWith({ runtimeId: 'dsh' }))
     })
   })
 

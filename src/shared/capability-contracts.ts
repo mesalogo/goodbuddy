@@ -106,6 +106,15 @@ export const skillIdSchema = z
 export const skillImportKindSchema = z.enum(['directory', 'zip'])
 export type SkillImportKind = z.infer<typeof skillImportKindSchema>
 
+/** One Skill version of the connected ShareServer; Main looks it up again before downloading. */
+export const skillStoreInstallSchema = z
+  .object({
+    skillId: skillIdSchema,
+    version: z.string().min(1).max(80)
+  })
+  .strict()
+export type SkillStoreInstall = z.infer<typeof skillStoreInstallSchema>
+
 export const skillToggleInputSchema = z
   .object({
     skillId: skillIdSchema,
@@ -124,10 +133,14 @@ export const skillSummarySchema = z
   .object({
     id: skillIdSchema,
     name: z.string().min(1).max(80),
-    description: z.string().min(1).max(500),
+    description: z.string().min(1).max(1024),
     version: z.string().max(32).optional(),
     tags: z.array(z.string().min(1).max(32)).max(12),
     source: z.enum(['builtin', 'imported']),
+    /** Store version of an imported Skill that was installed from ShareServer. */
+    storeVersion: z.string().min(1).max(80).optional(),
+    /** Its name in the store, which may differ from the name in SKILL.md. */
+    storeName: z.string().min(1).max(200).optional(),
     digest: z.string().regex(/^[a-f0-9]{64}$/),
     enabled: z.boolean(),
     assignments: capabilityAssignmentsSchema
@@ -271,6 +284,10 @@ const mcpRemoteUrlSchema = z
       })
     }
   })
+
+/** One MCP service of the connected ShareServer; Main looks it up again before adding it. */
+export const mcpStoreInstallSchema = z.object({ url: mcpRemoteUrlSchema }).strict()
+export type McpStoreInstall = z.infer<typeof mcpStoreInstallSchema>
 
 const mcpCommonInputShape = {
   name: mcpServerNameSchema,

@@ -810,7 +810,7 @@ export const settingsSections = {
   },
   skills: {
     title: 'Skills',
-    description: '支持直连模型、OpenCode、Continue 和 DeepSeek Harness',
+    description: '支持全部 Runtime',
     runtimeLabels: {
       model: '模型',
       opencode: 'OpenCode',
@@ -829,12 +829,8 @@ export const settingsSections = {
     },
     listLabel: 'Skills 列表',
     notice:
-      '新导入的 Skill 默认启用，并分配给直连模型、OpenCode、Continue 和 DeepSeek Harness。',
+      '新安装或导入的 Skill 默认启用，并分配给全部 Runtime。启用的 Skill 会占用对话上下文，用不到的可以停用。',
     loading: '正在读取 Skills…',
-    source: {
-      builtin: '内置',
-      imported: '已导入'
-    },
     versionMissing: '未标注版本',
     enableAria: '启用 {{name}}',
     enabled: '已启用',

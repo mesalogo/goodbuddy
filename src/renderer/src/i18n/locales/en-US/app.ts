@@ -13,7 +13,7 @@ export const app = {
   sharing: {
     authentication: { title: 'Registration authentication', anonymous: 'Anonymous device', account: 'Username and password', username: 'Member username', password: 'Member password', anonymousHelp: 'Register without a member account, subject to gateway policy. Administrator approval may still be required.', accountHelp: 'Validate a site member account and bind this device; this is not administrator login. The password is used for this registration only, cleared on submission and never saved. Later connections use device credentials.', linked: 'Device linked to member: {{name}} ({{username}})' },
     models: { title: 'Distributed model configurations', help: 'This device periodically connects to the server, checks for configurations published by an administrator and applies them automatically; the server never connects to this device. Gateway configurations use this device\'s access key automatically.', checkNow: 'Check now', checking: 'Checking…', checkFailed: 'Could not reach the server: {{message}}', waitingTitle: 'Not synced yet', waiting: 'After approval, this device checks for distributed model configurations automatically.', emptyTitle: 'No distributed model configurations', empty: 'No stable model configurations are distributed to this device or its user groups.', lastSync: 'Last checked: {{time}}', syncFailed: 'Sync failed and will retry at the next check: {{message}}', loadFailed: 'Could not read the sync status: {{message}}', gateway: 'Gateway', custom: 'Custom', applied: 'Applied', failed: 'Failed', customKey: 'Custom configurations do not include a key. Enter your own API key for those connections in model settings.' },
-    title: 'Device Sharing (Technical Preview)', boundary: 'Connect to ShareServer. Server policy accepts devices automatically or requires administrator approval; subsequent requests use device credentials. Registration does not indicate online status. Remote execution is not provided here.',
+    title: 'Device Sharing', boundary: 'Connect to ShareServer. Server policy accepts devices automatically or requires administrator approval; subsequent requests use device credentials. Registration does not indicate online status. Remote execution is not provided here.',
     registrationStatus: {
       unregistered: 'Not registered. Register this device to connect.', approved: 'Device accepted.',
       pending: 'Waiting for ShareServer administrator approval. Refresh after approval to connect.',
@@ -75,40 +75,55 @@ export const app = {
     menuLabel: 'Store',
     alwaysShown: 'Always shown', optional: 'Optional',
     manage: 'Manage Apps & Tools',
-    title: 'Store', description: 'Manage built-in apps, connectors, Skills, MCP, and Runtimes, and see what the connected ShareServer offers.',
+    title: 'Store', description: 'Install and manage apps, connectors, Skills, MCP, and Runtimes.',
+    areas: { ariaLabel: 'Store views', store: 'Store', installed: 'Installed', updates: 'updates available: {{count}}' },
+    sources: { builtin: 'Built-in', shareServer: 'ShareServer', custom: 'Added by you' },
     tabs: { ariaLabel: 'Store categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtimes' },
     tabDescriptions: {
       skills: 'Import and enable Skills, and assign them to each Runtime.',
       mcp: 'Manage built-in MCP, direct-model tools, custom MCP servers, and computer control.',
-      runtimes: 'Choose the default Runtime, set the model and program each Runtime uses, and install optional Runtimes.',
+      runtimes: 'Choose the default Runtime and set the model and program each Runtime uses. Install other Runtimes in the Store view.',
     },
     store: {
-      disabled: 'Turn on device sharing and connect to a ShareServer to update Runtimes here.',
+      disabled: 'Connect to a ShareServer to install its items and updates here.',
       enable: 'Set up device sharing',
+      connect: 'Connect to ShareServer',
       loading: 'Reading the ShareServer store…',
-      sources: {
-        device: 'Store content from {{serverUrl}}',
-        public: 'Store content from {{serverUrl}}, public items only. Register this device to see items assigned to you'
+      connected: {
+        device: 'Connected to {{serverUrl}}',
+        anonymous: 'Connected to {{serverUrl}}, public items only. Register this device with a member account to see items for your organization',
+        public: 'Connected to {{serverUrl}}, public items only. Register this device to see items assigned to you'
       },
       failed: 'Could not read the ShareServer store: {{detail}}',
       unreachable: 'no connection. Check the address and network',
       openSharing: 'Check connection',
       refresh: 'Refresh',
-      listings: 'From ShareServer (view only)'
+      search: 'Search the Store', noResults: 'No matching items',
+      skills: {
+        installed: '{{name}} {{version}} installed and enabled',
+        updated: '{{name}} updated to {{version}}',
+        failed: 'Could not install {{name}}: {{detail}}',
+        requires: 'Needs: {{items}}',
+        conflict: {
+          builtin: 'GoodBuddy already includes a Skill with the same ID, “{{name}}”, so this version cannot be installed.',
+          imported: 'You already added a Skill with the same ID, “{{name}}”. Delete it to install this version.'
+        }
+      },
+      mcp: {
+        tools: 'Tools: {{count}}',
+        register: 'Register this device in Device Sharing to install and use MCP servers.',
+        installed: '{{name}} installed and enabled',
+        failed: 'Could not install {{name}}: {{detail}}'
+      }
     },
     runtimes: {
-      builtinGroup: 'Built-in Runtimes',
-      installedGroup: 'Installed Runtimes',
-      availableGroup: 'Available to install',
-      unknownGroup: 'Optional Runtimes (install status unknown)',
       default: 'Default',
       defaultDescription: 'New conversations and projects without their own setting use this Runtime.',
       defaultSaved: 'Default Runtime changed to {{name}}',
       detecting: 'Checking version…',
       notReady: 'Not ready',
       versionUnknown: 'Version unknown',
-      sources: {
-        bundled: 'Included with GoodBuddy',
+      programs: {
         configured: 'Custom program',
         automatic: 'Installed on this computer'
       },
@@ -127,26 +142,24 @@ export const app = {
         description: 'Developer preview that uses OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages connections. Conversations can open the DS Web client in the browser.'
       },
       version: 'Version {{version}}',
-      installedVersion: 'Installed {{version}}',
-      installedSize: '{{size}} on disk',
+      versionFromStore: 'Version {{version}}, from ShareServer',
+      versionFromOffline: 'Version {{version}}, from an offline package',
       localOnly: 'Local projects only',
-      bundled: 'Included with GoodBuddy',
-      user: 'From the store or an offline package',
-      bundledVersion: 'Included version {{version}}',
-      restore: 'Restore included version',
-      restoreNamed: 'Restore the included version of {{name}}',
-      damaged: 'The installed files of {{damaged}} are damaged. Using the included version {{version}}.',
-      store: {
-        updateAvailable: 'New version {{version}} in the store ({{size}})',
-        installAvailable: 'Version {{version}} in the store ({{size}})',
-        update: 'Update',
-        install: 'Install from store',
-        updateNamed: 'Update {{name}} to {{version}}',
-        installNamed: 'Install {{name}} {{version}} from the store',
-        requiresAppUpdate: 'Store version {{version}} needs GoodBuddy {{minAppVersion}} or later',
-        unsupportedPlatform: 'Store version {{version}} does not support this computer',
-        cancelNamed: 'Cancel the {{name}} download'
+      bundledVersion: 'Built-in version {{version}}',
+      restore: 'Restore built-in version {{version}}',
+      damaged: 'The installed files of {{damaged}} are damaged. Using the built-in version {{version}}.',
+      requiresAppUpdate: 'Version {{version}} needs GoodBuddy {{minAppVersion}} or later',
+      unsupportedPlatform: 'Version {{version}} does not support this computer',
+      actions: {
+        install: 'Install',
+        reinstall: 'Reinstall',
+        update: 'Update to {{version}}',
+        import: 'Import offline package',
+        blocked: 'Install'
       },
+      more: 'More',
+      moreNamed: 'More actions for {{name}}',
+      cancelNamed: 'Cancel the {{name}} download',
       states: {
         'not-installed': 'Not installed',
         installing: 'Installing',
@@ -158,37 +171,33 @@ export const app = {
         verifying: 'Verifying',
         installing: 'Extracting'
       },
-      install: 'Install',
-      reinstall: 'Reinstall',
       uninstall: 'Uninstall',
       confirmUninstallTitle: 'Uninstall {{name}}?',
       confirmUninstall: 'Conversation history is kept. {{name}} no longer appears in Runtime choices until you install it again in the Store.',
       confirm: 'Uninstall',
       cancel: 'Cancel',
-      importShort: 'Import',
-      exportShort: 'Export',
       importPackage: 'Import offline package',
       exportPackage: 'Export offline package',
-      inUse: 'In use',
       errorPrefix: 'Last operation failed: ',
       inventoryUnavailable: 'The installation status could not be read, so install and import are unavailable.',
       notifications: {
         installed: '{{name}} installed',
+        installedVersion: '{{name}} {{version}} installed',
         uninstalled: '{{name}} uninstalled',
-        restored: '{{name}} restored to the included version',
+        restored: '{{name}} restored to the built-in version',
         exported: 'Offline package exported',
         failed: '{{name}} operation failed: {{detail}}'
       }
     },
     searchConnectors: 'Search connectors', localConnectorGroup: 'Local apps',
-    localInference: 'Local Inference Monitor', settings: 'Application settings', enable: 'Enable application', pin: 'Pin to sidebar',
+    localInference: 'Local Inference Monitor', settings: 'Application settings', settingsShort: 'Settings', enable: 'Enable application', pin: 'Pin to sidebar',
     enableShort: 'On', pinShort: 'In menu',
     enableNamed: 'Enable {{name}}', pinNamed: 'Show {{name}} in the sidebar', openNamed: 'Open {{name}}',
     pinHelp: 'Pinning only controls the sidebar shortcut.',
     disableHelp: 'Disabling preserves data and pins without stopping existing requests or background services.',
-    deviceSharingHelp: 'Off by default during testing. Enable to open the page, register this device with the configured ShareServer and share knowledge documents. Disabling hides the entry and leaves the page without deleting shared files or stopping existing requests.',
+    deviceSharingHelp: 'Off by default. Enable to open the page, register this device with the configured ShareServer and share knowledge documents. Disabling hides the entry and leaves the page without deleting shared files or stopping existing requests.',
     disabledPage: 'Application is disabled', disabledPageDescription: 'Turn it on again in the Store to restore this page.', close: 'Close Store', retry: 'Reload settings', back: 'Back to Store',
-    search: 'Search built-in applications', noResults: 'No matching applications', clear: 'Clear search', builtin: 'Built-in',
+    search: 'Search built-in applications', noResults: 'No matching applications', clear: 'Clear search',
     enabled: 'Enabled', disabled: 'Disabled', open: 'Open', moveUp: 'Move {{name}} up', moveDown: 'Move {{name}} down',
     orderUpdated: 'Application order updated', loadFailed: 'Could not load application settings', saveFailed: 'Could not save application settings',
     confirmFailed: 'Could not confirm the save result. Reload settings before editing again.',
@@ -566,7 +575,7 @@ export const app = {
       incompatible: 'The selected model does not work with this execution mode. Using {{fallback}} instead.',
       unavailable: 'The selected model has no API key. Using {{fallback}} instead.',
       provider: 'Remote projects support direct models, OpenCode and Continue. Using {{fallback}} instead.',
-      uninstalled: 'The selected Runtime is not installed. Using {{fallback}} instead; install it again in the Store Runtimes tab.'
+      uninstalled: 'The selected Runtime is not installed. Using {{fallback}} instead; install it again in the Store.'
     },
     followGlobalAction: 'Use the default model',
     missingProfile: 'Deleted model',

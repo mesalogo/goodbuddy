@@ -99,7 +99,7 @@ const applicationPreferencesSchema = z
     remoteProjectsEnabled: z.boolean(),
     applicationNavigation: applicationNavigationSchema.default(defaultApplicationNavigation),
     localInferenceEnabled: z.boolean().default(true),
-    deviceSharingEnabled: z.boolean().default(false),
+    deviceSharingEnabled: z.boolean().default(true),
     magicNotesEnabled: z.boolean().default(true),
     heartbeatEnabled: z.boolean().optional(),
     /** Absent means enabled. */

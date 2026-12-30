@@ -569,6 +569,7 @@ export const integrations = {
       editTitle: 'Edit MCP server',
       addTitle: 'Add MCP server',
       closeAriaLabel: 'Close MCP editor',
+      storeNotice: 'Installed from the ShareServer store. Device Sharing manages its address and sign-in.',
       name: 'Name',
       description: 'Description',
       transport: 'Transport',

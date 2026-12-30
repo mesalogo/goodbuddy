@@ -21,6 +21,8 @@ class LocalRuntimeEntry {
   private closing?: Promise<void>
   private active = 0
   private retired = false
+  /** Close when the running requests finish; later requests start a new instance. */
+  private restarting = false
   private idle?: ReturnType<typeof setTimeout>
   readonly description: Pick<AgentRuntime,
     'runtimeId' | 'requiresToolApproval' | 'supportsToolExecution' |
@@ -54,6 +56,8 @@ class LocalRuntimeEntry {
     if (this.active > 0) return
     if (this.retired) {
       void this.close().finally(this.onClosed).catch(() => undefined)
+    } else if (this.restarting) {
+      void this.close().catch(() => undefined)
     } else if (!this.instance?.hasRetainedSessions) {
       this.idle = setTimeout(() => {
         this.idle = undefined
@@ -65,6 +69,7 @@ class LocalRuntimeEntry {
 
   private close(): Promise<void> {
     this.clearIdle()
+    this.restarting = false
     if (this.closing) return this.closing
     const runtime = this.instance
     this.instance = undefined
@@ -147,13 +152,10 @@ class LocalRuntimeEntry {
     this.scheduleIdle()
   }
 
-  /** Retires and, when no request is running, waits until the Runtime is closed. */
-  async retireAndClose(): Promise<void> {
-    this.retired = true
-    this.clearIdle()
-    if (this.active > 0) return
-    await this.close()
-    this.onClosed()
+  /** Closes the Runtime now, or once its running requests finish; it starts again on the next request. */
+  async restart(): Promise<void> {
+    if (this.active > 0) this.restarting = true
+    else await this.close()
   }
 
   async dispose(): Promise<void> {
@@ -200,15 +202,15 @@ export class LocalRuntimeRegistry {
     await Promise.all([...this.entries].map((entry) => entry.releaseConversation(conversationId)))
   }
 
-  /** Closes idle Runtimes whose key starts with `prefix`; running ones close when they finish. */
+  /**
+   * Closes idle Runtimes whose key starts with `prefix`; running ones close when they
+   * finish. The configuration stays valid, so open conversations continue on a new
+   * process, for example with a Runtime version installed meanwhile.
+   */
   async closeMatching(prefix: string): Promise<void> {
-    const closing: Promise<void>[] = []
-    for (const [key, entry] of this.current) {
-      if (!key.startsWith(prefix)) continue
-      this.current.delete(key)
-      closing.push(entry.retireAndClose())
-    }
-    await Promise.all(closing)
+    await Promise.all([...this.current]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, entry]) => entry.restart()))
   }
 
   reset(keep?: AgentRuntime): void {

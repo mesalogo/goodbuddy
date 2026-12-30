@@ -20,6 +20,26 @@ import {
 export const MCP_STDIO_MAX_MESSAGE_BYTES =
   MCP_RESULT_IMAGES_MAX_BASE64_BYTES + 4 * MCP_TEXT_RESULT_MAX_BYTES
 
+/** Why a store MCP service cannot be used, worded for the user. */
+export class StoreMcpError extends Error {}
+
+/** Signs every request of a store MCP service in as this device and explains a refusal. */
+function storeMcpFetch(storeHeaders: NonNullable<ResolvedMcpServer['storeHeaders']>): typeof fetch {
+  return async (input, init) => {
+    const headers = new Headers(init?.headers)
+    const credentials = await storeHeaders().catch((error: unknown) => {
+      throw new StoreMcpError(error instanceof Error ? error.message : String(error), { cause: error })
+    })
+    for (const [name, value] of Object.entries(credentials)) headers.set(name, value)
+    const response = await fetch(input, { ...init, headers, redirect: 'error' })
+    if (![401, 403, 404].includes(response.status)) return response
+    await response.body?.cancel()
+    throw new StoreMcpError(response.status === 404
+      ? '此 MCP 已从商店移除'
+      : 'ShareServer 拒绝了访问，请确认当前设备已注册，且你有权使用此 MCP')
+  }
+}
+
 export function createMcpTransport(
   server: ResolvedMcpServer,
   launchEnvironmentProvider?: LaunchEnvironmentProvider
@@ -61,6 +81,7 @@ export function createMcpTransport(
   return server.transport === 'http'
     ? new StreamableHTTPClientTransport(url, {
         requestInit,
+        ...(server.storeHeaders ? { fetch: storeMcpFetch(server.storeHeaders) } : {}),
         reconnectionOptions: {
           initialReconnectionDelay: 500,
           maxReconnectionDelay: 2_000,

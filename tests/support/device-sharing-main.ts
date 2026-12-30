@@ -47,7 +47,7 @@ void app.whenReady().then(async () => {
     await win.loadURL(process.env.GB_SHARING_RENDERER!)
     await wait(`!![...document.querySelectorAll('article')].find(e => e.textContent.includes('Device Sharing'))`)
     assert.equal(await js(`[...document.querySelectorAll('article')].find(e=>e.textContent.includes('Device Sharing')).querySelector('button').disabled`), true)
-    await js(`document.querySelector('[aria-label="Device Sharing (Technical Preview) Application settings"]').click()`)
+    await js(`document.querySelector('[aria-label="Device Sharing Application settings"]').click()`)
     await wait(`!!document.querySelector('input[role="switch"]')`)
     assert.equal(await js(`document.querySelector('input[role="switch"]').checked`), false)
     await js(`document.querySelector('input[role="switch"]').click()`)

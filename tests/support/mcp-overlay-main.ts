@@ -142,7 +142,7 @@ app.whenReady().then(async () => {
         await wait(`!!document.querySelector('${obsidianCard} input[role=switch]:not(:disabled)')`)
         assert(await js(`!document.querySelector('${obsidianCard} select') &&
           document.querySelector('${obsidianCard}').getBoundingClientRect().width <
-          document.querySelector('.application-center__body').getBoundingClientRect().width / 2`),
+          document.querySelector('.application-center__area .application-center__body').getBoundingClientRect().width / 2`),
         'Obsidian must use a compact application card without the settings form')
         await click(`${obsidianCard} .icon-button`)
         await wait('!!document.querySelector("#application-settings-tab-obsidian[aria-selected=true]") && !!document.querySelector(".capability-diagnostic--obsidian select:not(:disabled)")')
@@ -256,15 +256,15 @@ app.whenReady().then(async () => {
       runtimeScreens.push(menuShot)
       await click('#application-menu .application-menu__manage-row > [role=menuitem]:first-child')
       await click('#application-center-tab-runtimes')
-      await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && !!document.querySelector(".marketplace-runtime-card")')
-      assert.equal(await js('document.querySelectorAll(".agent-runtimes-section .application-card .icon-button").length'), 5,
+      await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && document.querySelectorAll(".agent-runtimes-section .runtime-card").length === 5')
+      assert.equal(await js('document.querySelectorAll(".agent-runtimes-section .runtime-card .application-card__footer > .secondary-button:last-child").length'), 5,
         'Every Runtime card must have a settings button')
-      assert(await js(`(() => { const body = document.querySelector('.application-center__body');
+      assert(await js(`(() => { const body = document.querySelector('.application-center__area .application-center__body');
         return body.scrollWidth <= body.clientWidth + 1 })()`), 'Runtime tab must not overflow horizontally')
       const listShot = join(screenDirectory, `runtime-tab-${theme}.png`)
       await writeFile(listShot, (await win.webContents.capturePage()).toPNG())
       runtimeScreens.push(listShot)
-      await click('.marketplace-runtime-card .icon-button')
+      await click('.agent-runtimes-section .runtime-card button[aria-label^="Pi "]')
       await wait('!!document.querySelector("#application-settings-tab-runtime\\\\:pi[aria-selected=true]") && !!document.querySelector(".agent-runtime-settings select")')
       assert(await js(`(() => { const panel = document.querySelector('.application-center__detail-content');
         return panel.scrollWidth <= panel.clientWidth + 1 })()`), 'Runtime detail must not overflow horizontally')

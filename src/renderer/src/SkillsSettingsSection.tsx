@@ -1,49 +1,31 @@
 import { Download, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   CapabilityAssignments,
-  CapabilitySnapshot,
   RuntimeTarget
 } from '../../shared/capability-contracts'
+import { skillSource, skillTitle, type SkillPackages } from './skill-packages'
+import { SourceTag } from './SourceTag'
 
-export function SkillsSettingsSection(): React.JSX.Element {
-  const { t } = useTranslation('settingsSections')
-  const [snapshot, setSnapshot] = useState<CapabilitySnapshot>()
-  const [busy, setBusy] = useState<string>()
-  const [error, setError] = useState<string>()
+const switchId = (skillId: string): string => `skill-enabled-${skillId}`
+
+export function SkillsSettingsSection({ skills, focusedSkill, onFocused }: {
+  skills: SkillPackages
+  /** Brings this Skill into view and focuses its switch, then calls `onFocused`. */
+  focusedSkill?: string
+  onFocused?: () => void
+}): React.JSX.Element {
+  const { t } = useTranslation(['settingsSections', 'app'])
+  const { status, error, busy, run } = skills
 
   useEffect(() => {
-    void window.goodbuddy.capabilities
-      .getSnapshot()
-      .then(setSnapshot)
-      .catch((reason: unknown) => {
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : t('skills.errors.readFailed')
-        )
-      })
-  }, [t])
-
-  const run = async (
-    key: string,
-    operation: () => Promise<CapabilitySnapshot>
-  ): Promise<void> => {
-    setBusy(key)
-    setError(undefined)
-    try {
-      setSnapshot(await operation())
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : t('skills.errors.operationFailed')
-      )
-    } finally {
-      setBusy(undefined)
-    }
-  }
+    if (!focusedSkill || status !== 'ready') return
+    const target = document.getElementById(switchId(focusedSkill))
+    target?.closest('article')?.scrollIntoView?.({ block: 'center' })
+    target?.focus({ preventScroll: true })
+    onFocused?.()
+  }, [focusedSkill, onFocused, status])
 
   const updateAssignment = (
     skillId: string,
@@ -94,30 +76,47 @@ export function SkillsSettingsSection(): React.JSX.Element {
       </div>
       {error && <p className="settings-warning" role="alert">{error}</p>}
       <p className="settings-notice">{t('skills.notice')}</p>
-      {!snapshot && !error && (
+      {status === 'loading' && (
         <p className="settings-empty">{t('skills.loading')}</p>
       )}
       <div className="capability-list">
-        {snapshot?.skills.map((skill) => (
+        {skills.installed.map(({ skill, update }) => (
           <article className="capability-card" key={skill.id}>
             <div className="capability-card__header">
               <div>
-                <strong>{skill.name}</strong>
+                <span className="tool-location-title">
+                  <strong>{skillTitle(skill)}</strong>
+                  <SourceTag source={skillSource(skill)} />
+                </span>
                 <small>
-                  {skill.source === 'builtin'
-                    ? t('skills.source.builtin')
-                    : t('skills.source.imported')}{' '}
-                  · {skill.version ?? t('skills.versionMissing')}
+                  {[
+                    skill.storeVersion ?? skill.version ?? t('skills.versionMissing'),
+                    skillTitle(skill) === skill.name ? '' : skill.name
+                  ].filter(Boolean).join(' · ')}
                 </small>
               </div>
+              {update && (
+                <button
+                  aria-label={`${skillTitle(skill)} ${t('app:applications.marketplaceRuntimes.actions.update', { version: update.version })}`}
+                  className="primary-button"
+                  disabled={Boolean(busy)}
+                  onClick={() => void skills.install({ offer: update, installed: skill })}
+                  type="button"
+                >
+                  {busy === `install:${skill.id}`
+                    ? t('app:applications.marketplaceRuntimes.states.installing')
+                    : t('app:applications.marketplaceRuntimes.actions.update', { version: update.version })}
+                </button>
+              )}
             </div>
             <label className="toggle-row">
               <input
                 aria-label={t('skills.enableAria', {
-                  name: skill.name
+                  name: skillTitle(skill)
                 })}
                 checked={skill.enabled}
                 disabled={Boolean(busy)}
+                id={switchId(skill.id)}
                 onChange={(event) =>
                   void run(`toggle:${skill.id}`, () =>
                     window.goodbuddy.capabilities.setSkillEnabled(
@@ -174,7 +173,7 @@ export function SkillsSettingsSection(): React.JSX.Element {
               {skill.source === 'imported' && (
                 <button
                   aria-label={t('skills.deleteAria', {
-                    name: skill.name
+                    name: skillTitle(skill)
                   })}
                   className="capability-remove"
                   disabled={Boolean(busy)}

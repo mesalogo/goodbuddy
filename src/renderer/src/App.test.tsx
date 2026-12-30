@@ -857,6 +857,16 @@ const api: DesktopApi & RuntimeNativeClientApi = {
       mcpServers: [],
       obsidian: { vaultPath: "" },
     })),
+    installStoreMcp: vi.fn(async () => ({
+      skills: [],
+      mcpServers: [],
+      obsidian: { vaultPath: "" },
+    })),
+    installStoreSkill: vi.fn(async () => ({
+      skills: [],
+      mcpServers: [],
+      obsidian: { vaultPath: "" },
+    })),
     removeSkill: vi.fn(async () => ({
       skills: [],
       mcpServers: [],
@@ -15935,30 +15945,30 @@ describe("App", () => {
     await screen.findByRole('button', { name: '监督者' })
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
     await act(async () => {
-      fireEvent.click(screen.getByRole('menuitem', { name: '设备共享（技术预览）' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '设备共享' }))
       // This scenario tests settings events, not lazy-module compilation time.
       // Await the real route import so Suspense and its initial reads settle.
       await import('./DeviceSharingPage')
     })
     await screen.findByRole('button', { name: '注册本机' })
     await act(async () => changed(await updates.updateSettings({ deviceSharingEnabled: false })))
-    expect(screen.queryByRole('heading', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '设备共享' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '对话' })).toHaveAttribute('aria-current', 'page')
     await act(async () => changed(await updates.updateSettings({ deviceSharingEnabled: true })))
-    expect(screen.queryByRole('heading', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '设备共享' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
-    expect(screen.getByRole('menuitem', { name: '设备共享（技术预览）' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '设备共享' })).toBeInTheDocument()
   })
 
   it('enables device sharing from Application Center and leaves its page when disabled', async () => {
     render(<App />)
     await screen.findByRole('button', { name: '监督者' })
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
-    expect(screen.queryByRole('menuitem', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '设备共享' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
-    const row = screen.getByText('设备共享（技术预览）', { exact: true }).closest('article')!
-    expect(within(row).getByRole('button', { name: '打开设备共享（技术预览）' })).toBeDisabled()
-    const enable = within(row).getByRole('switch', { name: '启用设备共享（技术预览）' })
+    const row = screen.getByText('设备共享', { exact: true }).closest('article')!
+    expect(within(row).getByRole('button', { name: '打开设备共享' })).toBeDisabled()
+    const enable = within(row).getByRole('switch', { name: '启用设备共享' })
     await waitFor(() => expect(enable).toBeEnabled())
     expect(enable).not.toBeChecked()
     fireEvent.click(enable)
@@ -15966,24 +15976,26 @@ describe("App", () => {
     expect(api.updates!.updateSettings).toHaveBeenCalledWith({ deviceSharingEnabled: true })
     fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '设备共享（技术预览）' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '设备共享' }))
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '设备共享（技术预览）' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '设备共享' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '注册本机' })).toBeEnabled()
     })
     expect(screen.queryByRole('dialog', { name: '商店' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
-    fireEvent.click(screen.getByRole('button', { name: '设备共享（技术预览） 应用设置' }))
+    // Connected devices start on what can be installed.
+    fireEvent.click(screen.getByRole('tab', { name: '已安装' }))
+    fireEvent.click(screen.getByRole('button', { name: '设备共享 应用设置' }))
     const disable = screen.getByRole('switch', { name: '启用应用' })
     await waitFor(() => expect(disable).toBeEnabled())
     fireEvent.click(disable)
     await waitFor(() => expect(disable).not.toBeChecked())
     fireEvent.click(screen.getByRole('button', { name: '关闭商店' }))
-    expect(screen.queryByRole('heading', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '设备共享' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '注册本机' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
-    expect(screen.queryByRole('menuitem', { name: '设备共享（技术预览）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '设备共享' })).not.toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     expect(await screen.findByRole('dialog', { name: '设置中心' })).toBeInTheDocument()

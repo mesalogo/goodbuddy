@@ -44,6 +44,10 @@ export const marketplaceRuntimeProgressSchema = z
   .strict()
 export type MarketplaceRuntimeProgress = z.infer<typeof marketplaceRuntimeProgressSchema>
 
+/** Where an installed package came from; recorded with the installation. */
+export const runtimePackageOrigins = ['store', 'offline'] as const
+export type RuntimePackageOrigin = (typeof runtimePackageOrigins)[number]
+
 export const marketplaceRuntimeItemSchema = z
   .object({
     runtimeId: marketplaceRuntimeIdSchema,
@@ -52,8 +56,8 @@ export const marketplaceRuntimeItemSchema = z
     version: z.string(),
     installedVersion: z.string().nullable(),
     installedBytes: z.number().int().min(0).nullable(),
-    /** `bundled`: shipped with GoodBuddy. `user`: from the store or an offline package. */
-    source: z.enum(['bundled', 'user']).nullable(),
+    /** `bundled`: shipped with GoodBuddy. Otherwise where the installed package came from. */
+    source: z.enum(['bundled', ...runtimePackageOrigins]).nullable(),
     /** Version shipped with GoodBuddy, when the installer includes one. */
     bundledVersion: z.string().nullable(),
     /** A newer installed version whose files are damaged; the shipped version is used instead. */
@@ -63,7 +67,6 @@ export const marketplaceRuntimeItemSchema = z
      * installation until it is installed): Runtime selectors leave it out.
      */
     selectable: z.boolean(),
-    inUse: z.boolean(),
     error: z.string().max(400).nullable(),
     progress: marketplaceRuntimeProgressSchema.nullable()
   })
@@ -94,25 +97,39 @@ export const runtimeStoreOfferSchema = z
   .strict()
 export type RuntimeStoreOffer = z.infer<typeof runtimeStoreOfferSchema>
 
-/** A published store entry GoodBuddy lists but cannot install. */
-export const runtimeStoreListingSchema = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    description: z.string(),
-    category: z.string(),
-    publisher: z.string(),
-    version: z.string().nullable()
-  })
-  .strict()
-export type RuntimeStoreListing = z.infer<typeof runtimeStoreListingSchema>
+/** The newest version of a Skill in the store that this machine can use. */
+export type SkillStoreOffer = {
+  skillId: string
+  name: string
+  description: string
+  publisher: string
+  version: string
+  size: number
+  /** What the publisher says the Skill needs; GoodBuddy shows it but does not install it. */
+  requires: string[]
+}
 
-export type RuntimeStoreCatalog = {
+/** An MCP service this device may use through its ShareServer. */
+export type McpStoreOffer = {
+  /** Absolute; an installed MCP server with this URL is the same service. */
+  url: string
+  name: string
+  description: string
+  publisher: string
+  toolCount: number
+}
+
+export type StoreCatalog = {
   serverUrl: string
-  /** `public` when this device is not registered or not approved. */
-  scope: 'device' | 'public'
+  /**
+   * `public` when this device is not registered or not approved, `anonymous` when it
+   * is registered without a member account. Both only see public items. `none` when
+   * no ShareServer address was entered yet.
+   */
+  scope: 'device' | 'anonymous' | 'public' | 'none'
   offers: RuntimeStoreOffer[]
-  listings: RuntimeStoreListing[]
+  skills: SkillStoreOffer[]
+  mcpServers: McpStoreOffer[]
 }
 
 export const runtimeStoreInstallSchema = z
@@ -129,7 +146,7 @@ export type MarketplaceRuntimeBridge = {
   /** Goes back from a newer installed version to the one shipped with GoodBuddy. */
   restoreBundled: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<void>
   /** Reads the catalog of the connected ShareServer; rejects when it cannot be reached. */
-  getStoreCatalog: () => Promise<RuntimeStoreCatalog>
+  getStoreCatalog: () => Promise<StoreCatalog>
   /** Downloads and installs a store package; resolves false when the user cancels. */
   installFromStore: (input: z.infer<typeof runtimeStoreInstallSchema>) => Promise<boolean>
   cancelDownload: (input: { runtimeId: MarketplaceRuntimeId }) => Promise<void>

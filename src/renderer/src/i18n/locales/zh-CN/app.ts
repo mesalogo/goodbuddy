@@ -10,7 +10,7 @@ export const app = {
   sharing: {
     authentication: { title: '注册认证方式', anonymous: '匿名设备', account: '用户名和密码', username: '成员用户名', password: '成员密码', anonymousHelp: '不使用成员账号，按网关允许的方式登记设备；是否需要审批由网关决定。', accountHelp: '使用本站成员账号验证并绑定设备，不是管理员登录。密码仅用于本次注册，提交后清空且不保存；后续连接使用设备凭据。', linked: '设备已关联成员：{{name}}（{{username}}）' },
     models: { title: '服务器下发的模型配置', help: '本机定期连接服务器检查管理员发布的配置并自动应用，服务器不会主动连接本机。网关配置自动使用本设备的访问密钥。', checkNow: '立即检查', checking: '正在检查…', checkFailed: '无法连接服务器：{{message}}', waitingTitle: '尚未同步', waiting: '设备获批后会自动检查管理员下发的模型配置。', emptyTitle: '暂无下发的模型配置', empty: '管理员尚未向本设备或所属用户组下发稳定版模型配置。', lastSync: '上次检查：{{time}}', syncFailed: '同步失败，将在下次检查时重试：{{message}}', loadFailed: '无法读取同步状态：{{message}}', gateway: '网关', custom: '自定义', applied: '已应用', failed: '应用失败', customKey: '自定义配置不包含密钥，请在模型设置中为对应连接填写自己的 API Key。' },
-    title: '设备共享（技术预览）', boundary: '连接 ShareServer。注册按服务器策略自动接纳或等待管理员审批，后续请求使用设备凭据。注册记录不代表设备在线；此页不提供远程执行。',
+    title: '设备共享', boundary: '连接 ShareServer。注册按服务器策略自动接纳或等待管理员审批，后续请求使用设备凭据。注册记录不代表设备在线；此页不提供远程执行。',
     registrationStatus: {
       unregistered: '尚未注册，请点击注册设备。', approved: '设备已接纳。',
       pending: '等待 ShareServer 管理员批准。批准后点击刷新即可连接。',
@@ -72,40 +72,55 @@ export const app = {
     menuLabel: '商店',
     alwaysShown: '始终显示', optional: '可选',
     manage: '管理应用与工具',
-    title: '商店', description: '管理内置应用、连接器、Skills、MCP 和 Runtime，并查看所连接 ShareServer 提供的内容。',
+    title: '商店', description: '安装和管理应用、连接器、Skills、MCP 与 Runtime。',
+    areas: { ariaLabel: '商店视图', store: '商店', installed: '已安装', updates: '{{count}} 个更新' },
+    sources: { builtin: '内置', shareServer: 'ShareServer', custom: '自行添加' },
     tabs: { ariaLabel: '商店分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtime' },
     tabDescriptions: {
       skills: '导入、启用 Skills，并把它们分配给各个 Runtime。',
       mcp: '管理内置 MCP、直连模型工具、自定义 MCP Server 和电脑控制能力。',
-      runtimes: '选择默认 Runtime，设置每个 Runtime 使用的模型和程序，并按需安装可选 Runtime。',
+      runtimes: '选择默认 Runtime，设置每个 Runtime 使用的模型和程序。未安装的 Runtime 在“商店”中安装。',
     },
     store: {
-      disabled: '开启设备共享并连接 ShareServer 后，可在这里更新 Runtime。',
+      disabled: '连接 ShareServer 后，可在这里安装它提供的内容和更新。',
       enable: '设置设备共享',
+      connect: '连接 ShareServer',
       loading: '正在读取 ShareServer 商店…',
-      sources: {
-        device: '商店内容来自 {{serverUrl}}',
-        public: '商店内容来自 {{serverUrl}}，仅显示公开内容；注册设备后可查看分配给你的内容'
+      connected: {
+        device: '已连接 {{serverUrl}}',
+        anonymous: '已连接 {{serverUrl}}，仅显示公开内容；用成员账号注册此设备后可查看组织内的内容',
+        public: '已连接 {{serverUrl}}，仅显示公开内容；注册设备后可查看分配给你的内容'
       },
       failed: '无法读取 ShareServer 商店：{{detail}}',
       unreachable: '无法连接，请检查地址和网络',
       openSharing: '检查连接',
       refresh: '刷新',
-      listings: '来自 ShareServer（仅供查看）'
+      search: '搜索商店', noResults: '未找到相关内容',
+      skills: {
+        installed: '{{name}} {{version}} 已安装并启用',
+        updated: '{{name}} 已更新到 {{version}}',
+        failed: '{{name}} 安装失败：{{detail}}',
+        requires: '需要：{{items}}',
+        conflict: {
+          builtin: 'GoodBuddy 已内置同名 Skill“{{name}}”，不能安装此版本。',
+          imported: '已有自行添加的同名 Skill“{{name}}”，删除后才能安装此版本。'
+        }
+      },
+      mcp: {
+        tools: '{{count}} 个工具',
+        register: '在“设备共享”中注册此设备后，才能安装和使用 MCP。',
+        installed: '{{name}} 已安装并启用',
+        failed: '{{name}} 安装失败：{{detail}}'
+      }
     },
     runtimes: {
-      builtinGroup: '内置 Runtime',
-      installedGroup: '已安装 Runtime',
-      availableGroup: '可安装 Runtime',
-      unknownGroup: '可选 Runtime（安装状态未知）',
       default: '默认',
       defaultDescription: '新对话和未单独设置的项目使用此 Runtime。',
       defaultSaved: '默认 Runtime 已改为 {{name}}',
       detecting: '正在检测版本…',
       notReady: '尚未就绪',
       versionUnknown: '版本未知',
-      sources: {
-        bundled: '随 GoodBuddy 安装',
+      programs: {
         configured: '自定义程序',
         automatic: '系统中已安装'
       },
@@ -124,26 +139,24 @@ export const app = {
         description: '开发者预览，可使用 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 连接；对话中可用浏览器打开 DS Web 网页客户端。'
       },
       version: '版本 {{version}}',
-      installedVersion: '已安装 {{version}}',
-      installedSize: '占用 {{size}}',
+      versionFromStore: '版本 {{version}}，来自 ShareServer',
+      versionFromOffline: '版本 {{version}}，来自离线包',
       localOnly: '仅本地项目',
-      bundled: '随 GoodBuddy 安装',
-      user: '来自商店或离线包',
       bundledVersion: '内置版本 {{version}}',
-      restore: '恢复内置版本',
-      restoreNamed: '恢复 {{name}} 内置版本',
+      restore: '恢复内置版本 {{version}}',
       damaged: '已安装的 {{damaged}} 文件已损坏，当前使用内置版本 {{version}}。',
-      store: {
-        updateAvailable: '商店有新版本 {{version}}（{{size}}）',
-        installAvailable: '商店提供版本 {{version}}（{{size}}）',
-        update: '更新',
-        install: '从商店安装',
-        updateNamed: '更新 {{name}} 到 {{version}}',
-        installNamed: '从商店安装 {{name}} {{version}}',
-        requiresAppUpdate: '商店版本 {{version}} 需要 GoodBuddy {{minAppVersion}} 或更高版本',
-        unsupportedPlatform: '商店版本 {{version}} 不支持本机',
-        cancelNamed: '取消下载 {{name}}'
+      requiresAppUpdate: '版本 {{version}} 需要 GoodBuddy {{minAppVersion}} 或更高版本',
+      unsupportedPlatform: '版本 {{version}} 不支持本机',
+      actions: {
+        install: '安装',
+        reinstall: '重新安装',
+        update: '更新到 {{version}}',
+        import: '导入离线包',
+        blocked: '安装'
       },
+      more: '更多',
+      moreNamed: '{{name}} 更多操作',
+      cancelNamed: '取消下载 {{name}}',
       states: {
         'not-installed': '未安装',
         installing: '安装中',
@@ -155,22 +168,18 @@ export const app = {
         verifying: '正在校验',
         installing: '正在解压'
       },
-      install: '安装',
-      reinstall: '重新安装',
       uninstall: '卸载',
       confirmUninstallTitle: '卸载 {{name}}？',
       confirmUninstall: '对话历史会保留。卸载后 {{name}} 不再出现在 Runtime 选择中，可随时在商店重新安装。',
       confirm: '确认卸载',
       cancel: '取消',
-      importShort: '导入',
-      exportShort: '导出',
       importPackage: '导入离线包',
       exportPackage: '导出离线包',
-      inUse: '正在使用',
       errorPrefix: '上次操作失败：',
       inventoryUnavailable: '无法读取安装状态，暂时不能安装或导入。',
       notifications: {
         installed: '{{name}} 已安装',
+        installedVersion: '{{name}} {{version}} 已安装',
         uninstalled: '{{name}} 已卸载',
         restored: '{{name}} 已恢复为内置版本',
         exported: '离线安装包已导出',
@@ -178,14 +187,14 @@ export const app = {
       }
     },
     searchConnectors: '搜索连接器', localConnectorGroup: '本机应用',
-    localInference: '本机推理监控', settings: '应用设置', enable: '启用应用', pin: '常驻左侧菜单',
+    localInference: '本机推理监控', settings: '应用设置', settingsShort: '设置', enable: '启用应用', pin: '常驻左侧菜单',
     enableShort: '启用', pinShort: '常驻菜单',
     enableNamed: '启用{{name}}', pinNamed: '{{name}}常驻左侧菜单', openNamed: '打开{{name}}',
     pinHelp: '常驻只控制左侧捷径。',
     disableHelp: '关闭应用保留数据和常驻偏好，不停止已有请求或后台服务。',
-    deviceSharingHelp: '测试阶段默认关闭。启用后可打开页面，向配置的 ShareServer 注册设备并分享知识库文档。关闭只隐藏入口并退出页面，不删除已分享的文件，也不停止已有请求。',
+    deviceSharingHelp: '默认关闭。启用后可打开页面，向配置的 ShareServer 注册设备并分享知识库文档。关闭只隐藏入口并退出页面，不删除已分享的文件，也不停止已有请求。',
     disabledPage: '应用已关闭', disabledPageDescription: '在商店重新开启后，这里会恢复原来的内容。', close: '关闭商店', retry: '重新读取', back: '返回商店',
-    search: '搜索内置应用', noResults: '未找到相关应用', clear: '清除搜索', builtin: '内置',
+    search: '搜索内置应用', noResults: '未找到相关应用', clear: '清除搜索',
     enabled: '已启用', disabled: '已关闭', open: '打开', moveUp: '上移 {{name}}', moveDown: '下移 {{name}}',
     orderUpdated: '应用顺序已更新', loadFailed: '无法读取应用设置', saveFailed: '应用设置保存失败',
     confirmFailed: '无法确认保存结果，请重新读取后再修改。',
@@ -552,7 +561,7 @@ export const app = {
       incompatible: '所选模型与当前执行方式不兼容，已回退到 {{fallback}}',
       unavailable: '所选模型缺少 API Key，已回退到 {{fallback}}',
       provider: '远程项目支持直连模型、OpenCode 和 Continue，已回退到 {{fallback}}',
-      uninstalled: '所选 Runtime 未安装，已回退到 {{fallback}}；可在商店的 Runtime 页面重新安装'
+      uninstalled: '所选 Runtime 未安装，已回退到 {{fallback}}；可在商店中重新安装'
     },
     followGlobalAction: '改为跟随默认模型',
     missingProfile: '已删除的模型',

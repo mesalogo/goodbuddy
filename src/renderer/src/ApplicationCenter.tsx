@@ -41,7 +41,7 @@ import {
   type ProjectChannel,
   type ProjectCreateInput,
 } from '../../shared/assistant-contracts'
-import type { RuntimeStoreListing } from '../../shared/marketplace-runtime-contracts'
+import { marketplaceRuntimeProviders, type MarketplaceRuntimeId } from '../../shared/marketplace-runtime-contracts'
 import { connectorBuiltinMcpServerIds } from '../../shared/builtin-mcp-servers'
 import { selectedVoiceProvider } from '../../shared/realtime-voice-contracts'
 import type { AppNotificationInput } from './notifications'
@@ -50,8 +50,14 @@ import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { PageHeader, PageTabs, SegmentedControl } from './WorkspacePrimitives'
 import { ChannelIcon } from './ChannelIcon'
 import { RuntimeBrandIcon } from './RuntimeBrandIcon'
-import { storeListingTab, useStoreCatalog } from './store-catalog'
-import { StoreListings } from './StoreCatalogSections'
+import { SourceTag } from './SourceTag'
+import { StoreArea } from './StoreArea'
+import { UninstallRuntimeDialog } from './RuntimePackageCard'
+import { runtimePackageNames, useRuntimePackages } from './runtime-packages'
+import { useCapabilitySnapshot } from './capability-snapshot'
+import { useMcpPackages } from './mcp-packages'
+import { useSkillPackages } from './skill-packages'
+import { useStoreCatalog } from './store-catalog'
 import {
   agentRuntimeProviders,
   type AgentRuntimeProvider,
@@ -68,7 +74,7 @@ const PlatformApplicationRows = lazy(() =>
 const ChannelApplicationSettings = lazy(() =>
   import('./ChannelApplicationSettings').then((module) => ({ default: module.ChannelApplicationSettings })),
 )
-// Skills and MCP each load their own capability snapshot; mount them only once visited.
+// Mount these tabs only once visited.
 const SkillsSettingsSection = lazy(() =>
   import('./SkillsSettingsSection').then((module) => ({ default: module.SkillsSettingsSection })),
 )
@@ -84,6 +90,13 @@ const McpSettingsSection = lazy(() =>
 const VoiceAssistantSettings = lazy(() =>
   import('./VoiceAssistantSettings').then((module) => ({ default: module.VoiceAssistantSettings })),
 )
+
+/** What can be installed, or what is already here and how it is set up. */
+type StoreAreaId = 'store' | 'installed'
+
+/** The two areas stay mounted, so skip an element whose area is hidden. */
+const inVisibleArea = <T extends HTMLElement>(element: T | null): T | null =>
+  element?.closest('[hidden]') ? null : element
 
 export type ApplicationCenterTab = 'builtin' | 'connectors' | 'skills' | 'mcp' | 'runtimes'
 /** Detail entry for one Agent Runtime's settings. */
@@ -395,7 +408,7 @@ export function ApplicationCenter({
   onUpdate: (patch: ApplicationSettingsUpdate) => Promise<boolean>
   onRetry: () => void
   platform?: PlatformApplicationsProps
-  /** Enables the Skills, MCP and Runtime tabs, which used to live in system settings. */
+  /** Enables the Store area and the Skills, MCP and Runtime tabs. */
   capabilities?: { magicNotesEnabled: boolean; onOpenImageModelSettings: () => void }
   initialTab?: ApplicationCenterTab
   /** Opens this Runtime's settings directly (Runtime picker, menu shortcuts). */
@@ -420,6 +433,12 @@ export function ApplicationCenter({
     ...(platform || capabilities ? ['connectors' as const] : []),
     ...(capabilities ? ['skills' as const, 'mcp' as const, 'runtimes' as const] : []),
   ], [platform, capabilities])
+  const [area, setArea] = useState<StoreAreaId>(() =>
+    capabilities && isApplicationEnabled(settings, 'device-sharing') &&
+      !initialTab && !initialRuntime && !initialSettings && !platform?.initialChannel
+      ? 'store'
+      : 'installed')
+  const currentArea = capabilities ? area : 'installed'
   const [activeTab, setActiveTab] = useState<ApplicationCenterTab>(() =>
     platform?.initialChannel ? 'connectors' : capabilities && initialRuntime ? 'runtimes' : initialTab ?? 'builtin')
   const currentTab = availableTabs.includes(activeTab) ? activeTab : 'builtin'
@@ -432,8 +451,26 @@ export function ApplicationCenter({
     setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]))
   }
   const store = useStoreCatalog(capabilities !== undefined && isApplicationEnabled(settings, 'device-sharing'))
-  const storeListings = (tab: ApplicationCenterTab): RuntimeStoreListing[] =>
-    store.catalog?.listings.filter((listing) => storeListingTab(listing) === tab) ?? []
+  const runtimes = useRuntimePackages(store.catalog?.offers, store.status === 'loading', notify)
+  const installed = useCapabilitySnapshot(
+    capabilities !== undefined && (store.status !== 'disabled' || visitedTabs.has('skills') || visitedTabs.has('mcp')),
+  )
+  const skills = useSkillPackages(installed, store.catalog?.skills, store.status === 'loading', notify)
+  const mcp = useMcpPackages(installed, store.catalog, store.status === 'loading', notify)
+  /** The installed item that gets focus once its tab shows it. */
+  const [focused, setFocused] = useState<{ tab: 'skills' | 'mcp'; id: string }>()
+  const openInstalled = (tab: 'skills' | 'mcp', id: string): void => {
+    setArea('installed')
+    selectTab(tab)
+    setFocused({ tab, id })
+  }
+  const refreshStore = (): void => {
+    store.reload()
+    installed.reload()
+  }
+  const updateCount = skills.updateCount + runtimes.packages.filter(({ plan }) => plan.action === 'update').length
+  const openRuntimeSettings = (runtimeId: MarketplaceRuntimeId): void =>
+    setSelected(runtimeDetailId(marketplaceRuntimeProviders[runtimeId]))
   const searchable = currentTab === 'builtin' || currentTab === 'connectors'
   const selectedRuntime = runtimeOfDetail(selected)
   const selectedChannel = selected && (projectChannels as readonly string[]).includes(selected)
@@ -447,7 +484,7 @@ export function ApplicationCenter({
   const search = useRef<HTMLInputElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   useLayoutEffect(
-    () => activateModalFocus(() => search.current ?? close.current),
+    () => activateModalFocus(() => inVisibleArea(search.current) ?? close.current),
     [],
   )
   const inDetail = selected !== undefined
@@ -458,7 +495,7 @@ export function ApplicationCenter({
   }, [selected])
   useLayoutEffect(() => {
     // Only the application lists have a search field.
-    ;((inDetail ? undefined : search.current) ?? close.current)?.focus()
+    ;((inDetail ? undefined : inVisibleArea(search.current)) ?? close.current)?.focus()
   }, [inDetail])
   const navigation =
     settings?.applicationNavigation ?? defaultApplicationNavigation
@@ -488,10 +525,6 @@ export function ApplicationCenter({
     `Obsidian ${t('applications.descriptions.obsidian')}`
       .toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase())
-  const listingResults = searchable
-    ? storeListings(currentTab).filter(({ name, description }) =>
-        `${name} ${description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-    : []
   const channelProjectIds = useMemo(
     () => new Set(platform?.projects.flatMap((project) =>
       project.kind === 'channel' && project.channel ? [project.channel] : []) ?? []),
@@ -547,7 +580,7 @@ export function ApplicationCenter({
   return createPortal(
     <div className="settings-backdrop" role="presentation">
       <section
-        className={`settings-panel application-center${selected ? ' application-center--detail' : ''}${!selected && availableTabs.length > 1 ? ' application-center--tabbed' : ''}${!selected && !searchable ? ' application-center--capabilities' : ''}`}
+        className={`settings-panel application-center${selected ? ' application-center--detail' : ''}${!selected && currentArea === 'installed' && availableTabs.length > 1 ? ' application-center--tabbed' : ''}${!selected && capabilities ? ' application-center--capabilities' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={selected ? 'application-settings-title' : 'application-center-title'}
@@ -579,31 +612,39 @@ export function ApplicationCenter({
             title={t(selected ? 'applications.settingsTitle' : 'applications.title')}
             description={selected ? undefined : t('applications.description')}
             actions={
-              <button
-                ref={close}
-                type="button"
-                className="icon-button"
-                aria-label={t('applications.close')}
-                title={t('applications.close')}
-                onClick={onClose}
-              >
-                <X size={19} />
-              </button>
+              <>
+                {!selected && capabilities && (
+                  <PageTabs
+                    ariaLabel={t('applications.areas.ariaLabel')}
+                    idPrefix="application-center-area"
+                    onChange={setArea}
+                    tabs={[
+                      { id: 'store', label: t('applications.areas.store') },
+                      {
+                        id: 'installed',
+                        label: t('applications.areas.installed'),
+                        count: updateCount,
+                        countLabel: t('applications.areas.updates', { count: updateCount }),
+                      },
+                    ]}
+                    value={area}
+                    variant="segmented"
+                  />
+                )}
+                <button
+                  ref={close}
+                  type="button"
+                  className="icon-button"
+                  aria-label={t('applications.close')}
+                  title={t('applications.close')}
+                  onClick={onClose}
+                >
+                  <X size={19} />
+                </button>
+              </>
             }
           />
         </div>
-        {!selected && availableTabs.length > 1 && (
-          <div className="application-center__tabs">
-            <PageTabs
-              ariaLabel={t('applications.tabs.ariaLabel')}
-              idPrefix="application-center"
-              onChange={selectTab}
-              tabs={availableTabs.map((tab) => ({ id: tab, label: t(`applications.tabs.${tab}`) }))}
-              value={currentTab}
-              variant="underline"
-            />
-          </div>
-        )}
         {selected ? (
           <div className="settings-panel__body application-center__detail" aria-busy={pending}>
             <nav
@@ -714,6 +755,7 @@ export function ApplicationCenter({
                 <Suspense fallback={<p role="status">{t('route.loading')}</p>}>
                   <VoiceAssistantSettings
                     onManageMcp={capabilities && (() => {
+                      setArea('installed')
                       selectTab('mcp')
                       setSelected(undefined)
                     })}
@@ -734,6 +776,47 @@ export function ApplicationCenter({
             </div>
           </div>
         ) : (
+        <>
+        {capabilities && (
+          <div
+            aria-labelledby="application-center-area-tab-store"
+            className="application-center__body"
+            hidden={currentArea !== 'store'}
+            id="application-center-area-panel-store"
+            role="tabpanel"
+          >
+            <StoreArea
+              store={{ ...store, reload: refreshStore }}
+              runtimes={runtimes}
+              skills={skills}
+              mcp={mcp}
+              onOpenRuntimeSettings={openRuntimeSettings}
+              onOpenSkillSettings={(skillId) => openInstalled('skills', skillId)}
+              onOpenMcpSettings={(serverId) => openInstalled('mcp', serverId)}
+              onEnableSharing={() => setSelected('device-sharing')}
+              onOpenSharing={() => onOpen('device-sharing')}
+            />
+          </div>
+        )}
+        <div
+          aria-labelledby={capabilities ? 'application-center-area-tab-installed' : undefined}
+          className="application-center__area"
+          hidden={currentArea !== 'installed'}
+          id="application-center-area-panel-installed"
+          role={capabilities ? 'tabpanel' : undefined}
+        >
+        {availableTabs.length > 1 && (
+          <div className="application-center__tabs">
+            <PageTabs
+              ariaLabel={t('applications.tabs.ariaLabel')}
+              idPrefix="application-center"
+              onChange={selectTab}
+              tabs={availableTabs.map((tab) => ({ id: tab, label: t(`applications.tabs.${tab}`) }))}
+              value={currentTab}
+              variant="underline"
+            />
+          </div>
+        )}
         <div ref={body} className="application-center__body" aria-busy={pending}>
           {error && (
             <div role="alert" className="settings-warning">
@@ -768,7 +851,7 @@ export function ApplicationCenter({
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
-              {listingResults.length === 0 && (currentTab === 'builtin' ? results.length === 0 : platformResults.length === 0 && !localConnectorVisible) && (
+              {(currentTab === 'builtin' ? results.length === 0 : platformResults.length === 0 && !localConnectorVisible) && (
                 <div>
                   <p>{t('applications.noResults')}</p>
                   <button
@@ -794,7 +877,10 @@ export function ApplicationCenter({
                     <div className="application-card__body">
                       <span className="application-card__icon"><Icon size={20} aria-hidden="true" /></span>
                       <div className="application-card__copy">
-                        <strong>{title}</strong>
+                        <div className="application-card__title">
+                          <strong>{title}</strong>
+                          <SourceTag source="builtin" />
+                        </div>
                         <p>{t(`applications.descriptions.${id}`)}</p>
                       </div>
                     </div>
@@ -888,7 +974,6 @@ export function ApplicationCenter({
                   </div>
                 </section>
               )}
-              <StoreListings listings={listingResults} />
             </div>
           ) : null}
           {capabilities && (['skills', 'mcp', 'runtimes'] as const).map((tab) => visitedTabs.has(tab) && (
@@ -905,27 +990,39 @@ export function ApplicationCenter({
               </p>
               <Suspense fallback={<p role="status">{t('route.loading')}</p>}>
                 {tab === 'skills' ? (
-                  <SkillsSettingsSection />
+                  <SkillsSettingsSection
+                    skills={skills}
+                    focusedSkill={focused?.tab === 'skills' ? focused.id : undefined}
+                    onFocused={() => setFocused(undefined)}
+                  />
                 ) : tab === 'runtimes' ? (
                   <AgentRuntimesSection
-                    store={store}
-                    listings={storeListings('runtimes')}
+                    runtimes={runtimes}
                     onNotify={notify}
                     onOpenSettings={(provider) => setSelected(runtimeDetailId(provider))}
-                    onEnableSharing={() => setSelected('device-sharing')}
-                    onOpenSharing={() => onOpen('device-sharing')}
                   />
                 ) : (
                   <McpSettingsSection
+                    capabilities={installed}
+                    focusedServer={focused?.tab === 'mcp' ? focused.id : undefined}
+                    onFocused={() => setFocused(undefined)}
                     magicNotesEnabled={capabilities.magicNotesEnabled}
                     onOpenImageModelSettings={capabilities.onOpenImageModelSettings}
                   />
                 )}
               </Suspense>
-              {tab !== 'runtimes' && <StoreListings listings={storeListings(tab)} />}
             </section>
           ))}
         </div>
+        </div>
+        </>
+        )}
+        {runtimes.uninstalling && (
+          <UninstallRuntimeDialog
+            name={runtimePackageNames[runtimes.uninstalling]}
+            onCancel={() => runtimes.setUninstalling(undefined)}
+            onConfirm={() => void runtimes.run(runtimes.uninstalling!, 'uninstall')}
+          />
         )}
       </section>
     </div>,

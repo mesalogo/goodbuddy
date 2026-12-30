@@ -10,6 +10,8 @@ import {
   type SharedKnowledgeItem, type SharingCatalog, type SharingDistributionItem, type SharingDistributionStatus,
   type SharingKnowledgeShareResult, type SharingLocalKnowledge, type SharingSettings
 } from '../shared/device-sharing-contracts'
+import { skillIdSchema } from '../shared/capability-contracts'
+import { isStoreMcpUrl } from '../shared/store-mcp'
 import { assertSupportedSettingsVersion, isMissingFileError, writeJsonFileAtomically } from './settings-file-utils'
 import type { RuntimeSettingsStore } from './runtime-settings-store'
 import type { KnowledgeService } from './knowledge/knowledge-service'
@@ -28,6 +30,8 @@ type ModelDistribution = z.infer<typeof modelDistributionSchema>
 const storedSchema = sharingSettingsSchema.extend({ version: z.literal(1), modelDistribution: modelDistributionSchema.optional() }).strict()
 /** Default check interval; the ShareServer heartbeat response may override it (clamped). */
 export const distributionSyncIntervalMs = 60_000
+/** Used until the user enters an address; a ShareServer on this computer listens here. */
+export const defaultShareServerUrl = 'http://127.0.0.1:8787'
 const minSyncIntervalMs = 15_000, maxSyncIntervalMs = 60 * 60_000
 
 /** Deterministic local profile id, shared with the former manual import so old imports become managed. */
@@ -54,17 +58,37 @@ const storeArtifactSchema = z.object({
   id: z.string().min(1).max(200), runtimeId: z.string(), platform: z.string(), arch: z.string(), minAppVersion: z.string().optional(),
   size: z.number().int().positive().max(2 * 1024 ** 3), sha512: z.string().regex(/^sha512-[A-Za-z0-9+/]{86}==$/), url: z.string().min(1).max(4096)
 })
-const storeCatalogSchema = z.object({ apps: z.array(z.object({
+/** Where to download one Skill version: always a path on the ShareServer. */
+const storeSkillSchema = z.object({
+  skillId: skillIdSchema, size: z.number().int().positive().max(10 * 1024 ** 2),
+  sha512: z.string().regex(/^sha512-[A-Za-z0-9+/]{86}==$/), url: z.string().startsWith('/').max(4096),
+  dependencies: z.object({ mcpTools: z.array(z.string()).default([]), skills: z.array(z.string()).default([]), runtimes: z.array(z.string()).default([]) }).optional()
+})
+/** An MCP service: ShareServer forwards the calls, so its address is always a path on it. */
+const storeMcpSchema = z.object({
+  url: z.string().startsWith('/').max(1024).refine(url => isStoreMcpUrl(`http://localhost${url}`)), toolCount: z.number().int().nonnegative()
+})
+const storeCatalogSchema = z.object({ signedIn: z.boolean().default(false), apps: z.array(z.object({
   id: z.string(), name: z.string(), description: z.string(), category: z.string(), publisher: z.string(),
-  // ShareServer releases without installation packages omit `artifacts`.
-  versions: z.array(z.object({ version: z.string(), artifacts: z.array(storeArtifactSchema).default([]) }))
+  // ShareServer releases without installation packages omit `artifacts`. A Skill or MCP entry this
+  // GoodBuddy cannot read is left out, so it does not hide the rest of the store.
+  mcp: storeMcpSchema.optional().catch(undefined),
+  versions: z.array(z.object({
+    version: z.string(), platform: z.string().optional(), artifacts: z.array(storeArtifactSchema).default([]),
+    skill: storeSkillSchema.optional().catch(undefined)
+  }))
 })) })
+export type StoreSkill = z.infer<typeof storeSkillSchema>
 export type StoreArtifact = z.infer<typeof storeArtifactSchema>
 export type StoreApp = z.infer<typeof storeCatalogSchema>['apps'][number]
 export type StoreCatalogSource = {
   serverUrl: string
   /** Present when the catalog was read as this device; send them only to this ShareServer. */
   headers?: Record<string, string>
+  /** Whether this device belongs to a member; without one the store only has public items. */
+  member: boolean
+  /** False when no address was entered yet and no ShareServer runs on this computer. */
+  connected?: false
   apps: StoreApp[]
 }
 
@@ -107,7 +131,7 @@ export class DeviceSharingService {
         } catch (error) {
           // Never silently replace a saved device identity on a read/parse failure.
           if (!isMissingFileError(error)) throw error
-          const settings = { deviceId: randomUUID(), name: hostname(), serverUrl: 'http://127.0.0.1:8787' }
+          const settings = { deviceId: randomUUID(), name: hostname(), serverUrl: defaultShareServerUrl }
           await writeJsonFileAtomically(this.filePath, { ...settings, version: 1 })
           return settings
         }
@@ -254,19 +278,34 @@ export class DeviceSharingService {
     const credential = await this.credential(settings)
     if (credential) {
       try {
-        const { apps } = await this.request(settings, 'store/catalog', storeCatalogSchema)
-        return { serverUrl, apps, headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId } }
+        const { apps, signedIn } = await this.request(settings, 'store/catalog', storeCatalogSchema)
+        return { serverUrl, apps, member: signedIn, headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId } }
       } catch (error) {
         // 404: this ShareServer predates the device store. Other failures are reported as they are.
         if (!(error instanceof SharingHttpError && [401, 403, 404].includes(error.status))) throw error
       }
     }
-    const response = await fetch(`${serverUrl}/api/v1/public/catalog`, { redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs) })
+    let response: Response
+    try { response = await fetch(`${serverUrl}/api/v1/public/catalog`, { redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs) }) }
+    catch (error) {
+      if (credential || serverUrl !== defaultShareServerUrl) throw error
+      return { serverUrl, member: false, connected: false, apps: [] }
+    }
     if (!response.ok) {
       await response.body?.cancel()
       throw new SharingHttpError(response.status, undefined, `Sharing HTTP ${response.status}`)
     }
-    return { serverUrl, apps: storeCatalogSchema.parse(await response.json()).apps }
+    return { serverUrl, member: false, apps: storeCatalogSchema.parse(await response.json()).apps }
+  }
+
+  /** Credentials for a store MCP service; read for every connection and never sent to another address. */
+  async getStoreMcpHeaders(url: string): Promise<Record<string, string>> {
+    const settings = await this.getSettings()
+    const base = new URL(`${settings.serverUrl.replace(/\/+$/, '')}/api/v1/device-sharing/store/mcp/`).href
+    if (!new URL(url).href.startsWith(base)) throw new Error('此 MCP 不属于当前连接的 ShareServer，请切换回原来的地址，或删除后从商店重新安装')
+    const credential = await this.credential(settings)
+    if (!credential) throw new Error('请先在设备共享中注册当前设备，再使用此 MCP')
+    return { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId }
   }
 
   private requireKnowledge(): SharingKnowledgeAccess {

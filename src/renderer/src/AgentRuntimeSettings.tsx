@@ -28,6 +28,7 @@ import {
   RuntimeCustomizationSection,
   type RuntimeCustomizationSectionHandle
 } from './RuntimeCustomizationSection'
+import { runtimeVersionText } from './runtime-packages'
 import { SettingsWarningList } from './SettingsPrimitives'
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
 
@@ -602,10 +603,7 @@ export function AgentRuntimeSettings({
   const piStatus = piItem
     ? [
         t(`applications.marketplaceRuntimes.states.${piItem.state}`, { ns: 'app' }),
-        piItem.installedVersion
-          ? t('applications.marketplaceRuntimes.installedVersion', { ns: 'app', version: piItem.installedVersion })
-          : undefined,
-        piItem.source === 'bundled' ? t('applications.marketplaceRuntimes.bundled', { ns: 'app' }) : undefined
+        piItem.installedVersion ? runtimeVersionText(t, piItem) : undefined
       ].filter(Boolean).join(' · ')
     : t('runtime.detection.notDetected')
 

@@ -181,7 +181,7 @@ records are listed separately and do not introduce another feature status.
   is always enabled but can be unpinned; other page apps have their supported
   enable/pin controls. Local Inference Monitor is a dialog opened from Apps or
   Application Center, never a pinned navigation page; its historical saved pin
-  remains stored but has no effect. Device Sharing remains opt-in.
+  remains stored but has no effect. Device Sharing is on by default and never registers the device by itself.
   Supervisor keeps explicit enablement choices, retains plans/history when
   disabled and does not create automatic plans when enabled.
   Settings changes synchronize across entry points; stale reads do not replace
@@ -189,9 +189,8 @@ records are listed separately and do not introduce another feature status.
   resource information, not task history; TTS remains unavailable.
   See the [UI rules](./docs/features/application-tool-navigation/ui-design.md)
   and [development evidence](./docs/features/application-tool-navigation/progress.md).
-- [x] **Device registration and knowledge sharing** (implemented in source): Enable Device Sharing
-  in Application Center first; it is off by default during testing. Saved explicit
-  enablement is preserved. Disabling leaves the page without deleting shared files.
+- [x] **Device registration and knowledge sharing** (implemented in source): Device Sharing is
+  on by default and can be turned off in Application Center; a saved choice is preserved. Disabling leaves the page without deleting shared files.
   Open it from Apps or Application Center, save a service URL and device name, register the
   device anonymously or with a member account, and browse registered devices. The default service is
   `http://127.0.0.1:8787`. A compatible ShareServer uses dedicated device credentials retained across

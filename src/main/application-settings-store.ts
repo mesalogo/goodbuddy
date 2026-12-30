@@ -200,7 +200,7 @@ export const defaultApplicationSettings: ApplicationSettings = {
   remoteProjectsEnabled: false,
   applicationNavigation: defaultApplicationNavigation,
   localInferenceEnabled: true,
-  deviceSharingEnabled: false,
+  deviceSharingEnabled: true,
   magicNotesEnabled: true,
   heartbeatEnabled: false,
   voiceAssistantEnabled: true,

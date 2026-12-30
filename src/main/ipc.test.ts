@@ -1105,6 +1105,8 @@ describe('registerIpcHandlers computer capabilities', () => {
       ipcChannels.runtimeExtensionsSnapshot,
       ipcChannels.runtimeExtensionsApply,
       ipcChannels.capabilitiesImportSkill,
+      ipcChannels.capabilitiesInstallStoreSkill,
+      ipcChannels.capabilitiesInstallStoreMcp,
       ipcChannels.capabilitiesRemoveSkill,
       ipcChannels.capabilitiesToggleSkill,
       ipcChannels.capabilitiesAssignSkill,
@@ -5653,7 +5655,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     applicationSettingsStore?: ApplicationSettingsStore,
     channelSettingsStore?: ChannelSettingsStore,
     wecomService?: Parameters<typeof registerIpcHandlers>[46],
-    deviceSharing?: Pick<DeviceSharingService, 'chatPersona'>,
+    deviceSharing?: Pick<DeviceSharingService, 'chatPersona' | 'getStoreCatalog'>,
     realtimeVoiceService?: Parameters<typeof registerIpcHandlers>[51],
     voiceAssistantService?: Parameters<typeof registerIpcHandlers>[52]
   ) {
@@ -9775,6 +9777,62 @@ describe('registerIpcHandlers agent terminal state', () => {
     await harness.dispose()
   })
 
+  it('installs a store Skill only for a trusted page and only from the current catalog', async () => {
+    const installStoreSkill = vi.fn()
+    const getStoreCatalog = vi.fn(async () => ({ serverUrl: 'http://10.0.0.2:8088', member: true, apps: [] }))
+    const start = (ready: boolean) => createHarness(
+      { runtimeId: 'model', capability: 'chat', run: vi.fn() }, undefined, undefined, false, undefined, undefined, undefined, false,
+      undefined, { installStoreSkill }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, ready ? { chatPersona: vi.fn(), getStoreCatalog } : undefined)
+    const input = { skillId: 'minutes', version: '1.0.0' }
+    const install = (event: unknown, value: unknown) =>
+      Promise.resolve().then(() => electronMocks.handlers.get(ipcChannels.capabilitiesInstallStoreSkill)!(event as never, value))
+
+    const ready = start(true)
+    try {
+      await expect(install({ sender: {}, senderFrame: {} }, input)).rejects.toThrow()
+      await expect(install(trustedEvent(ready.webContents), { ...input, url: 'http://example.com' })).rejects.toThrow()
+      expect(getStoreCatalog).not.toHaveBeenCalled()
+      await expect(install(trustedEvent(ready.webContents), input)).rejects.toThrow('已从商店移除')
+      expect(getStoreCatalog).toHaveBeenCalledOnce()
+    } finally { await ready.dispose() }
+
+    const starting = start(false)
+    try {
+      await expect(install(trustedEvent(starting.webContents), input)).rejects.toThrow('设备共享尚未就绪')
+      expect(installStoreSkill).not.toHaveBeenCalled()
+      expect(starting.onRuntimeSettingsChanged).not.toHaveBeenCalled()
+    } finally { await starting.dispose() }
+  })
+
+  it('installs a store MCP once, from the current catalog', async () => {
+    const path = '/api/v1/device-sharing/store/mcp/search'
+    const url = `http://10.0.0.2:8088${path}`
+    const app = { id: 'search', name: 'Search', description: '', category: 'mcp', publisher: 'Ops', versions: [], mcp: { url: path, toolCount: 1 } }
+    const getStoreCatalog = vi.fn(async () => ({ serverUrl: 'http://10.0.0.2:8088', member: true, headers: {}, apps: [app] }))
+    let snapshot = { skills: [], mcpServers: [] as { transport: string; url: string }[] }
+    const saveMcpServer = vi.fn(async (_id: undefined, server: { transport: string; url: string }) => (snapshot = { ...snapshot, mcpServers: [server] }))
+    const harness = createHarness(
+      { runtimeId: 'model', capability: 'chat', run: vi.fn() }, undefined, undefined, false, undefined, undefined, undefined, false,
+      undefined, { getSnapshot: vi.fn(async () => snapshot), saveMcpServer }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, { chatPersona: vi.fn(), getStoreCatalog })
+    const install = (event: unknown, value: unknown) =>
+      Promise.resolve().then(() => electronMocks.handlers.get(ipcChannels.capabilitiesInstallStoreMcp)!(event as never, value))
+    const trusted = trustedEvent(harness.webContents)
+    try {
+      await expect(install({ sender: {}, senderFrame: {} }, { url })).rejects.toThrow()
+      await expect(install(trusted, { url, name: 'Other' })).rejects.toThrow()
+      expect(getStoreCatalog).not.toHaveBeenCalled()
+      await expect(install(trusted, { url: 'http://example.com/mcp' })).rejects.toThrow()
+      expect(saveMcpServer).not.toHaveBeenCalled()
+
+      await expect(install(trusted, { url })).resolves.toMatchObject({ mcpServers: [{ url }] })
+      expect(saveMcpServer).toHaveBeenCalledExactlyOnceWith(undefined, expect.objectContaining({ transport: 'http', url, name: 'Search', enabled: true }))
+      await expect(install(trusted, { url })).resolves.toMatchObject({ mcpServers: [{ url }] })
+      expect(saveMcpServer).toHaveBeenCalledOnce()
+    } finally { await harness.dispose() }
+  })
+
   describe('persona replies', () => {
     const conversationId = '00000000-0000-4000-8000-000000000761'
     const itemId = '00000000-0000-4000-8000-000000000762'
@@ -9788,7 +9846,7 @@ describe('registerIpcHandlers agent terminal state', () => {
       const runtime = { runtimeId: 'model', capability: 'chat', supportsToolExecution: false, run: vi.fn() }
       const harness = createHarness(runtime, undefined, undefined, false, undefined, undefined, undefined, false,
         undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-        undefined, undefined, chatPersona && { chatPersona })
+        undefined, undefined, chatPersona && { chatPersona, getStoreCatalog: vi.fn() })
       const input = {
         conversationId, runtimeSelection: { provider: 'model' as const }, includeMemoryContext: true,
         prompt: '@法务助手 合同怎么改？', attachments: [], knowledgeLibraryIds: [], knowledgeRetrievalMode: 'auto' as const

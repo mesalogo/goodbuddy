@@ -91,6 +91,24 @@ async function writeSkill(
   )
 }
 
+it('reads the device credentials of a store MCP only when connecting and never stores them', async () => {
+  const getStoreMcpHeaders = vi.fn(async () => ({ Authorization: 'Bearer device-proof' }))
+  const { service, filePath } = await createService({ platform: 'win32', architecture: 'x64', getStoreMcpHeaders })
+  const url = 'http://10.0.0.2:8088/api/v1/device-sharing/store/mcp/search'
+  const input = { name: 'Search', description: '', enabled: true, allowDynamicTools: false, assignments: ['model' as const], transport: 'http' as const }
+  await service.saveMcpServer(undefined, { ...input, url, secret: { action: 'keep' } })
+  await service.saveMcpServer(undefined, { ...input, name: 'Own token', url, secret: { action: 'replace', value: 'own' } })
+  await service.saveMcpServer(undefined, { ...input, name: 'Other', url: 'https://mcp.example.com/mcp', secret: { action: 'keep' } })
+
+  const servers = await service.getResolvedMcpServers('model')
+  expect(servers.map(({ name, storeHeaders }) => [name, storeHeaders !== undefined])).toEqual(
+    expect.arrayContaining([['Search', true], ['Own token', false], ['Other', false]]))
+  expect(getStoreMcpHeaders).not.toHaveBeenCalled()
+  await expect(servers.find(({ name }) => name === 'Search')!.storeHeaders!()).resolves.toEqual({ Authorization: 'Bearer device-proof' })
+  expect(getStoreMcpHeaders).toHaveBeenCalledExactlyOnceWith(url)
+  expect(await readFile(filePath, 'utf8')).not.toContain('device-proof')
+})
+
 async function createService(
   options: CapabilityServiceOptions = {
     platform: 'win32',
@@ -773,6 +791,86 @@ describe('CapabilityService', () => {
         'utf8'
       )
     ).resolves.toBe('template')
+  })
+
+  describe('Skills from the store', () => {
+    const storeSkill = (version: string, files: Record<string, string> = {}, frontmatter: string[] = []) => ({
+      skillId: 'meeting-helper',
+      name: '会议纪要',
+      version,
+      sha512: `sha512-${version}`,
+      bytes: zipSync({
+        'SKILL.md': strToU8([
+          '---', 'id: meeting-helper', 'name: 会议助手', 'description: 整理会议纪要', ...frontmatter, '---', '', '正文'
+        ].join('\n')),
+        ...Object.fromEntries(Object.entries(files).map(([path, text]) => [path, strToU8(text)]))
+      })
+    })
+    const find = (snapshot: { skills: { id: string }[] }) =>
+      snapshot.skills.find(({ id }) => id === 'meeting-helper')
+
+    it('installs, keeps the user settings on update, and removes a Skill', async () => {
+      const { importedRoot, service } = await createService()
+      const first = find(await service.installStoreSkill(storeSkill('1.0.0', { 'old.txt': 'old', 'shared.txt': '1' })))
+      expect(first).toMatchObject({ source: 'imported', name: '会议助手', storeName: '会议纪要', storeVersion: '1.0.0', enabled: true })
+      expect((first as { assignments?: string[] }).assignments).toHaveLength(5)
+
+      await service.setSkillAssignments('meeting-helper', ['model'])
+      await service.setSkillEnabled('meeting-helper', false)
+      // Only an attachment changed: the digest still differs, so Runtimes load it again.
+      const second = find(await service.installStoreSkill(storeSkill('1.1.0', { 'shared.txt': '2' })))
+      expect(second).toMatchObject({ storeVersion: '1.1.0', enabled: false, assignments: ['model'] })
+      expect((second as { digest?: string }).digest).not.toBe((first as { digest?: string }).digest)
+      expect((await readdir(join(importedRoot, 'meeting-helper'))).sort())
+        .toEqual(['.goodbuddy-store.json', 'SKILL.md', 'shared.txt'])
+      expect(await readdir(importedRoot)).toEqual(['meeting-helper'])
+
+      expect(find(await service.removeSkill('meeting-helper'))).toBeUndefined()
+    })
+
+    it('never replaces a built-in Skill or one the user added', async () => {
+      const { directory, service } = await createService()
+      await writeSkill(join(directory, 'own'), 'meeting-helper', '我的会议助手')
+      await service.importSkill(join(directory, 'own', 'meeting-helper'))
+      await expect(service.installStoreSkill(storeSkill('1.0.0'))).rejects.toThrow('删除后才能从商店安装')
+      expect(find(await service.getSnapshot())).toMatchObject({ name: '我的会议助手' })
+
+      const builtin = storeSkill('1.0.0')
+      builtin.skillId = 'document-writing'
+      builtin.bytes = zipSync({ 'SKILL.md': strToU8('---\nid: document-writing\nname: 写作\ndescription: 写作\n---\n正文') })
+      await expect(service.installStoreSkill(builtin)).rejects.toThrow('已内置同名 Skill')
+    })
+
+    it('keeps the installed version when an update cannot be used', async () => {
+      const { importedRoot, service } = await createService()
+      await service.installStoreSkill(storeSkill('1.0.0'))
+      const invalid = storeSkill('1.1.0')
+      invalid.bytes = zipSync({ 'SKILL.md': strToU8('---\nid: meeting-helper\nname: [\n---\n正文') })
+      await expect(service.installStoreSkill(invalid)).rejects.toThrow('SKILL.md 格式不受支持')
+      const other = storeSkill('1.1.0')
+      other.bytes = zipSync({ 'SKILL.md': strToU8('---\nid: other\nname: Other\ndescription: Other\n---\n正文') })
+      await expect(service.installStoreSkill(other)).rejects.toThrow('与商店中的不一致')
+      expect(find(await service.getSnapshot())).toMatchObject({ storeVersion: '1.0.0' })
+      expect(await readdir(importedRoot)).toEqual(['meeting-helper'])
+    })
+
+    it('accepts numeric versions and longer descriptions', async () => {
+      const { service } = await createService()
+      const long = storeSkill('1.0.0')
+      long.bytes = zipSync({
+        'SKILL.md': strToU8(`---\nid: meeting-helper\nname: 会议助手\nversion: 1.5\ndescription: ${'说'.repeat(1024)}\n---\n正文`)
+      })
+      expect(find(await service.installStoreSkill(long))).toMatchObject({ version: '1.5', description: '说'.repeat(1024) })
+    })
+
+    it('treats an imported copy of a store Skill as the user’s own', async () => {
+      const source = await createService()
+      await source.service.installStoreSkill(storeSkill('1.0.0'))
+      const { service } = await createService()
+      const copy = find(await service.importSkill(join(source.importedRoot, 'meeting-helper')))
+      expect(copy).toMatchObject({ source: 'imported' })
+      expect(copy).not.toHaveProperty('storeVersion')
+    })
   })
 
   it('rejects unsafe paths in a Skill ZIP package', async () => {

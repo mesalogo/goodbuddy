@@ -52,7 +52,7 @@ vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
 }))
 
 import { testMcpServer } from './mcp-tester'
-import { MCP_STDIO_MAX_MESSAGE_BYTES } from './mcp-client-transport'
+import { MCP_STDIO_MAX_MESSAGE_BYTES, StoreMcpError } from './mcp-client-transport'
 
 const common = {
   id: 'd2ef774b-146c-4467-a909-6feb112a9c2c',
@@ -258,6 +258,17 @@ describe('testMcpServer', () => {
     ).rejects.toThrow(
       'MCP Server 连接失败，请检查地址、命令和服务状态'
     )
+    expect(mocks.client.close).toHaveBeenCalledOnce()
+  })
+
+  it('says why a store service cannot be used', async () => {
+    mocks.client.connect.mockRejectedValue(new StoreMcpError('此 MCP 已从商店移除'))
+    await expect(testMcpServer({
+      ...common,
+      transport: 'http',
+      url: 'http://10.0.0.2:8088/api/v1/device-sharing/store/mcp/search',
+      storeHeaders: async () => ({})
+    } satisfies ResolvedMcpServer)).rejects.toThrow('此 MCP 已从商店移除')
     expect(mocks.client.close).toHaveBeenCalledOnce()
   })
 

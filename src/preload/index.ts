@@ -1683,6 +1683,16 @@ const desktopApi: DesktopApi = {
         ipcChannels.capabilitiesImportSkill,
         kind
       ) as Promise<CapabilitySnapshot>,
+    installStoreSkill: (input) =>
+      ipcRenderer.invoke(
+        ipcChannels.capabilitiesInstallStoreSkill,
+        input
+      ) as Promise<CapabilitySnapshot>,
+    installStoreMcp: (input) =>
+      ipcRenderer.invoke(
+        ipcChannels.capabilitiesInstallStoreMcp,
+        input
+      ) as Promise<CapabilitySnapshot>,
     removeSkill: (skillId) =>
       ipcRenderer.invoke(
         ipcChannels.capabilitiesRemoveSkill,

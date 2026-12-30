@@ -36,6 +36,7 @@ import { useChannelStatus } from './channel-status-selectors'
 import { trapTabFocus } from './dialog-focus'
 import { ChannelIcon } from './ChannelIcon'
 import { SettingsWarningList } from './SettingsPrimitives'
+import { SourceTag } from './SourceTag'
 import { DestructiveConfirmActions, PageTabs } from './WorkspacePrimitives'
 import { WecomToolSettings } from './WecomToolSettings'
 import { WecomBotScan } from './WecomBotScan'
@@ -1121,7 +1122,10 @@ export function PlatformApplicationRows({
             <div className="application-card__body">
               <span className="application-card__icon"><ChannelIcon channel={channel} size={20} /></span>
               <div className="application-card__copy">
-                <strong>{title}</strong>
+                <div className="application-card__title">
+                  <strong>{title}</strong>
+                  <SourceTag source="builtin" />
+                </div>
                 <small className="application-card__meta">
                   {snapshot
                     ? <PlatformApplicationStatus channel={channel} snapshot={snapshot} store={statusStore} />

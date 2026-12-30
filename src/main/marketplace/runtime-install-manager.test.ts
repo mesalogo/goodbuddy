@@ -82,7 +82,7 @@ describe('RuntimeInstallManager', () => {
     expect(lease.version).toBe('1.7.0')
     expect(lease.entryPath.startsWith(join(userData, 'runtimes', 'pi', 'versions', '1.7.0'))).toBe(true)
     expect(await readFile(lease.entryPath, 'utf8')).toBe('export {}')
-    expect((await pi()).inUse).toBe(true)
+    await expect(manager.uninstall('pi')).rejects.toThrow('正在使用')
     lease.release()
     // A second use reuses the extraction.
     const again = await manager.acquire('pi')
@@ -144,7 +144,7 @@ describe('RuntimeInstallManager', () => {
     // A GoodBuddy without the archive installs from the package.
     const target = await setup({ bundled: false })
     await target.manager.importArchive('pi', packagePath)
-    expect(await target.pi()).toMatchObject({ state: 'installed', source: 'user', installedVersion: '1.7.0', selectable: true })
+    expect(await target.pi()).toMatchObject({ state: 'installed', source: 'offline', installedVersion: '1.7.0', selectable: true })
     const lease = await target.manager.acquire('pi')
     expect(await readFile(lease.entryPath, 'utf8')).toBe('export {}')
     lease.release()
@@ -187,8 +187,8 @@ describe('RuntimeInstallManager', () => {
 
   it('prefers a newer store version until GoodBuddy ships the same or a newer one', async () => {
     const { manager, userData, bundled, pi } = await setup()
-    await manager.importArchive('pi', (await storePackage('1.12.0')).packagePath)
-    expect(await pi()).toMatchObject({ state: 'installed', source: 'user', installedVersion: '1.12.0', bundledVersion: '1.7.0' })
+    await manager.importArchive('pi', (await storePackage('1.12.0')).packagePath, 'store')
+    expect(await pi()).toMatchObject({ state: 'installed', source: 'store', installedVersion: '1.12.0', bundledVersion: '1.7.0' })
 
     const restarted = new RuntimeInstallManager({ userDataPath: userData, bundledRuntimesPath: bundled })
     const lease = await restarted.acquire('pi')
@@ -210,7 +210,7 @@ describe('RuntimeInstallManager', () => {
     const running = await manager.acquire('pi')
     await manager.importArchive('pi', (await storePackage('1.12.0')).packagePath)
     expect(await readFile(running.entryPath, 'utf8')).toBe('export {}')
-    expect(await pi()).toMatchObject({ installedVersion: '1.12.0', inUse: true })
+    expect(await pi()).toMatchObject({ installedVersion: '1.12.0' })
     await expect(manager.uninstall('pi')).rejects.toThrow('正在使用')
 
     // The shipped version is still extracted for the running conversation: only the pointer moves.

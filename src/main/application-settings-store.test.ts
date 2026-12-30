@@ -43,24 +43,24 @@ afterEach(async () => {
 })
 
 describe('ApplicationSettingsStore', () => {
-  it.each([11, 12])('defaults missing device sharing to off and preserves explicit choices in version %s', async (version) => {
+  it.each([11, 12])('defaults missing device sharing to on and preserves explicit choices in version %s', async (version) => {
     for (const deviceSharingEnabled of [undefined, false, true]) {
       const { filePath, store } = await createStore()
       await writeFile(filePath, JSON.stringify({ ...defaultApplicationSettings, version,
         lastSeenReleaseNotesVersion: null, deviceSharingEnabled, checkUpdatesOnStartup: false }))
-      expect(await store.get()).toMatchObject({ deviceSharingEnabled: deviceSharingEnabled ?? false, checkUpdatesOnStartup: false })
+      expect(await store.get()).toMatchObject({ deviceSharingEnabled: deviceSharingEnabled ?? true, checkUpdatesOnStartup: false })
       await store.update({ magicNotesEnabled: false })
-      expect((await createApplicationSettingsStore(filePath).get()).deviceSharingEnabled).toBe(deviceSharingEnabled ?? false)
+      expect((await createApplicationSettingsStore(filePath).get()).deviceSharingEnabled).toBe(deviceSharingEnabled ?? true)
     }
   })
 
   it('persists and publishes device sharing toggles without resetting them on unrelated updates', async () => {
     const { filePath, store } = await createStore()
-    expect((await store.get()).deviceSharingEnabled).toBe(false)
-    expect(applicationSettingsSchema.parse({ ...defaultApplicationSettings, deviceSharingEnabled: undefined }).deviceSharingEnabled).toBe(false)
+    expect((await store.get()).deviceSharingEnabled).toBe(true)
+    expect(applicationSettingsSchema.parse({ ...defaultApplicationSettings, deviceSharingEnabled: undefined }).deviceSharingEnabled).toBe(true)
     const changed = vi.fn()
     store.onChanged(changed)
-    for (const deviceSharingEnabled of [true, false]) {
+    for (const deviceSharingEnabled of [false, true]) {
       const saved = await store.update({ deviceSharingEnabled })
       expect(saved.deviceSharingEnabled).toBe(deviceSharingEnabled)
       expect(changed).toHaveBeenLastCalledWith(saved)

@@ -47,6 +47,7 @@ import {
 } from '../../shared/capability-contracts'
 import type { SettingsWarning } from '../../shared/settings-warning-contracts'
 import { builtinMcpServers } from '../../shared/builtin-mcp-servers'
+import { isStoreMcpServer } from '../../shared/store-mcp'
 import {
   customMcpServerLocation,
   type ToolLocation
@@ -96,6 +97,13 @@ const DEFAULT_DISABLED_BUILTIN_SKILL_IDS = new Set([
   'product-presentation'
 ])
 const MAX_SKILL_INSTRUCTION_CHARACTERS = 262_144
+/** Kept inside a Skill installed from the store, so it is replaced and removed together with it. */
+const SKILL_STORE_RECORD = '.goodbuddy-store.json'
+const skillStoreRecordSchema = z.object({
+  version: skillSummarySchema.shape.storeVersion.unwrap(),
+  name: skillSummarySchema.shape.storeName,
+  sha512: z.string().min(1).max(200)
+})
 const SKILL_DISCOVERY_IGNORED_DIRECTORIES = new Set([
   'node_modules',
   '__pycache__',
@@ -114,8 +122,9 @@ function collapsedText(maximum: number): z.ZodType<string> {
 const skillMetadataSchema = z.object({
   id: skillIdSchema.optional(),
   name: collapsedText(80),
-  description: collapsedText(500),
-  version: collapsedText(32).optional(),
+  description: collapsedText(1024),
+  // YAML reads an unquoted `1.0` as a number.
+  version: z.union([collapsedText(32), z.number().transform(String)]).optional(),
   tags: z.array(collapsedText(32)).max(12).default([])
 })
 
@@ -346,6 +355,8 @@ const builtinMcpServerLocations = new Map<BuiltinMcpServerId, ToolLocation>(
 
 export type ResolvedMcpServer = McpServerSummary & {
   secret?: string
+  /** Store services only: this device's credentials, read for every request and never stored here. */
+  storeHeaders?: () => Promise<Record<string, string>>
   /**
    * GoodBuddy-managed stdio servers only: variables layered over the inherited
    * launch environment. `undefined` removes an inherited variable.
@@ -389,6 +400,8 @@ export type CapabilityServiceOptions = Readonly<{
   availableComputerCapabilityImplementations?: readonly ComputerCapabilityImplementationKind[]
   /** Bundled Cua Driver backing the built-in Computer Use MCP; omitted means unavailable. */
   computerUse?: CuaDriverInstallation
+  /** Device credentials for a store MCP service; rejects with a readable reason when there are none. */
+  getStoreMcpHeaders?: (url: string) => Promise<Record<string, string>>
   settingsFileOperations?: Partial<SettingsFileOperations>
 }>
 
@@ -510,6 +523,38 @@ function parseSkillContent(
     })
 }
 
+/** Adds where a store Skill came from; its digest then covers all of its files, not only SKILL.md. */
+async function withStoreRecord<T extends Pick<SkillSummary, 'digest'>>(
+  directoryPath: string,
+  skill: T
+): Promise<T & Pick<SkillSummary, 'storeVersion' | 'storeName'>> {
+  let content: string
+  try {
+    content = await readFile(join(directoryPath, SKILL_STORE_RECORD), 'utf8')
+  } catch (error) {
+    if (isMissingFileError(error)) return skill
+    throw error
+  }
+  let record: z.infer<typeof skillStoreRecordSchema>
+  try {
+    record = skillStoreRecordSchema.parse(JSON.parse(content))
+  } catch {
+    // Without a usable record it is an ordinary imported Skill.
+    return skill
+  }
+  return {
+    ...skill,
+    storeVersion: record.version,
+    ...(record.name && { storeName: record.name }),
+    digest: createHash('sha256')
+      .update(`${skill.digest}\0${record.sha512}`)
+      .digest('hex')
+  }
+}
+
+const isSkillStoreRecord = (name: string | undefined): boolean =>
+  name?.toLowerCase() === SKILL_STORE_RECORD
+
 async function listSkills(
   root: string,
   source: SkillSummary['source']
@@ -529,7 +574,13 @@ async function listSkills(
         (entry) =>
           entry.isDirectory() && !entry.name.startsWith('.')
       )
-      .map((entry) => readSkill(join(root, entry.name), source))
+      .map(async (entry) => {
+        const directory = join(root, entry.name)
+        const skill = await readSkill(directory, source)
+        return source === 'imported'
+          ? withStoreRecord(directory, skill)
+          : skill
+      })
   )
 }
 
@@ -601,6 +652,8 @@ async function captureSkillPackage(
       (left, right) => left.name.localeCompare(right.name)
     )
     for (const entry of entries) {
+      // A copied store Skill is imported as the user's own.
+      if (isSkillStoreRecord(entry.name)) continue
       const sourcePath = join(source, entry.name)
       const relativePath = relativeRoot
         ? `${relativeRoot}/${entry.name}`
@@ -709,7 +762,8 @@ function parseSkillZipPath(path: string): string[] {
 function isIgnoredSkillZipPath(segments: readonly string[]): boolean {
   return (
     segments[0] === '__MACOSX' ||
-    segments.at(-1) === '.DS_Store'
+    segments.at(-1) === '.DS_Store' ||
+    isSkillStoreRecord(segments.at(-1))
   )
 }
 
@@ -726,7 +780,10 @@ async function parseSkillZip(archivePath: string): Promise<ParsedSkillZip> {
   ) {
     throw new Error('Skill ZIP 文件无效或过大')
   }
-  const archiveBytes = await readFile(archivePath)
+  return parseSkillArchive(await readFile(archivePath))
+}
+
+function parseSkillArchive(archiveBytes: Uint8Array): ParsedSkillZip {
   const selectedPaths = new Map<string, string[]>()
   const normalizedPaths = new Set<string>()
   let fileCount = 0
@@ -827,6 +884,7 @@ export class CapabilityService {
   private readonly settingsFileOperations?: Partial<SettingsFileOperations>
   private readonly availableComputerCapabilityImplementations: ReadonlySet<ComputerCapabilityImplementationKind>
   private readonly computerUse?: CuaDriverInstallation
+  private readonly getStoreMcpHeaders?: CapabilityServiceOptions['getStoreMcpHeaders']
 
   constructor(
     private readonly filePath: string,
@@ -840,6 +898,7 @@ export class CapabilityService {
     this.platform = options.platform ?? process.platform
     this.architecture = options.architecture ?? process.arch
     this.computerUse = options.computerUse
+    this.getStoreMcpHeaders = options.getStoreMcpHeaders
     this.electronTarget =
       options.electronTarget ?? Boolean(process.versions.electron)
     this.availableComputerCapabilityImplementations = new Set(
@@ -1755,6 +1814,96 @@ export class CapabilityService {
     })
   }
 
+  /**
+   * Installs a Skill downloaded from the store. An earlier version from the store is
+   * replaced and keeps its switch and assignments; any other Skill with this ID is kept.
+   */
+  installStoreSkill({ skillId, name, version, sha512, bytes }: {
+    skillId: string
+    name: string
+    version: string
+    sha512: string
+    bytes: Uint8Array
+  }): Promise<CapabilitySnapshot> {
+    return this.queue(async () => {
+      const { files } = parseSkillArchive(bytes)
+      let packagedId: string
+      try {
+        packagedId = parseSkillContent(
+          files.find((file) => file.relativePath === 'SKILL.md')
+            ?.contents.toString('utf8') ?? '',
+          skillId,
+          'imported'
+        ).id
+      } catch (error) {
+        throw new Error(`${skillId} 的 SKILL.md 格式不受支持，请联系发布者`, {
+          cause: error
+        })
+      }
+      if (packagedId !== skillId) {
+        throw new Error('下载的 Skill 与商店中的不一致，请刷新后重试')
+      }
+      const [builtins, imported] = await Promise.all([
+        listSkills(this.builtinSkillsRoot, 'builtin'),
+        listSkills(this.importedSkillsRoot, 'imported')
+      ])
+      if (builtins.some((skill) => skill.id === skillId)) {
+        throw new Error(`GoodBuddy 已内置同名 Skill：${skillId}`)
+      }
+      const installed = imported.find((skill) => skill.id === skillId)
+      if (installed && !installed.storeVersion) {
+        throw new Error(
+          `已有自行添加的同名 Skill：${skillId}，删除后才能从商店安装`
+        )
+      }
+      const record = skillStoreRecordSchema.parse({ version, name: name.trim().slice(0, 200) || undefined, sha512 })
+      const targetPath = join(this.importedSkillsRoot, skillId)
+      const temporaryPath = join(
+        this.importedSkillsRoot,
+        `.import-${randomUUID()}`
+      )
+      const previousPath = join(
+        this.importedSkillsRoot,
+        `.previous-${randomUUID()}`
+      )
+      try {
+        await writeSkillPackageFiles(files, temporaryPath)
+        await writeFile(
+          join(temporaryPath, SKILL_STORE_RECORD),
+          JSON.stringify(record),
+          { mode: 0o600 }
+        )
+        if (installed) {
+          await rename(targetPath, previousPath).catch((error: unknown) => {
+            throw new Error('Skill 文件正在被其他程序使用，请关闭后重试', {
+              cause: error
+            })
+          })
+        }
+        try {
+          await rename(temporaryPath, targetPath)
+          if (!installed) {
+            const state = await this.load()
+            await this.persistUserChange({
+              ...state,
+              skills: { ...state.skills, [skillId]: defaultSkillState() }
+            })
+          }
+        } catch (error) {
+          await rm(targetPath, { recursive: true, force: true })
+          if (installed) await rename(previousPath, targetPath)
+          throw error
+        }
+      } finally {
+        await rm(temporaryPath, { recursive: true, force: true })
+      }
+      // The new version is in place; a leftover copy is hidden and does no harm.
+      await rm(previousPath, { recursive: true, force: true })
+        .catch(() => undefined)
+      return this.getSnapshot()
+    })
+  }
+
   removeSkill(skillId: string): Promise<CapabilitySnapshot> {
     return this.queue(async () => {
       const id = skillIdSchema.parse(skillId)
@@ -2001,9 +2150,14 @@ export class CapabilityService {
         throw new Error('MCP 访问令牌无法解密，请重新配置')
       }
     }
+    const summary = this.toMcpSummary(server)
+    const { getStoreMcpHeaders } = this
     return {
-      ...this.toMcpSummary(server),
-      secret
+      ...summary,
+      secret,
+      ...(getStoreMcpHeaders && summary.transport === 'http' && isStoreMcpServer(summary)
+        ? { storeHeaders: () => getStoreMcpHeaders(summary.url) }
+        : {})
     }
   }
 

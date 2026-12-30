@@ -133,13 +133,13 @@ app.whenReady().then(async () => {
           for (const width of [640, 960, 1280]) {
             win.setContentSize(width, 720)
             await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=runtimes&locale=${locale}&theme=${theme}`)
-            await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && !!document.querySelector(".marketplace-runtime-card") && document.querySelectorAll(".agent-runtime-card .marketplace-runtime-card__meta").length === 3')
+            await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && document.querySelectorAll(".agent-runtimes-section .runtime-card").length === 5')
             await js('document.fonts.ready')
             await settle()
             const layout = await js(`(() => {
               const select=document.querySelector('.agent-runtimes-section select'), s=getComputedStyle(select), r=select.getBoundingClientRect();
               const label=select.previousElementSibling.getBoundingClientRect();
-              const pane=document.querySelector('.application-center__body');
+              const pane=document.querySelector('.application-center__area .application-center__body');
               const reference=document.createElement('select'); reference.className='field-control'; pane.append(reference);
               const expected=getComputedStyle(reference);
               const styled=['backgroundColor','color','borderRadius','borderTopColor','fontSize','minHeight'].every(key=>s[key]===expected[key]);
@@ -148,7 +148,7 @@ app.whenReady().then(async () => {
                 visible:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight,
                 options:select.options.length,
                 cards:document.querySelectorAll('.agent-runtimes-section .application-card').length,
-                settingsButtons:document.querySelectorAll('.agent-runtimes-section .application-card .icon-button').length};
+                settingsButtons:document.querySelectorAll('.agent-runtimes-section .runtime-card .application-card__footer > .secondary-button:last-child').length};
             })()`)
             observations.push({locale,theme,width,layout})
             assert.equal(layout.styled, true, JSON.stringify(layout))
@@ -156,7 +156,7 @@ app.whenReady().then(async () => {
             assert.equal(layout.overlap, false)
             assert.equal(layout.overflow, false)
             assert.equal(layout.visible, true)
-            // OpenCode, Continue, DeepSeek Harness, Pi (listed even before installation) and the direct model.
+            // OpenCode, Continue, the direct model, and Pi and DeepSeek Harness, which the fixture has installed.
             assert.equal(layout.options, 5)
             assert.equal(layout.cards, 5)
             assert.equal(layout.settingsButtons, 5)
