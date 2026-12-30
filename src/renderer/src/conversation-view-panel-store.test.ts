@@ -103,6 +103,15 @@ describe("conversation view panel store", () => {
     expect(store.getState().detachedIds).toEqual([]);
   });
 
+  it("shows another conversation in the place of a detached one, unless its window was closed", () => {
+    store.detach("a");
+    store.detach("b");
+    store.replaceDetached("a", "branch");
+    expect(store.getState().detachedIds).toEqual(["branch", "b"]);
+    store.replaceDetached("a", "other");
+    expect(store.getState().detachedIds).toEqual(["branch", "b"]);
+  });
+
   it("carries conversations through presets and reports the ones without a cell", () => {
     store.open(["a", "b", "c"], always);
     store.applyPreset(1, 2);

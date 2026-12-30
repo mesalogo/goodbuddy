@@ -27,6 +27,7 @@ const conversations = createConversationStore(["a", "b", "c", "d"].map(id =>
 const mounted = vi.fn();
 const onActivate = vi.fn();
 const onStop = vi.fn();
+const onOptions = vi.fn();
 const onNewConversation = vi.fn();
 let store: ConversationViewPanelStore;
 let drafts: ReturnType<typeof createComposerDraftStore>;
@@ -73,6 +74,7 @@ function Panel({ running = [], busy = running, projects = [{ id: "p", name: "Pro
         statuses={statuses}
         store={store}
       />
+      <div className="composer-wrap"><button className="composer__more" onClick={() => onOptions(activeId)} type="button" /></div>
     </div>
   );
 }
@@ -102,6 +104,15 @@ describe("ConversationViewPanel", () => {
     expect(onActivate).toHaveBeenLastCalledWith("b", true);
     expect(activeTitles()).toEqual(["Title b"]);
     expect(viewport.style.getPropertyValue("--conversation-view-left")).toBe("600px");
+  });
+
+  it("opens the options of another cell with one click, once the composer is there", () => {
+    render(<Panel />);
+    fireEvent.click(within(cell(1)).getByRole("button", { name: "添加内容和选项" }));
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith("b", false);
+    expect(onOptions).toHaveBeenCalledExactlyOnceWith("b");
+    fireEvent.click(screen.getByRole("button", { name: "Body a" }));
+    expect(onOptions).toHaveBeenCalledOnce();
   });
 
   it("activates a cell by a click in its conversation without moving the focus to the input", () => {

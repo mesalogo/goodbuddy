@@ -1843,11 +1843,8 @@ const desktopApi: DesktopApi = {
         ipcChannels.contextImportFiles,
         { paths, ...(conversationId ? { conversationId } : {}) }
       ) as Promise<ContextAttachment[]>,
-    selectFiles: (conversationId) =>
-      ipcRenderer.invoke(
-        ipcChannels.contextSelectFiles,
-        ...(conversationId ? [conversationId] : [])
-      ) as Promise<ContextAttachment[]>,
+    selectFiles: (conversationId, windowOf) =>
+      ipcRenderer.invoke(ipcChannels.contextSelectFiles, conversationId, windowOf) as Promise<ContextAttachment[]>,
     selectDirectories: (conversationId) => ipcRenderer.invoke(ipcChannels.contextSelectDirectories, conversationId) as Promise<string[]>,
     onFileSelectionProgress: (listener) => {
       const handler = (

@@ -10,7 +10,7 @@ import { WecomWorkbarPanel } from './WecomWorkbarPanel';
 import { useWecomSnapshot } from './wecom-snapshot';
 import { FeishuWorkbarPanel } from './FeishuWorkbarPanel';
 import { useFeishuSnapshot } from './feishu-snapshot';
-import { useMagicNoteDraft } from './use-magic-note-draft';
+import { useMagicNoteDraft, type MagicNoteDraft } from './use-magic-note-draft';
 import type { MagicNoteSource } from '../../shared/magic-notes-contracts';
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import LocalInferencePage from "./LocalInferencePage";
@@ -18,6 +18,7 @@ import { ApplicationMenu } from './ApplicationMenu';
 import { DocumentConversationContext } from './DocumentConversationContext';
 import { buildRuntimeHistory } from '../../shared/runtime-history';
 import { useMessageEdit } from './use-message-edit';
+import type { MessageEditHost } from './message-edit-store';
 import { MessageEditDialog } from './MessageEditDialog';
 import {
   ApplicationAvailability,
@@ -3479,6 +3480,7 @@ function App(): React.JSX.Element {
     });
     attachmentActions.discard(conversationId);
     composerDrafts.delete(conversationId);
+    clearConversationCompleted(conversationId);
     externalReferences.clear(conversationId);
     setConversationActivity(conversationId, false);
     const remaining = conversationStore.getState().filter(
@@ -4291,39 +4293,44 @@ function App(): React.JSX.Element {
     setAssistantSidebarOpen(true);
     setNotesOpenRequest(value => value + 1);
   }, [magicNotesEnabled, setAssistantSidebarOpen]);
+  /** A message, or the whole conversation, as the start of a note; nothing without text to add. */
+  const createNoteDraft = useCallback(async (conversationId: string, message?: Message, trigger?: HTMLElement): Promise<MagicNoteDraft | undefined> => {
+    const snapshot = conversationStore.getConversation(conversationId);
+    if (!snapshot || (message && (message.state === 'streaming' || !message.content.trim()))) return undefined;
+    const capturedAt = new Date().toISOString();
+    const conversation = message ? snapshot : await ensureConversationHistory(conversationId);
+    const messages = message ? [message] : conversation.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && item.content.trim());
+    if (!message && messages.some(item => item.state === 'streaming')) throw new Error(t('magicNotes:capture.wait'));
+    const text = message ? selectedNoteExcerpt(trigger) ?? message.content : messages.map(item => `## ${t(item.role === 'user' ? 'magicNotes:capture.user' : 'magicNotes:capture.assistant')}\n\n${item.content}`).join('\n\n');
+    if (!text.trim()) return undefined;
+    // Main validates source IDs against persisted messages, including newly completed replies.
+    persistLocalConversationChanges();
+    await conversationPersistence.idle();
+    const title = conversation.title;
+    return { text, initialText: text, title, initialTitle: title, targetId: '', newNote: false,
+      incomplete: message ? message.state !== 'complete' : undefined,
+      source: { kind: message ? 'message' : 'conversation', conversationId, messageIds: messages.map(item => item.id), capturedAt,
+        conversationTitle: conversation.title, projectId: conversation.projectId, projectName: conversation.projectId ? projectNames.get(conversation.projectId) : undefined } };
+  }, [ensureConversationHistory, persistLocalConversationChanges, projectNames, t, conversationStore, conversationPersistence]);
   const captureToNote = useCallback(async (conversationId: string, message?: Message, trigger?: HTMLElement): Promise<void> => {
     if (!magicNotesEnabled || noteCapturePending.current || noteDraft.saving) return;
-    const snapshot = conversationStore.getState().find(item => item.id === conversationId);
-    if (!snapshot || (message && (message.state === 'streaming' || !message.content.trim()))) return;
     const activity = activityByConversationId.get(conversationId);
     if (!message && (activeConversationIds.has(conversationId) || queuedConversationIds.has(conversationId) ||
-      (activity && activity.status !== 'completed') || snapshot.messages.some(item => item.state === 'streaming'))) {
+      (activity && activity.status !== 'completed') || conversationStore.getConversation(conversationId)?.messages.some(item => item.state === 'streaming'))) {
       notify({ tone: 'info', message: t('magicNotes:capture.wait') });
       return;
     }
     noteCapturePending.current = true;
     setNoteCaptureLoading(true);
-    const capturedAt = new Date().toISOString();
     try {
-      const conversation = message ? snapshot : await ensureConversationHistory(conversationId);
-      const messages = message ? [message] : conversation.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && item.content.trim());
-      if (!message && messages.some(item => item.state === 'streaming')) throw new Error(t('magicNotes:capture.wait'));
-      const text = message ? selectedNoteExcerpt(trigger) ?? message.content : messages.map(item => `## ${t(item.role === 'user' ? 'magicNotes:capture.user' : 'magicNotes:capture.assistant')}\n\n${item.content}`).join('\n\n');
-      if (!text.trim()) return;
-      // Main validates source IDs against persisted messages, including newly completed replies.
-      persistLocalConversationChanges();
-      await conversationPersistence.idle();
-      if (!await guardNoteDraft()) return;
-      const title = conversation.title;
-      setNoteDraft({ text, initialText: text, title, initialTitle: title, targetId: '', newNote: false,
-        incomplete: message ? message.state !== 'complete' : undefined,
-        source: { kind: message ? 'message' : 'conversation', conversationId, messageIds: messages.map(item => item.id), capturedAt,
-          conversationTitle: conversation.title, projectId: conversation.projectId, projectName: conversation.projectId ? projectNames.get(conversation.projectId) : undefined } });
+      const draft = await createNoteDraft(conversationId, message, trigger);
+      if (!draft || !await guardNoteDraft()) return;
+      setNoteDraft(draft);
       noteCaptureTrigger.current = trigger ?? conversationActionTriggers.get(conversationId) ?? null;
       openQuickNotes();
     } catch (reason) { notify({ tone: 'error', message: displayErrorMessage(reason, t('magicNotes:errors.operationFailed')) }); }
     finally { noteCapturePending.current = false; setNoteCaptureLoading(false); }
-  }, [magicNotesEnabled, noteDraft.saving, ensureConversationHistory, persistLocalConversationChanges, guardNoteDraft, setNoteDraft, projectNames, openQuickNotes, notify, t, conversationStore, conversationPersistence, conversationActionTriggers, activeConversationIds, queuedConversationIds, activityByConversationId]);
+  }, [magicNotesEnabled, noteDraft.saving, createNoteDraft, guardNoteDraft, setNoteDraft, openQuickNotes, notify, t, conversationStore, conversationActionTriggers, activeConversationIds, queuedConversationIds, activityByConversationId]);
   const openNoteSource = async (source: MagicNoteSource, messageId?: string): Promise<'opened' | 'missing'> => {
     let snapshot;
     try { snapshot = await window.goodbuddy.conversations.get(source.conversationId); }
@@ -5087,7 +5094,7 @@ function App(): React.JSX.Element {
     resolveExpert: resolveExpertSelection, projectRecovering: isProjectRecovering, enqueue: enqueueConversationInput,
     clearAttachments: attachmentActions.clear,
   };
-  const messageEdit = useMessageEdit({
+  const messageEditHost: MessageEditHost = {
     conversations: conversationStore, persistence: conversationPersistence,
     flush: persistLocalConversationChanges,
     unavailable: id => {
@@ -5099,7 +5106,8 @@ function App(): React.JSX.Element {
     openConversation: id => { conversationListRowHandlers.select(id); showChatAndFocusComposer(); }, setDraft: setConversationInput,
     branchTitle: source => createConversationBranchTitle(getConversationDisplayTitle(source, t('conversation.defaultTitle')), t('conversation.branch.suffix')),
     fallbackError: () => t('notices.conversationBranchFailed'),
-  });
+  };
+  const messageEdit = useMessageEdit(messageEditHost);
 
   const brandLogo =
     brandingPreferences.logoDataUrl ??
@@ -5336,8 +5344,13 @@ function App(): React.JSX.Element {
         openImage: (src, title, trigger) => showImage({ src, title }, trigger)
       }}>
       <ConversationDetachedWindows
+        busyReason={conversationBusyReason}
         choices={runtimeControlChoices}
         composer={composerHost}
+        createNoteDraft={createNoteDraft}
+        messageEdit={messageEditHost}
+        noteCommentFormat={applicationSettings?.magicNoteCommentFormat}
+        noteCommentMode={applicationSettings?.magicNoteCommentMode}
         hasWorkspaceFile={(id, href) => { const project = projectOfConversation(id); return Boolean(project && resolveWorkspaceLink(href, project.rootPath)); }}
         onAddImage={attachmentActions.addImage}
         onLoadAttachments={attachmentActions.load}
@@ -5749,6 +5762,7 @@ function App(): React.JSX.Element {
                       <>
                         <Composer
                           {...composerProps}
+                          compact={viewPanelOpen}
                         />
                         <SpeechTranscriptionPreview owner={activeId} />
                       </>

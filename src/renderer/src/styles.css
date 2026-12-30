@@ -75,7 +75,7 @@ textarea:focus-visible {
   background: var(--surface-canvas);
 }
 
-:root[data-theme='dark'] .composer-wrap {
+:root[data-theme='dark'] :is(.composer-wrap, .conversation-view-preview) {
   --composer-fade-color: var(--surface-canvas);
 }
 

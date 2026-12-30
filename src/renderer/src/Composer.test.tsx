@@ -95,6 +95,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Compact composer", () => {
+  it("keeps the text and sending on the line and puts the other controls in the menu of \"+\"", () => {
+    const { props, rerender } = setup();
+    rerender(<Composer {...props} compact />);
+    const more = screen.getByRole("button", { name: "Add content and options" });
+    const menu = document.getElementById(more.getAttribute("popovertarget")!)!;
+    expect(menu).toHaveAttribute("popover", "auto");
+    for (const name of ["Add attachment", /Expert role/u]) {
+      expect(menu).toContainElement(screen.getByRole("button", { name, hidden: true }));
+    }
+    expect(menu).toContainElement(props.runtimeMenuButtonRef.current);
+    expect(menu).not.toContainElement(screen.getByRole("textbox"));
+    expect(menu).not.toContainElement(screen.getByRole("button", { name: "Send" }));
+    expect(more).not.toHaveAttribute("data-marked");
+
+    rerender(<Composer {...props} assistantExpertOptions={[{ value: "e", label: "Editor", description: "" }]} compact selectedExpertId="e" />);
+    expect(more).toHaveAttribute("data-marked");
+    expect(more.title).toContain("Editor");
+  });
+
+  it("can stop a recording without opening the menu", () => {
+    const { props, rerender } = setup();
+    rerender(<Composer {...props} compact voiceRecording />);
+    const menu = document.querySelector(".composer__controls");
+    expect(menu).not.toContainElement(screen.getByRole("button", { name: "Stop recording" }));
+  });
+
+  it("closes the menu when the composer moves to another conversation", () => {
+    const hidePopover = vi.fn();
+    HTMLElement.prototype.hidePopover = hidePopover;
+    try {
+      const { props, rerender } = setup();
+      rerender(<Composer {...props} compact />);
+      hidePopover.mockClear();
+      rerender(<Composer {...props} compact conversationId="b" />);
+      expect(hidePopover).toHaveBeenCalledOnce();
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover;
+    }
+  });
+});
+
 describe("Composer render boundary", () => {
   it("hides the story graph switch with Supervisor off and keeps conversation state while saving or failing", async () => {
     const { props, rerender, store } = setup();

@@ -2546,7 +2546,8 @@ export type DesktopApi = {
     onAttachmentChanged: (listener: (attachment: ContextAttachment) => void) => () => void
     getDraft: (conversationId: string) => Promise<ContextAttachment[]>
     saveDraft: (conversationId: string, ids: string[]) => Promise<void>
-    selectFiles: (conversationId?: string) => Promise<ContextAttachment[]>
+    /** `windowOf` is the conversation whose window the dialog opens over, when the files are not for its draft. */
+    selectFiles: (conversationId?: string, windowOf?: string) => Promise<ContextAttachment[]>
     selectDirectories: (conversationId?: string) => Promise<string[]>
     getFilePath: (file: File) => string
     importFiles: (paths: string[], conversationId?: string) => Promise<ContextAttachment[]>

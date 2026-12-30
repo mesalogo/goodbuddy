@@ -102,13 +102,39 @@ it('adds files independently of the source draft and only releases newly importe
   const f = fixture()
   f.store.open('source', 'edit')
   await f.store.addFiles()
-  expect(f.selectFiles).toHaveBeenCalledWith()
+  // The dialog opens over the window of the conversation; the files stay out of its draft.
+  expect(f.selectFiles).toHaveBeenCalledWith(undefined, 'source')
   expect(f.store.getState()?.attachments.map(item => item.id)).toEqual(['asset', 'added'])
   f.store.removeAttachment('asset')
   expect(f.source.messages[2]!.attachments?.map(item => item.id)).toEqual(['asset'])
   await f.store.cancel()
   expect(f.remove).toHaveBeenCalledExactlyOnceWith('added')
   expect(f.saveDraft).not.toHaveBeenCalled()
+})
+
+it('releases files that arrive after the dialog is gone', async () => {
+  const f = fixture()
+  f.store.open('source', 'edit')
+  const adding = f.store.addFiles()
+  f.store.abandon()
+  expect(f.store.getState()).toBeDefined()
+  await adding
+  await vi.waitFor(() => expect(f.store.getState()).toBeUndefined())
+  expect(f.remove).toHaveBeenCalledExactlyOnceWith('added')
+  expect(f.attachmentListeners.size).toBe(0)
+})
+
+it('keeps the text as the draft of the branch when sending fails after the dialog is gone', async () => {
+  const f = fixture()
+  f.enqueueUser.mockRejectedValueOnce(new Error('offline'))
+  f.store.open('source', 'edit')
+  f.store.setContent('edited')
+  const submitting = f.store.submit()
+  f.store.abandon()
+  await submitting
+  await vi.waitFor(() => expect(f.store.getState()).toBeUndefined())
+  expect(f.setDraft).toHaveBeenCalledExactlyOnceWith('branch', 'edited')
+  expect(f.openConversation).not.toHaveBeenCalled()
 })
 
 it('accepts more attachments than the former per-message count cap', async () => {

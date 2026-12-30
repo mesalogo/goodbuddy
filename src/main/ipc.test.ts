@@ -717,6 +717,9 @@ describe('registerIpcHandlers computer capabilities', () => {
     conversationWindowMocks.find.mockImplementation((id: string) => id === conversationId ? conversationWindow : undefined)
     await electronMocks.handlers.get(ipcChannels.contextSelectFiles)?.(event, conversationId)
     expect(selectFiles).toHaveBeenLastCalledWith(conversationWindow, expect.any(Function), conversationId)
+    // Files for an edited message do not belong to the draft of the conversation.
+    await electronMocks.handlers.get(ipcChannels.contextSelectFiles)?.(event, undefined, conversationId)
+    expect(selectFiles).toHaveBeenLastCalledWith(conversationWindow, expect.any(Function))
     electronMocks.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['C:\\work'] })
     await expect(electronMocks.handlers.get(ipcChannels.contextSelectDirectories)?.(event, conversationId)).resolves.toEqual(['C:\\work'])
     expect(electronMocks.showOpenDialog).toHaveBeenLastCalledWith(conversationWindow, expect.anything())

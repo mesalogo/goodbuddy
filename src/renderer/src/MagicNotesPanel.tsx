@@ -294,7 +294,7 @@ export function MagicNotesPanel({ state, active, commentMode, commentFormat = 'c
       {(captureDraft || currentDetail) && (
         <footer className="magic-note-panel__footer">
           {captureDraft ? <div className="magic-note-panel__submit">
-            <MagicNoteDraftStatus />
+            {state.persisted && <MagicNoteDraftStatus />}
             {saveError && <p role="alert" id="compact-note-save-error">{saveError}</p>}
             <div className="magic-note-panel__actions">
               <button className="secondary-button" type="button" disabled={saving}

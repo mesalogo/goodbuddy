@@ -10,6 +10,7 @@ import { ConversationDetachedNotice, ConversationDetachedWindows } from "./Conve
 import type { ConversationHistorySlotProps } from "./ConversationHistorySlot";
 import { createExternalReferenceStore } from "./external-references";
 import { installBundledUiFonts } from "./fonts";
+import i18n from "./i18n";
 import { createLiveMessageStore } from "./live-message-store";
 import { createRuntimeControlChoices } from "./runtime-control-choices";
 import { createTaskStore } from "./task-store";
@@ -19,12 +20,24 @@ import type { ConversationComposerHost } from "./use-conversation-composer";
 vi.mock("./fonts", () => ({ installBundledUiFonts: vi.fn() }));
 // The conversation itself has tests of its own; here only its connection to the window matters.
 vi.mock("./ConversationHistorySlot", () => ({
-  ConversationHistorySlot: ({ conversationId, onEditMessage, onOpenWorkspaceFile, onReselectImageSources, onRetry }: ConversationHistorySlotProps) => (
+  ConversationHistorySlot: ({
+    conversationId, onAddToNote, onEditMessage, onOpenImage, onOpenWorkspaceFile, onReselectImageSources, onRetry,
+  }: ConversationHistorySlotProps) => (
     <>
       <p>{`History ${conversationId}`}</p>
       <button onClick={() => onRetry("again")} type="button">Retry</button>
       <button onClick={() => { onOpenWorkspaceFile?.("notes.md"); }} type="button">File</button>
       <button onClick={() => onEditMessage?.(conversationId, "message")} type="button">Edit</button>
+      {onAddToNote && (
+        <button
+          onClick={event => void onAddToNote(conversationId, { id: "message" } as Parameters<typeof onAddToNote>[1], event.currentTarget)}
+          type="button"
+        >Note</button>
+      )}
+      <button
+        onClick={event => onOpenImage({ src: "data:image/png;base64,AA==", title: "Cat" }, event.currentTarget)}
+        type="button"
+      >Image</button>
       <button
         onClick={() => onReselectImageSources({
           conversationId, modelName: "painter", input: { prompt: "a cat" },
@@ -43,6 +56,12 @@ let props: Props;
 const open = vi.fn<typeof window.open>();
 const app = { show: vi.fn(async () => undefined), showConversationWindow: vi.fn(async () => undefined) };
 const onEditMessage = vi.fn();
+const branchLocal = vi.fn();
+const enqueueUser = vi.fn(async () => ({}));
+const magicNotes = {
+  onChanged: vi.fn(() => () => undefined), search: vi.fn(async () => []), get: vi.fn(),
+  create: vi.fn(async () => ({ id: "note", entries: [], createdEntryId: "entry" })),
+};
 const importFiles = vi.fn(async () => undefined);
 const getStatus = vi.fn();
 const openModelSettings = vi.fn();
@@ -59,15 +78,21 @@ beforeEach(() => {
   vi.stubGlobal("goodbuddy", {
     app,
     agent: { getStatus },
-    context: { getFilePath: (file: File) => `C:\\${file.name}` },
+    context: { getFilePath: (file: File) => `C:\\${file.name}`, onAttachmentChanged: () => () => undefined },
+    conversations: { branchLocal },
+    conversationQueue: { enqueueUser },
+    magicNotes,
   });
   vi.clearAllMocks();
   getStatus.mockReset().mockResolvedValue({ id: "model", label: "Text", available: true, supportsToolExecution: false, detail: "" });
   store = createConversationViewPanelStore({ getItem: () => null, setItem: () => undefined });
   conversations = createConversationStore(["a", "b"].map(id =>
-    ({ id, title: `Title ${id}`, updatedAt: 0, messages: [] }) as Conversation), createLiveMessageStore());
+    ({
+      id, title: `Title ${id}`, updatedAt: 0,
+      messages: [{ id: "message", role: "user", content: "old question", state: "complete", createdAt: 0 }],
+    }) as Conversation), createLiveMessageStore());
   const slot = {
-    store: conversations, taskStore: createTaskStore(), onOpenWorkspaceFile: vi.fn(() => true), onEditMessage,
+    store: conversations, taskStore: createTaskStore(), onOpenWorkspaceFile: vi.fn(() => true), onEditMessage, onAddToNote: vi.fn(),
   } as unknown as ConversationHistorySlotProps;
   composer = {
     assistantExpertOptions: [{ value: "", label: "General", description: "" }, { value: "writer", label: "Writer", description: "" }],
@@ -101,6 +126,21 @@ beforeEach(() => {
     slotProps: (conversationId, active) => ({ ...slot, conversationId, active }),
     unviewed: () => false,
     hasWorkspaceFile: () => true,
+    messageEdit: {
+      conversations, flush: vi.fn(), unavailable: () => undefined, queueDefaults: () => ({ knowledgeLibraryIds: [] }),
+      persistence: {
+        idle: async () => undefined,
+        acknowledged: () => new Map(conversations.getState().map(item => [item.id, item])),
+      } as unknown as Props["messageEdit"]["persistence"],
+      openConversation: vi.fn(), setDraft: vi.fn(), branchTitle: () => "Branch", fallbackError: () => "failed",
+    },
+    busyReason: () => undefined,
+    createNoteDraft: vi.fn(async (conversationId: string) => ({
+      text: "captured", initialText: "captured", title: "Title", initialTitle: "Title", targetId: "", newNote: true,
+      source: {
+        kind: "message" as const, conversationId, messageIds: ["message"], capturedAt: "2026-12-30T00:00:00.000Z", conversationTitle: "Title a",
+      },
+    })),
     onLoadAttachments: vi.fn(),
     onAddImage: vi.fn(),
     onSend: vi.fn(async () => undefined),
@@ -126,7 +166,7 @@ describe("conversation windows", () => {
   it("opens one window with the theme, language and title of the conversation", async () => {
     document.documentElement.dataset.theme = "dark";
     await show();
-    expect(open).toHaveBeenCalledExactlyOnceWith("about:blank", `${conversationWindowPrefix}a`);
+    expect(open).toHaveBeenCalledExactlyOnceWith("about:blank", `${conversationWindowPrefix}a`, "");
     expect(child.document.title).toBe("Title a");
     expect(child.document.documentElement).toHaveAttribute("lang", "zh-CN");
     expect(child.document.documentElement).toHaveAttribute("data-theme", "dark");
@@ -220,12 +260,78 @@ describe("conversation windows", () => {
     expect(props.onShowInMain).toHaveBeenCalledExactlyOnceWith("a", expect.any(Function));
   });
 
-  it("edits a message in the main window without changing what that shows", async () => {
+  it("edits a message in the window and shows the new branch in its place", async () => {
+    branchLocal.mockResolvedValue({ ...conversations.getConversation("a")!, id: "branch", title: "Branch", messages: [] });
+    Object.defineProperties(child, {
+      screenX: { value: 30, configurable: true }, screenY: { value: 40, configurable: true },
+      outerWidth: { value: 800, configurable: true }, outerHeight: { value: 600, configurable: true },
+    });
     await show();
     fireEvent.click(inChild().getByRole("button", { name: "Edit" }));
-    expect(app.show).toHaveBeenCalledOnce();
-    expect(onEditMessage).toHaveBeenCalledExactlyOnceWith("a", "message");
+    const dialog = within(inChild().getByRole("dialog"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "new question" } });
+    fireEvent.keyDown(dialog.getByRole("textbox"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(store.getState().detachedIds).toEqual(["branch"]));
+    expect(enqueueUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ conversationId: "branch", prompt: "new question" }));
+    await waitFor(() => expect(open).toHaveBeenLastCalledWith(
+      "about:blank", `${conversationWindowPrefix}branch`, "left=30,top=40,width=800,height=600"));
+    expect(app.show).not.toHaveBeenCalled();
+    expect(onEditMessage).not.toHaveBeenCalled();
     expect(props.onShowInMain).not.toHaveBeenCalled();
+  });
+
+  it("opens no window for the branch once the edited one was closed", async () => {
+    let finish = (): void => {};
+    branchLocal.mockReturnValue(new Promise(resolve => {
+      finish = () => resolve({ ...conversations.getConversation("a")!, id: "branch", messages: [] });
+    }));
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: "Edit" }));
+    fireEvent.keyDown(within(inChild().getByRole("dialog")).getByRole("textbox"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(branchLocal).toHaveBeenCalledOnce());
+    act(() => { child.dispatchEvent(new Event("pagehide")); });
+    await act(async () => { finish(); });
+    await waitFor(() => expect(enqueueUser).toHaveBeenCalledOnce());
+    expect(store.getState().detachedIds).toEqual([]);
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("adds a message to a note in the window", async () => {
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: "Note" }));
+    const dialog = within(await inChild().findByRole("dialog"));
+    expect(props.createNoteDraft).toHaveBeenCalledExactlyOnceWith("a", { id: "message" }, expect.anything());
+    expect(dialog.getByDisplayValue("captured")).toBeInTheDocument();
+    await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "加入笔记" })); });
+    expect(magicNotes.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Title" }));
+    expect(inChild().queryByRole("dialog")).toBeNull();
+    expect(inChild().getByText(i18n.t("magicNotes:notifications.entrySaved"))).toBeInTheDocument();
+    expect(app.show).not.toHaveBeenCalled();
+    expect(props.onShowInMain).not.toHaveBeenCalled();
+  });
+
+  it("asks in the window before it drops a changed note", async () => {
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: "Note" }));
+    const text = await inChild().findByDisplayValue("captured");
+    fireEvent.change(text, { target: { value: "changed" } });
+    fireEvent.keyDown(text, { key: "Escape" });
+    const confirmation = within(await inChild().findByRole("dialog", { name: /\S/u, description: /\S/u }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => { fireEvent.click(confirmation.getAllByRole("button").at(-1)!); });
+    expect(inChild().queryByDisplayValue("changed")).toBeNull();
+    expect(magicNotes.create).not.toHaveBeenCalled();
+  });
+
+  it("shows an image in the window", async () => {
+    await show();
+    fireEvent.click(inChild().getByRole("button", { name: "Image" }));
+    expect(within(inChild().getByRole("dialog")).getByRole("img", { name: "Cat" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(inChild().getByRole("dialog"), { key: "Escape" });
+    expect(inChild().queryByRole("dialog")).toBeNull();
+    expect(app.show).not.toHaveBeenCalled();
   });
 
   it("brings up the main window, which shows the voice conversation", async () => {

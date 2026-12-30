@@ -5,9 +5,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { projectChannelLabels, type AssistantArtifact, type AssistantProject } from "../../shared/assistant-contracts";
+import type { MagicNoteCommentMode } from "../../shared/application-settings-contracts";
+import type { MagicNoteCommentFormat } from "../../shared/magic-notes-contracts";
 import type { AgentRuntimeProvider } from "../../shared/runtime-selection-contracts";
 import { AppNotificationViewport } from "./AppNotificationViewport";
 import { getConversationDisplayTitle } from "./chat-conversation";
+import type { Message } from "./ChatTimeline";
 import { Composer } from "./Composer";
 import type { ComposerInputElement } from "./composer-input-dom";
 import { createComposerMenuStore } from "./composer-menu-store";
@@ -18,13 +21,19 @@ import { ConversationDetachedWindow } from "./ConversationDetachedWindow";
 import { ConversationHistorySlot, type ConversationHistorySlotProps } from "./ConversationHistorySlot";
 import { DocumentConversationContext } from "./DocumentConversationContext";
 import { displayErrorMessage } from "./error-message";
+import type { MessageEditHost } from "./message-edit-store";
+import { MessageEditDialog } from "./MessageEditDialog";
+import { NoteCaptureDialog } from "./NoteCaptureDialog";
 import { appNotificationReducer, type AppNotificationInput } from "./notifications";
 import type { RuntimeControlChoices } from "./runtime-control-choices";
 import { SpeechTranscriptionPreview } from "./SpeechTranscriptionPreview";
 import { useStableHandlers } from "./stable-derived-value";
 import { useConversationComposer, type ConversationComposerHost } from "./use-conversation-composer";
+import { useConversationMediaDialogs } from "./use-conversation-media-dialogs";
 import { useConversationRuntime } from "./use-conversation-runtime";
 import { openConversationWindow } from "./use-conversation-view";
+import { useMagicNoteDraft, type MagicNoteDraft } from "./use-magic-note-draft";
+import { useMessageEdit } from "./use-message-edit";
 import { requestFrame, useWindowDocument } from "./window-document";
 
 type Props = {
@@ -39,6 +48,13 @@ type Props = {
   /** Finished, failed or waiting without the user having seen it. */
   unviewed: (conversationId: string) => boolean;
   hasWorkspaceFile: (conversationId: string, href: string) => boolean;
+  /** Editing a message works as in the main window, except for where the new branch opens. */
+  messageEdit: MessageEditHost;
+  /** Why an edited message cannot be sent now. */
+  busyReason: (conversationId: string) => string | undefined;
+  createNoteDraft: (conversationId: string, message?: Message, trigger?: HTMLElement) => Promise<MagicNoteDraft | undefined>;
+  noteCommentMode?: MagicNoteCommentMode;
+  noteCommentFormat?: MagicNoteCommentFormat;
   onLoadAttachments: (conversationId: string) => void;
   onAddImage: (conversationId: string, artifact: AssistantArtifact) => void;
   onSend: (conversationId: string, options: ConversationSendOptions) => Promise<void>;
@@ -53,9 +69,10 @@ type Props = {
 const showMainWindow = (): void => { void window.goodbuddy.app.show(); };
 
 /** The composer of the main window, working for the conversation of this one. */
-function DetachedComposer({ conversationId, host, inputRef, attachmentButtonRef, notify }: {
+function DetachedComposer({ conversationId, host, inputRef, attachmentButtonRef, openImageViewer, notify }: {
   conversationId: string;
   host: Props;
+  openImageViewer: ConversationComposerHost["openImageViewer"];
   inputRef: RefObject<ComposerInputElement | null>;
   attachmentButtonRef: RefObject<HTMLButtonElement | null>;
   notify: (notification: AppNotificationInput) => void;
@@ -99,7 +116,7 @@ function DetachedComposer({ conversationId, host, inputRef, attachmentButtonRef,
   const props = useConversationComposer({
     host: {
       ...shared,
-      openImageViewer: (...args) => { showMainWindow(); shared.openImageViewer(...args); },
+      openImageViewer,
       openModelSettings: () => { showMainWindow(); shared.openModelSettings(); },
       openRuntimeSettings: (provider) => { showMainWindow(); shared.openRuntimeSettings(provider); },
       resolveReferenceSource: (provider) => { showMainWindow(); shared.resolveReferenceSource(provider); },
@@ -121,7 +138,12 @@ function DetachedComposer({ conversationId, host, inputRef, attachmentButtonRef,
 }
 
 /** The content of one window: the conversation as the main window shows it, with an input of its own. */
-function DetachedConversation({ conversationId, host }: { conversationId: string; host: Props }): React.JSX.Element {
+function DetachedConversation({ conversationId, host, onReplace }: {
+  conversationId: string;
+  host: Props;
+  /** Shows another conversation in this place. */
+  onReplace: (nextId: string, view: Window | null) => void;
+}): React.JSX.Element {
   const { t } = useTranslation("app");
   const windowDocument = useWindowDocument();
   const inputRef = useRef<ComposerInputElement>(null);
@@ -131,6 +153,11 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
   const slot = host.slotProps(conversationId, true);
   const view = useActiveConversationView(slot.store, conversationId);
   const documents = useContext(DocumentConversationContext);
+  const media = useConversationMediaDialogs(notify);
+  const noteDraft = useMagicNoteDraft({ persisted: false });
+  const capturingRef = useRef(false);
+  const messageEdit = useMessageEdit({ ...host.messageEdit, openConversation: id => onReplace(id, windowDocument.defaultView) });
+  useEffect(() => () => messageEdit.abandon(), [messageEdit]);
 
   const focusInput = (): void => {
     requestFrame(windowDocument, () => inputRef.current?.focus());
@@ -159,12 +186,17 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
       host.onShowInMain(conversationId, () => slot.onOpenWorkspaceFile?.(href));
       return true;
     },
-    onEditMessage: (...args: Parameters<NonNullable<typeof slot.onEditMessage>>) => {
-      showMainWindow();
-      slot.onEditMessage?.(...args);
+    onAddToNote: async (id: string, message?: Message, trigger?: HTMLElement): Promise<void> => {
+      if (capturingRef.current || noteDraft.draft) return;
+      capturingRef.current = true;
+      try {
+        noteDraft.setDraft(await host.createNoteDraft(id, message, trigger));
+      } catch (reason) {
+        notify({ tone: "error", message: displayErrorMessage(reason, t("magicNotes:errors.operationFailed")) });
+      } finally {
+        capturingRef.current = false;
+      }
     },
-    onAddToNote: (...args: Parameters<NonNullable<typeof slot.onAddToNote>>) =>
-      host.onShowInMain(conversationId, () => slot.onAddToNote?.(...args)),
     onOpenSourceConversation: (id: string) => {
       showMainWindow();
       slot.onOpenSourceConversation?.(id);
@@ -172,18 +204,6 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
     onOpenImageModelSettings: () => {
       showMainWindow();
       slot.onOpenImageModelSettings();
-    },
-    onOpenCitationContext: (...args: Parameters<typeof slot.onOpenCitationContext>) => {
-      showMainWindow();
-      return slot.onOpenCitationContext(...args);
-    },
-    onOpenCitationSource: (...args: Parameters<typeof slot.onOpenCitationSource>) => {
-      showMainWindow();
-      return slot.onOpenCitationSource(...args);
-    },
-    onOpenImage: (...args: Parameters<typeof slot.onOpenImage>) => {
-      showMainWindow();
-      slot.onOpenImage(...args);
     },
   });
   const documentHandlers = useStableHandlers({
@@ -193,10 +213,7 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
       showMainWindow();
       documents!.navigate(id);
     },
-    openImage: (src: string, title: string, trigger: HTMLElement) => {
-      showMainWindow();
-      documents!.openImage(src, title, trigger);
-    },
+    openImage: (src: string, title: string, trigger: HTMLElement) => media.showImage({ src, title }, trigger),
   });
   const remote = view?.remote;
   const documentConversation = useMemo(
@@ -232,6 +249,11 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
           {...slot}
           {...handlers}
           onAddToNote={slot.onAddToNote && handlers.onAddToNote}
+          onDownloadImage={media.downloadImage}
+          onEditMessage={messageEdit.open}
+          onOpenCitationContext={media.openCitationContext}
+          onOpenCitationSource={media.openCitationSource}
+          onOpenImage={media.openImageViewer}
         />
       </div>
       <footer className="composer-wrap">
@@ -250,15 +272,32 @@ function DetachedConversation({ conversationId, host }: { conversationId: string
             host={host}
             inputRef={inputRef}
             notify={notify}
+            openImageViewer={media.openImageViewer}
           />
         )}
       </footer>
+      <MessageEditDialog store={messageEdit} unavailableReason={host.busyReason} />
+      {noteDraft.draft && slot.onAddToNote && (
+        <NoteCaptureDialog
+          commentFormat={host.noteCommentFormat}
+          commentMode={host.noteCommentMode}
+          onNotify={notify}
+          state={noteDraft}
+        />
+      )}
+      {noteDraft.confirmation}
+      {media.dialogs}
       <AppNotificationViewport dispatch={notify} notifications={notifications} />
     </DocumentConversationContext>
   );
 }
 
-function DetachedConversationWindow({ conversationId, host }: { conversationId: string; host: Props }): React.JSX.Element {
+function DetachedConversationWindow({ conversationId, host, places }: {
+  conversationId: string;
+  host: Props;
+  /** Where windows open that take the place of another one. */
+  places: Map<string, string>;
+}): React.JSX.Element {
   const { t } = useTranslation("app");
   const { store: conversationStore } = host.slotProps(conversationId, true);
   const view = useActiveConversationView(conversationStore, conversationId);
@@ -267,6 +306,7 @@ function DetachedConversationWindow({ conversationId, host }: { conversationId: 
   return (
     <ConversationDetachedWindow
       conversationId={conversationId}
+      features={places.get(conversationId)}
       onClose={() => host.store.attach(conversationId)}
       onOpenFailed={() => {
         host.store.attach(conversationId);
@@ -274,7 +314,14 @@ function DetachedConversationWindow({ conversationId, host }: { conversationId: 
       }}
       title={conversation ? getConversationDisplayTitle(conversation, defaultTitle) : defaultTitle}
     >
-      <DetachedConversation conversationId={conversationId} host={host} />
+      <DetachedConversation
+        conversationId={conversationId}
+        host={host}
+        onReplace={(nextId, view) => {
+          if (view) places.set(nextId, `left=${view.screenX},top=${view.screenY},width=${view.outerWidth},height=${view.outerHeight}`);
+          host.store.replaceDetached(conversationId, nextId);
+        }}
+      />
     </ConversationDetachedWindow>
   );
 }
@@ -304,5 +351,6 @@ export function ConversationDetachedNotice({ store, conversationId }: {
 /** All conversations shown in windows of their own; they work whatever the main window shows. */
 export function ConversationDetachedWindows(props: Props): React.JSX.Element {
   const ids = useConversationViewPanel(props.store, state => state.detachedIds);
-  return <>{ids.map(id => <DetachedConversationWindow conversationId={id} host={props} key={id} />)}</>;
+  const [places] = useState(() => new Map<string, string>());
+  return <>{ids.map(id => <DetachedConversationWindow conversationId={id} host={props} key={id} places={places} />)}</>;
 }

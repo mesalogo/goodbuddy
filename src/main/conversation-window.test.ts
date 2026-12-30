@@ -50,11 +50,13 @@ beforeEach(() => { vi.clearAllMocks() })
 
 describe('conversation window', () => {
   it('allows only its own empty window', () => {
-    expect(allowConversationWindow({ frameName: name, url: 'about:blank' })).toMatchObject({
-      action: 'allow', overrideBrowserWindowOptions: { show: false, resizable: true }
+    expect(allowConversationWindow({ frameName: name, url: 'about:blank', features: '' })).toMatchObject({
+      action: 'allow', overrideBrowserWindowOptions: { show: false, resizable: true, width: 900, height: 700 }
     })
-    expect(allowConversationWindow({ frameName: name, url: 'https://example.com/' })).toBeUndefined()
-    expect(allowConversationWindow({ frameName: 'other', url: 'about:blank' })).toBeUndefined()
+    expect(allowConversationWindow({ frameName: name, url: 'about:blank', features: 'left=1,top=2,width=600,height=500' })
+      ?.overrideBrowserWindowOptions).not.toHaveProperty('width')
+    expect(allowConversationWindow({ frameName: name, url: 'https://example.com/', features: '' })).toBeUndefined()
+    expect(allowConversationWindow({ frameName: 'other', url: 'about:blank', features: '' })).toBeUndefined()
   })
 
   it('cannot leave its page and leaves other windows alone', () => {

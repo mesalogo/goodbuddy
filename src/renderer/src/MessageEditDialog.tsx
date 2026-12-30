@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { AttachmentParsingControl, AttachmentStatus } from './AttachmentActions'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 import { hasParsingAttachment, type MessageEditStore } from './message-edit-store'
+import { useWindowDocument } from './window-document'
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
 
 export function MessageEditDialog({ store, unavailableReason }: {
@@ -13,6 +14,7 @@ export function MessageEditDialog({ store, unavailableReason }: {
 }): React.JSX.Element | null {
   const state = useSyncExternalStore(store.subscribe, store.getState)
   const { t } = useTranslation('app')
+  const { body } = useWindowDocument()
   const input = useRef<HTMLTextAreaElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const open = Boolean(state)
@@ -40,5 +42,5 @@ export function MessageEditDialog({ store, unavailableReason }: {
       </div>
       <footer className="custom-task-dialog__actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => void store.cancel()}>{t('messageEdit.cancel')}</button><button type="button" className="primary-button" disabled={busy || hasParsingAttachment(state) || Boolean(unavailable) || !state.content.trim()} onClick={() => void store.submit()}>{t(state.submitting ? 'messageEdit.submitting' : 'messageEdit.submit')}</button></footer>
     </section>
-  </div>, document.body)
+  </div>, body)
 }

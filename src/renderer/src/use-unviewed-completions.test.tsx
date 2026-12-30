@@ -1,8 +1,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useUnviewedCompletions } from './use-unviewed-completions'
+import { unviewedOutcomesStorageKey, useUnviewedCompletions } from './use-unviewed-completions'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear() })
 
 describe('useUnviewedCompletions', () => {
   const task = { id: 'task', conversationId: 'chat', status: 'running' }
@@ -62,6 +62,35 @@ describe('useUnviewedCompletions', () => {
       expect(result.current.failedConversationIds.size).toBe(0)
     }
     rerender({ tasks: [{ ...task, status: 'cancelled' }] })
+    expect(result.current.failedConversationIds.size).toBe(0)
+  })
+
+  it('keeps the marks across a restart until the conversation is viewed or runs again', () => {
+    const none: typeof task[] = []
+    const other = { ...task, id: 'other', conversationId: 'other' }
+    const first = renderHook(({ tasks }) => useUnviewedCompletions(tasks), { initialProps: { tasks: [task, other] } })
+    first.rerender({ tasks: [{ ...task, status: 'completed' }, { ...other, status: 'failed' }] })
+    first.unmount()
+
+    const initialProps: { tasks: typeof task[]; viewed?: string } = { tasks: none }
+    const second = renderHook(({ tasks, viewed }) => useUnviewedCompletions(tasks, viewed), { initialProps })
+    // The task history arrives after the start.
+    second.rerender({ tasks: [{ ...task, status: 'completed' }, { ...other, status: 'failed' }] })
+    expect([...second.result.current.completedConversationIds]).toEqual(['chat'])
+    expect([...second.result.current.failedConversationIds]).toEqual(['other'])
+    second.rerender({ tasks: [{ ...other, id: 'again' }], viewed: 'chat' })
+    second.unmount()
+
+    const third = renderHook(() => useUnviewedCompletions(none))
+    expect(third.result.current.completedConversationIds.size).toBe(0)
+    expect(third.result.current.failedConversationIds.size).toBe(0)
+  })
+
+  it.each(['{', 'null', '{"chat":"unknown"}'])('starts without marks when %s is stored', stored => {
+    localStorage.setItem(unviewedOutcomesStorageKey, stored)
+    const none: typeof task[] = []
+    const { result } = renderHook(() => useUnviewedCompletions(none))
+    expect(result.current.completedConversationIds.size).toBe(0)
     expect(result.current.failedConversationIds.size).toBe(0)
   })
 })

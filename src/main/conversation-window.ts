@@ -11,13 +11,13 @@ export function findConversationWindow(conversationId: string): BrowserWindow | 
   return window?.isDestroyed() ? undefined : window
 }
 
-export function allowConversationWindow({ frameName, url }: Pick<HandlerDetails, 'frameName' | 'url'>): WindowOpenHandlerResponse | undefined {
+export function allowConversationWindow({ frameName, url, features }: Pick<HandlerDetails, 'frameName' | 'url' | 'features'>): WindowOpenHandlerResponse | undefined {
   if (!frameName.startsWith(conversationWindowPrefix) || url !== 'about:blank') return undefined
   return {
     action: 'allow',
     overrideBrowserWindowOptions: {
-      width: 900,
-      height: 700,
+      // A window that takes the place of another one asks for its position and size.
+      ...(features ? {} : { width: 900, height: 700 }),
       minWidth: 520,
       minHeight: 360,
       title: 'GoodBuddy',

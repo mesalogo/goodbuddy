@@ -375,36 +375,42 @@
   display: none;
 }
 
-/* The active cell leaves room for the composer laid over it; the overlap keeps the fade. */
+/* The active cell leaves room for the composer laid over it, less its top padding, where the fade is. */
 .conversation-view-cell__composer {
   min-height: 0;
   grid-row: 3;
 }
 
 .conversation-view-cell[data-active='true'] > .conversation-view-cell__composer {
-  height: calc(var(--conversation-view-composer, 96px) - var(--space-3));
+  height: calc(var(--conversation-view-composer, 54px) - 6px);
 }
 
+/* As high and as wide as the composer over the active cell: activating a cell moves nothing. */
 .conversation-view-preview {
-  display: flex;
-  align-items: center;
-  padding: var(--space-1) var(--space-3) var(--space-2);
-  gap: var(--space-2);
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 2px calc(4px + max(var(--space-2), calc((100% - var(--content-reading)) / 2))) var(--space-2);
+}
+
+/* The fade ends at the outline, as above the real composer. */
+.conversation-view-cell .conversation-view-preview::before {
+  bottom: calc(100% - 2px);
 }
 
 .conversation-view-preview__input {
   min-width: 0;
-  height: 36px;
-  flex: 1 1 auto;
+  height: 32px;
   overflow: hidden;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-control);
+  padding: 0 var(--space-1);
+  border: 0;
   background: transparent;
   color: var(--text-muted);
   cursor: text;
   font: inherit;
-  font-size: var(--font-body);
+  font-size: 14px;
+  line-height: 22px;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -547,10 +553,10 @@
   left: calc(var(--conversation-view-left) + 4px);
   display: flex;
   width: calc(var(--conversation-view-width) - 8px);
-  /* In a low cell one line of text still fits whole, up to the cell's header. */
+  /* In a low cell one line of text and one attachment still fit, up to the cell's header. */
   max-height: max(
     min(120px, calc(var(--conversation-view-height) - 34px)),
-    calc(var(--conversation-view-height) * 0.6)
+    calc(var(--conversation-view-height) * 0.75)
   );
   flex-direction: column;
   box-sizing: border-box;
@@ -563,101 +569,245 @@
   display: none;
 }
 
-.app-frame[data-view-panel] .composer {
-  display: flex;
+/* Waiting messages above the composer give way first, and scroll. */
+.app-frame[data-view-panel] .conversation-input-queue {
   min-height: 0;
-  flex-direction: column;
+  flex: 0 1 auto;
+  grid-template-rows: minmax(0, 1fr);
 }
 
-.app-frame[data-view-panel] .composer > * {
+/* The compact composer: one line with "+", the text and the send button. The
+   previews in the other cells use the same rules. */
+.composer.composer--compact {
+  display: grid;
+  flex: 0 0 auto;
+  align-items: end;
+  box-sizing: border-box;
+  padding: 2px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.composer--compact > :not(.composer__more, .composer__input, .composer__toolbar, .composer__submit-actions, .conversation-view-preview__input) {
+  grid-column: 1 / -1;
+}
+
+.composer--compact > .composer__toolbar {
+  display: contents;
+}
+
+.composer--compact > .composer__more {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  anchor-name: --composer-more;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  place-items: center;
+}
+
+/* Only the real one has a menu to place. */
+.conversation-view-preview .composer--compact > .composer__more {
+  anchor-name: none;
+}
+
+.composer--compact > .composer__more:is(:hover, :has(~ .composer__toolbar > :popover-open)) {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+/* Something in the menu differs from the defaults. */
+.composer__more[data-marked]::after {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+  content: '';
+}
+
+.composer--compact .composer__submit-actions > * {
   flex: 0 0 auto;
 }
 
-.app-frame[data-view-panel] .composer > .composer__input {
-  min-height: 0;
-  flex: 0 1 auto;
+.composer--compact .send-button {
+  width: 32px;
+  height: 32px;
+}
+
+.composer--compact > .context-list {
+  max-height: max(32px, calc(var(--conversation-view-height) * 0.25));
   overflow-y: auto;
-  padding: var(--space-2) var(--space-3) 0;
+  padding: 2px var(--space-1);
+  gap: 2px var(--space-1);
 }
 
-/* Keeps the role chip clear of the rounded corner, as far in as in the full-width composer. */
-.app-frame[data-view-panel] .composer__input-header:first-child {
-  margin: 0 0 var(--space-1) calc(var(--space-1) * -1);
+/* An attachment is one line too: its name, state and buttons side by side. */
+.composer--compact > .context-list > .context-chip {
+  display: flex;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 0 0 0 var(--space-1);
+  gap: var(--space-1);
 }
 
-/* The box follows its text here, whatever height the full-width composer had. */
-.app-frame[data-view-panel] .composer__input :is(textarea, .composer-inline-input) {
-  height: auto !important;
-  min-height: 22px;
-  max-height: 134px;
-  field-sizing: content;
+.composer--compact .context-chip > span {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
 }
 
-.app-frame[data-view-panel] .composer__input textarea::placeholder {
+.composer--compact .context-chip strong {
+  min-width: 48px;
+}
+
+.composer--compact .context-chip :is(.attachment-metadata, .attachment-actions) {
+  flex-wrap: nowrap;
+}
+
+.composer--compact .context-chip .attachment-metadata {
+  flex: 0 10 auto;
+}
+
+.composer--compact .context-chip .attachment-metadata > small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* One row at every width: the model button gives way first, then loses its label. */
-.app-frame[data-view-panel] :is(.composer__toolbar, .composer__controls, .composer__configuration) {
-  flex-wrap: nowrap;
+.composer--compact .context-chip .attachment-actions > :is([role='status'], [role='alert']) {
+  flex: 1 1 96px;
 }
 
-.app-frame[data-view-panel] .composer__toolbar {
-  min-height: 40px;
-  padding: var(--space-1) var(--space-2);
+.composer--compact .context-chip > button:not(.message-image-button),
+.composer--compact .context-chip .attachment-action {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  flex: 0 0 26px;
 }
 
-.app-frame[data-view-panel] .composer__configuration > .runtime-picker {
-  flex: 0 1 auto;
+.composer--compact .context-chip__thumbnail {
+  width: 26px;
+  height: 20px;
+  flex-basis: 26px;
 }
 
-.app-frame[data-view-panel] .runtime-picker > .model-button {
-  position: relative;
-  max-width: 100%;
+.composer--compact .context-chip--processing progress {
+  width: 48px;
+  flex: 0 0 48px;
 }
 
-@container (max-width: 380px) {
-  .app-frame[data-view-panel] .composer__toolbar,
-  .app-frame[data-view-panel] .composer__tool-group {
-    gap: 2px;
-  }
+.composer--compact > .composer__input {
+  padding: 0;
+  background: transparent;
+}
 
-  .app-frame[data-view-panel] :is(.composer__tool-group > button, .composer__options-trigger) {
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
-  }
+.composer--compact .composer-directories {
+  max-height: 64px;
+  margin: 0;
+  overflow-y: auto;
+}
 
-  /* Voice sessions cannot start during a run, when the stop button needs the room. */
-  .app-frame[data-view-panel] .composer__tool-group > button:last-child:disabled {
-    display: none;
-  }
+/* The box follows its text here, whatever height the full-width composer had. */
+.composer--compact > .composer__input :is(textarea, .composer-inline-input) {
+  height: auto !important;
+  min-height: 32px;
+  max-height: clamp(32px, calc(var(--conversation-view-height) * 0.5 - 36px), 142px);
+  box-sizing: border-box;
+  padding: 5px var(--space-1);
+  field-sizing: content;
+  line-height: 22px;
+}
 
-  .app-frame[data-view-panel] .composer__configuration > .runtime-picker {
-    flex: 0 0 auto;
-  }
+.composer--compact > .composer__input textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  .app-frame[data-view-panel] .runtime-picker > .model-button {
-    width: auto;
-    height: 28px;
-    padding: 0 6px;
-  }
+/* The menu of "+" and what opens from it are drawn above the page, on the side
+   with more room: a low cell at the top of the window has little above it. */
+.composer--compact .composer__controls:not(:popover-open) {
+  display: none;
+}
 
-  .app-frame[data-view-panel] .runtime-picker > .model-button > :is(.model-button__label, .runtime-capability-badge) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-  }
+.composer--compact .composer__controls:popover-open {
+  position: fixed;
+  display: flex;
+  overflow: visible;
+  box-sizing: border-box;
+  width: 264px;
+  max-width: calc(100vw - 16px);
+  align-content: start;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  margin: var(--space-1) 0;
+  anchor-name: --composer-menu;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-dialog);
+  color: var(--text-primary);
+  gap: var(--space-1);
+  inset: auto;
+  position-anchor: --composer-more;
+  position-area: top span-right;
+  position-try-fallbacks: flip-block;
+}
 
-  .app-frame[data-view-panel] .composer__submit-actions .send-button {
-    width: 32px;
-    height: 32px;
-  }
+.composer--compact .composer__controls .composer__configuration {
+  display: contents;
+}
+
+.composer--compact .composer__tool-group {
+  gap: var(--space-1);
+}
+
+/* Icons first, then a full row each for the model and the role. */
+.composer--compact .composer__controls > .composer-picker,
+.composer--compact .composer__configuration > .runtime-picker {
+  width: 100%;
+  order: 1;
+}
+
+.composer--compact :is(.composer__controls > .composer-picker, .composer__configuration > .runtime-picker) > .model-button {
+  width: 100%;
+  max-width: none;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--font-body);
+  font-weight: 400;
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.composer--compact :is(.composer__controls > .composer-picker, .composer__configuration > .runtime-picker) > .model-button:is(:hover:not(:disabled), [aria-expanded='true']) {
+  background: var(--accent-subtle);
+}
+
+.composer--compact .composer__controls :is(
+  .composer__options,
+  .composer__configuration > .runtime-picker > .runtime-picker__menu,
+  .composer-picker--expert > .runtime-picker__menu
+) {
+  position: fixed;
+  max-width: calc(100vw - 16px);
+  max-height: min(420px, calc(100% - 16px));
+  margin: var(--space-2) 0;
+  inset: auto;
+  position-anchor: --composer-menu;
+  position-area: top span-right;
+  position-try: most-height flip-block, flip-inline, flip-block flip-inline;
+}
+
+.composer--compact .composer__options {
+  width: 300px;
 }
 
 /* Of the row below the composer only an error has room here. */
@@ -665,11 +815,11 @@
   display: none;
 }
 
-/* Menus open upwards inside the scrolling panel; keep them within what is above the composer. */
-.app-frame[data-view-panel] .composer__options {
+/* The "@" menu opens upwards inside the scrolling panel; keep it within what is above the composer. */
+.app-frame[data-view-panel] .external-reference-menu {
   max-height: min(
-    480px,
-    calc(var(--conversation-view-top) + var(--conversation-view-height) - var(--conversation-view-composer, 96px))
+    320px,
+    calc(var(--conversation-view-top) + var(--conversation-view-height) - var(--conversation-view-composer, 54px))
   );
 }
 

@@ -864,6 +864,7 @@ export const app = {
       'Enter to send · Shift+Enter for a new line · {{pasteShortcut}} to paste',
     newConversationHint: '{{shortcut}} for a new conversation',
     addContent: 'Add content',
+    more: 'Add content and options',
     addAttachment: 'Add attachment',
     addFile: 'Add files', addDirectory: 'Add working directory', removeDirectory: 'Remove working directory {{path}}', directoryUnavailable: 'Remote directory browser unavailable',
     attachmentProgress: {

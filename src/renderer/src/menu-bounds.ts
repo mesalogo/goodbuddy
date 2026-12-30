@@ -5,7 +5,8 @@ const MARGIN = 8
 export function clippingBounds(element: HTMLElement): { left: number; right: number; top: number } {
   const view = element.ownerDocument.defaultView ?? window
   const bounds = { left: MARGIN, right: view.innerWidth - MARGIN, top: MARGIN }
-  for (let node = element.parentElement; node; node = node.parentElement) {
+  // A popover is drawn above the page, so nothing around it cuts it off.
+  for (let node = element.parentElement; node && !node.hasAttribute('popover'); node = node.parentElement) {
     const style = view.getComputedStyle(node)
     if (!/(hidden|clip|auto|scroll)/u.test(style.overflowX + style.overflow)) continue
     const rect = node.getBoundingClientRect()

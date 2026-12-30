@@ -6,7 +6,19 @@ type Outcome = 'completed' | 'failed'
 const idsWith = (outcomes: ReadonlyMap<string, Outcome>, outcome: Outcome): ReadonlySet<string> =>
   new Set([...outcomes].flatMap(([id, item]) => item === outcome ? [id] : []))
 
-// Session-only notifications: initial task history is a baseline, not unread work.
+export const unviewedOutcomesStorageKey = 'goodbuddy.unviewed-outcomes.v1'
+
+function loadOutcomes(): ReadonlyMap<string, Outcome> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(unviewedOutcomesStorageKey) ?? '{}')
+    return new Map(Object.entries(stored ?? {}).filter((entry): entry is [string, Outcome] =>
+      entry[1] === 'completed' || entry[1] === 'failed'))
+  } catch {
+    return new Map()
+  }
+}
+
+// The marks outlive a restart; the task history itself is a baseline, not unread work.
 export function useUnviewedCompletions(tasks: readonly Task[], viewedConversationId?: string): {
   completedConversationIds: ReadonlySet<string>
   /** Runs that failed or broke off; stopping a run on purpose is not a failure. */
@@ -14,7 +26,7 @@ export function useUnviewedCompletions(tasks: readonly Task[], viewedConversatio
   markConversationCompleted: (id: string) => void
   clearConversationCompleted: (id: string) => void
 } {
-  const [outcomes, setOutcomes] = useState<ReadonlyMap<string, Outcome>>(() => new Map())
+  const [outcomes, setOutcomes] = useState(loadOutcomes)
   const [previousTasks, setPreviousTasks] = useState(tasks)
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden')
   useEffect(() => {
@@ -22,6 +34,13 @@ export function useUnviewedCompletions(tasks: readonly Task[], viewedConversatio
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
+  useEffect(() => {
+    try {
+      localStorage.setItem(unviewedOutcomesStorageKey, JSON.stringify(Object.fromEntries(outcomes)))
+    } catch {
+      // Without storage the marks last until the window closes.
+    }
+  }, [outcomes])
   let next = outcomes
   if (previousTasks !== tasks) {
     const previous = new Map(previousTasks.map(task => [task.id, task.status]))

@@ -33,6 +33,7 @@
     "test:fast": "vitest run --project unit --project integration",
     "test:watch": "vitest",
     "test:browser": "node build/run-managed-browser-e2e.cjs",
+    "check:view-panel": "node build/run-view-panel-check.cjs",
     "perf:app": "node build/run-app-perf.cjs",
     "perf:check": "node build/check-perf-thresholds.cjs",
     "perf:document-parse": "node build/run-document-parse-perf.cjs",

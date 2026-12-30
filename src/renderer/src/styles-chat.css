@@ -2979,8 +2979,12 @@
   color: var(--danger);
 }
 
-.composer-wrap {
+.composer-wrap,
+.conversation-view-preview {
   --composer-fade-color: var(--surface-raised);
+}
+
+.composer-wrap {
   position: relative;
   z-index: 1;
   width: 100%;
@@ -3000,7 +3004,8 @@
   pointer-events: auto;
 }
 
-.composer-wrap::before {
+.composer-wrap::before,
+.conversation-view-preview::before {
   position: absolute;
   right: 0;
   bottom: calc(100% - var(--space-3));

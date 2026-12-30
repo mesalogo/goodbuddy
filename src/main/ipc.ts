@@ -7927,11 +7927,12 @@ export function registerIpcHandlers(
     return result.canceled ? [] : result.filePaths
   })
 
-  registerHandler(ipcChannels.contextSelectFiles, (event, input: unknown) => {
+  registerHandler(ipcChannels.contextSelectFiles, (event, input: unknown, windowOf: unknown) => {
     assertTrustedSender(event, window)
     const conversationId = assistantIdSchema.optional().parse(input)
+    const owner = dialogWindow(assistantIdSchema.optional().parse(windowOf) ?? conversationId)
     contextImports += 1
-    return contextManager.selectFiles(dialogWindow(conversationId), (progress) => {
+    return contextManager.selectFiles(owner, (progress) => {
       if (!event.sender.isDestroyed()) {
         event.sender.send(
           ipcChannels.contextFileSelectionProgress,

@@ -10,6 +10,7 @@ import {
   type KnowledgeCitationContextView,
 } from "./KnowledgeCitationDialog";
 import type { AppNotificationInput } from "./notifications";
+import { requestFrame, useWindowDocument } from "./window-document";
 
 const imageDataUrlPattern = /^data:image\/(png|jpeg|webp);base64,/u;
 
@@ -44,6 +45,7 @@ export function useConversationMediaDialogs(
   dialogs: ReactNode;
 } {
   const { t } = useTranslation("app");
+  const windowDocument = useWindowDocument();
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -96,7 +98,7 @@ export function useConversationMediaDialogs(
     const trigger = imageViewerTriggerRef.current;
     setImageViewerItem(undefined);
     imageViewerTriggerRef.current = undefined;
-    requestAnimationFrame(() => trigger?.focus());
+    requestFrame(windowDocument, () => trigger?.focus());
   };
 
   const openCitationContext = useCallback(
@@ -277,7 +279,7 @@ export function useConversationMediaDialogs(
             </div>
           </section>
         </div>,
-        document.body
+        windowDocument.body
       )}
     </>
   );

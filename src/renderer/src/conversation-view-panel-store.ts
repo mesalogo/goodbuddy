@@ -347,6 +347,12 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
     attach(conversationId: string): void {
       update({ detachedIds: without(state.detachedIds, conversationId) });
     },
+    /** Shows another conversation in place of the one in a window; nothing happens once that window is closed. */
+    replaceDetached(conversationId: string, nextId: string): void {
+      if (state.detachedIds.includes(conversationId)) {
+        update({ detachedIds: state.detachedIds.map(id => id === conversationId ? nextId : id) });
+      }
+    },
     setWorkbar(conversationId: string, change: Partial<ConversationViewWorkbar>): void {
       const current = state.workbars[conversationId];
       const next = { open: false, ...current, ...change };

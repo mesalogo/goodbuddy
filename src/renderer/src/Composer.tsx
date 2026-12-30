@@ -9,6 +9,7 @@ import {
   Mic,
   Network,
   Paperclip,
+  Plus,
   Send,
   SlidersHorizontal,
   Square,
@@ -19,6 +20,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -65,6 +67,7 @@ import {
   type ComposerDraftStore,
 } from "./composer-draft-store";
 import {
+  closedComposerMenus,
   useComposerMenus,
   type ComposerMenuStore,
 } from "./composer-menu-store";
@@ -104,6 +107,8 @@ import { SegmentedControl } from "./WorkspacePrimitives";
 import { isNode, requestFrame, useWindowDocument } from "./window-document";
 
 export type ComposerProps = {
+  /** One line: "+", the text and the send button. Every other control moves into the menu of "+". */
+  compact?: boolean;
   actions: ComposerActions;
   activeProjectId: string;
   activeRuntimeSelection: AgentRuntimeSelection | undefined;
@@ -188,6 +193,7 @@ function mentionAnchor(textarea: ComposerInputElement, position: number): Mentio
 
 const composerContextErrorId = "composer-context-error";
 const runtimeDetailId = "composer-runtime-detail";
+const compactMenuId = "composer-compact-menu";
 
 /**
  * The chat composer: queued inputs, attachments, the draft textarea, pickers,
@@ -200,6 +206,7 @@ const runtimeDetailId = "composer-runtime-detail";
  * other conversations do not re-render it.
  */
 export const Composer = memo(function Composer({
+  compact = false,
   actions,
   activeProjectId,
   activeRuntimeSelection,
@@ -392,6 +399,18 @@ export const Composer = memo(function Composer({
   const knowledgeScopeTriggerRef = useRef<HTMLButtonElement>(null);
   const knowledgeScopePopoverRef = useRef<HTMLDivElement>(null);
   const runtimeMenuRef = useRef<HTMLDivElement>(null);
+  // In the compact composer the controls are the popover of "+". The browser
+  // opens and closes it; a menu opened from elsewhere brings it up as well.
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const hideControls = useCallback((): void => {
+    if (compact) controlsRef.current?.hidePopover?.();
+  }, [compact]);
+  useLayoutEffect(() => { hideControls(); }, [conversationId, hideControls, workspaceView]);
+  const anyMenuOpen = menus !== closedComposerMenus;
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    if (compact && anyMenuOpen && controls?.showPopover && !controls.matches(":popover-open")) controls.showPopover();
+  }, [anyMenuOpen, compact]);
   const resizeComposer = useCallback((): void => {
     resizeComposerTextarea(inputRef.current);
   }, [inputRef]);
@@ -655,6 +674,76 @@ export const Composer = memo(function Composer({
           ? t("runtime.unavailable")
           : t("runtime.state.ready"));
 
+  const expertPicker = (
+    <ComposerMenuSelect
+      ariaLabel={t("composer.expertLabel")}
+      className={compact ? "composer-picker--expert" : "composer-picker--expert composer-picker--chip"}
+      disabled={
+        isRunning ||
+        runtime?.capability === "image-generation"
+      }
+      icon={<Bot aria-hidden="true" size={compact ? 16 : 13} />}
+      menuOpen={composerMenuOpen === "expert"}
+      onChange={actions.selectExpert}
+      onOpenChange={setExpertMenuOpen}
+      options={assistantExpertOptions}
+      statusLabel={
+        !selectedExpertId && roleSelectionModelLabel
+          ? t("composer.experts.autoWithModel", { model: roleSelectionModelLabel })
+          : undefined
+      }
+      value={selectedExpertId}
+    />
+  );
+  const voiceActive = voiceRecording || voiceListening;
+  const voiceButton = (
+    <button
+      aria-label={
+        voiceRecording
+          ? t("composer.voice.stopRecording")
+          : voiceListening
+            ? t("composer.voice.cancel")
+            : t("composer.voice.input")
+      }
+      aria-pressed={voiceRecording}
+      className={
+        voiceRecording
+          ? "composer__voice-button composer__voice-button--recording"
+          : voiceListening
+            ? "composer__voice-button composer__voice-button--processing"
+            : "composer__voice-button"
+      }
+      data-state={
+        voiceRecording
+          ? "recording"
+          : voiceListening
+            ? "processing"
+            : "idle"
+      }
+      onClick={() => {
+        hideControls();
+        actions.toggleVoiceInput();
+      }}
+      title={
+        voiceRecording
+          ? t("composer.voice.stopAndRecognize")
+          : voiceListening
+            ? t("composer.voice.cancel")
+            : t("composer.voice.description")
+      }
+      type="button"
+    >
+      <Mic aria-hidden="true" size={18} />
+    </button>
+  );
+  // What the closed menu hides, for the tooltip of "+".
+  const compactSummary = [
+    selectedExpertId
+      ? assistantExpertOptions.find((option) => option.value === selectedExpertId)?.label
+      : undefined,
+    composerOptionSummary,
+  ].filter(Boolean).join(" · ");
+
   return (
     <>
       <ConversationInputQueue
@@ -665,12 +754,12 @@ export const Composer = memo(function Composer({
         onRestore={restoreQueueItem}
         running={executionRunning}
       />
-      <div className="composer">
+      <div className={compact ? "composer composer--compact" : "composer"}>
         <ImageCapabilityNotice
           runtime={runtime}
           onOpenModelSettings={actions.openModelSettings}
         />
-        {composerOptionSummary && (
+        {composerOptionSummary && !compact && (
           <div className="composer__option-summary" aria-label={t("composer.settings")}>
             {composerOptionSummary}
           </div>
@@ -793,6 +882,18 @@ export const Composer = memo(function Composer({
             )}
           </div>
         )}
+        {compact && (
+          <button
+            aria-label={t("composer.more")}
+            className="composer__more"
+            data-marked={compactSummary ? true : undefined}
+            popoverTarget={compactMenuId}
+            title={compactSummary ? `${t("composer.more")}\n${compactSummary}` : t("composer.more")}
+            type="button"
+          >
+            <Plus aria-hidden="true" size={18} />
+          </button>
+        )}
         <div className="composer__input">
           {directories.length > 0 && <div className="composer-directories">
             {directories.map(path => <span key={path} className="composer-directory-chip" title={path}>
@@ -801,27 +902,7 @@ export const Composer = memo(function Composer({
               <button type="button" className="icon-button" aria-label={t('composer.removeDirectory', { path })} onClick={() => changeDirectories([path], true)}><X size={14} /></button>
             </span>)}
           </div>}
-          <div className="composer__input-header">
-            <ComposerMenuSelect
-              ariaLabel={t("composer.expertLabel")}
-              className="composer-picker--expert composer-picker--chip"
-              disabled={
-                isRunning ||
-                runtime?.capability === "image-generation"
-              }
-              icon={<Bot aria-hidden="true" size={13} />}
-              menuOpen={composerMenuOpen === "expert"}
-                onChange={actions.selectExpert}
-                onOpenChange={setExpertMenuOpen}
-                options={assistantExpertOptions}
-                statusLabel={
-                  !selectedExpertId && roleSelectionModelLabel
-                    ? t("composer.experts.autoWithModel", { model: roleSelectionModelLabel })
-                    : undefined
-                }
-                value={selectedExpertId}
-            />
-          </div>
+          {!compact && <div className="composer__input-header">{expertPicker}</div>}
           <ComposerDraftText
             conversationId={conversationId}
             store={composerDrafts}
@@ -867,7 +948,7 @@ export const Composer = memo(function Composer({
             aria-label={t("composer.inputLabel")}
             onInputSelection={updateMention}
             onBlur={() => setMention(undefined)}
-            placeholder={`${
+            placeholder={compact ? t("conversationViewPanel.inputPlaceholder") : `${
               runtime?.capability === "image-generation"
                 ? `${t("composer.imagePlaceholder")}\n`
                 : ""
@@ -979,7 +1060,17 @@ export const Composer = memo(function Composer({
           </ComposerDraftText>
         </div>
         <div className="composer__toolbar">
-          <div className="composer__controls">
+          <div
+            aria-label={compact ? t("composer.more") : undefined}
+            className="composer__controls"
+            id={compact ? compactMenuId : undefined}
+            onToggle={(event) => {
+              if (event.target === event.currentTarget && event.newState === "closed") setMenus(closedComposerMenus);
+            }}
+            popover={compact ? "auto" : undefined}
+            ref={controlsRef}
+            role={compact ? "dialog" : undefined}
+          >
             <div
               aria-label={t("composer.addContent")}
               className="composer__tool-group"
@@ -1000,43 +1091,18 @@ export const Composer = memo(function Composer({
               >
                 <Paperclip aria-hidden="true" size={18} />
               </button>
-              <AttachmentPicker key={directoryKey} conversationId={conversationId} fileButtonRef={attachmentButtonRef} hostId={directoryHostId} onFiles={() => actions.selectContextFiles()} onDirectories={changeDirectories} onError={actions.setContextError} />
-              <button
-                aria-label={
-                  voiceRecording
-                    ? t("composer.voice.stopRecording")
-                    : voiceListening
-                      ? t("composer.voice.cancel")
-                      : t("composer.voice.input")
-                }
-                aria-pressed={voiceRecording}
-                className={
-                  voiceRecording
-                    ? "composer__voice-button composer__voice-button--recording"
-                    : voiceListening
-                      ? "composer__voice-button composer__voice-button--processing"
-                      : "composer__voice-button"
-                }
-                data-state={
-                  voiceRecording
-                    ? "recording"
-                    : voiceListening
-                      ? "processing"
-                      : "idle"
-                }
-                onClick={actions.toggleVoiceInput}
-                title={
-                  voiceRecording
-                    ? t("composer.voice.stopAndRecognize")
-                    : voiceListening
-                      ? t("composer.voice.cancel")
-                      : t("composer.voice.description")
-                }
-                type="button"
-              >
-                <Mic aria-hidden="true" size={18} />
-              </button>
-              <VoiceSessionButton disabled={executionRunning} onStart={actions.startVoiceSession} />
+              <AttachmentPicker key={directoryKey} conversationId={conversationId} fileButtonRef={attachmentButtonRef} hostId={directoryHostId} onFiles={() => {
+                hideControls();
+                actions.selectContextFiles();
+              }} onDirectories={(paths) => {
+                hideControls();
+                changeDirectories(paths);
+              }} onError={actions.setContextError} />
+              {!(compact && voiceActive) && voiceButton}
+              <VoiceSessionButton disabled={executionRunning} onStart={() => {
+                hideControls();
+                actions.startVoiceSession();
+              }} />
             </div>
             <div className="composer__configuration" role="group" aria-label={t("composer.settings")}>
               {composerContextAvailable && (
@@ -1318,6 +1384,7 @@ export const Composer = memo(function Composer({
                     }}
                     onManage={() => {
                       setRuntimeMenuOpen(false);
+                      hideControls();
                       actions.openRuntimeSettings(runtimeProvider ?? "model");
                     }}
                     onSelect={(layer) => actions.switchRuntime(layer)}
@@ -1414,8 +1481,11 @@ export const Composer = memo(function Composer({
                 </>
               )}
             </div>
+            {compact && expertPicker}
           </div>
           <div className="composer__submit-actions">
+            {/* A recording must be possible to stop without opening the menu. */}
+            {compact && voiceActive && <div className="composer__tool-group">{voiceButton}</div>}
             {isRunning && (
               <button
                 className="send-button send-button--stop"

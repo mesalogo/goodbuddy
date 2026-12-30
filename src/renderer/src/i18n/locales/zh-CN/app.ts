@@ -842,6 +842,7 @@ export const app = {
       'Enter 发送 · Shift+Enter 换行 · {{pasteShortcut}} 粘贴',
     newConversationHint: '{{shortcut}} 新建对话',
     addContent: '添加内容',
+    more: '添加内容和选项',
     addAttachment: '添加附件',
     addFile: '添加文件', addDirectory: '添加工作目录', removeDirectory: '移除工作目录 {{path}}', directoryUnavailable: '无法浏览远程目录',
     attachmentProgress: {

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 import type { MagicNoteSource } from '../../shared/magic-notes-contracts'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
+import { useWindowDocument } from './window-document'
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
 import { magicNoteDraftStore } from './magic-note-draft-store'
 
@@ -18,7 +19,8 @@ export type MagicNoteDraft = {
   initialTitle: string
 }
 
-export function useMagicNoteDraft() {
+/** Without `persisted` the draft lives as long as the component, as in a dialog of its own. */
+export function useMagicNoteDraft({ persisted = true }: { persisted?: boolean } = {}) {
   const [draft, updateDraft] = useState<MagicNoteDraft>()
   const [saving, setSaving] = useState(false)
   useWorkspaceUnsavedChanges(saving)
@@ -33,21 +35,23 @@ export function useMagicNoteDraft() {
     const previous = current.current.draft
     current.current = { ...current.current, draft: next }
     updateDraft(next)
+    if (!persisted) return
     magicNoteDraftStore.set('panel-session', { noteId: next?.targetId || selectedNoteId, capture: next })
     const targetId = next && !next.source && !next.newNote ? next.targetId
       : !next && previous && !previous.source && !previous.newNote ? previous.targetId : undefined
     if (targetId) magicNoteDraftStore.set(`panel-${targetId}`, {
       ...magicNoteDraftStore.get(`panel-${targetId}`), capture: next
     })
-  }, [selectedNoteId])
+  }, [persisted, selectedNoteId])
   const restoreDraft = useCallback((noteId: string, value?: MagicNoteDraft): void => {
     changed.current = true
     current.current = { ...current.current, draft: value }
     updateDraft(value)
     setSelectedNoteId(noteId)
-    magicNoteDraftStore.set('panel-session', { noteId, capture: value })
-  }, [])
+    if (persisted) magicNoteDraftStore.set('panel-session', { noteId, capture: value })
+  }, [persisted])
   useEffect(() => {
+    if (!persisted) return undefined
     let mounted = true
     const flush = () => { void magicNoteDraftStore.flushAll().catch(() => undefined) }
     window.addEventListener('beforeunload', flush)
@@ -60,7 +64,7 @@ export function useMagicNoteDraft() {
       setSelectedNoteId(value?.noteId ?? '')
     }).catch(() => undefined)
     return () => { mounted = false; window.removeEventListener('beforeunload', flush); flush() }
-  }, [])
+  }, [persisted])
   useLayoutEffect(() => { current.current = { draft, saving } }, [draft, saving])
   const guard = useCallback(async (onlyModified = false): Promise<boolean> => {
     const { draft: value, saving: busy } = current.current
@@ -79,13 +83,14 @@ export function useMagicNoteDraft() {
       setConfirmation(undefined)
       pendingGuard.current = undefined
     }
-    return { draft, setDraft, restoreDraft, saving, setSaving, selectedNoteId, setSelectedNoteId, guard,
+    return { persisted, draft, setDraft, restoreDraft, saving, setSaving, selectedNoteId, setSelectedNoteId, guard,
       confirmation: confirmation ? <MagicNoteDraftConfirmation onResolve={finishGuard} /> : null }
-  }, [confirmation, draft, guard, saving, selectedNoteId, setDraft, restoreDraft])
+  }, [confirmation, draft, guard, persisted, saving, selectedNoteId, setDraft, restoreDraft])
 }
 
 function MagicNoteDraftConfirmation({ onResolve }: { onResolve: (discard: boolean) => void }): React.JSX.Element {
   const { t } = useTranslation('magicNotes')
+  const { body } = useWindowDocument()
   const dialog = useRef<HTMLElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => activateModalFocus(() => cancel.current), [])
@@ -98,5 +103,5 @@ function MagicNoteDraftConfirmation({ onResolve }: { onResolve: (discard: boolea
       <div className="custom-task-dialog__content" id="note-draft-description">{t('confirmations.discardDraftDescription')}</div>
       <footer className="custom-task-dialog__actions"><button className="secondary-button" type="button" ref={cancel} onClick={() => onResolve(false)}>{t('actions.continueEditing')}</button><button className="danger-solid" type="button" onClick={() => onResolve(true)}>{t('actions.discardAndSwitch')}</button></footer>
     </section>
-  </div>, document.body)
+  </div>, body)
 }

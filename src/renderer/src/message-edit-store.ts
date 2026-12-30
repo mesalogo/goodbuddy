@@ -49,9 +49,32 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
     ownedAttachments.clear()
     for (const id of ids) await window.goodbuddy.context.remove(id)
   }
+  const subscribe = (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+  const cancel = async (): Promise<void> => {
+    if (!state || state.submitting || state.addingFiles) return
+    const current = state
+    try {
+      if (current.branch) {
+        getHost().setDraft(current.branch.id, current.content)
+        await window.goodbuddy.context.saveDraft(current.branch.id, current.attachments.map(item => item.id))
+      }
+      await cleanAttachments()
+      publish(undefined)
+    } catch (error) { publish({ ...current, error: errorText(error) }) }
+  }
   return {
     getState: () => state,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    subscribe,
+    cancel,
+    /** For a dialog that is gone: cancels, but lets a step that is running end first. */
+    abandon(): void {
+      if (!state?.submitting && !state?.addingFiles) { void cancel(); return }
+      const stop = subscribe(() => {
+        if (state?.submitting || state?.addingFiles) return
+        stop()
+        void cancel()
+      })
+    },
     open: (conversationId: string, messageId: string): void => {
       if (state) return
       const source = getHost().conversations.getConversation(conversationId)
@@ -72,22 +95,10 @@ export function createMessageEditStore(getHost: () => MessageEditHost) {
       if (!state || state.submitting || state.addingFiles) return
       publish({ ...state, addingFiles: true, error: undefined })
       try {
-        const added = await window.goodbuddy.context.selectFiles()
+        const added = await window.goodbuddy.context.selectFiles(undefined, state.conversationId)
         for (const item of added) ownedAttachments.add(item.id)
         publish({ ...state, attachments: [...state.attachments, ...added], addingFiles: false })
       } catch (error) { publish({ ...state, addingFiles: false, error: errorText(error) }) }
-    },
-    async cancel(): Promise<void> {
-      if (!state || state.submitting || state.addingFiles) return
-      const current = state
-      try {
-        if (current.branch) {
-          getHost().setDraft(current.branch.id, current.content)
-          await window.goodbuddy.context.saveDraft(current.branch.id, current.attachments.map(item => item.id))
-        }
-        await cleanAttachments()
-        publish(undefined)
-      } catch (error) { publish({ ...current, error: errorText(error) }) }
     },
     async submit(): Promise<void> {
       if (!state || state.submitting || state.addingFiles || hasParsingAttachment(state) || !state.content.trim() || state.content.trim().length > 100_000) return

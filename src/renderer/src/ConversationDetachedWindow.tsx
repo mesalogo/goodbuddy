@@ -8,12 +8,15 @@ import { mirrorDocument, WindowDocumentContext } from "./window-document";
 export function ConversationDetachedWindow({
   conversationId,
   title,
+  features = "",
   children,
   onClose,
   onOpenFailed,
 }: {
   conversationId: string;
   title: string;
+  /** Where to open, as for `window.open`; otherwise its last or the default place. */
+  features?: string;
   children: ReactNode;
   onClose: () => void;
   onOpenFailed: () => void;
@@ -22,13 +25,14 @@ export function ConversationDetachedWindow({
   const windowRef = useRef<Window>(null);
   const closed = useEffectEvent(onClose);
   const openFailed = useEffectEvent(onOpenFailed);
+  const openWindow = useEffectEvent(() => window.open("about:blank", `${conversationWindowPrefix}${conversationId}`, features));
   useEffect(() => {
     let mounted = true;
     let release: (() => void) | undefined;
     // Deferred, so an effect that is undone at once never opens a window.
     queueMicrotask(() => {
       if (!mounted) return;
-      const child = window.open("about:blank", `${conversationWindowPrefix}${conversationId}`);
+      const child = openWindow();
       if (!child) {
         openFailed();
         return;

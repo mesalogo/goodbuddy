@@ -1,4 +1,4 @@
-import { Plus, Square } from "lucide-react";
+import { Plus, Send, Square } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { getConversationDisplayTitle } from "./chat-conversation";
@@ -36,33 +36,57 @@ const tightCellWidth = 360;
 const arrowKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const;
 const firstLine = (draft: string): string => draft.trimStart().split("\n", 1)[0] ?? "";
 const percent = (value: number): string => `${value * 100}%`;
+/** The outermost open popover: closing it closes what opened from it. */
+const openPopover = (): HTMLElement | null => document.querySelector<HTMLElement>("[popover]:popover-open");
 
-/** Stands where the composer will be once the cell is active; one composer serves the whole panel. */
-function ComposerPreview({ drafts, conversationId, running, onActivate, onStop }: {
+/**
+ * Looks like the compact composer and stands exactly where it will be once the
+ * cell is active, so nothing moves then; one composer serves the whole panel.
+ */
+function ComposerPreview({ drafts, conversationId, running, onActivate, onOptions, onStop }: {
   drafts: ComposerDraftStore;
   conversationId: string;
   running: boolean;
   onActivate: () => void;
+  onOptions: () => void;
   onStop: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation("app");
   const draft = useComposerDraft(drafts, conversationId, firstLine);
   return (
     <div className="conversation-view-preview">
-      <button className="conversation-view-preview__input" data-draft={Boolean(draft)} onClick={onActivate} type="button">
-        {draft || t("conversationViewPanel.inputPlaceholder")}
-      </button>
-      {running && (
+      <div className="composer composer--compact">
         <button
-          aria-label={t("composer.stop")}
-          className="send-button send-button--stop"
-          onClick={onStop}
-          title={t("composer.stop")}
+          aria-haspopup="dialog"
+          aria-label={t("composer.more")}
+          className="composer__more"
+          onClick={onOptions}
+          title={t("composer.more")}
           type="button"
         >
-          <Square aria-hidden="true" fill="currentColor" size={13} />
+          <Plus aria-hidden="true" size={18} />
         </button>
-      )}
+        <button className="conversation-view-preview__input" data-draft={Boolean(draft)} onClick={onActivate} type="button">
+          {draft || t("conversationViewPanel.inputPlaceholder")}
+        </button>
+        <div className="composer__submit-actions">
+          {running && (
+            <button
+              aria-label={t("composer.stop")}
+              className="send-button send-button--stop"
+              onClick={onStop}
+              title={t("composer.stop")}
+              type="button"
+            >
+              <Square aria-hidden="true" fill="currentColor" size={15} />
+            </button>
+          )}
+          {/* Sending needs the real composer; until then this only keeps its place. */}
+          <button aria-hidden="true" className="send-button" disabled tabIndex={-1} type="button">
+            <Send size={17} />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -261,7 +285,21 @@ export function ConversationViewPanel({
     return () => composer?.removeEventListener("focusin", onComposerFocus);
   }, []);
 
+  // "+" in another cell: once the composer has moved there, its menu opens. The
+  // composer closes its menu for a new conversation in a layout effect, so before this.
+  const optionsFor = useRef<string>(undefined);
+  useEffect(() => {
+    const wanted = optionsFor.current;
+    optionsFor.current = undefined;
+    if (wanted !== activeId) return;
+    const more = canvasRef.current?.parentElement?.querySelector<HTMLButtonElement>(":scope > .composer-wrap .composer__more");
+    more?.focus();
+    more?.click();
+  }, [activeId]);
+
   const onKeyDown = useEffectEvent((event: KeyboardEvent): void => {
+    // The browser closes an open popover with this Escape.
+    if (event.key === "Escape" && openPopover()) return;
     if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('[aria-modal="true"], [role="menu"]'))) return;
     if (event.key === "Escape" && maximizedLeafId) {
       event.preventDefault();
@@ -271,6 +309,7 @@ export function ConversationViewPanel({
     const arrow = arrowKeys.find(key => key === event.key);
     if (!arrow || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
+    openPopover()?.hidePopover();
     const leafId = store.focusAdjacent(arrow);
     // While a conversation waits for a cell, the question moves along and nothing is activated.
     if (!leafId || pendingConversationId) return;
@@ -391,6 +430,10 @@ export function ConversationViewPanel({
                         conversationId={conversationId}
                         drafts={drafts}
                         onActivate={() => activate(leaf.id, true)}
+                        onOptions={() => {
+                          if (!pendingConversationId) optionsFor.current = conversationId;
+                          activate(leaf.id, false);
+                        }}
                         onStop={() => onStop(conversationId)}
                         running={busyIds.has(conversationId)}
                       />
