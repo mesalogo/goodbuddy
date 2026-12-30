@@ -105,10 +105,7 @@ describe('SupervisorService', () => {
       { summarize: async () => invalidOutput },
       { save: async () => undefined }
     )
-
-    await expect(service.run(request)).rejects.toThrow(
-      '监督者结果引用了本次范围之外的来源'
-    )
+    await expect(service.run(request)).rejects.toThrow('监督者结果引用了本次范围之外的来源')
   })
 
   it('rejects relations that point to missing entities', async () => {

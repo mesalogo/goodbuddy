@@ -152,7 +152,6 @@ function validateReferences(
   if (references.some((id) => !evidenceIds.has(id))) {
     throw new Error('监督者结果引用了本次范围之外的来源')
   }
-
   const entityIds = new Set(output.entities.map((item) => item.id))
   if (
     output.relations.some(
@@ -503,21 +502,28 @@ export class SupervisorService {
           }
           let previousProject: string | undefined, previousConversation: string | undefined
           let first: ReturnType<SupervisionReviewStore['batches']>[number] | undefined
+          const savedBatches: ReturnType<SupervisionReviewStore['batches']> = []
           for (let offset = 0;; offset += 10) {
             await checkOmissions()
             const batches = await db.batches(runId, 10, offset)
             if (!batches.length) break
-            for (const batch of batches) {
-              validateReferences(batch.output, batch.evidence)
-              first ??= batch
-              if (previousConversation !== undefined && (batch.conversationId !== previousConversation || batch.projectId !== previousProject)) {
-                await push(projectStack, (await finish(conversationStack))!)
-              }
-              if (previousProject !== undefined && batch.projectId !== previousProject) await push(scopeStack, (await finish(projectStack))!)
-              await push(conversationStack, batch)
-              previousProject = batch.projectId
-              previousConversation = batch.conversationId
+            savedBatches.push(...batches)
+          }
+          // A source can be split across batches. Validate saved output against the
+          // complete frozen source set for this review, rather than only the batch
+          // currently being merged. This prevents a valid cross-fragment citation
+          // from failing publication after all leaf work has already succeeded.
+          const savedEvidence = savedBatches.flatMap(batch => batch.evidence)
+          for (const batch of savedBatches) {
+            validateReferences(batch.output, savedEvidence)
+            first ??= batch
+            if (previousConversation !== undefined && (batch.conversationId !== previousConversation || batch.projectId !== previousProject)) {
+              await push(projectStack, (await finish(conversationStack))!)
             }
+            if (previousProject !== undefined && batch.projectId !== previousProject) await push(scopeStack, (await finish(projectStack))!)
+            await push(conversationStack, batch)
+            previousProject = batch.projectId
+            previousConversation = batch.conversationId
           }
           await push(projectStack, (await finish(conversationStack))!)
           await push(scopeStack, (await finish(projectStack))!)
