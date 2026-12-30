@@ -443,6 +443,10 @@ Before committing or pushing, inspect `git status`, `git diff`, and
 `git diff --cached`. Do not commit secrets, local databases, logs, generated
 credentials, or private user artifacts.
 
+Do not create a new branch unless it is necessary; work and commit on `main` by
+default. When a branch is unavoidable, for example to isolate work from another
+task's uncommitted changes, delete it and its worktree once it is merged.
+
 Before a push that updates the `github` remote, ask whether the user wants a
 release tag unless they already specified that choice. A branch-only push does
 not require a version bump or tag.
