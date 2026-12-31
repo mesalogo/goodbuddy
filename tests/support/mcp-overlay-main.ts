@@ -136,6 +136,8 @@ app.whenReady().then(async () => {
         await click(appsTrigger)
         await wait('!!document.querySelector("#application-menu")')
         await click('#application-menu .application-menu__manage-row > [role=menuitem]:first-child')
+        await wait('!!document.querySelector("#application-center-area-tab-installed")')
+        await click('#application-center-area-tab-installed')
         await wait('!!document.querySelector("#application-center-tab-mcp")')
         await click('#application-center-tab-connectors')
         const obsidianCard = '#application-center-local-heading + .application-center__cards .application-card'
@@ -255,6 +257,8 @@ app.whenReady().then(async () => {
       await writeFile(menuShot, (await win.webContents.capturePage()).toPNG())
       runtimeScreens.push(menuShot)
       await click('#application-menu .application-menu__manage-row > [role=menuitem]:first-child')
+      await wait('!!document.querySelector("#application-center-area-tab-installed")')
+      await click('#application-center-area-tab-installed')
       await click('#application-center-tab-runtimes')
       await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && document.querySelectorAll(".agent-runtimes-section .runtime-card").length === 5')
       assert.equal(await js('document.querySelectorAll(".agent-runtimes-section .runtime-card .application-card__footer > .secondary-button:last-child").length'), 5,

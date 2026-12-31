@@ -215,7 +215,7 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
     }
   };
   const removeConversations = api.onConversationsChanged(() => queueRefresh("conversations"));
-  const removeQueue = api.onQueueChanged(() => queueRefresh("tasks"));
+  const removeQueue = api.onQueueChanged(() => queueRefresh());
   target.addEventListener("focus", refreshWhenVisible);
   doc.addEventListener("visibilitychange", refreshWhenVisible);
   return () => {

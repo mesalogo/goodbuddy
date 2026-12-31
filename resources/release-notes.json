@@ -45,7 +45,8 @@
             "**界面细节**：项目选择器、项目菜单和次要按钮不再在点击或悬停时出现突兀的深色边框，工作台设置分隔线也保持在正确层级。",
             "**减少多会话流式输出时的输入卡顿**：多个会话同时持续输出长内容时，流式活动计算和会话刷新不再反复扫描无关的完整历史和任务数据。输入框和会话活动状态因此减少不必要的刷新工作。",
             "**修复附件解析和监督来源校验**：附件解析不再因数据库刷新顺序而被错误阻塞，监督者保存来源时也会正确校验跨批次的来源集合。",
-            "**修复最小化后的语音助手浮窗**：主窗口最小化后，桌面语音助手浮窗仍保持可见；主窗口尚未恢复时不会被错误隐藏。"
+            "**修复最小化后的语音助手浮窗**：主窗口最小化后，桌面语音助手浮窗仍保持可见；主窗口尚未恢复时不会被错误隐藏。",
+            "**修复队列状态刷新**：会话中的待答问题和审批状态变化后，侧栏和当前会话会重新读取最新摘要与标题，不会继续显示旧状态。"
           ],
           "notices": [
             "升级会将 Runtime 设置从版本 22 升至 23，GoodBuddy 0.19.0 无法读取新版设置。如需回退，请在升级前备份用户数据。",
@@ -98,7 +99,8 @@
             "**UI details**: Project selectors, project menus, and secondary buttons no longer gain abrupt dark borders on hover or click, and the workbench settings separator stays at the correct layer.",
             "**Reduce composer stalls during multi-conversation streaming**: When several conversations stream long replies at once, streaming activity and conversation refreshes no longer rescan unrelated full histories and task data. The composer and conversation activity state now avoid that unnecessary refresh work.",
             "**Fix attachment parsing and supervision-source validation**: Attachment parsing is no longer incorrectly blocked by database refresh ordering, and saved Supervisor sources are validated correctly across batches.",
-            "**Keep the Voice Assistant floating window after minimize**: The desktop Voice Assistant remains visible when the main window is minimized and is not hidden incorrectly while the main window stays minimized."
+            "**Keep the Voice Assistant floating window after minimize**: The desktop Voice Assistant remains visible when the main window is minimized and is not hidden incorrectly while the main window stays minimized.",
+            "**Refresh queued conversation state**: When a conversation’s pending question or approval changes, the sidebar and current conversation now reload the latest summary and title instead of showing the old state."
           ],
           "notices": [
             "Upgrading migrates Runtime settings from version 22 to 23, which GoodBuddy 0.19.0 cannot read. Back up your user data before upgrading if you may need to roll back.",
