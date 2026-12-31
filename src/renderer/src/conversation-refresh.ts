@@ -78,6 +78,14 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
   let schedulesDirty = true;
   let conversationsDirty = true;
 
+  const scheduleRefresh = (): void => {
+    if (refreshTimer !== undefined || !active || doc.visibilityState === "hidden") return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      refresh();
+    }, delayMs);
+  };
+
   const queueRefresh = (kind: "all" | "conversations" | "tasks" = "all"): void => {
     // While hidden, the next visible refresh supersedes every display-only
     // update. Persistence and agent events continue through their own paths.
@@ -94,10 +102,7 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
     if (refreshInFlight || refreshTimer !== undefined) {
       return;
     }
-    refreshTimer = setTimeout(() => {
-      refreshTimer = undefined;
-      refresh();
-    }, delayMs);
+    scheduleRefresh();
   };
 
   // A run whose assistant message has already reached a persisted terminal
@@ -196,9 +201,11 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
       }));
     void Promise.allSettled(reads).finally(() => {
       refreshInFlight = false;
-      if (active && refreshQueued) {
-        queueRefresh();
-      }
+      // Do not call queueRefresh() here: that means "all" and would mark
+      // tasks/schedules dirty again for a conversation-only event that arrived
+      // while this read was in flight. Preserve the dirty domains recorded by
+      // the notifications and only schedule the already-requested refresh.
+      if (active && refreshQueued) scheduleRefresh();
     });
   };
 

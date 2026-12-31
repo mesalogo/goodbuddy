@@ -24,8 +24,20 @@ const messageStatuses = new WeakMap<readonly ActivityMessage[], MessageStatus>()
 
 function highestMessageStatus(messages: readonly ActivityMessage[]): MessageStatus {
   if (messageStatuses.has(messages)) return messageStatuses.get(messages)
+  const last = messages.at(-1)
+  if (last?.state === 'streaming' && !last.approval && !last.pendingQuestions?.length) {
+    // A live reply is the normal hot path. Resolved approvals/questions are
+    // not kept on the active message, so do not scan the historical transcript
+    // just to rediscover the running state.
+    messageStatuses.set(messages, 'running')
+    return 'running'
+  }
   let status: MessageStatus
-  for (const message of messages) {
+  // Streaming updates replace the message array while keeping the newest
+  // message at the end.  Check from the tail so a long conversation does not
+  // rescan its entire history every 250 ms just to find the active reply.
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!
     const candidate = message.pendingQuestions?.length
       ? 'question'
       : message.approval
@@ -35,6 +47,7 @@ function highestMessageStatus(messages: readonly ActivityMessage[]): MessageStat
           : undefined
     if (candidate && (!status || statusPriority[candidate] > statusPriority[status])) {
       status = candidate
+      if (status === 'question') break
     }
   }
   messageStatuses.set(messages, status)

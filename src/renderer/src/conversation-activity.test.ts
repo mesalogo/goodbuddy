@@ -80,6 +80,23 @@ describe('deriveConversationActivity', () => {
 })
 
 describe('conversation activity reuse', () => {
+  it('finds a current stream from the tail without rescanning a long history', () => {
+    const messages = Array.from({ length: 10_000 }, () => ({ state: 'complete' }))
+    messages[messages.length - 1] = { state: 'streaming' }
+    let indexedReads = 0
+    const observed = new Proxy(messages, {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) indexedReads += 1
+        return Reflect.get(target, property, receiver)
+      }
+    })
+    const summary = deriveConversationActivity(
+      [{ id: 'long', title: 'Long', messages: observed }], [], new Set(), projects, 'Unknown'
+    )
+    expect(summary.activities[0]?.status).toBe('running')
+    expect(indexedReads).toBe(1)
+  })
+
   it('reflects replaced message arrays and compares summaries by content', async () => {
     const { sameActivitySummary } = await import('./conversation-activity')
     const messages = [{ state: 'complete' }]

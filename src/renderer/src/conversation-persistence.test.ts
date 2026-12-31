@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConversationListSnapshot, LocalConversationSaveBatch } from "../../shared/assistant-contracts";
+import type { AssistantTask, ConversationListSnapshot, LocalConversationSaveBatch } from "../../shared/assistant-contracts";
 import type { Message } from "./ChatTimeline";
 import type { Conversation } from "./chat-conversation";
 import { createConversationPersistence, createLocalConversationSaveBatch, LOCAL_CONVERSATION_SAVE_BYTES, withRecoveredQuestions, mergePersistedConversations } from "./conversation-persistence";
@@ -286,6 +286,29 @@ describe("conversation refresh", () => {
     expect(persistence.acknowledged().get("local")).toBe(persisted[0]);
     stop();
     expect(api.onConversationsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reread tasks when a conversation event arrives during an in-flight refresh", async () => {
+    const { store, persistence } = setup([conversation("a")]);
+    const tasks = deferred<AssistantTask[]>();
+    const { api, emit } = refreshApi(() => []);
+    vi.mocked(api.listTasks).mockReturnValueOnce(tasks.promise);
+    const stop = startConversationRefresh({
+      store, persistence, api, activeRuns: new Map(),
+      activeConversationId: () => "a",
+      retainedConversationIds: () => new Set(),
+      pinState: () => ({ revision: 0, pending: false }),
+      onTasks: vi.fn(), onSchedules: vi.fn(), onUnread: vi.fn(), onRunSettled: vi.fn(), onError: vi.fn(), delayMs: 0,
+    });
+
+    emit();
+    await vi.waitFor(() => expect(api.listTasks).toHaveBeenCalledTimes(1));
+    emit();
+    tasks.resolve([]);
+    await vi.waitFor(() => expect(api.listSummaries).toHaveBeenCalledTimes(2));
+    expect(api.listTasks).toHaveBeenCalledTimes(1);
+    expect(api.listSchedules).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it("drops a reply when a pin edit changed meanwhile and refreshes again", async () => {
