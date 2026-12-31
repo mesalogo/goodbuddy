@@ -100,6 +100,21 @@ describe("sending from a conversation window", () => {
     expect(enqueue.mock.lastCall![0]).toMatchObject({ reasoningEffort: "high" });
   });
 
+  it("does not send an auto conversation override", () => {
+    const defaults = conversationQueueDefaults(
+      {
+        id: "a",
+        title: "a",
+        updatedAt: 0,
+        messages: [],
+        reasoningEffort: "auto",
+      } as Conversation,
+      host,
+    );
+
+    expect(defaults).not.toHaveProperty("reasoningEffort");
+  });
+
   it("sends the chosen command with the agent of the conversation, without memory", async () => {
     host.drafts.set("a", " fix it ");
     await sendConversationDraft("a", {

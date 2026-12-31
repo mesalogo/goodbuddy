@@ -3730,7 +3730,7 @@ function App(): React.JSX.Element {
         projectId: conversation.projectId,
         prompt: queuedDispatch.input.prompt,
         runtimeSelection: selection,
-        ...(conversation.reasoningEffort
+        ...(conversation.reasoningEffort && conversation.reasoningEffort !== "auto"
           ? { reasoningEffort: conversation.reasoningEffort }
           : {}),
         includeMemoryContext: true,
@@ -3910,7 +3910,7 @@ function App(): React.JSX.Element {
         conversationId,
         ...(projectIdSnapshot ? { projectId: projectIdSnapshot } : {}),
         runtimeSelection: runtimeSelectionSnapshot,
-        ...(conversationSnapshot.reasoningEffort
+        ...(conversationSnapshot.reasoningEffort && conversationSnapshot.reasoningEffort !== "auto"
           ? { reasoningEffort: conversationSnapshot.reasoningEffort }
           : {}),
         ...(runtimeControlSnapshot
@@ -4093,7 +4093,7 @@ function App(): React.JSX.Element {
         queueItemId: queuedDispatch.item.id,
         runtimeSelection: runtimeSelectionSnapshot,
         runtimeControl: runtimeControlSnapshot,
-        ...(queuedInput?.reasoningEffort
+        ...(queuedInput?.reasoningEffort && queuedInput.reasoningEffort !== "auto"
           ? { reasoningEffort: queuedInput.reasoningEffort }
           : {}),
         expertId:

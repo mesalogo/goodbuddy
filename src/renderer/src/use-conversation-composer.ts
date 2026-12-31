@@ -164,10 +164,20 @@ export function useConversationComposer({
     selectRuntimeAgent: runtime.chooseRuntimeControl,
     selectContinuePreset: runtime.chooseRuntimeControl,
     selectRuntimeAction: runtime.selectRuntimeAction,
-    selectReasoningEffort: (effort: ReasoningEffort) => change((item) =>
-      item.reasoningEffort === effort
+    selectReasoningEffort: (effort: ReasoningEffort) => change((item) => {
+      // "自动" in the conversation picker means follow the connection
+      // default. Keep the override absent so the request layer can fall back
+      // to the selected model profile's reasoning setting.
+      if (effort === "auto") {
+        if (item.reasoningEffort === undefined) return item;
+        const conversation = { ...item };
+        delete conversation.reasoningEffort;
+        return { ...conversation, updatedAt: Date.now() };
+      }
+      return item.reasoningEffort === effort
         ? item
-        : { ...item, reasoningEffort: effort, updatedAt: Date.now() }),
+        : { ...item, reasoningEffort: effort, updatedAt: Date.now() };
+    }),
     switchRuntime: (layer) => void runtime.switchRuntime(layer),
     prepareNativeClientConversation: prepareSavedConversation,
     openNativeTerminal: host.openNativeTerminal,

@@ -56,7 +56,7 @@ export function conversationQueueDefaults(
   return {
     runtimeSelection,
     ...(runtimeControl ? { runtimeControl } : {}),
-    ...(conversation.reasoningEffort
+    ...(conversation.reasoningEffort && conversation.reasoningEffort !== "auto"
       ? { reasoningEffort: conversation.reasoningEffort as ReasoningEffort }
       : {}),
     ...(expert === "team" ? { teamMode: true } : expert ? { expertId: expert } : {}),
