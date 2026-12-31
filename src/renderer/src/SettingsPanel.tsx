@@ -1,5 +1,6 @@
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
 import {
+  BrainCircuit,
   Copy,
   KeyRound,
   LayoutPanelLeft,
@@ -80,6 +81,7 @@ import { useUiLocale } from './i18n/UiLocaleProvider'
 import type { GlobalShortcutSettingsSnapshot } from '../../shared/shortcut'
 import { findPreferredCompatibleModelProfile } from './model-profile-selection'
 import { BrandingSettingsSection } from './BrandingSettingsSection'
+import { reasoningOptions } from '../../shared/model-reasoning'
 import {
   defaultBrandingPreferences,
   type BrandingPreferences
@@ -1151,6 +1153,7 @@ function SettingsPanelView({
           allowConversationInvocation: profile.allowConversationInvocation ?? false,
           contextWindowTokens: profile.contextWindowTokens,
           maximumOutputTokens: profile.maximumOutputTokens,
+          reasoningEffort: profile.reasoningEffort,
           imageGenerationQuality: profile.imageGenerationQuality,
           requestHeaders: requestHeaders.data,
           requestBody: requestBody.data,
@@ -2258,6 +2261,9 @@ function SettingsPanelView({
                       <option value="anthropic-messages">
                         Anthropic Messages
                       </option>
+                      <option value="gemini-generate-content">
+                        Gemini Generate Content
+                      </option>
                       <option value="openai-images-generations">
                         {t('model.profile.imageProtocol')}
                       </option>
@@ -2522,6 +2528,30 @@ function SettingsPanelView({
                         </select>
                       </div>
                     )}
+                  {profile.protocol !== 'openai-images-generations' &&
+                    profile.protocol !== 'system-one' && (() => {
+                      const options = reasoningOptions(profile.modelName, profile.protocol, profile.baseUrl)
+                      return (
+                        <div className="field" data-testid={`model-reasoning-${profile.id}`}>
+                          <span className="inline-help-label">
+                            <label htmlFor={`model-reasoning-${profile.id}`}><BrainCircuit aria-hidden="true" size={15} /> 思考程度</label>
+                            <InlineHelp label="思考程度" id={`model-reasoning-help-${profile.id}`}>
+                              选择该模型连接的默认思考级别；选择“自动”时不添加思考参数。
+                            </InlineHelp>
+                          </span>
+                          <select
+                            id={`model-reasoning-${profile.id}`}
+                            aria-label="思考程度"
+                            disabled={options.length <= 1}
+                            onChange={(event) => updateModelProfile(profile.id, { reasoningEffort: event.target.value as ModelProfileDraft['reasoningEffort'] })}
+                            value={profile.reasoningEffort ?? 'auto'}
+                          >
+                            {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                          </select>
+                          <small>{options.length <= 1 ? '未识别模型，使用自动模式；可在高级请求体中自行配置。' : '此设置会用于直连模型和共享该连接的 Runtime。'}</small>
+                        </div>
+                      )
+                    })()}
                   <details className="settings-section" open={!requestHeadersValid || !requestBodyValid}>
                     <summary>{t('model.profile.advanced')}</summary>
                   <div className="field">

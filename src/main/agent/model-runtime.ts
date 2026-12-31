@@ -17,6 +17,7 @@ import {
   mergeModelRequestBody,
   mergeModelRequestHeaders
 } from '../../shared/contracts'
+import { reasoningRequestFields } from '../../shared/model-reasoning'
 import type { ResolvedMcpServer } from '../capabilities/capability-service'
 import type { BrowserToolService } from '../browser/browser-model-tools'
 import type { LaunchEnvironmentProvider } from '../local-tool-environment'
@@ -310,6 +311,7 @@ export type ModelRuntimeOptions = {
   protocol: ModelProtocol
   authentication: ModelAuthentication
   requestHeaders?: ModelRequestHeaders
+  reasoningEffort?: 'auto' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   requestBody?: ModelRequestBody
   supportsImageInput?: boolean
   imageGenerationQuality?: ImageGenerationQuality
@@ -1989,7 +1991,14 @@ export class ModelAgentRuntime implements AgentRuntime {
   ): Record<string, unknown> {
     return mergeModelRequestBody(
       this.options.requestBody ?? {},
-      runtimeBody
+      {
+        ...reasoningRequestFields(
+          this.options.reasoningEffort,
+          this.options.protocol,
+          this.options.requestBody ?? {}
+        ),
+        ...runtimeBody
+      }
     )
   }
 

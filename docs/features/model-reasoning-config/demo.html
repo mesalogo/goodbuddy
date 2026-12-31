@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>思考模式 · GoodBuddy 交互原型</title>
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <div class="app-shell" id="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">G</span><span>GoodBuddy</span></div>
+      <button class="new-chat" id="new-chat">＋ 新建会话</button>
+      <div class="side-label">最近会话</div>
+      <nav class="conversation-list" aria-label="最近会话">
+        <button class="conversation active"><span class="conversation-dot"></span><span><b>思考模式设计讨论</b><small>刚刚 · DeepSeek V4</small></span></button>
+        <button class="conversation"><span class="conversation-dot"></span><span><b>接口适配方案</b><small>昨天 · Claude Sonnet</small></span></button>
+        <button class="conversation"><span class="conversation-dot"></span><span><b>本周工作整理</b><small>周一 · GPT-5</small></span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <button class="side-link" id="open-settings"><span>⚙</span>设置</button>
+        <div class="profile"><span class="avatar">林</span><span><b>林一</b><small>本地工作区</small></span><span class="more">···</span></div>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <header class="topbar">
+        <div><h1>思考模式设计讨论</h1><p>GoodBuddy 产品项目</p></div>
+        <div class="topbar-actions"><button class="icon-btn" title="搜索">⌕</button><button class="icon-btn" title="更多">···</button></div>
+      </header>
+
+      <section class="chat" aria-label="会话">
+        <div class="messages">
+          <article class="message user-message"><div class="message-meta"><span class="avatar user-avatar">林</span><b>你</b><span>16:22</span></div><p>我们应该怎样设计模型的思考模式？既要符合主流产品习惯，也不要让设置变得复杂。</p></article>
+           <article class="message assistant-message"><div class="message-meta"><span class="avatar assistant-avatar">G</span><b>GoodBuddy</b><span>16:22</span><span class="model-tag">DeepSeek V4 Flash</span></div><div class="reasoning-summary"><svg class="brain-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 0-5.7 1.4A3.1 3.1 0 0 0 3 11.5a3.1 3.1 0 0 0 1.2 5.9A3.1 3.1 0 0 0 10 19.5V6.8a3 3 0 0 0-.5-2.3Z"/><path d="M14.5 4.5a3 3 0 0 1 5.7 1.4A3.1 3.1 0 0 1 21 11.5a3.1 3.1 0 0 1-1.2 5.9A3.1 3.1 0 0 1 14 19.5V6.8a3 3 0 0 1 .5-2.3Z"/><path d="M9.5 8.5c1.7 0 2.5 1 2.5 2.5s-.8 2.5-2.5 2.5M14.5 8.5c-1.7 0-2.5 1-2.5 2.5s.8 2.5 2.5 2.5M12 11v9"/></svg><b>已思考 8 秒</b><span>·</span><span>展开思考过程</span><span class="chevron">⌄</span></div><p>建议把“思考程度”放在会话输入区，作为当前任务的快捷控制；模型连接设置中保留默认值和能力检测。这样日常使用符合主流习惯，后台任务也能复用连接默认值。</p><p>本次会话使用：<strong>高</strong> · 连接默认值：自动</p></article>
+          <article class="message user-message"><div class="message-meta"><span class="avatar user-avatar">林</span><b>你</b><span>16:23</span></div><p>那在聊天区具体怎么放？</p></article>
+           <article class="message assistant-message"><div class="message-meta"><span class="avatar assistant-avatar">G</span><b>GoodBuddy</b><span>16:23</span><span class="model-tag">DeepSeek V4 Flash</span></div><div class="reasoning-summary"><svg class="brain-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 0-5.7 1.4A3.1 3.1 0 0 0 3 11.5a3.1 3.1 0 0 0 1.2 5.9A3.1 3.1 0 0 0 10 19.5V6.8a3 3 0 0 0-.5-2.3Z"/><path d="M14.5 4.5a3 3 0 0 1 5.7 1.4A3.1 3.1 0 0 1 21 11.5a3.1 3.1 0 0 1-1.2 5.9A3.1 3.1 0 0 1 14 19.5V6.8a3 3 0 0 1 .5-2.3Z"/><path d="M9.5 8.5c1.7 0 2.5 1 2.5 2.5s-.8 2.5-2.5 2.5M14.5 8.5c-1.7 0-2.5 1-2.5 2.5s.8 2.5 2.5 2.5M12 11v9"/></svg><b>已思考 5 秒</b><span>·</span><span>展开思考过程</span><span class="chevron">⌄</span></div><p>放在输入框底部的模型选择器旁边。点击后只覆盖当前会话，不改变连接默认值；选项根据已识别的模型能力动态显示。</p></article>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <textarea id="draft" rows="2" placeholder="输入消息，按 Enter 发送；Shift + Enter 换行"></textarea>
+            <div class="composer-footer">
+              <div class="composer-tools"><button class="tool-btn" title="添加附件">＋</button><button class="tool-btn" title="添加工作目录">⌁</button></div>
+              <div class="composer-controls">
+                <div class="model-picker"><span class="model-dot"></span><button id="model-button">DeepSeek V4 Flash⌄</button></div>
+                 <div class="thinking-picker"><button id="thinking-button" class="thinking-button" aria-haspopup="menu" aria-expanded="false"><svg class="brain-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 0-5.7 1.4A3.1 3.1 0 0 0 3 11.5a3.1 3.1 0 0 0 1.2 5.9A3.1 3.1 0 0 0 10 19.5V6.8a3 3 0 0 0-.5-2.3Z"/><path d="M14.5 4.5a3 3 0 0 1 5.7 1.4A3.1 3.1 0 0 1 21 11.5a3.1 3.1 0 0 1-1.2 5.9A3.1 3.1 0 0 1 14 19.5V6.8a3 3 0 0 1 .5-2.3Z"/><path d="M9.5 8.5c1.7 0 2.5 1 2.5 2.5s-.8 2.5-2.5 2.5M14.5 8.5c-1.7 0-2.5 1-2.5 2.5s.8 2.5 2.5 2.5M12 11v9"/></svg>思考：高⌄</button><div class="menu hidden" id="thinking-menu" role="menu">
+                  <div class="menu-title">本次会话</div>
+                  <button data-thinking="default">跟随连接默认值 <span>自动</span></button>
+                  <button data-thinking="off">关闭思考</button>
+                  <button data-thinking="low">低</button>
+                  <button data-thinking="medium">中</button>
+                  <button data-thinking="high" class="selected">高 <span>当前</span></button>
+                  <button data-thinking="max">最高</button>
+                  <div class="menu-note">只影响当前会话，不修改模型连接设置</div>
+                </div></div>
+                <button class="send-btn" id="send" title="发送">↑</button>
+              </div>
+            </div>
+          </div>
+          <p class="composer-note">思考程度为当前会话设置 · <button id="reset-session">恢复连接默认值</button></p>
+        </div>
+      </section>
+    </main>
+
+    <aside class="settings-panel hidden" id="settings" aria-label="模型设置">
+      <header class="settings-header"><div><div class="eyebrow">模型连接</div><h2>DeepSeek V4 Flash</h2><p>连接默认值与能力检测</p></div><button class="icon-btn" id="close-settings">×</button></header>
+      <div class="settings-scroll">
+        <section class="settings-card"><div class="card-title"><span>连接信息</span><span class="status-pill"><i></i> 已连接</span></div><label>模型连接<select><option>DeepSeek 官方接口</option><option>OpenAI 兼容接口</option></select></label><label>模型名称<input value="deepseek-v4-flash"></label><label>协议<select><option>Chat Completions</option><option>Responses</option><option>Anthropic Messages</option></select></label></section>
+        <section class="settings-card"><div class="card-title"><span>思考模式</span><span class="verified">已识别</span></div><p class="card-description">为新会话和其他调用入口设置默认思考程度。聊天区可以临时覆盖。</p><label>默认思考程度<select id="default-thinking"><option value="default">跟随模型默认值</option><option value="off">关闭</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="max">最高</option></select></label><div class="capability-row"><span class="capability-icon">✓</span><span><b>支持关闭和多个思考级别</b><small>根据模型名称与协议规则识别</small></span></div><button class="secondary-btn" id="probe">检测思考能力 <span>↗</span></button><div class="probe-result hidden" id="probe-result"><span class="result-icon">✓</span><span><b>已收到思考内容</b><small>参数已被接口接受，并在响应中观察到 reasoning_content</small></span></div></section>
+        <section class="settings-card advanced"><div class="card-title"><span>高级设置</span><span>⌄</span></div><div class="advanced-row"><span>请求参数</span><code>reasoning_effort: high</code></div><div class="advanced-row"><span>自动降级</span><span class="switch on" role="switch" aria-checked="true"><i></i></span></div></section>
+      </div>
+      <footer class="settings-footer"><button class="secondary-btn" id="cancel-settings">取消</button><button class="primary-btn" id="save-settings">保存设置</button></footer>
+    </aside>
+  </div>
+  <div class="toast hidden" id="toast" role="status">设置已保存</div>
+  <script src="demo.js"></script>
+</body>
+</html>

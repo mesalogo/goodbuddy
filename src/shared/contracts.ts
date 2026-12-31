@@ -458,6 +458,7 @@ export const runtimeProviderSchema = z.enum([
 export const continueModeSchema = z.enum(['chat', 'agent'])
 export const modelProtocolSchema = z.enum([
   'anthropic-messages',
+  'gemini-generate-content',
   'openai-responses',
   'openai-chat-completions',
   'openai-images-generations',
@@ -680,6 +681,10 @@ export const modelProfileInputSchema = z
       .number()
       .int()
       .min(1)
+      .optional(),
+    /** Default thinking level for this connection. Omitted means follow model default. */
+    reasoningEffort: z
+      .enum(['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
       .optional(),
     imageGenerationQuality: imageGenerationQualitySchema,
     requestHeaders: modelRequestHeadersSchema.optional(),
@@ -1104,6 +1109,7 @@ export type ModelConnectionSettings = {
   allowConversationInvocation?: boolean
   contextWindowTokens?: number
   maximumOutputTokens?: number
+  reasoningEffort?: 'auto' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   imageGenerationQuality: ImageGenerationQuality
   requestHeaders?: ModelRequestHeaders
   requestBody?: ModelRequestBody

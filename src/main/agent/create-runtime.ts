@@ -139,6 +139,7 @@ export function createDefaultModelRuntime(
     authentication: settings.modelAuthentication,
     requestHeaders: currentProfile?.requestHeaders,
     requestBody: currentProfile?.requestBody,
+    reasoningEffort: currentProfile?.reasoningEffort,
     supportsImageInput: settings.supportsImageInput,
     maximumOutputTokens: currentProfile?.maximumOutputTokens,
     defaultWorkspace: settings.workspacePath || defaultWorkspace,
@@ -167,6 +168,7 @@ export function createModelProfileRuntime(
     authentication: profile.authentication,
     requestHeaders: profile.requestHeaders,
     requestBody: profile.requestBody,
+    reasoningEffort: profile.reasoningEffort,
     supportsImageInput: profile.supportsImageInput,
     maximumOutputTokens: profile.maximumOutputTokens,
     imageGenerationQuality:

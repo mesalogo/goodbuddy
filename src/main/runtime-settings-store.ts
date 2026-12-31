@@ -182,7 +182,10 @@ const currentStoredModelProfileSchema = storedModelProfileSchema.extend({
     .int()
     .min(1)
     .max(10_000_000)
-    .optional()
+    .optional(),
+    reasoningEffort: z
+      .enum(['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional(),
 })
 
 const version13StoredSettingsSchema = version12StoredSettingsSchema
@@ -495,6 +498,7 @@ export type ResolvedModelProfile = {
   supportsImageInput?: boolean
   contextWindowTokens?: number
   maximumOutputTokens?: number
+  reasoningEffort?: RuntimeSettings['modelProfiles'][number]['reasoningEffort']
   imageGenerationQuality?: RuntimeSettings['imageGenerationQuality']
   requestHeaders?: RuntimeSettings['modelProfiles'][number]['requestHeaders']
   requestBody?: RuntimeSettings['modelProfiles'][number]['requestBody']
@@ -2308,6 +2312,7 @@ export class RuntimeSettingsStore {
               allowConversationInvocation: profile.allowConversationInvocation ?? false,
               contextWindowTokens: profile.contextWindowTokens,
               maximumOutputTokens: profile.maximumOutputTokens,
+              reasoningEffort: profile.reasoningEffort,
               imageGenerationQuality: input.imageGenerationQuality,
               requestHeaders: profile.requestHeaders,
               requestBody: profile.requestBody,
@@ -2324,6 +2329,7 @@ export class RuntimeSettingsStore {
               allowConversationInvocation: profile.allowConversationInvocation ?? false,
               contextWindowTokens: profile.contextWindowTokens,
               maximumOutputTokens: profile.maximumOutputTokens,
+              reasoningEffort: profile.reasoningEffort,
               imageGenerationQuality: profile.imageGenerationQuality,
               requestHeaders: profile.requestHeaders,
               requestBody: profile.requestBody,
@@ -2381,6 +2387,7 @@ export class RuntimeSettingsStore {
             existing?.allowConversationInvocation ?? false,
           contextWindowTokens: profile.contextWindowTokens,
           maximumOutputTokens: profile.maximumOutputTokens,
+          reasoningEffort: profile.reasoningEffort,
           imageGenerationQuality: profile.imageGenerationQuality,
           requestHeaders: profile.requestHeaders ?? {},
           requestBody: profile.requestBody ?? {}

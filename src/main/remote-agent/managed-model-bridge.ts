@@ -54,7 +54,8 @@ export function createResolvedModelProfileDigest(
         ([name, value]) => [name.toLowerCase(), value]
       )
     ),
-    requestBody: profile.requestBody ?? {}
+    requestBody: profile.requestBody ?? {},
+    reasoningEffort: profile.reasoningEffort ?? null
   })
   return `sha256:${createHash('sha256')
     .update(canonical)
@@ -97,6 +98,9 @@ export function createManagedModelBridge(options: {
     Object.keys(selected.requestBody).length > 0
       ? { requestBody: selected.requestBody }
       : {}),
+    ...(selected.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: selected.reasoningEffort }),
     capabilities: {
       imageInput: selected.supportsImageInput === true
     },

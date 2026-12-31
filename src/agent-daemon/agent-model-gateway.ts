@@ -15,8 +15,10 @@ import {
 import { canonicalJson } from '../shared/agent-protocol/canonical'
 import {
   mergeModelRequestBody,
-  mergeModelRequestHeaders
+  mergeModelRequestHeaders,
+  type ModelRequestBody
 } from '../shared/model-request-customization'
+import { reasoningRequestFields } from '../shared/model-reasoning'
 import {
   BoundedResponseTruncatedError,
   BoundedResponseTooLargeError
@@ -710,7 +712,14 @@ function prepareProviderRequest(
     )
   }
   const normalized = mergeModelRequestBody(
-    profile.requestBody ?? {},
+    {
+      ...(profile.requestBody ?? {}),
+      ...reasoningRequestFields(
+        profile.reasoningEffort,
+        profile.protocol,
+        profile.requestBody ?? {}
+      )
+    } as ModelRequestBody,
     json as Record<string, unknown>
   )
   try {

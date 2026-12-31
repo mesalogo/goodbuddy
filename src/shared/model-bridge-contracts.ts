@@ -126,6 +126,9 @@ export const agentPromptModelProfileSchema = z
     }).optional(),
     requestHeaders: modelRequestHeadersSchema.optional(),
     requestBody: modelRequestBodySchema.optional(),
+    reasoningEffort: z
+      .enum(['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional(),
     capabilities: z
       .object({
         imageInput: z.boolean()
