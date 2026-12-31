@@ -609,7 +609,7 @@ export const Composer = memo(function Composer({
       onChange={(value) => actions.selectReasoningEffort(value as ReasoningEffort)}
       onOpenChange={setReasoningMenuOpen}
       options={availableReasoningOptions}
-      triggerLabel={`${t("composer.reasoning.shortLabel")}：${availableReasoningOptions.find((option) => option.value === selectedReasoningEffort)?.label ?? availableReasoningOptions[0]?.label}`}
+      triggerLabel={availableReasoningOptions.find((option) => option.value === selectedReasoningEffort)?.label ?? availableReasoningOptions[0]?.label}
       value={selectedReasoningEffort}
     />
   ) : null;
