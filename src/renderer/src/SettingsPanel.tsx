@@ -1,6 +1,5 @@
 import { useWorkspaceUnsavedChanges } from './workspace-unsaved-changes'
 import {
-  BrainCircuit,
   Copy,
   KeyRound,
   LayoutPanelLeft,
@@ -2534,7 +2533,7 @@ function SettingsPanelView({
                       return (
                         <div className="field" data-testid={`model-reasoning-${profile.id}`}>
                           <span className="inline-help-label">
-                            <label htmlFor={`model-reasoning-${profile.id}`}><BrainCircuit aria-hidden="true" size={15} /> 思考程度</label>
+                            <label htmlFor={`model-reasoning-${profile.id}`}>思考程度</label>
                             <InlineHelp label="思考程度" id={`model-reasoning-help-${profile.id}`}>
                               选择该模型连接的默认思考级别；选择“自动”时不添加思考参数。
                             </InlineHelp>
