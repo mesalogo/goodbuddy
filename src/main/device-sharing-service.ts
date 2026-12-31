@@ -33,7 +33,7 @@ export const distributionSyncIntervalMs = 60_000
 /** Used until the user enters an address; a ShareServer on this computer listens here. */
 export const defaultShareServerUrl = 'http://127.0.0.1:8787'
 const minSyncIntervalMs = 15_000, maxSyncIntervalMs = 60 * 60_000
-const modelProtocolHeader = 'openai-chat-completions,openai-responses,anthropic-messages'
+const modelProtocolHeader = 'openai-chat-completions,openai-responses,anthropic-messages,gemini-generate-content'
 
 /** Deterministic local profile id, shared with the former manual import so old imports become managed. */
 export function managedModelProfileId(serverUrl: string, itemId: string): string {

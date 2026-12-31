@@ -82,4 +82,32 @@ describe('PiModelForwarder', () => {
       headers: { 'x-api-key': 'real-secret', 'anthropic-version': '2023-06-01' }
     })
   })
+
+  it('forwards native Gemini paths and uses x-goog-api-key', async () => {
+    const target = await upstream()
+    const forwarder = new PiModelForwarder(
+      profile(target.url, 'gemini-generate-content'),
+      fetch
+    )
+    forwarders.push(forwarder)
+    const endpoint = await forwarder.endpoint()
+    expect(endpoint.api).toBe('google-generative-ai')
+    const response = await fetch(
+      `${endpoint.baseUrl}/v1beta/models/host-model:streamGenerateContent?alt=sse`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${endpoint.apiKey}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Hi' }] }] })
+      }
+    )
+    expect(response.status).toBe(200)
+    expect(target.seen[0]).toMatchObject({
+      path: '/v1beta/models/real-model:streamGenerateContent?alt=sse',
+      headers: { 'x-goog-api-key': 'real-secret', 'x-tenant': 'team' },
+      body: { model: 'real-model' }
+    })
+  })
 })

@@ -41,6 +41,7 @@ import {
 } from "../../shared/runtime-customization-contracts";
 import { createAnthropicApiBaseUrl } from "./anthropic-endpoint";
 import { createOpenAIApiBaseUrl } from "./openai-endpoint";
+import { createGeminiApiBaseUrl } from "./gemini-endpoint";
 import type {
   AgentExecutionRequest,
   AgentRuntime,
@@ -214,7 +215,7 @@ function resolveOpenCodeProvider(
         ? {
             id: "goodbuddy-gemini",
             npm: "@ai-sdk/google",
-            baseURL: profile.baseUrl,
+            baseURL: createGeminiApiBaseUrl(profile.baseUrl),
           }
       : profile.protocol === "openai-chat-completions"
       ? {

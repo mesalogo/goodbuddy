@@ -17,3 +17,20 @@ export function createGeminiGenerateContentUrl(
   url.hash = ''
   return url
 }
+
+/**
+ * Base URL expected by SDKs that append `/models/{model}:generateContent`.
+ * GoodBuddy profiles intentionally accept either the service root or an
+ * already-versioned Gemini endpoint, so normalize both forms here.
+ */
+export function createGeminiApiBaseUrl(baseUrl: string): string {
+  const url = new URL(baseUrl)
+  url.hash = ''
+  const path = url.pathname.replace(/\/+$/u, '')
+  if (!path.endsWith('/v1beta') && !path.endsWith('/v1')) {
+    url.pathname = `${path}/v1beta`
+  } else {
+    url.pathname = path
+  }
+  return url.toString().replace(/\/$/u, '')
+}

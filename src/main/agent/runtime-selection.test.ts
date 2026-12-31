@@ -12,6 +12,7 @@ const secondProfileId = '00000000-0000-4000-8000-000000000002'
 const responsesProfileId = '00000000-0000-4000-8000-000000000003'
 const imageProfileId = '00000000-0000-4000-8000-000000000004'
 const harnessProfileId = '00000000-0000-4000-8000-000000000005'
+const geminiProfileId = '00000000-0000-4000-8000-000000000006'
 
 function settings(
   overrides: Partial<ResolvedRuntimeSettings> = {}
@@ -74,6 +75,16 @@ function settings(
         authentication: 'api-key',
         imageGenerationQuality: 'auto',
         apiKey: 'deepseek-key'
+      },
+      {
+        id: geminiProfileId,
+        name: 'Gemini 模型',
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        modelName: 'gemini-2.5-flash',
+        protocol: 'gemini-generate-content',
+        authentication: 'api-key',
+        imageGenerationQuality: 'auto',
+        apiKey: 'gemini-key'
       }
     ],
     defaultModelProfileId: defaultProfileId,
@@ -220,6 +231,27 @@ describe('runtime selection', () => {
       })
     ).toThrow('API Key')
   })
+
+  it.each(['model', 'opencode', 'continue', 'deepseek-harness', 'pi'] as const)(
+    'accepts a Gemini profile for %s',
+    (provider) => {
+      const selected = applyRuntimeSelection(settings(), {
+        provider,
+        profileId: geminiProfileId
+      })
+      expect(selected.target).toBe(provider)
+      const selectedProfile = provider === 'model'
+        ? selected.settings.modelProtocol
+        : provider === 'opencode'
+          ? selected.settings.opencodeModelProfile?.protocol
+          : provider === 'continue'
+            ? selected.settings.continueModelProfile?.protocol
+            : provider === 'deepseek-harness'
+              ? selected.settings.deepseekHarnessModelProfile?.protocol
+              : selected.settings.piModelProfile?.protocol
+      expect(selectedProfile).toBe('gemini-generate-content')
+    }
+  )
 
   it('keeps the controlled platform Harness profile when selected without a profile ID', () => {
     const base = settings()

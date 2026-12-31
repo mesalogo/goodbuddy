@@ -38,8 +38,8 @@ describe('DeepSeek Harness model compatibility', () => {
     expect(isDeepSeekHarnessCompatibleBaseUrl(baseUrl)).toBe(false)
   })
 
-  it('accepts API-key Responses and Anthropic Messages connections and rejects the rest', () => {
-    for (const protocol of ['openai-responses', 'anthropic-messages']) {
+  it('accepts API-key Responses, Anthropic Messages and Gemini connections and rejects the rest', () => {
+    for (const protocol of ['openai-responses', 'anthropic-messages', 'gemini-generate-content']) {
       expect(
         isDeepSeekHarnessModelProfile({
           baseUrl: 'https://gateway.example/v1',
@@ -70,6 +70,7 @@ describe('DeepSeek Harness model compatibility', () => {
     expect(deepSeekHarnessApiForProtocol('openai-chat-completions')).toBe('openai-completions')
     expect(deepSeekHarnessApiForProtocol('openai-responses')).toBe('openai-responses')
     expect(deepSeekHarnessApiForProtocol('anthropic-messages')).toBe('anthropic-messages')
+    expect(deepSeekHarnessApiForProtocol('gemini-generate-content')).toBe('google-generative-ai')
     expect(deepSeekHarnessApiForProtocol('openai-images-generations')).toBeUndefined()
   })
 

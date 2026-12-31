@@ -45,6 +45,7 @@ import {
 import type { LaunchEnvironmentProvider } from '../local-tool-environment/launch-environment-provider'
 import { createAnthropicApiBaseUrl } from './anthropic-endpoint'
 import { createOpenAIApiBaseUrl } from './openai-endpoint'
+import { createGeminiApiBaseUrl } from './gemini-endpoint'
 import {
   boundedToolDetail,
   safeToolErrorDetail
@@ -1338,7 +1339,7 @@ export class ContinueHostAdapter {
       apiBase: anthropic
         ? createAnthropicApiBaseUrl(this.options.modelProfile.baseUrl)
         : gemini
-          ? this.options.modelProfile.baseUrl
+          ? createGeminiApiBaseUrl(this.options.modelProfile.baseUrl)
           : createOpenAIApiBaseUrl(this.options.modelProfile.baseUrl),
       roles: ['chat'],
       capabilities: this.options.modelProfile.supportsImageInput === true

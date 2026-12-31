@@ -6,6 +6,18 @@ import {
   getGeminiTextDelta,
   geminiResponseStopped
 } from './gemini-protocol'
+import { createGeminiApiBaseUrl } from './gemini-endpoint'
+
+describe('Gemini endpoint normalization', () => {
+  it.each([
+    ['https://generativelanguage.googleapis.com', 'https://generativelanguage.googleapis.com/v1beta'],
+    ['https://gateway.example/gemini/', 'https://gateway.example/gemini/v1beta'],
+    ['https://gateway.example/v1beta', 'https://gateway.example/v1beta'],
+    ['https://gateway.example/v1', 'https://gateway.example/v1']
+  ])('normalizes %s to %s', (input, expected) => {
+    expect(createGeminiApiBaseUrl(input)).toBe(expected)
+  })
+})
 
 describe('Gemini protocol adapter', () => {
   it('builds native generateContent streaming URLs', () => {

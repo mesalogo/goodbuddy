@@ -3688,6 +3688,7 @@ describe('SettingsPanel runtime files', () => {
       'openai-chat-completions',
       'openai-responses',
       'anthropic-messages',
+      'gemini-generate-content',
       'openai-images-generations',
       'system-one'
     ])
