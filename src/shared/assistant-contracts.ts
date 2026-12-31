@@ -796,6 +796,10 @@ export const conversationSnapshotSchema = z
     storyGraphEnabled: z.boolean().optional(),
     /** Role picked in the composer for this conversation; absent means the general assistant. */
     selectedExpertId: z.union([assistantIdSchema, z.literal('team')]).optional(),
+    /** Temporary thinking level for this conversation; absent follows the model connection default. */
+    reasoningEffort: z
+      .enum(['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional(),
     contextMetrics: conversationContextMetricsSchema.optional(),
     contextCompressionState:
       conversationContextCompressionStateSchema.optional(),

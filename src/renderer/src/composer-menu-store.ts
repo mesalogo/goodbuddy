@@ -13,7 +13,8 @@ export type ComposerMenuId =
   | "expert"
   | "runtime-agent"
   | "runtime-action"
-  | "runtime-preset";
+  | "runtime-preset"
+  | "reasoning";
 
 export type ComposerMenuState = {
   readonly optionsOpen: boolean;

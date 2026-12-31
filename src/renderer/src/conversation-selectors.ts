@@ -276,7 +276,7 @@ export function useActiveConversationView(
 export type ComposerConversationView = Pick<
   Conversation,
   | "id" | "runtimeSelection" | "knowledgeLibraryIds" | "knowledgeRetrievalMode" | "storyGraphEnabled"
-  | "remote" | "contextMetrics" | "contextCompressionState"
+  | "remote" | "contextMetrics" | "contextCompressionState" | "reasoningEffort"
 > & { running: boolean };
 
 export function selectComposerConversationView(
@@ -295,6 +295,7 @@ export function selectComposerConversationView(
       ? withTrailingMessageTokens(conversation.contextMetrics, conversation.messages)
       : undefined,
     contextCompressionState: conversation.contextCompressionState,
+    reasoningEffort: conversation.reasoningEffort,
     running: conversation.messages.some((message) => message.state === "streaming"),
   };
 }
@@ -313,7 +314,8 @@ export function sameComposerConversationView(
     sameData(left.runtimeSelection, right.runtimeSelection) &&
     sameData(left.remote, right.remote) &&
     sameData(left.contextMetrics, right.contextMetrics) &&
-    sameData(left.contextCompressionState, right.contextCompressionState);
+    sameData(left.contextCompressionState, right.contextCompressionState) &&
+    left.reasoningEffort === right.reasoningEffort;
 }
 
 export function useComposerConversationView(

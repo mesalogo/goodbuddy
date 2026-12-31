@@ -885,6 +885,12 @@ export const app = {
     contextSources: 'Story graph and knowledge',
     options: 'Options',
     expertLabel: 'Expert role',
+    reasoning: {
+      label: 'Thinking level',
+      shortLabel: 'Think',
+      autoDescription: 'Follow the model connection default',
+      levelDescription: 'Use “{{level}}” for this conversation'
+    },
     runtimeControls: {
       groupLabel: '{{runtime}} controls',
       agentLabel: 'OpenCode Runtime Agent',

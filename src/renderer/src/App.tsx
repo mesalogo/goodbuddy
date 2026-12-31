@@ -3730,6 +3730,9 @@ function App(): React.JSX.Element {
         projectId: conversation.projectId,
         prompt: queuedDispatch.input.prompt,
         runtimeSelection: selection,
+        ...(conversation.reasoningEffort
+          ? { reasoningEffort: conversation.reasoningEffort }
+          : {}),
         includeMemoryContext: true,
         attachments: [],
         knowledgeLibraryIds: conversation.knowledgeLibraryIds ?? [],
@@ -3907,6 +3910,9 @@ function App(): React.JSX.Element {
         conversationId,
         ...(projectIdSnapshot ? { projectId: projectIdSnapshot } : {}),
         runtimeSelection: runtimeSelectionSnapshot,
+        ...(conversationSnapshot.reasoningEffort
+          ? { reasoningEffort: conversationSnapshot.reasoningEffort }
+          : {}),
         ...(runtimeControlSnapshot
           ? { runtimeControl: runtimeControlSnapshot }
           : {}),
@@ -4087,6 +4093,9 @@ function App(): React.JSX.Element {
         queueItemId: queuedDispatch.item.id,
         runtimeSelection: runtimeSelectionSnapshot,
         runtimeControl: runtimeControlSnapshot,
+        ...(queuedInput?.reasoningEffort
+          ? { reasoningEffort: queuedInput.reasoningEffort }
+          : {}),
         expertId:
           selectedExpertSnapshot && selectedExpertSnapshot !== "team"
             ? selectedExpertSnapshot

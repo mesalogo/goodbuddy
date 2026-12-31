@@ -84,6 +84,22 @@ describe("sending from a conversation window", () => {
     expect(conversationQueueDefaults(host.conversation("b")!, { ...host, ...change })).not.toHaveProperty("runtimeControl");
   });
 
+  it("passes the conversation thinking override with the queued request", async () => {
+    host.conversation = id => ({
+      id,
+      title: id,
+      updatedAt: 0,
+      messages: [],
+      projectId: "project",
+      reasoningEffort: "high",
+    }) as Conversation;
+    host.drafts.set("a", "think carefully");
+
+    await sendConversationDraft("a", host);
+
+    expect(enqueue.mock.lastCall![0]).toMatchObject({ reasoningEffort: "high" });
+  });
+
   it("sends the chosen command with the agent of the conversation, without memory", async () => {
     host.drafts.set("a", " fix it ");
     await sendConversationDraft("a", {

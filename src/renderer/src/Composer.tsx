@@ -1,5 +1,6 @@
 import {
   Bot,
+  BrainCircuit,
   ChevronDown,
   FileText,
   Folder,
@@ -105,6 +106,7 @@ import { VoiceSessionButton } from "./VoiceSessionBar";
 import type { ComposerActions } from "./use-composer-actions";
 import { SegmentedControl } from "./WorkspacePrimitives";
 import { isNode, requestFrame, useWindowDocument } from "./window-document";
+import { reasoningOptions, type ReasoningEffort } from "../../shared/model-reasoning";
 
 export type ComposerProps = {
   /** One line: "+", the text and the send button. Every other control moves into the menu of "+". */
@@ -329,6 +331,28 @@ export const Composer = memo(function Composer({
     });
   }, [actions, activeMentionState, composerDrafts, conversationId, document, inputRef, referenceStore, references, t]);
   const view = useComposerConversationView(conversationStore, conversationId);
+  const reasoningProfile = useMemo(() => {
+    if (activeRuntimeSelection?.provider !== "model" || !runtimeSettings) return undefined;
+    return runtimeSettings.modelProfiles.find(
+      (profile) => profile.id === activeRuntimeSelection.profileId,
+    );
+  }, [activeRuntimeSelection, runtimeSettings]);
+  const availableReasoningOptions = useMemo(() => {
+    if (!reasoningProfile) return [];
+    return reasoningOptions(
+      reasoningProfile.modelName,
+      reasoningProfile.protocol,
+      reasoningProfile.baseUrl,
+    ).map((option) => ({
+      ...option,
+      description: option.value === "auto"
+        ? t("composer.reasoning.autoDescription")
+        : t("composer.reasoning.levelDescription", { level: option.label }),
+    }));
+  }, [reasoningProfile, t]);
+  const selectedReasoningEffort = (
+    view?.reasoningEffort ?? reasoningProfile?.reasoningEffort ?? "auto"
+  ) as ReasoningEffort;
   const [storyGraphSaving, setStoryGraphSaving] = useState(false);
   const isRunning = view?.running ?? false;
   // Popups belong to one conversation, run state and view, like the former
@@ -390,6 +414,11 @@ export const Composer = memo(function Composer({
   const setRuntimePresetMenuOpen = useCallback((open: boolean): void => {
     setMenus(open
       ? { menu: "runtime-preset", runtimeMenuOpen: false, knowledgeScopeOpen: false }
+      : { menu: undefined });
+  }, [setMenus]);
+  const setReasoningMenuOpen = useCallback((open: boolean): void => {
+    setMenus(open
+      ? { menu: "reasoning", runtimeMenuOpen: false, runtimeOptionsOpen: false, knowledgeScopeOpen: false }
       : { menu: undefined });
   }, [setMenus]);
   const composerOptionsRef = useRef<HTMLDivElement>(null);
@@ -570,6 +599,20 @@ export const Composer = memo(function Composer({
         runtime: runtimeControlsProvider,
       })
     : "";
+  const reasoningPicker = availableReasoningOptions.length > 1 ? (
+    <ComposerMenuSelect
+      ariaLabel={t("composer.reasoning.label")}
+      className="composer-picker--reasoning"
+      disabled={isRunning || runtimeSwitching}
+      icon={<BrainCircuit aria-hidden="true" size={15} />}
+      menuOpen={composerMenuOpen === "reasoning"}
+      onChange={(value) => actions.selectReasoningEffort(value as ReasoningEffort)}
+      onOpenChange={setReasoningMenuOpen}
+      options={availableReasoningOptions}
+      triggerLabel={`${t("composer.reasoning.shortLabel")}：${availableReasoningOptions.find((option) => option.value === selectedReasoningEffort)?.label ?? availableReasoningOptions[0]?.label}`}
+      value={selectedReasoningEffort}
+    />
+  ) : null;
   const composerContextAvailable =
     supervisorEnabled === true || knowledgeLibraries.length > 0;
   const composerOptionSummary = [
@@ -1395,6 +1438,7 @@ export const Composer = memo(function Composer({
                   />
                 )}
               </div>
+              {reasoningPicker}
               {runtimeControlsProvider && (
                 <>
                   <button

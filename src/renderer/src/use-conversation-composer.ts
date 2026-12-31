@@ -19,6 +19,7 @@ import type { ConversationAttachments } from "./use-conversation-attachments";
 import type { useConversationRuntime } from "./use-conversation-runtime";
 import { useRuntimeContextCompaction } from "./use-runtime-native-controls";
 import { useVoiceInput } from "./use-voice-input";
+import type { ReasoningEffort } from "../../shared/model-reasoning";
 
 /** What the inputs of all windows share. */
 export type ConversationComposerHost = Pick<ComposerProps,
@@ -163,6 +164,10 @@ export function useConversationComposer({
     selectRuntimeAgent: runtime.chooseRuntimeControl,
     selectContinuePreset: runtime.chooseRuntimeControl,
     selectRuntimeAction: runtime.selectRuntimeAction,
+    selectReasoningEffort: (effort: ReasoningEffort) => change((item) =>
+      item.reasoningEffort === effort
+        ? item
+        : { ...item, reasoningEffort: effort, updatedAt: Date.now() }),
     switchRuntime: (layer) => void runtime.switchRuntime(layer),
     prepareNativeClientConversation: prepareSavedConversation,
     openNativeTerminal: host.openNativeTerminal,

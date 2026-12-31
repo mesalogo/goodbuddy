@@ -862,6 +862,12 @@ export const app = {
     contextSources: '故事图谱与知识库',
     options: '选项',
     expertLabel: '专家角色',
+    reasoning: {
+      label: '思考程度',
+      shortLabel: '思考',
+      autoDescription: '跟随模型连接默认值',
+      levelDescription: '本次会话使用“{{level}}”'
+    },
     runtimeControls: {
       groupLabel: '{{runtime}} 专属功能',
       agentLabel: 'OpenCode Runtime Agent',

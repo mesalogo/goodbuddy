@@ -2,6 +2,7 @@ import type { AssistantArtifact } from "../../shared/assistant-contracts";
 import type { ContextAttachment, ConversationQueueUserInput, RuntimeControl, RuntimeSettings } from "../../shared/contracts";
 import type { ImageOperation } from "../../shared/image-generation-contracts";
 import type { AgentRuntimeSelection } from "../../shared/runtime-selection-contracts";
+import type { ReasoningEffort } from "../../shared/model-reasoning";
 import type { TFunction } from "i18next";
 import type { Conversation } from "./chat-conversation";
 import type { ComposerDraftStore } from "./composer-draft-store";
@@ -47,7 +48,7 @@ export function conversationQueueDefaults(
   conversation: Conversation,
   host: Pick<ConversationSendHost, "resolveRuntime" | "runtimeControl" | "resolveExpert" | "runtimeSettings">,
 ): Pick<ConversationQueueUserInput,
-  "runtimeSelection" | "runtimeControl" | "expertId" | "teamMode" | "smartRouting" | "knowledgeLibraryIds"> {
+  "runtimeSelection" | "runtimeControl" | "reasoningEffort" | "expertId" | "teamMode" | "smartRouting" | "knowledgeLibraryIds"> {
   const runtimeSelection = host.resolveRuntime(conversation);
   const runtimeControl = runtimeSelection && host.runtimeControl(conversation.id, runtimeSelection);
   const imageRuntime = Boolean(runtimeSelection && isImageRuntime(runtimeSelection, host.runtimeSettings));
@@ -55,6 +56,9 @@ export function conversationQueueDefaults(
   return {
     runtimeSelection,
     ...(runtimeControl ? { runtimeControl } : {}),
+    ...(conversation.reasoningEffort
+      ? { reasoningEffort: conversation.reasoningEffort as ReasoningEffort }
+      : {}),
     ...(expert === "team" ? { teamMode: true } : expert ? { expertId: expert } : {}),
     ...(!expert && !imageRuntime && host.runtimeSettings?.subagentSmartRoutingEnabled ? { smartRouting: true } : {}),
     knowledgeLibraryIds: conversation.knowledgeLibraryIds ?? [],

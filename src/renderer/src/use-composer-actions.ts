@@ -1,6 +1,7 @@
 import type { SetStateAction } from "react";
 import type { ContextAttachment } from "../../shared/contracts";
 import type { AgentRuntimeProvider, RuntimeSelectionLayer } from "../../shared/runtime-selection-contracts";
+import type { ReasoningEffort } from "../../shared/model-reasoning";
 import type { TerminalSnapshot } from "../../shared/terminal-contracts";
 import type { ImageViewerItem } from "./ChatTimeline";
 import { useStableHandlers } from "./stable-derived-value";
@@ -43,6 +44,7 @@ export type ComposerActions = {
   selectRuntimeAgent: (agentId: string) => void;
   selectContinuePreset: (presetId: string) => void;
   selectRuntimeAction: (value: string) => void;
+  selectReasoningEffort: (value: ReasoningEffort) => void;
   switchRuntime: (layer: RuntimeSelectionLayer | undefined) => void;
   prepareNativeClientConversation: () => Promise<string>;
   openNativeTerminal: (

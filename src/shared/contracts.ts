@@ -358,6 +358,9 @@ export const agentRequestSchema = z
     queueItemId: z.string().uuid().optional(),
     runtimeSelection: optionalAgentRuntimeSelectionSchema,
     runtimeControl: runtimeControlSchema.optional(),
+    reasoningEffort: z
+      .enum(['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional(),
     prompt: z.string().trim().min(1).max(100_000),
     knowledgeLibraryIds: z
       .array(z.string().uuid())
@@ -417,6 +420,9 @@ export const conversationQueueUserInputSchema = z
     /** Informational only; the renderer re-resolves the selection at dispatch. */
     runtimeSelection: optionalAgentRuntimeSelectionSchema,
     runtimeControl: runtimeControlSchema.optional(),
+    reasoningEffort: z
+      .enum(['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional(),
     expertId: z.string().uuid().optional(),
     teamMode: z.boolean().optional(),
     smartRouting: z.boolean().optional(),
