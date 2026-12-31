@@ -80,7 +80,7 @@ export function toGeminiContents(
       const item = record(call)
       const fn = record(item?.function)
       if (typeof fn?.name === 'string') {
-        let args: unknown = {}
+        let args: unknown
         try {
           args = typeof fn.arguments === 'string'
             ? JSON.parse(fn.arguments)
