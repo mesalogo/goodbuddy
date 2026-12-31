@@ -55,9 +55,17 @@ export const sharingModelConfigSchema = z.object({
 export const sharingModelDistributionSchema = z.object({
   revision: z.string().min(1).max(200), gatewayKeyActive: z.boolean(), items: z.array(sharingModelConfigSchema)
 })
+export const sharingRemoteTaskSchema = z.object({
+  id: z.uuid(), batchId: z.uuid(), name: z.string().min(1).max(200), operation: z.enum(['refresh-model-config', 'device-diagnostics'])
+})
+export const sharingRemoteTaskReceiptResultSchema = z.object({
+  taskId: z.uuid(), status: z.enum(['completed', 'failed']), result: z.string().max(4000).optional()
+})
 export const sharingHeartbeatSchema = z.object({ configRevision: z.string().min(1).max(200), gatewayKeyActive: z.boolean(), at: z.string(),
   /** Server-chosen seconds until the next check; absent on older ShareServers. */
-  checkIntervalSeconds: z.number().finite().positive().optional() })
+  checkIntervalSeconds: z.number().finite().positive().optional(),
+  /** Allowlisted operations queued for this device; absent on older ShareServers. */
+  tasks: z.array(sharingRemoteTaskSchema).max(100).optional() })
 export const sharingGatewayKeySchema = z.object({ key: z.string().min(1).max(4096), keyId: z.string(), modelIds: z.array(z.string()) })
 export type SharingModelDistribution = z.infer<typeof sharingModelDistributionSchema>
 export type SharingDistributionItem = Pick<z.infer<typeof sharingModelConfigSchema>, 'id' | 'releaseId' | 'name' | 'model' | 'routeType'> & {
@@ -73,6 +81,8 @@ export type SharingDistributionStatus = {
   message?: string
   items: SharingDistributionItem[]
 }
+export type SharingRemoteTask = z.infer<typeof sharingRemoteTaskSchema>
+export type SharingRemoteTaskReceiptResult = z.infer<typeof sharingRemoteTaskReceiptResultSchema>
 export type DeviceSharingApi = SharingPersonasApi & {
   getDistributionStatus: () => Promise<SharingDistributionStatus | null>
   onDistributionChanged: (listener: (status: SharingDistributionStatus | null) => void) => () => void

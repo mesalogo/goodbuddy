@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defaultShareServerUrl, DeviceSharingService, managedModelProfileId } from './device-sharing-service'
-import type { SharingDevice, SharingModelDistribution } from '../shared/device-sharing-contracts'
+import type { SharingDevice, SharingModelDistribution, SharingRemoteTask } from '../shared/device-sharing-contracts'
 import { RuntimeSettingsStore } from './runtime-settings-store'
 
 const cleanup: (() => Promise<unknown>)[] = []
@@ -17,7 +17,7 @@ async function setup(timeout = 1000) {
   cleanup.push(() => rm(directory, { recursive: true, force: true }))
   const devices: SharingDevice[] = []
   const models: SharingModelDistribution = { revision: 'r1', gatewayKeyActive: true, items: [] }
-  const heartbeatExtra: { checkIntervalSeconds?: number } = {}
+  const heartbeatExtra: { checkIntervalSeconds?: number; tasks?: SharingRemoteTask[] } = {}
   const catalogOverrides: { signedIn?: boolean; apps?: unknown[] } = {}
   const requests: { path: string; method: string; body: Record<string, unknown> }[] = []
   const pathFailures = new Map<string, { status: number; code: string }>()
@@ -43,7 +43,7 @@ async function setup(timeout = 1000) {
       models.gatewayKeyActive = true
       value = { key: `device-key-${++issuedKeys}`, keyId: crypto.randomUUID(), modelIds: ['alias'] }
       response.statusCode = 201
-    } else if (path.endsWith('/receipts')) { response.writeHead(204).end(); return }
+    } else if (path.endsWith('/receipts') || path.endsWith('/task-receipts')) { response.writeHead(204).end(); return }
     else if (path.endsWith('/devices/register')) {
       value = { ...body, registrationStatus: 'approved', registeredAt: '2026-10-01', updatedAt: '2026-10-01' }
       devices.splice(0, devices.length, value as SharingDevice)
@@ -305,6 +305,28 @@ it('starts with an immediate check, triggers after registration and stops on shu
   requests.length = 0
   await service.saveSettings({ name: 'Renamed', serverUrl: 'http://127.0.0.1:9' })
   expect(requests).toEqual([])
+})
+
+it('executes allowlisted remote tasks from heartbeat and reports one receipt batch', async () => {
+  const context = await setup()
+  const { service, heartbeatExtra, requests, models } = context
+  await service.registerDevice()
+  models.items.push(item('custom'))
+  requests.length = 0
+  const tasks: SharingRemoteTask[] = [
+    { id: crypto.randomUUID(), batchId: crypto.randomUUID(), name: 'Refresh client', operation: 'refresh-model-config' },
+    { id: crypto.randomUUID(), batchId: crypto.randomUUID(), name: 'Inspect client', operation: 'device-diagnostics' }
+  ]
+  heartbeatExtra.tasks = tasks
+
+  await service.syncDistribution()
+
+  expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'receipts', 'task-receipts'])
+  const taskReceipt = requests.find(request => request.path.endsWith('/task-receipts'))
+  expect(taskReceipt?.body).toEqual({ results: [
+    { taskId: tasks[0]!.id, status: 'completed', result: '已刷新 1 个模型配置。' },
+    { taskId: tasks[1]!.id, status: 'completed', result: expect.stringContaining('"platform":"') }
+  ] })
 })
 
 it('schedules the next check from the server interval and reports a failed manual check', async () => {
