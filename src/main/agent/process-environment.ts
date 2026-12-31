@@ -127,7 +127,7 @@ const runtimeEnvironmentAllowlist = [
 ] as const
 
 export type RuntimeProfileCredential = {
-  name: 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY'
+  name: 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY' | 'GEMINI_API_KEY'
   value: string
 }
 

@@ -210,7 +210,13 @@ function resolveOpenCodeProvider(
         npm: "@ai-sdk/anthropic",
         baseURL: createAnthropicApiBaseUrl(profile.baseUrl),
       }
-    : profile.protocol === "openai-chat-completions"
+      : profile.protocol === "gemini-generate-content"
+        ? {
+            id: "goodbuddy-gemini",
+            npm: "@ai-sdk/google",
+            baseURL: profile.baseUrl,
+          }
+      : profile.protocol === "openai-chat-completions"
       ? {
           id: "goodbuddy-openai-chat",
           npm: "@ai-sdk/openai-compatible",

@@ -6,13 +6,14 @@ type DeepSeekHarnessModelProfile = {
 
 /**
  * Wire protocols the controlled Harness can call, named as DSH's pi-ai adapter
- * names them. The adapter also offers `google-generative-ai`, which GoodBuddy
- * model connections do not have.
+ * names them. The adapter also offers `google-generative-ai` for native Gemini
+ * GenerateContent connections.
  */
 export const deepSeekHarnessApis = [
   'openai-completions',
   'openai-responses',
-  'anthropic-messages'
+  'anthropic-messages',
+  'google-generative-ai'
 ] as const
 
 export type DeepSeekHarnessApi = (typeof deepSeekHarnessApis)[number]
@@ -20,7 +21,8 @@ export type DeepSeekHarnessApi = (typeof deepSeekHarnessApis)[number]
 const apiForProtocol: Readonly<Record<string, DeepSeekHarnessApi>> = {
   'openai-chat-completions': 'openai-completions',
   'openai-responses': 'openai-responses',
-  'anthropic-messages': 'anthropic-messages'
+  'anthropic-messages': 'anthropic-messages',
+  'gemini-generate-content': 'google-generative-ai'
 }
 
 /** The DSH API for a GoodBuddy connection protocol, or undefined when DSH cannot call it. */

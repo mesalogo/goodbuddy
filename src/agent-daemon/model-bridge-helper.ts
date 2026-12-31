@@ -67,6 +67,7 @@ export type OpenCodeModelBridgeProviderConfig = {
         | '@ai-sdk/anthropic'
         | '@ai-sdk/openai-compatible'
         | '@ai-sdk/openai'
+        | '@ai-sdk/google'
       options: {
         baseURL: string
         apiKey?: typeof MODEL_BRIDGE_SDK_AUTH_SENTINEL
@@ -85,6 +86,7 @@ export type OpenCodeModelBridgeProviderConfig = {
               | '@ai-sdk/anthropic'
               | '@ai-sdk/openai-compatible'
               | '@ai-sdk/openai'
+              | '@ai-sdk/google'
           }
         }
       >
@@ -641,7 +643,9 @@ export function createOpenCodeModelBridgeProviderConfig(input: {
   const descriptor = providerDescriptor(input.protocol)
   const npm = descriptor.npm
   const providerId = descriptor.id
-  const baseURL = `${origin}/v1`
+  const baseURL = descriptor.id === 'goodbuddy-gemini'
+    ? origin
+    : `${origin}/v1`
   return {
     model: openCodeModelBridgeModelId(input.protocol, model),
     snapshot: false,
@@ -833,6 +837,12 @@ function isExpectedSdkAuthenticationHeader(
       value === `Bearer ${MODEL_BRIDGE_SDK_AUTH_SENTINEL}`
     )
   }
+  if (/^\/v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)$/u.test(path)) {
+    return (
+      name === 'x-goog-api-key' &&
+      value === MODEL_BRIDGE_SDK_AUTH_SENTINEL
+    )
+  }
   return false
 }
 
@@ -950,6 +960,7 @@ function providerDescriptor(protocol: ModelBridgeProtocol): {
     | '@ai-sdk/anthropic'
     | '@ai-sdk/openai-compatible'
     | '@ai-sdk/openai'
+    | '@ai-sdk/google'
   requiresSdkAuthSentinel: boolean
 } {
   switch (protocol) {
@@ -969,6 +980,12 @@ function providerDescriptor(protocol: ModelBridgeProtocol): {
       return {
         id: 'goodbuddy-openai-responses',
         npm: '@ai-sdk/openai',
+        requiresSdkAuthSentinel: true
+      }
+    case 'gemini-generate-content':
+      return {
+        id: 'goodbuddy-gemini',
+        npm: '@ai-sdk/google',
         requiresSdkAuthSentinel: true
       }
   }

@@ -4376,6 +4376,87 @@ describe('ModelAgentRuntime', () => {
     )
   })
 
+  it('executes every tool call in a round concurrently and returns results in call order', async () => {
+    const tools: ModelToolDefinition[] = [
+      {
+        name: 'read_slow',
+        displayName: 'Read slow',
+        description: 'Slow read',
+        inputSchema: { type: 'object' },
+        source: 'builtin'
+      },
+      {
+        name: 'read_fast',
+        displayName: 'Read fast',
+        description: 'Fast read',
+        inputSchema: { type: 'object' },
+        source: 'builtin'
+      }
+    ]
+    let active = 0
+    let maxActive = 0
+    const contexts: Array<{ toolCallId?: string }> = []
+    const callTool = vi.fn<ModelToolProviderLike['callTool']>(
+      async (name, _arguments, _signal, context) => {
+        contexts.push(context)
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, name === 'read_slow' ? 30 : 5))
+        active -= 1
+        return createTextToolResult(name)
+      }
+    )
+    const responses = [
+      {
+        choices: [{ message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'call-slow', type: 'function', function: { name: 'read_slow', arguments: '{}' } },
+            { id: 'call-fast', type: 'function', function: { name: 'read_fast', arguments: '{}' } }
+          ]
+        } }]
+      },
+      { choices: [{ message: { role: 'assistant', content: '完成' } }] }
+    ]
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(responses.shift()))
+    const runtime = new ModelAgentRuntime({
+      baseUrl: 'https://example.test/v1',
+      model: 'test-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'none',
+      fetcher,
+      toolProvider: createToolProvider({
+        listTools: vi.fn(async () => tools),
+        callTool
+      })
+    })
+
+    try {
+      for await (const _event of runtime.run({
+        requestId: 'parallel-round',
+        conversationId: 'parallel-round',
+        prompt: '并行读取'
+      }, new AbortController().signal)) void _event
+
+      expect(maxActive).toBe(2)
+      expect(contexts.map((context) => context.toolCallId)).toEqual([
+        'call-slow',
+        'call-fast'
+      ])
+      const requestBody = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))
+      expect(requestBody.parallel_tool_calls).toBe(true)
+      const toolMessages = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).messages
+        .filter((message: { role: string }) => message.role === 'tool')
+      expect(toolMessages.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual([
+        'call-slow',
+        'call-fast'
+      ])
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
   it('runs scoped knowledge without requesting approval', async () => {
     const responses = [
       {

@@ -299,7 +299,7 @@ export function createAgentRuntime(
     const api = profile && deepSeekHarnessApiForProtocol(profile.protocol)
     if (!profile || !api || !isDeepSeekHarnessModelProfile(profile)) {
       throw new Error(
-        'DeepSeek Harness 需要使用 API Key 的 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 模型连接'
+        'DeepSeek Harness 需要使用 API Key 的 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Gemini 模型连接'
       )
     }
     if (!profile.apiKey) {

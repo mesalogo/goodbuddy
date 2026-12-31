@@ -1329,13 +1329,17 @@ export class ContinueHostAdapter {
     }
     const anthropic =
       this.options.modelProfile.protocol === 'anthropic-messages'
+    const gemini =
+      this.options.modelProfile.protocol === 'gemini-generate-content'
     const modelConfig: Record<string, unknown> = {
       name: this.options.modelProfile.name,
-      provider: anthropic ? 'anthropic' : 'openai',
+      provider: anthropic ? 'anthropic' : gemini ? 'gemini' : 'openai',
       model: this.options.modelProfile.modelName,
       apiBase: anthropic
         ? createAnthropicApiBaseUrl(this.options.modelProfile.baseUrl)
-        : createOpenAIApiBaseUrl(this.options.modelProfile.baseUrl),
+        : gemini
+          ? this.options.modelProfile.baseUrl
+          : createOpenAIApiBaseUrl(this.options.modelProfile.baseUrl),
       roles: ['chat'],
       capabilities: this.options.modelProfile.supportsImageInput === true
         ? ['image_input']
@@ -1474,10 +1478,12 @@ export class ContinueHostAdapter {
           environmentOverrides,
           profile.authentication === 'api-key' && profile.apiKey
             ? {
-                name:
-                  profile.protocol === 'anthropic-messages'
-                    ? 'ANTHROPIC_API_KEY'
-                    : 'OPENAI_API_KEY',
+                 name:
+                   profile.protocol === 'anthropic-messages'
+                     ? 'ANTHROPIC_API_KEY'
+                     : profile.protocol === 'gemini-generate-content'
+                       ? 'GEMINI_API_KEY'
+                       : 'OPENAI_API_KEY',
                 value: profile.apiKey
               }
             : undefined

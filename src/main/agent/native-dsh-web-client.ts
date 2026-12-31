@@ -190,7 +190,9 @@ export class NativeDshWebClientService {
     const patch = nativeDshWebPatch({
       model: request.profile.modelName,
       api: request.profile.protocol === 'anthropic-messages' ? 'anthropic-messages'
-        : request.profile.protocol === 'openai-responses' ? 'openai-responses' : 'openai-completions',
+        : request.profile.protocol === 'openai-responses' ? 'openai-responses'
+          : request.profile.protocol === 'gemini-generate-content' ? 'google-generative-ai'
+            : 'openai-completions',
       baseURL: `${origin}/v1`,
       skillDirectories: request.skillDirectories ?? [], mcpServers
     })

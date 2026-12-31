@@ -9,12 +9,13 @@ import {
 import type { ResolvedModelProfile } from '../runtime-settings-store'
 import { createAnthropicMessagesUrl } from './anthropic-endpoint'
 import { createOpenAIChatCompletionsUrl, createOpenAIResponsesUrl } from './openai-endpoint'
+import { createGeminiGenerateContentUrl } from './gemini-endpoint'
 
 const MAXIMUM_REQUEST_BYTES = 64 * 1024 * 1024
 
 export type PiModelEndpoint = {
   /** Pi provider `api` value. */
-  api: 'openai-completions' | 'openai-responses' | 'anthropic-messages'
+  api: 'openai-completions' | 'openai-responses' | 'anthropic-messages' | 'google-generative-ai'
   baseUrl: string
   /** Loopback credential the Host sends back; never the real API key. */
   apiKey: string
@@ -24,7 +25,8 @@ export function piApiForProtocol(protocol: ResolvedModelProfile['protocol']): Pi
   if (protocol === 'anthropic-messages') return 'anthropic-messages'
   if (protocol === 'openai-responses') return 'openai-responses'
   if (protocol === 'openai-chat-completions') return 'openai-completions'
-  throw new Error('Pi 仅支持 Chat Completions、Responses 或 Anthropic Messages 模型连接')
+  if (protocol === 'gemini-generate-content') return 'google-generative-ai'
+  throw new Error('Pi 仅支持 Chat Completions、Responses、Anthropic Messages 或 Gemini 模型连接')
 }
 
 async function readBody(request: IncomingMessage): Promise<Buffer> {
@@ -69,7 +71,10 @@ export class PiModelForwarder {
         resolve({
           api,
           // The Anthropic SDK appends `/v1/messages`; OpenAI clients append to `/v1`.
-          baseUrl: api === 'anthropic-messages' ? root : `${root}/v1`,
+          baseUrl:
+            api === 'anthropic-messages' || api === 'google-generative-ai'
+              ? root
+              : `${root}/v1`,
           apiKey: this.#secret
         })
       })
@@ -96,6 +101,16 @@ export class PiModelForwarder {
     if (protocol === 'openai-chat-completions' && pathname === '/v1/chat/completions') {
       return createOpenAIChatCompletionsUrl(this.#profile.baseUrl)
     }
+    if (
+      protocol === 'gemini-generate-content' &&
+      /^\/v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)$/u.test(pathname)
+    ) {
+      return createGeminiGenerateContentUrl(
+        this.#profile.baseUrl,
+        this.#profile.modelName,
+        pathname.endsWith(':streamGenerateContent')
+      )
+    }
     return undefined
   }
 
@@ -117,6 +132,7 @@ export class PiModelForwarder {
       const merged = mergeModelRequestBody(profile.requestBody ?? {}, { ...body, model: profile.modelName })
       const headers = mergeModelRequestHeaders(profile.requestHeaders ?? {}, { 'content-type': 'application/json' })
       const anthropic = profile.protocol === 'anthropic-messages'
+      const gemini = profile.protocol === 'gemini-generate-content'
       if (anthropic) {
         headers.set('anthropic-version', String(request.headers['anthropic-version'] ?? '2023-06-01'))
         const beta = request.headers['anthropic-beta']
@@ -124,6 +140,7 @@ export class PiModelForwarder {
       }
       if (profile.authentication === 'api-key' && profile.apiKey) {
         if (anthropic) headers.set('x-api-key', profile.apiKey)
+        else if (gemini) headers.set('x-goog-api-key', profile.apiKey)
         else headers.set('authorization', `Bearer ${profile.apiKey}`)
       }
       const upstreamResponse = await this.#fetch(upstream.toString(), {

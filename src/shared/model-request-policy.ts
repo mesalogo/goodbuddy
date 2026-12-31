@@ -1,6 +1,7 @@
 export type TextModelRequestPolicy = {
   protocol:
     | 'anthropic-messages'
+    | 'gemini-generate-content'
     | 'openai-chat-completions'
     | 'openai-responses'
   model: string
@@ -18,7 +19,10 @@ export function assertTextModelRequestPolicy(
   policy: TextModelRequestPolicy,
   value: unknown
 ): asserts value is Record<string, unknown> {
-  if (!isRecord(value) || value.model !== policy.model) {
+  if (
+    !isRecord(value) ||
+    (policy.protocol !== 'gemini-generate-content' && value.model !== policy.model)
+  ) {
     throw new ModelRequestPolicyError()
   }
   if (!policy.supportsImageInput && containsImageInput(value)) {
@@ -61,7 +65,10 @@ export function assertTextModelRequestPolicy(
     if (!isRecord(tool)) {
       throw new ModelRequestPolicyError()
     }
-    if (policy.protocol === 'anthropic-messages') {
+    if (
+      policy.protocol === 'anthropic-messages' ||
+      policy.protocol === 'gemini-generate-content'
+    ) {
       if (tool.type !== undefined && tool.type !== 'custom') {
         throw new ModelRequestPolicyError()
       }

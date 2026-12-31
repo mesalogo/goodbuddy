@@ -26,6 +26,7 @@ import {
 import { openPrivateSqliteDatabase } from '../shared/node/private-sqlite-database'
 import { raceWithAbort } from './async-utils'
 import type { ModelBridgeStreamResponse } from './model-bridge-broker'
+import { createGeminiGenerateContentUrl } from '../main/agent/gemini-endpoint'
 
 // Retry resets only while waiting for response headers. A reset can follow a successful write.
 const RETRYABLE_DISPATCH_CODES = new Set([
@@ -33,6 +34,10 @@ const RETRYABLE_DISPATCH_CODES = new Set([
 ])
 // A body reset before any byte reaches the Runtime is replayed like a dispatch reset.
 const RETRYABLE_BODY_CODES = new Set(['ECONNRESET', 'UND_ERR_SOCKET'])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 const MAXIMUM_RETRIES = 2
 const TRANSPORT_CODES = new Set([
   ...RETRYABLE_DISPATCH_CODES, 'EPIPE', 'ETIMEDOUT',
@@ -740,11 +745,18 @@ function prepareProviderRequest(
       'Provider request does not match the prompt profile'
     )
   }
+  const generationConfig =
+    profile.protocol === 'gemini-generate-content' &&
+    isRecord(normalized.generationConfig)
+      ? normalized.generationConfig
+      : undefined
   const outputField =
     profile.protocol === 'openai-responses'
       ? 'max_output_tokens'
       : 'max_tokens'
-  const requestedOutput = normalized[outputField]
+  const requestedOutput = profile.protocol === 'gemini-generate-content'
+    ? generationConfig?.maxOutputTokens
+    : normalized[outputField]
   if (
     requestedOutput !== undefined &&
     (
@@ -758,10 +770,17 @@ function prepareProviderRequest(
     )
   }
   if (maximumOutputTokens !== undefined) {
-    normalized[outputField] =
-      requestedOutput === undefined
-        ? maximumOutputTokens
-        : Math.min(requestedOutput as number, maximumOutputTokens)
+    const boundedOutput = requestedOutput === undefined
+      ? maximumOutputTokens
+      : Math.min(requestedOutput as number, maximumOutputTokens)
+    if (profile.protocol === 'gemini-generate-content') {
+      normalized.generationConfig = {
+        ...(generationConfig ?? {}),
+        maxOutputTokens: boundedOutput
+      }
+    } else {
+      normalized[outputField] = boundedOutput
+    }
   }
   const body = Buffer.from(canonicalJson(normalized), 'utf8')
   if (
@@ -784,6 +803,10 @@ function prepareProviderRequest(
   if (profile.protocol === 'anthropic-messages') {
     if (profile.authentication === 'api-key') {
       headers.set('x-api-key', profile.apiKey!)
+    }
+  } else if (profile.protocol === 'gemini-generate-content') {
+    if (profile.authentication === 'api-key') {
+      headers.set('x-goog-api-key', profile.apiKey!)
     }
   } else if (profile.authentication === 'api-key') {
     headers.set('authorization', `Bearer ${profile.apiKey!}`)
@@ -811,6 +834,12 @@ function providerUrl(profile: AgentPromptModelProfile): URL {
     url.pathname = `${path.endsWith('/v1') ? path : `${path}/v1`}/messages`
   } else if (profile.protocol === 'openai-chat-completions') {
     url.pathname = `${path}/chat/completions`
+  } else if (profile.protocol === 'gemini-generate-content') {
+    return createGeminiGenerateContentUrl(
+      profile.baseUrl,
+      profile.model,
+      path.endsWith(':streamGenerateContent')
+    )
   } else {
     url.pathname = `${path}/responses`
   }

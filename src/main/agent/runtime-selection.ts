@@ -27,7 +27,8 @@ function isPiModelProtocol(protocol: ResolvedModelProfile['protocol']): boolean 
   return (
     protocol === 'openai-chat-completions' ||
     protocol === 'openai-responses' ||
-    protocol === 'anthropic-messages'
+    protocol === 'anthropic-messages' ||
+    protocol === 'gemini-generate-content'
   )
 }
 
@@ -180,10 +181,10 @@ export function applyRuntimeSelection(
       ? requireProfile(settings, selection.profileId)
       : fallback
     if (!profile) {
-      throw new Error('Pi 需要一个 Chat Completions、Responses 或 Anthropic Messages 模型连接')
+      throw new Error('Pi 需要一个 Chat Completions、Responses、Anthropic Messages 或 Gemini 模型连接')
     }
     if (!isPiModelProtocol(profile.protocol)) {
-      throw new Error('Pi 仅支持 Chat Completions、Responses 或 Anthropic Messages 模型连接')
+      throw new Error('Pi 仅支持 Chat Completions、Responses、Anthropic Messages 或 Gemini 模型连接')
     }
     return {
       target: 'pi',

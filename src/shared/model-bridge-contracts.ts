@@ -39,7 +39,8 @@ export const MODEL_BRIDGE_OPTIONAL_LIMITS_CAPABILITY =
 export const modelBridgeModelProtocolSchema = z.enum([
   'anthropic-messages',
   'openai-responses',
-  'openai-chat-completions'
+  'openai-chat-completions',
+  'gemini-generate-content'
 ])
 export type ModelBridgeModelProtocol = z.infer<
   typeof modelBridgeModelProtocolSchema
@@ -542,6 +543,8 @@ export function modelBridgePathMatchesProtocol(
       )
     case 'openai-responses':
       return path === '/responses' || path === '/v1/responses'
+    case 'gemini-generate-content':
+      return /^\/v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)$/u.test(path)
   }
 }
 

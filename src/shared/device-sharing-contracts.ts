@@ -48,7 +48,7 @@ export const sharingModelConfigSchema = z.object({
   id: z.string().min(1).max(4500), releaseId: sharingIdSchema,
   name: z.string(), version: z.string(), model: z.string(),
   baseURL: sharingSettingsInputSchema.shape.serverUrl,
-  protocol: z.enum(['openai-chat-completions', 'openai-responses', 'anthropic-messages']),
+  protocol: z.enum(['openai-chat-completions', 'openai-responses', 'anthropic-messages', 'gemini-generate-content']),
   routeType: z.enum(['gateway', 'custom']), authentication: z.literal('client-supplied-api-key')
 })
 /** `GET /model-configs`; `revision` and `gatewayKeyActive` match the heartbeat definitions. */

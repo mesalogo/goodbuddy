@@ -28,6 +28,14 @@ import {
 import type { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
 import { buildLaunchUserEnvironment } from './process-environment'
 import { createAnthropicMessagesUrl } from './anthropic-endpoint'
+import { createGeminiGenerateContentUrl } from './gemini-endpoint'
+import {
+  createGeminiRequestBody,
+  getGeminiReasoningDelta,
+  getGeminiTextDelta,
+  getGeminiUsage,
+  geminiResponseStopped
+} from './gemini-protocol'
 import {
   ModelToolProvider,
   RecoverableModelToolError,
@@ -311,8 +319,8 @@ export type ModelRuntimeOptions = {
   protocol: ModelProtocol
   authentication: ModelAuthentication
   requestHeaders?: ModelRequestHeaders
-  reasoningEffort?: 'auto' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   requestBody?: ModelRequestBody
+  reasoningEffort?: 'auto' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   supportsImageInput?: boolean
   imageGenerationQuality?: ImageGenerationQuality
   skillInstructions?: string
@@ -1353,6 +1361,18 @@ function parseStreamBlock(
     throw new Error(error.slice(0, 1_000))
   }
   const eventRecord = getRecord(event)
+  if (protocol === 'gemini-generate-content') {
+    const geminiUsage = getGeminiUsage(event)
+    return {
+      delta: getGeminiTextDelta(event),
+      reasoningDelta: getGeminiReasoningDelta(event),
+      usage: {
+        ...geminiUsage,
+        model: getProviderIdentifier(getRecord(event)?.model)
+      },
+      stopped: geminiResponseStopped(event)
+    }
+  }
   if (
     protocol === 'openai-responses' &&
     eventRecord?.type === 'response.failed'
@@ -1791,6 +1811,67 @@ async function* readAnthropicToolStream(
   throw new Error('模型接口流式响应意外中断')
 }
 
+async function* readGeminiToolStream(
+  response: Response,
+  requestId: string
+): AsyncGenerator<RuntimeEvent, ModelToolResponse, void> {
+  const toolCalls: ModelToolCall[] = []
+  const usage: ModelUsageAccumulator = { reported: false }
+  let answer = ''
+  let reasoning = ''
+  let stopped = false
+  for await (const block of readSseBlocks(response)) {
+    const parsed = parseSseData(block)
+    if (parsed.stopped) break
+    if (parsed.event === undefined) continue
+    const event = parsed.event
+    const providerError = getErrorMessage(event)
+    if (providerError) throw new Error(providerError)
+    applyUsageUpdate(usage, getGeminiUsage(event))
+    const reasoningDelta = getGeminiReasoningDelta(event)
+    if (reasoningDelta) {
+      reasoning += reasoningDelta
+      yield { requestId, type: 'reasoning', delta: reasoningDelta }
+    }
+    const textDelta = getGeminiTextDelta(event)
+    if (textDelta) {
+      answer += textDelta
+      yield { requestId, type: 'text', delta: textDelta }
+    }
+    const root = getRecord(event)
+    const candidate = Array.isArray(root?.candidates)
+      ? getRecord(root.candidates[0])
+      : undefined
+    const content = getRecord(candidate?.content)
+    const parts = Array.isArray(content?.parts) ? content.parts : []
+    for (const part of parts) {
+      const call = getRecord(getRecord(part)?.functionCall)
+      if (typeof call?.name === 'string') {
+        toolCalls.push({
+          id: createToolCallId(),
+          name: call.name,
+          arguments: getRecord(call.args) ?? {}
+        })
+      }
+    }
+    stopped ||= geminiResponseStopped(event)
+  }
+  if (!stopped) throw new Error('Gemini 流式响应意外中断')
+  const parts: Array<Record<string, unknown>> = []
+  if (answer) parts.push({ text: answer })
+  for (const call of toolCalls) {
+    parts.push({ functionCall: { name: call.name, args: call.arguments } })
+  }
+  return {
+    text: answer,
+    reasoning,
+    toolCalls,
+    assistantMessage: { role: 'model', parts },
+    usage,
+    streamed: true
+  }
+}
+
 export class ModelAgentRuntime implements AgentRuntime {
   readonly runtimeId = 'model'
   readonly requiresToolApproval = false
@@ -1960,6 +2041,13 @@ export class ModelAgentRuntime implements AgentRuntime {
     if (this.options.protocol === 'openai-responses') {
       return createOpenAIResponsesUrl(this.options.baseUrl)
     }
+    if (this.options.protocol === 'gemini-generate-content') {
+      return createGeminiGenerateContentUrl(
+        this.options.baseUrl,
+        this.options.model,
+        true
+      )
+    }
     return this.options.protocol === 'openai-images-generations'
       ? createOpenAIImagesGenerationsUrl(this.options.baseUrl)
       : createOpenAIChatCompletionsUrl(this.options.baseUrl)
@@ -1977,6 +2065,11 @@ export class ModelAgentRuntime implements AgentRuntime {
       if (this.options.protocol === 'anthropic-messages') {
         headers.set('anthropic-version', '2023-06-01')
         headers.set('x-api-key', this.options.apiKey)
+      } else if (this.options.protocol === 'gemini-generate-content') {
+        headers.set('x-goog-api-key', this.options.apiKey)
+        // The native Google endpoint uses x-goog-api-key; Gemini-compatible
+        // gateways commonly require the OpenAI-style bearer header instead.
+        headers.set('authorization', `Bearer ${this.options.apiKey}`)
       } else {
         headers.set('authorization', `Bearer ${this.options.apiKey}`)
       }
@@ -1987,13 +2080,14 @@ export class ModelAgentRuntime implements AgentRuntime {
   }
 
   private createRequestBody(
-    runtimeBody: Record<string, unknown>
+    runtimeBody: Record<string, unknown>,
+    request?: Pick<AgentExecutionRequest, 'reasoningEffort'>
   ): Record<string, unknown> {
     return mergeModelRequestBody(
       this.options.requestBody ?? {},
       {
         ...reasoningRequestFields(
-          this.options.reasoningEffort,
+          request?.reasoningEffort ?? this.options.reasoningEffort,
           this.options.protocol,
           this.options.requestBody ?? {}
         ),
@@ -2173,6 +2267,8 @@ export class ModelAgentRuntime implements AgentRuntime {
         ? 'OpenAI Images Generations'
         : this.options.protocol === 'anthropic-messages'
           ? 'Anthropic Messages'
+          : this.options.protocol === 'gemini-generate-content'
+            ? 'Gemini Generate Content'
           : this.options.protocol === 'openai-responses'
             ? 'OpenAI Responses'
             : 'OpenAI Chat Completions'
@@ -2366,6 +2462,12 @@ export class ModelAgentRuntime implements AgentRuntime {
               stream: true,
               messages
             }
+          : this.options.protocol === 'gemini-generate-content'
+            ? createGeminiRequestBody({
+                model: this.options.model,
+                messages: [{ role: 'user', content: prompt }],
+                stream: true
+              })
           : {
               model: this.options.model,
               stream: true,
@@ -3234,7 +3336,8 @@ export class ModelAgentRuntime implements AgentRuntime {
     system: string,
     anthropic: boolean,
     signal: AbortSignal,
-    requestId: string
+    requestId: string,
+    reasoningEffort?: AgentExecutionRequest['reasoningEffort']
   ): AsyncGenerator<RuntimeEvent, ModelToolResponse, void> {
     return yield* this.retryModelStream(
       () =>
@@ -3244,7 +3347,8 @@ export class ModelAgentRuntime implements AgentRuntime {
           system,
           anthropic,
           signal,
-          requestId
+          requestId,
+          reasoningEffort
         ),
       signal,
       requestId
@@ -3257,10 +3361,12 @@ export class ModelAgentRuntime implements AgentRuntime {
     system: string,
     anthropic: boolean,
     signal: AbortSignal,
-    requestId: string
+    requestId: string,
+    reasoningEffort?: AgentExecutionRequest['reasoningEffort']
   ): AsyncGenerator<RuntimeEvent, ModelToolResponse, void> {
     const responses = this.options.protocol === 'openai-responses'
-    const streamOpenAIChat = !responses && !anthropic
+    const gemini = this.options.protocol === 'gemini-generate-content'
+    const streamOpenAIChat = !responses && !anthropic && !gemini
     const providerTools = responses
       ? tools.map((tool) => ({
           type: 'function',
@@ -3275,6 +3381,12 @@ export class ModelAgentRuntime implements AgentRuntime {
             description: tool.description,
             input_schema: tool.inputSchema
           }))
+        : gemini
+          ? tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema
+            }))
         : tools.map((tool) => ({
             type: 'function',
             function: {
@@ -3291,6 +3403,7 @@ export class ModelAgentRuntime implements AgentRuntime {
               stream: true,
               instructions: system,
               input: messages,
+              parallel_tool_calls: true,
               ...(providerTools.length > 0
                 ? { tools: providerTools }
                 : {})
@@ -3306,6 +3419,18 @@ export class ModelAgentRuntime implements AgentRuntime {
                   ? { tools: providerTools }
                   : {})
               }
+            : gemini
+              ? createGeminiRequestBody({
+                  model: this.options.model,
+                  system,
+                  messages,
+                  tools: providerTools as Array<{
+                    name: string
+                    description: string
+                    inputSchema: Record<string, unknown>
+                  }>,
+                  stream: true
+                })
             : {
                 model: this.options.model,
                 stream: true,
@@ -3313,10 +3438,12 @@ export class ModelAgentRuntime implements AgentRuntime {
                   include_usage: true
                 },
                 messages,
+                parallel_tool_calls: true,
                 ...(providerTools.length > 0
                   ? { tools: providerTools }
                   : {})
               }
+        , { reasoningEffort: reasoningEffort }
       )
     )
     const request = await this.fetchWithTimeout(
@@ -3361,6 +3488,9 @@ export class ModelAgentRuntime implements AgentRuntime {
       }
       if (anthropic && isEventStream) {
         return yield* readAnthropicToolStream(response, requestId)
+      }
+      if (gemini && isEventStream) {
+        return yield* readGeminiToolStream(response, requestId)
       }
       if (
         streamOpenAIChat &&
@@ -3545,6 +3675,7 @@ export class ModelAgentRuntime implements AgentRuntime {
     void
   > {
     const anthropic = this.options.protocol === 'anthropic-messages'
+    const gemini = this.options.protocol === 'gemini-generate-content'
     const responses = this.options.protocol === 'openai-responses'
     const modelRequest = await this.fetchWithTimeout(
       this.getEndpoint(),
@@ -3568,6 +3699,13 @@ export class ModelAgentRuntime implements AgentRuntime {
                     system,
                     messages
                   }
+                : gemini
+                  ? createGeminiRequestBody({
+                      model: this.options.model,
+                      system,
+                      messages: messages as Array<Record<string, unknown>>,
+                      stream: true
+                    })
                 : {
                     model: this.options.model,
                     stream: true,
@@ -3576,6 +3714,7 @@ export class ModelAgentRuntime implements AgentRuntime {
                     },
                     messages
                   }
+          , { reasoningEffort: request.reasoningEffort }
           )
         )
       },
@@ -3831,28 +3970,20 @@ export class ModelAgentRuntime implements AgentRuntime {
     originalHistory?: ConversationMessage[]
   ): AsyncGenerator<RuntimeEvent, void, void> {
     const anthropic = this.options.protocol === 'anthropic-messages'
+    const gemini = this.options.protocol === 'gemini-generate-content'
     const responses = this.options.protocol === 'openai-responses'
-    const payloadSystem = anthropic || responses ? system : ''
+    const payloadSystem = anthropic || responses || gemini ? system : ''
     const workspaceIdentity =
       (await this.workspaceAccess?.getIdentity())?.id
-    const nestedEvents: RuntimeEvent[] = []
-    let nestedEventReadIndex = 0
-    let nestedEventOverflow: Error | undefined
-    let activeNestedCallController: AbortController | undefined
-    let wakeNestedEvents: (() => void) | undefined
-    const emitNestedEvent = (event: RuntimeEvent): void => {
-      if (nestedEvents.length - nestedEventReadIndex >= 1_000) {
-        nestedEventOverflow ??= new Error(
-          '编程 Subagent 活动事件超过 1000 项限制'
-        )
-        activeNestedCallController?.abort(nestedEventOverflow)
-        wakeNestedEvents?.()
-        wakeNestedEvents = undefined
+    const pendingRuntimeEvents: RuntimeEvent[] = []
+    let wakeRuntimeEvents: (() => void) | undefined
+    const emitRuntimeEvent = (event: RuntimeEvent): void => {
+      if (pendingRuntimeEvents.length >= 1_000) {
         return
       }
-      nestedEvents.push(event)
-      wakeNestedEvents?.()
-      wakeNestedEvents = undefined
+      pendingRuntimeEvents.push(event)
+      wakeRuntimeEvents?.()
+      wakeRuntimeEvents = undefined
     }
     const outputHistory = request.outputHistory ?? (request.currentAssistantMessageId
       ? { conversationId: request.conversationId, messageId: request.currentAssistantMessageId }
@@ -3881,98 +4012,13 @@ export class ModelAgentRuntime implements AgentRuntime {
                 excludeComputerUse: request.excludeComputerUse,
                 knowledgeCapabilityToken:
                   request.knowledgeCapabilityToken,
-                emitEvent: emitNestedEvent
+                emitEvent: emitRuntimeEvent
               }
             }
           }
         : {}),
       excludeComputerUse: request.excludeComputerUse,
       knowledgeCapabilityToken: request.knowledgeCapabilityToken
-    }
-    const callToolAndStreamNestedEvents = async function* (
-      provider: ModelToolProviderLike,
-      name: string,
-      argumentsValue: Record<string, unknown>,
-      callSignal: AbortSignal
-    ): AsyncGenerator<RuntimeEvent, ModelToolResult, void> {
-      let result: ModelToolResult | undefined
-      let failure: unknown
-      let settled = false
-      const controller = new AbortController()
-      activeNestedCallController = controller
-      const forwardAbort = (): void =>
-        controller.abort(callSignal.reason)
-      callSignal.addEventListener('abort', forwardAbort, { once: true })
-      if (callSignal.aborted) {
-        forwardAbort()
-      }
-      const toolPromise = provider.callTool(
-        name,
-        argumentsValue,
-        controller.signal,
-        toolContext
-      )
-      void toolPromise.then(
-        (value) => {
-          result = value
-          settled = true
-          wakeNestedEvents?.()
-          wakeNestedEvents = undefined
-        },
-        (error: unknown) => {
-          failure = error
-          settled = true
-          wakeNestedEvents?.()
-          wakeNestedEvents = undefined
-        }
-      )
-      try {
-        while (
-          !settled ||
-          nestedEventReadIndex < nestedEvents.length
-        ) {
-          while (nestedEventReadIndex < nestedEvents.length) {
-            yield nestedEvents[nestedEventReadIndex++]!
-          }
-          if (nestedEventOverflow) {
-            throw nestedEventOverflow
-          }
-          if (!settled) {
-            await new Promise<void>((resolve) => {
-              if (
-                settled ||
-                nestedEventReadIndex < nestedEvents.length ||
-                nestedEventOverflow
-              ) {
-                resolve()
-              } else {
-                wakeNestedEvents = resolve
-              }
-            })
-          }
-        }
-        if (failure !== undefined) {
-          throw failure
-        }
-        if (!result) {
-          throw new Error('直连模型工具未返回结果')
-        }
-        return result
-      } finally {
-        callSignal.removeEventListener('abort', forwardAbort)
-        if (!settled) {
-          controller.abort(
-            new Error('直连模型工具事件消费已结束')
-          )
-          await toolPromise.catch(() => undefined)
-        }
-        activeNestedCallController = undefined
-        wakeNestedEvents = undefined
-        if (nestedEventReadIndex > 0) {
-          nestedEvents.splice(0, nestedEventReadIndex)
-          nestedEventReadIndex = 0
-        }
-      }
     }
     const loadToolSnapshot = async (): Promise<{
       tools: ModelToolDefinition[]
@@ -4032,7 +4078,8 @@ export class ModelAgentRuntime implements AgentRuntime {
         system,
         anthropic,
         signal,
-        request.requestId
+        request.requestId,
+        request.reasoningEffort
       )
       let responseStep:
         | IteratorResult<RuntimeEvent, ModelToolResponse>
@@ -4175,18 +4222,13 @@ export class ModelAgentRuntime implements AgentRuntime {
       let roundContextBytes = 0
       const roundCallIds = new Set<string>()
       for (const call of response.toolCalls) {
-        toolContext.toolCallId = call.id
-        signal.throwIfAborted()
         if (roundCallIds.has(call.id)) {
           throw new Error('模型重复使用了工具调用 ID')
         }
         roundCallIds.add(call.id)
         const tool = toolSnapshot.toolsByName.get(call.name)
-        const showToolActivity =
-          tool?.name !== 'subagent_delegate'
         const displayName = tool?.displayName ?? call.name.slice(0, 128)
-        const input = boundedToolDetail(call.arguments, 4_000)
-        const summary = toolOperationSummary(call.arguments) ?? `直连模型工具：${displayName}`
+        const input = boundedToolDetail(call.arguments, 4_000) ?? ''
         roundSummary.push(
           [
             `TOOL_CALL: ${displayName}`,
@@ -4195,8 +4237,32 @@ export class ModelAgentRuntime implements AgentRuntime {
             .filter(Boolean)
             .join('\n')
         )
+        if (!tool) {
+          throw new Error(`模型请求了未知工具「${displayName}」`)
+        }
+      }
+
+      type ToolCallExecution = {
+        call: ModelToolCall
+        tool: ModelToolDefinition
+        displayName: string
+        input: string
+        summary: string
+        result: ModelToolResult
+        toolFailed: boolean
+      }
+      const executeOneToolCall = async (
+        call: ModelToolCall,
+        tool: ModelToolDefinition
+      ): Promise<ToolCallExecution> => {
+        signal.throwIfAborted()
+        const showToolActivity = tool.name !== 'subagent_delegate'
+        const displayName = tool.displayName ?? call.name.slice(0, 128)
+        const input = boundedToolDetail(call.arguments, 4_000) ?? ''
+        const summary =
+          toolOperationSummary(call.arguments) ?? `直连模型工具：${displayName}`
         if (showToolActivity) {
-          yield {
+          emitRuntimeEvent({
             requestId: request.requestId,
             type: 'tool',
             callId: call.id,
@@ -4204,24 +4270,10 @@ export class ModelAgentRuntime implements AgentRuntime {
             state: 'pending',
             summary,
             input
-          }
+          })
         }
-        if (!tool) {
-          yield {
-            requestId: request.requestId,
-            type: 'tool',
-            callId: call.id,
-            name: displayName,
-            state: 'failed',
-            summary: `直连模型请求了未知工具：${displayName}`,
-            input
-          }
-          throw new Error(`模型请求了未知工具「${displayName}」`)
-        }
-
-        signal.throwIfAborted()
         if (showToolActivity) {
-          yield {
+          emitRuntimeEvent({
             requestId: request.requestId,
             type: 'tool',
             callId: call.id,
@@ -4229,24 +4281,37 @@ export class ModelAgentRuntime implements AgentRuntime {
             state: 'running',
             summary,
             input
-          }
+          })
         }
 
-        let result: ModelToolResult
+        const controller = new AbortController()
+        const forwardAbort = (): void => controller.abort(signal.reason)
+        signal.addEventListener('abort', forwardAbort, { once: true })
+        if (signal.aborted) forwardAbort()
+        const baseBridge = toolContext.subagentBridge
+        const callContext: ModelToolCallContext = {
+          ...toolContext,
+          toolCallId: call.id,
+          ...(baseBridge
+            ? {
+                subagentBridge: {
+                  requestContext: {
+                    ...baseBridge.requestContext,
+                    emitEvent: emitRuntimeEvent
+                  }
+                }
+              }
+            : {})
+        }
         let toolFailed = false
+        let result: ModelToolResult
         try {
-          const execution = callToolAndStreamNestedEvents(
-            this.toolProvider,
+          result = await this.toolProvider.callTool(
             tool.name,
             call.arguments,
-            signal
+            controller.signal,
+            callContext
           )
-          let step = await execution.next()
-          while (!step.done) {
-            yield step.value
-            step = await execution.next()
-          }
-          result = step.value
         } catch (error) {
           signal.throwIfAborted()
           if (typeof error === 'object' && error !== null && (
@@ -4259,7 +4324,7 @@ export class ModelAgentRuntime implements AgentRuntime {
           const recoverable = error instanceof RecoverableModelToolError
           const detail = safeToolErrorDetail(error)
           if (showToolActivity) {
-            yield {
+            emitRuntimeEvent({
               requestId: request.requestId,
               type: 'tool',
               callId: call.id,
@@ -4271,11 +4336,56 @@ export class ModelAgentRuntime implements AgentRuntime {
                   : `直连模型工具执行失败：${displayName}`,
               input,
               ...(detail ? { error: detail } : {})
-            }
+            })
           }
           result = createToolErrorResult(error)
           toolFailed = true
+        } finally {
+          signal.removeEventListener('abort', forwardAbort)
+          if (!controller.signal.aborted && signal.aborted) {
+            controller.abort(signal.reason)
+          }
         }
+
+        return { call, tool, displayName, input, summary, result, toolFailed }
+      }
+
+      const toolCalls = response.toolCalls.map((call) => ({
+        call,
+        tool: toolSnapshot.toolsByName.get(call.name)!
+      }))
+      let settledExecutions:
+        PromiseSettledResult<ToolCallExecution>[] | undefined
+      let wakeExecutionDrain: (() => void) | undefined
+      const allExecutions = Promise.allSettled(
+        toolCalls.map(({ call, tool }) => executeOneToolCall(call, tool))
+      ).then((settled) => {
+        settledExecutions = settled
+        wakeExecutionDrain?.()
+        wakeExecutionDrain = undefined
+        return settled
+      })
+      while (!settledExecutions || pendingRuntimeEvents.length > 0) {
+        if (pendingRuntimeEvents.length > 0) {
+          yield pendingRuntimeEvents.shift()!
+          continue
+        }
+        await new Promise<void>((resolve) => {
+          if (settledExecutions || pendingRuntimeEvents.length > 0) {
+            resolve()
+          } else {
+            wakeExecutionDrain = resolve
+          }
+        })
+      }
+      const executionResults = await allExecutions
+      const executions = executionResults.map((settled) => {
+        if (settled.status === 'rejected') throw settled.reason
+        return settled.value
+      })
+      for (const execution of executions) {
+        const { call, tool, displayName, input, summary, result, toolFailed } = execution
+        const showToolActivity = tool.name !== 'subagent_delegate'
         roundContextBytes += validateToolResult(result)
         if (responses) {
           responsesResults.push({
@@ -4289,6 +4399,13 @@ export class ModelAgentRuntime implements AgentRuntime {
             tool_use_id: call.id,
             content: getAnthropicToolResultContent(result.parts),
             ...(toolFailed ? { is_error: true } : {})
+          })
+        } else if (gemini) {
+          compressionState.messages.push({
+            role: 'tool',
+            tool_name: call.name,
+            tool_call_id: call.id,
+            content: getChatToolResultText(result.parts)
           })
         } else {
           compressionState.messages.push({
@@ -4327,6 +4444,9 @@ export class ModelAgentRuntime implements AgentRuntime {
         })
       } else if (responses) {
         compressionState.messages.push(...responsesResults)
+      } else if (gemini) {
+        // Gemini function responses are represented by the tool message above;
+        // the protocol adapter converts them to a user/functionResponse part.
       } else if (chatImageCarrierContent.length > 0) {
         compressionState.messages.push({
           role: 'user',
@@ -4433,16 +4553,19 @@ export class ModelAgentRuntime implements AgentRuntime {
       return
     }
     const anthropic = this.options.protocol === 'anthropic-messages'
+    const gemini = this.options.protocol === 'gemini-generate-content'
     const responses = this.options.protocol === 'openai-responses'
     const messages = anthropic
       ? this.getAnthropicMessages(executionRequest)
       : responses
         ? this.getResponsesInput(executionRequest)
+        : gemini
+          ? this.getOpenAIMessages(executionRequest, system)
         : this.getOpenAIMessages(executionRequest, system)
     const estimatedRequestTokens = this.estimateModelPayloadTokens(
       messages as Array<Record<string, unknown>>,
       [],
-      anthropic || responses ? system : ''
+      anthropic || responses || gemini ? system : ''
     )
     const modelResponse = yield* this.requestTextModel(
       request,

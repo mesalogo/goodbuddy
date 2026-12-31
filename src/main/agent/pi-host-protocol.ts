@@ -12,7 +12,7 @@ const textSchema = (max: number) => z.string().max(max)
 
 export const piHostModelSchema = z
   .object({
-    api: z.enum(['openai-completions', 'openai-responses', 'anthropic-messages']),
+    api: z.enum(['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']),
     baseUrl: z.string().url(),
     apiKey: z.string().min(1).max(256),
     modelId: z.string().min(1).max(256),
