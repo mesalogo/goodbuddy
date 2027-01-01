@@ -62,6 +62,20 @@
   `runtime-settings-store.test.ts` 覆盖受管连接写入与删除；`DeviceSharingPage.test.tsx` 覆盖只读状态。
   真实链路复用 `tests/device-sharing.electron.test.ts`，需要已实现上述接口的 ShareServer。
 
+# 受控远程任务（客户端）
+
+ShareServer 管理员任务复用模型配置心跳，不增加 GoodBuddy 的入站监听或独立任务数据库。协议响应定义在
+`src/shared/device-sharing-contracts.ts`：心跳的可选 `tasks` 最多 100 项，设备执行后向
+`/api/v1/device-sharing/task-receipts` 提交 `{ results: [{ taskId, status, result? }] }`。
+
+- `DeviceSharingService.checkDistribution()` 在处理普通模型配置前按顺序执行心跳任务，并一次性回传结果。
+- `refresh-model-config` 获取并应用 `model-configs`，复用 `applyDistribution` 的 Key、设置写入和配置回执流程。
+- `device-diagnostics` 只返回版本、平台、最近一次模型配置状态和检查时间，不读取文件、环境变量或凭据。
+- 请求和结果使用既有设备凭据、超时和 AbortSignal；不接受 Shell、脚本、任意命令、文件路径、Skill、MCP 或通用能力输入。
+- 服务端已领取任务不会因为下一次心跳重复下发；客户端无法提交回执时不自动重放，服务端保留运行中状态。
+
+`device-sharing-service.test.ts` 覆盖两种白名单任务、单次回执批次以及模型配置应用的生产服务路径。
+
 # 知识库分享（客户端）
 
 实现 [FR-M3/FR-M4](./prd.md#当前首期设备注册与知识库分享) 与[知识库分享规则](./logic-design.md#知识库分享规则)。服务端接口为

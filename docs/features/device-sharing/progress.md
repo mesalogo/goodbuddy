@@ -1,5 +1,15 @@
 # 设备共享实施记录
 
+## 2026-12-31：ShareServer 受控远程任务
+
+- GoodBuddy `DeviceSharingService` 已从心跳的可选 `tasks` 字段执行 `refresh-model-config` 和 `device-diagnostics`，
+  通过 `task-receipts` 一次性回传逐任务 `completed`/`failed` 结果；不接受 Shell、脚本或任意命令。
+- `device-sharing-service.test.ts` 的 17 项测试通过，新增用例覆盖两种内置任务、模型配置实际应用和单次任务回执批次。
+- 客户端 UI 不新增远程执行入口；任务由 ShareServer 管理员在控制台创建，客户端只在设备共享后台同步中执行。
+- 合并到 0.20.0-rc.6 后，设备共享测试 22 项、类型检查和 Lint 通过。用真实 `DeviceSharingService` 和 `RuntimeSettingsStore`
+  连接 ShareServer 1.2.0 新镜像：注册后两种任务均完成，发布的自定义模型配置写入本地，诊断回传 `0.20.0-rc.6`/`linux`，
+  再次同步没有重复任务。未运行 Electron 界面，也未执行全量 `npm test`。
+
 ## 2026-12-24：分身多 Skill 与外部知识库
 
 - 分身表单支持多个说明型 Skill（按选择顺序）和服务器端外部知识库；预览、回答与 `@` 回复显示加载的 Skill、引用片段和检索失败的知识库。

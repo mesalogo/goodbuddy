@@ -8,7 +8,8 @@ import {
   sharingGatewayKeySchema, sharingHeartbeatSchema, sharingModelDistributionSchema, sharingKnowledgeShareInputSchema,
   sharedKnowledgeMaxBytes, sharedKnowledgeResourceSchema,
   type SharedKnowledgeItem, type SharingCatalog, type SharingDistributionItem, type SharingDistributionStatus,
-  type SharingKnowledgeShareResult, type SharingLocalKnowledge, type SharingSettings
+  type SharingKnowledgeShareResult, type SharingLocalKnowledge, type SharingSettings, type SharingRemoteTask,
+  type SharingRemoteTaskReceiptResult
 } from '../shared/device-sharing-contracts'
 import { skillIdSchema } from '../shared/capability-contracts'
 import { isStoreMcpUrl } from '../shared/store-mcp'
@@ -453,6 +454,33 @@ export class DeviceSharingService {
     for (const listener of this.distributionListeners) listener(run.status)
   }
 
+  private async executeRemoteTasks(settings: SharingSettings, tasks: SharingRemoteTask[], checkedAt: string, signal: AbortSignal): Promise<void> {
+    if (!tasks.length) return
+    const results: SharingRemoteTaskReceiptResult[] = []
+    for (const task of tasks) {
+      try {
+        if (task.operation === 'refresh-model-config') {
+          if (!this.modelSettings) throw new Error('本机模型配置服务不可用。')
+          const catalog = await this.request(settings, 'model-configs', sharingModelDistributionSchema, undefined, { signal })
+          await this.applyDistribution(settings, catalog, checkedAt, signal)
+          results.push({ taskId: task.id, status: 'completed', result: `已刷新 ${catalog.items.length} 个模型配置。` })
+        } else {
+          const status = this.lastRun?.status
+          results.push({ taskId: task.id, status: 'completed', result: JSON.stringify({
+            appVersion: this.appVersion,
+            platform: process.platform,
+            modelConfigStatus: status?.status ?? 'not-checked',
+            modelConfigCheckedAt: status?.checkedAt ?? null
+          }) })
+        }
+      } catch (error) {
+        if (signal.aborted) return
+        results.push({ taskId: task.id, status: 'failed', result: (error instanceof Error ? error.message : String(error)).slice(0, 4000) })
+      }
+    }
+    await this.request(settings, 'task-receipts', z.undefined(), { results }, { signal })
+  }
+
   private async checkDistribution(signal: AbortSignal): Promise<void> {
     const settings = await this.getSettings()
     if (!this.modelSettings || !await this.credential(settings)) return
@@ -471,6 +499,11 @@ export class DeviceSharingService {
       this.syncIntervalMs = Math.min(maxSyncIntervalMs, Math.max(minSyncIntervalMs, Math.round(heartbeat.checkIntervalSeconds * 1000)))
     }
     const checkedAt = new Date().toISOString()
+    try { await this.executeRemoteTasks(settings, heartbeat.tasks ?? [], checkedAt, signal) }
+    catch (error) {
+      if (!signal.aborted) this.heartbeatError = (error instanceof Error ? error.message : String(error)).slice(0, 500)
+      return
+    }
     const last = this.lastRun?.status.serverUrl === settings.serverUrl ? this.lastRun : undefined
     if (heartbeat.gatewayKeyActive && last?.settled && last.revision === heartbeat.configRevision) {
       this.publishRun({ ...last, status: { ...last.status, checkedAt } })
