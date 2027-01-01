@@ -1,5 +1,36 @@
 # DeepSeek Harness 实现进度
 
+## 2026-12-17: DSH 0.4.0-rc.2 migration validation
+
+The controlled Host dependencies and the official DS Web CLI were upgraded from
+`0.3.0-rc.2` to `0.4.0-rc.2`; Cordis was upgraded from `4.2.0` to `4.3.0`.
+The DSH version used by the bundled-runtime checks is now sourced from the
+single `bundledDeepSeekHarnessVersion` constant.
+
+The 0.4.x package graph adds the `dsh-attachment` and `dsh-shell` packages and
+keeps the existing Host composition usable. The Vite external-package list was
+updated for those packages. No Node upgrade was made: Electron still provides
+Node `24.21.0`, and the managed DS Web process still uses Node `22.22.0`, both
+below the upstream engines declaration. This remains a recorded compatibility
+risk rather than an upstream support claim.
+
+Validation on Windows x64:
+
+| Check | Result |
+| --- | --- |
+| DeepSeek Host and control-plane targeted tests | 17 passed |
+| Native DS Web process regression suite | 7 passed; shutdown wait extended for the slower 0.4.x process exit |
+| Electron Utility smoke | Host returned `ready` |
+| Resume smoke | Create and resume phases passed; no external model calls |
+| Electron/Vite production build | Passed |
+| Packaged DeepSeek Harness smoke | OpenCode plugin import, DSH utility and npm install checks passed |
+| Changed-file ESLint | Passed |
+
+The current full repository typecheck is blocked by unrelated renderer changes
+(`App.tsx`, `ConversationViewCellHeader.tsx` and `RightAssistantSidebar.tsx`),
+not by the DSH migration. A live-model request and a fresh packaged installer
+run remain to be performed before this upgrade is treated as release-ready.
+
 ## 2026-12-16: DSH 0.3.0-rc.2 and three model protocols
 
 Upgraded the controlled Host libraries and the official DS Web CLI from `0.2.2-rc.1`

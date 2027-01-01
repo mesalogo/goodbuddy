@@ -133,7 +133,10 @@ export class NativeDshWebClientService {
     instance.cleanup ??= (async () => {
       instance.controller.abort(new Error('DS Web service stopped'))
       if (instance.child && instance.child.signalCode === null) {
-        await terminateProcessTreeAndWait(instance.child, { processGroup: process.platform !== 'win32' })
+        await terminateProcessTreeAndWait(instance.child, {
+          processGroup: process.platform !== 'win32',
+          waitMs: 10_000
+        })
       }
       if (instance.child?.pid && instance.child.exitCode === null && instance.child.signalCode === null) {
         throw new Error('DS Web child exit is unconfirmed')

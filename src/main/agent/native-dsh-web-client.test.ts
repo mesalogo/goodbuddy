@@ -79,7 +79,7 @@ describe.skipIf(!standardNode)('official DS Web process', () => {
       expect(owner.creatorPid).toBe(process.pid)
       expect(runtimeTemporaryProcessIsActive(owner.childPid)).toBe(true)
       const stopping = service.stop(handle.id)
-      await vi.waitFor(() => expect(closing).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(closing).toHaveBeenCalledOnce(), { timeout: 15_000 })
       expect(runtimeTemporaryProcessIsActive(owner.childPid)).toBe(false)
       expect(await readFile(join(launch, 'cordis.patch.yml'), 'utf8')).toContain('test-model')
       expect((await readFile(ledgerPath)).length).toBeGreaterThan(0)
