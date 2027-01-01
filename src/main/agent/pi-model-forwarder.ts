@@ -9,7 +9,7 @@ import {
 import type { ResolvedModelProfile } from '../runtime-settings-store'
 import { createAnthropicMessagesUrl } from './anthropic-endpoint'
 import { createOpenAIChatCompletionsUrl, createOpenAIResponsesUrl } from './openai-endpoint'
-import { createGeminiGenerateContentUrl } from './gemini-endpoint'
+import { createGeminiGenerateContentUrl, geminiApiKeyHeaders } from './gemini-endpoint'
 
 const MAXIMUM_REQUEST_BYTES = 64 * 1024 * 1024
 
@@ -70,11 +70,14 @@ export class PiModelForwarder {
         const root = `http://127.0.0.1:${port}`
         resolve({
           api,
-          // The Anthropic SDK appends `/v1/messages`; OpenAI clients append to `/v1`.
+          // The Anthropic SDK appends `/v1/messages`; OpenAI clients append to
+          // `/v1`; pi-ai's Gemini client expects an already-versioned base.
           baseUrl:
-            api === 'anthropic-messages' || api === 'google-generative-ai'
+            api === 'anthropic-messages'
               ? root
-              : `${root}/v1`,
+              : api === 'google-generative-ai'
+                ? `${root}/v1beta`
+                : `${root}/v1`,
           apiKey: this.#secret
         })
       })
@@ -85,7 +88,9 @@ export class PiModelForwarder {
   #authorized(request: IncomingMessage): boolean {
     return (
       request.headers.authorization === `Bearer ${this.#secret}` ||
-      request.headers['x-api-key'] === this.#secret
+      request.headers['x-api-key'] === this.#secret ||
+      // `@google/genai`, used by pi-ai for Gemini, sends only this header.
+      request.headers['x-goog-api-key'] === this.#secret
     )
   }
 
@@ -128,11 +133,16 @@ export class PiModelForwarder {
         return
       }
       const profile = this.#profile
-      const body = JSON.parse((await readBody(request)).toString('utf8')) as Record<string, unknown>
-      const merged = mergeModelRequestBody(profile.requestBody ?? {}, { ...body, model: profile.modelName })
-      const headers = mergeModelRequestHeaders(profile.requestHeaders ?? {}, { 'content-type': 'application/json' })
       const anthropic = profile.protocol === 'anthropic-messages'
       const gemini = profile.protocol === 'gemini-generate-content'
+      const body = JSON.parse((await readBody(request)).toString('utf8')) as Record<string, unknown>
+      // Gemini carries the model in the URL path; its request body has no
+      // `model` field and Google rejects unknown fields.
+      const merged = mergeModelRequestBody(
+        profile.requestBody ?? {},
+        gemini ? body : { ...body, model: profile.modelName }
+      )
+      const headers = mergeModelRequestHeaders(profile.requestHeaders ?? {}, { 'content-type': 'application/json' })
       if (anthropic) {
         headers.set('anthropic-version', String(request.headers['anthropic-version'] ?? '2023-06-01'))
         const beta = request.headers['anthropic-beta']
@@ -140,8 +150,11 @@ export class PiModelForwarder {
       }
       if (profile.authentication === 'api-key' && profile.apiKey) {
         if (anthropic) headers.set('x-api-key', profile.apiKey)
-        else if (gemini) headers.set('x-goog-api-key', profile.apiKey)
-        else headers.set('authorization', `Bearer ${profile.apiKey}`)
+        else if (gemini) {
+          for (const [name, value] of Object.entries(geminiApiKeyHeaders(profile.baseUrl, profile.apiKey))) {
+            headers.set(name, value)
+          }
+        } else headers.set('authorization', `Bearer ${profile.apiKey}`)
       }
       const upstreamResponse = await this.#fetch(upstream.toString(), {
         method: 'POST',

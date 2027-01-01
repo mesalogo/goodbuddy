@@ -25,8 +25,20 @@ export function assertTextModelRequestPolicy(
   ) {
     throw new ModelRequestPolicyError()
   }
-  if (!policy.supportsImageInput && containsImageInput(value)) {
+  const gemini = policy.protocol === 'gemini-generate-content'
+  if (
+    !policy.supportsImageInput &&
+    // Gemini media lives only in content parts; tool schemas may legitimately
+    // name a property `inlineData` or `fileData`.
+    containsImageInput(
+      gemini ? [value.contents, value.systemInstruction] : value,
+      gemini
+    )
+  ) {
     throw new ModelRequestPolicyError()
+  }
+  if (gemini) {
+    assertGeminiTextRequest(value)
   }
   if (
     value.background === true ||
@@ -65,10 +77,17 @@ export function assertTextModelRequestPolicy(
     if (!isRecord(tool)) {
       throw new ModelRequestPolicyError()
     }
-    if (
-      policy.protocol === 'anthropic-messages' ||
-      policy.protocol === 'gemini-generate-content'
-    ) {
+    if (policy.protocol === 'gemini-generate-content') {
+      // Built-in Gemini tools (googleSearch, codeExecution, urlContext, ...)
+      // run on Google's side; only caller-executed functions are allowed.
+      if (
+        Object.keys(tool).some((key) => key !== 'functionDeclarations') ||
+        (tool.functionDeclarations !== undefined &&
+          !Array.isArray(tool.functionDeclarations))
+      ) {
+        throw new ModelRequestPolicyError()
+      }
+    } else if (policy.protocol === 'anthropic-messages') {
       if (tool.type !== undefined && tool.type !== 'custom') {
         throw new ModelRequestPolicyError()
       }
@@ -78,7 +97,34 @@ export function assertTextModelRequestPolicy(
   }
 }
 
-function containsImageInput(value: unknown): boolean {
+function assertGeminiTextRequest(value: Record<string, unknown>): void {
+  if (value.cachedContent !== undefined) {
+    throw new ModelRequestPolicyError()
+  }
+  const generationConfig = value.generationConfig
+  if (generationConfig === undefined) {
+    return
+  }
+  if (!isRecord(generationConfig)) {
+    throw new ModelRequestPolicyError()
+  }
+  const modalities = generationConfig.responseModalities
+  if (
+    modalities !== undefined &&
+    (!Array.isArray(modalities) ||
+      modalities.some(
+        (modality) =>
+          typeof modality !== 'string' || modality.toUpperCase() !== 'TEXT'
+      ))
+  ) {
+    throw new ModelRequestPolicyError()
+  }
+  if (generationConfig.speechConfig !== undefined) {
+    throw new ModelRequestPolicyError()
+  }
+}
+
+function containsImageInput(value: unknown, gemini: boolean): boolean {
   const maximumNodes = 100_000
   const pending: unknown[] = [value]
   let visited = 0
@@ -101,7 +147,10 @@ function containsImageInput(value: unknown): boolean {
     if (
       current.type === 'image' ||
       current.type === 'image_url' ||
-      current.type === 'input_image'
+      current.type === 'input_image' ||
+      // Gemini parts carry media (images, audio, video, PDFs) inline or by URI.
+      (gemini &&
+        (current.inlineData !== undefined || current.fileData !== undefined))
     ) {
       return true
     }

@@ -937,14 +937,26 @@ describe('ContinueHostAdapter', () => {
       label: 'Responses with an API key',
       protocol: 'openai-responses' as const,
       authentication: 'api-key' as const,
-      useResponsesApi: true
+      useResponsesApi: true,
+      provider: 'openai',
+      credential: 'OPENAI_API_KEY'
+    },
+    {
+      label: 'Gemini Generate Content with an API key',
+      protocol: 'gemini-generate-content' as const,
+      authentication: 'api-key' as const,
+      useResponsesApi: false,
+      provider: 'gemini',
+      credential: 'GEMINI_API_KEY'
     }
   ])(
-    'generates an explicit OpenAI config for $label',
+    'generates an explicit model config for $label',
     async ({
       protocol,
       authentication,
-      useResponsesApi
+      useResponsesApi,
+      provider = 'openai',
+      credential = 'OPENAI_API_KEY'
     }) => {
       inheritProviderCredentials()
       const distribution = await createDistribution()
@@ -1085,10 +1097,10 @@ describe('ContinueHostAdapter', () => {
       expect(JSON.parse(generatedConfig)).toMatchObject({
         models: [
           {
-            provider: 'openai',
+            provider,
             apiBase: 'http://127.0.0.1:11434/v1',
             model: 'qwen3',
-            useResponsesApi,
+            ...(provider === 'openai' ? { useResponsesApi } : {}),
             capabilities: ['image_input'],
             requestOptions: {
               headers: {
@@ -1133,11 +1145,11 @@ describe('ContinueHostAdapter', () => {
         expect(JSON.parse(generatedConfig)).toMatchObject({
           models: [
             {
-              apiKey: '${{ secrets.OPENAI_API_KEY }}'
+              apiKey: `\${{ secrets.${credential} }}`
             }
           ]
         })
-        expect(launchedEnvironment?.OPENAI_API_KEY).toBe('private-key')
+        expect(launchedEnvironment?.[credential]).toBe('private-key')
       } else {
         expect(generatedConfig).not.toContain('apiKey')
         expect(launchedEnvironment).not.toHaveProperty(
@@ -1146,7 +1158,7 @@ describe('ContinueHostAdapter', () => {
       }
       for (const name of Object.keys(inheritedProviderCredentials)) {
         const selectedCredential =
-          authentication === 'api-key' ? 'OPENAI_API_KEY' : undefined
+          authentication === 'api-key' ? credential : undefined
         if (name !== selectedCredential) {
           expect(launchedEnvironment).not.toHaveProperty(name)
         }

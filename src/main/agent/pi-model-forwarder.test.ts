@@ -92,12 +92,14 @@ describe('PiModelForwarder', () => {
     forwarders.push(forwarder)
     const endpoint = await forwarder.endpoint()
     expect(endpoint.api).toBe('google-generative-ai')
+    // pi-ai's Gemini client appends `/models/...` to an already-versioned base.
+    expect(endpoint.baseUrl).toMatch(/\/v1beta$/u)
     const response = await fetch(
-      `${endpoint.baseUrl}/v1beta/models/host-model:streamGenerateContent?alt=sse`,
+      `${endpoint.baseUrl}/models/host-model:streamGenerateContent?alt=sse`,
       {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${endpoint.apiKey}`,
+          'x-goog-api-key': endpoint.apiKey,
           'content-type': 'application/json'
         },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Hi' }] }] })
@@ -106,8 +108,12 @@ describe('PiModelForwarder', () => {
     expect(response.status).toBe(200)
     expect(target.seen[0]).toMatchObject({
       path: '/v1beta/models/real-model:streamGenerateContent?alt=sse',
-      headers: { 'x-goog-api-key': 'real-secret', 'x-tenant': 'team' },
-      body: { model: 'real-model' }
+      headers: {
+        'x-goog-api-key': 'real-secret',
+        authorization: 'Bearer real-secret',
+        'x-tenant': 'team'
+      }
     })
+    expect(target.seen[0]?.body).not.toHaveProperty('model')
   })
 })

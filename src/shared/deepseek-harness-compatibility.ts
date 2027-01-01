@@ -1,3 +1,5 @@
+import { createGeminiApiBaseUrl } from './gemini-endpoint'
+
 type DeepSeekHarnessModelProfile = {
   baseUrl: string
   protocol: string
@@ -36,11 +38,13 @@ export function deepSeekHarnessApiForProtocol(
  * The base URL pi-ai expects. Its OpenAI providers take the same `/v1` base as
  * GoodBuddy connections; the Anthropic SDK appends `/v1/messages` itself, while
  * GoodBuddy accepts an Anthropic base with or without `/v1`, so drop it here.
+ * pi-ai's Gemini client appends `/models/...` to an already-versioned base.
  */
 export function deepSeekHarnessProviderBaseUrl(
   baseUrl: string,
   api: DeepSeekHarnessApi
 ): string {
+  if (api === 'google-generative-ai') return createGeminiApiBaseUrl(baseUrl)
   if (api !== 'anthropic-messages') return baseUrl
   const url = new URL(baseUrl)
   url.hash = ''

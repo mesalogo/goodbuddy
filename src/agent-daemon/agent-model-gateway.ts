@@ -26,7 +26,11 @@ import {
 import { openPrivateSqliteDatabase } from '../shared/node/private-sqlite-database'
 import { raceWithAbort } from './async-utils'
 import type { ModelBridgeStreamResponse } from './model-bridge-broker'
-import { createGeminiGenerateContentUrl } from '../main/agent/gemini-endpoint'
+import {
+  createGeminiGenerateContentUrl,
+  geminiApiKeyHeaders,
+  isGeminiStreamingPath
+} from '../shared/gemini-endpoint'
 
 // Retry resets only while waiting for response headers. A reset can follow a successful write.
 const RETRYABLE_DISPATCH_CODES = new Set([
@@ -792,7 +796,7 @@ function prepareProviderRequest(
       'Customized provider request exceeds the configured byte limit'
     )
   }
-  const url = providerUrl(profile)
+  const url = providerUrl(profile, request.path)
   const headers = mergeModelRequestHeaders(
     profile.requestHeaders ?? {},
     request.headers
@@ -806,7 +810,11 @@ function prepareProviderRequest(
     }
   } else if (profile.protocol === 'gemini-generate-content') {
     if (profile.authentication === 'api-key') {
-      headers.set('x-goog-api-key', profile.apiKey!)
+      for (const [name, value] of Object.entries(
+        geminiApiKeyHeaders(profile.baseUrl, profile.apiKey!)
+      )) {
+        headers.set(name, value)
+      }
     }
   } else if (profile.authentication === 'api-key') {
     headers.set('authorization', `Bearer ${profile.apiKey!}`)
@@ -827,7 +835,10 @@ function parseContentLength(value: string | null): number | null | undefined {
   return Number.isSafeInteger(length) && length >= 0 ? length : null
 }
 
-function providerUrl(profile: AgentPromptModelProfile): URL {
+function providerUrl(
+  profile: AgentPromptModelProfile,
+  requestPath: string
+): URL {
   const url = new URL(profile.baseUrl)
   const path = url.pathname.replace(/\/+$/u, '')
   if (profile.protocol === 'anthropic-messages') {
@@ -835,10 +846,12 @@ function providerUrl(profile: AgentPromptModelProfile): URL {
   } else if (profile.protocol === 'openai-chat-completions') {
     url.pathname = `${path}/chat/completions`
   } else if (profile.protocol === 'gemini-generate-content') {
+    // The SDK chooses streaming through the requested method; the model in
+    // its path is replaced by the prompt profile's model.
     return createGeminiGenerateContentUrl(
       profile.baseUrl,
       profile.model,
-      path.endsWith(':streamGenerateContent')
+      isGeminiStreamingPath(requestPath)
     )
   } else {
     url.pathname = `${path}/responses`

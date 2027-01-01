@@ -45,7 +45,10 @@ import {
 import type { LaunchEnvironmentProvider } from '../local-tool-environment/launch-environment-provider'
 import { createAnthropicApiBaseUrl } from './anthropic-endpoint'
 import { createOpenAIApiBaseUrl } from './openai-endpoint'
-import { createGeminiApiBaseUrl } from './gemini-endpoint'
+import {
+  createGeminiApiBaseUrl,
+  createGeminiServiceRootUrl
+} from './gemini-endpoint'
 import {
   boundedToolDetail,
   safeToolErrorDetail
@@ -1346,13 +1349,15 @@ export class ContinueHostAdapter {
         ? ['image_input']
         : []
     }
-    if (!anthropic) {
+    if (!anthropic && !gemini) {
       modelConfig.useResponsesApi =
         this.options.modelProfile.protocol === 'openai-responses'
     }
     if (this.options.modelProfile.authentication === 'api-key') {
       modelConfig.apiKey = anthropic
         ? '${{ secrets.ANTHROPIC_API_KEY }}'
+        : gemini
+          ? '${{ secrets.GEMINI_API_KEY }}'
         : '${{ secrets.OPENAI_API_KEY }}'
     }
     const requestHeaders =
@@ -1471,7 +1476,16 @@ export class ContinueHostAdapter {
         : {}),
       FORCE_NO_TTY: '1',
       GOODBUDDY_CONTINUE_HOST_TOKEN: token,
-      GOODBUDDY_DISABLE_CONTINUE_UPDATES: '1'
+      GOODBUDDY_DISABLE_CONTINUE_UPDATES: '1',
+      // Continue's Gemini provider talks through `@google/genai`, which ignores
+      // the model `apiBase` and only honours this service-root override.
+      ...(this.options.modelProfile?.protocol === 'gemini-generate-content'
+        ? {
+            GOOGLE_GEMINI_BASE_URL: createGeminiServiceRootUrl(
+              this.options.modelProfile.baseUrl
+            )
+          }
+        : {})
     }
     const profile = this.options.modelProfile
     let environment = profile

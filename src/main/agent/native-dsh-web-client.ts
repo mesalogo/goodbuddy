@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { AgentModelGateway, type ModelCallLedger, type ModelCallLedgerFactory } from '../../agent-daemon/agent-model-gateway'
 import { MODEL_BRIDGE_SDK_AUTH_SENTINEL, ModelBridgeLoopbackProxy } from '../../agent-daemon/model-bridge-helper'
 import { canonicalJson } from '../../shared/agent-protocol/canonical'
+import { deepSeekHarnessProviderBaseUrl } from '../../shared/deepseek-harness-compatibility'
 import type { ResolvedModelProfile } from '../runtime-settings-store'
 import { createManagedModelBridge } from '../remote-agent/managed-model-bridge'
 import { terminateProcessTreeAndWait } from './child-process-termination'
@@ -187,13 +188,19 @@ export class NativeDshWebClientService {
     }, message, context.signal) })
     const origin = await instance.proxy.listen()
     const mcpServers = request.mcpServers ?? []
+    const api = request.profile.protocol === 'anthropic-messages' ? 'anthropic-messages'
+      : request.profile.protocol === 'openai-responses' ? 'openai-responses'
+        : request.profile.protocol === 'gemini-generate-content' ? 'google-generative-ai'
+          : 'openai-completions'
     const patch = nativeDshWebPatch({
       model: request.profile.modelName,
-      api: request.profile.protocol === 'anthropic-messages' ? 'anthropic-messages'
-        : request.profile.protocol === 'openai-responses' ? 'openai-responses'
-          : request.profile.protocol === 'gemini-generate-content' ? 'google-generative-ai'
-            : 'openai-completions',
-      baseURL: `${origin}/v1`,
+      api,
+      // Same provider base rules as the controlled Harness: the Anthropic SDK
+      // appends `/v1/messages`, pi-ai's Gemini client `/models/...` to `/v1beta`.
+      baseURL: deepSeekHarnessProviderBaseUrl(
+        api === 'google-generative-ai' ? origin : `${origin}/v1`,
+        api
+      ),
       skillDirectories: request.skillDirectories ?? [], mcpServers
     })
     const patchPath = join(instance.temporary, 'cordis.patch.yml')

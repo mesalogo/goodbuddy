@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { utf8StringSchema } from './agent-protocol/contracts'
+import { GEMINI_MODEL_CALL_PATH_PATTERN } from './gemini-endpoint'
 
 export const REMOTE_MODEL_GATEWAY_LIMITS = {
   // Whole-body JSON transport needs a memory bound, including image input.
@@ -50,12 +51,21 @@ function boundedCanonicalBase64Schema(maximumBytes: number) {
     )
 }
 
-export const remoteModelApiPathSchema = z.enum([
+const fixedRemoteModelApiPathSchema = z.enum([
   '/v1/messages',
   '/chat/completions',
   '/v1/chat/completions',
   '/responses',
   '/v1/responses'
+])
+// Native Gemini puts the model in the path (and SDKs add `?alt=sse` for
+// streaming); the gateway replaces the model with the prompt profile's.
+const geminiRemoteModelApiPathSchema = z
+  .string()
+  .regex(GEMINI_MODEL_CALL_PATH_PATTERN, 'Invalid Gemini model path')
+export const remoteModelApiPathSchema = z.union([
+  fixedRemoteModelApiPathSchema,
+  geminiRemoteModelApiPathSchema
 ])
 export type RemoteModelApiPath = z.infer<typeof remoteModelApiPathSchema>
 

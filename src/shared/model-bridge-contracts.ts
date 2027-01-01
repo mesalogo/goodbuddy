@@ -5,6 +5,7 @@ import {
   utf8StringSchema
 } from './agent-protocol/contracts'
 import { canonicalJson } from './agent-protocol/canonical'
+import { GEMINI_MODEL_CALL_PATH_PATTERN } from './gemini-endpoint'
 import {
   REMOTE_MODEL_GATEWAY_LIMITS,
   remoteModelGatewayRequestSchema,
@@ -544,7 +545,7 @@ export function modelBridgePathMatchesProtocol(
     case 'openai-responses':
       return path === '/responses' || path === '/v1/responses'
     case 'gemini-generate-content':
-      return /^\/v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)$/u.test(path)
+      return GEMINI_MODEL_CALL_PATH_PATTERN.test(path)
   }
 }
 

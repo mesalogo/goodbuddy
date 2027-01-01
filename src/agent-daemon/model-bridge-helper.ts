@@ -22,6 +22,7 @@ import {
   remoteModelGatewayRequestSchema,
   type RemoteModelGatewayRequest
 } from '../shared/remote-model-gateway-contracts'
+import { GEMINI_MODEL_CALL_PATH_PATTERN } from '../shared/gemini-endpoint'
 import {
   createUnixModelBridgeExchange,
   ModelBridgeBrokerError,
@@ -643,8 +644,9 @@ export function createOpenCodeModelBridgeProviderConfig(input: {
   const descriptor = providerDescriptor(input.protocol)
   const npm = descriptor.npm
   const providerId = descriptor.id
+  // `@ai-sdk/google` appends `/models/...` to an already-versioned base.
   const baseURL = descriptor.id === 'goodbuddy-gemini'
-    ? origin
+    ? `${origin}/v1beta`
     : `${origin}/v1`
   return {
     model: openCodeModelBridgeModelId(input.protocol, model),
@@ -837,7 +839,7 @@ function isExpectedSdkAuthenticationHeader(
       value === `Bearer ${MODEL_BRIDGE_SDK_AUTH_SENTINEL}`
     )
   }
-  if (/^\/v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)$/u.test(path)) {
+  if (GEMINI_MODEL_CALL_PATH_PATTERN.test(path)) {
     return (
       name === 'x-goog-api-key' &&
       value === MODEL_BRIDGE_SDK_AUTH_SENTINEL

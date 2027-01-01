@@ -28,9 +28,15 @@ import {
 import type { KnowledgeMcpGateway } from './knowledge-mcp-gateway'
 import { buildLaunchUserEnvironment } from './process-environment'
 import { createAnthropicMessagesUrl } from './anthropic-endpoint'
-import { createGeminiGenerateContentUrl } from './gemini-endpoint'
 import {
+  createGeminiGenerateContentUrl,
+  geminiApiKeyHeaders
+} from './gemini-endpoint'
+import {
+  aggregateGeminiResponse,
   createGeminiRequestBody,
+  getGeminiFunctionCallParts,
+  getGeminiIncompleteReason,
   getGeminiReasoningDelta,
   getGeminiTextDelta,
   getGeminiUsage,
@@ -1811,15 +1817,53 @@ async function* readAnthropicToolStream(
   throw new Error('模型接口流式响应意外中断')
 }
 
+function createGeminiToolResponse(options: {
+  text: string
+  reasoning: string
+  functionCallParts: Array<Record<string, unknown>>
+  usage: ModelUsageUpdate
+  incompleteReason?: string
+  streamed?: boolean
+}): ModelToolResponse {
+  if (
+    !options.text &&
+    options.functionCallParts.length === 0 &&
+    options.incompleteReason
+  ) {
+    throw new Error(`Gemini 返回未完成结果：${options.incompleteReason.slice(0, 200)}`)
+  }
+  const toolCalls = options.functionCallParts.map((part) => {
+    const call = getRecord(part.functionCall)!
+    return {
+      ...parseToolCallIdentity(call.id, call.name),
+      arguments: getRecord(call.args) ?? {}
+    }
+  })
+  const parts: Array<Record<string, unknown>> = []
+  if (options.text) parts.push({ text: options.text })
+  // Keep the model's function-call parts verbatim: Gemini 3 rejects the
+  // follow-up request unless each call's `thoughtSignature` is echoed back.
+  parts.push(...options.functionCallParts)
+  return {
+    text: options.text,
+    reasoning: options.reasoning,
+    toolCalls,
+    assistantMessage: { role: 'model', parts },
+    usage: options.usage,
+    ...(options.streamed ? { streamed: true } : {})
+  }
+}
+
 async function* readGeminiToolStream(
   response: Response,
   requestId: string
 ): AsyncGenerator<RuntimeEvent, ModelToolResponse, void> {
-  const toolCalls: ModelToolCall[] = []
+  const functionCallParts: Array<Record<string, unknown>> = []
   const usage: ModelUsageAccumulator = { reported: false }
   let answer = ''
   let reasoning = ''
   let stopped = false
+  let incompleteReason: string | undefined
   for await (const block of readSseBlocks(response)) {
     const parsed = parseSseData(block)
     if (parsed.stopped) break
@@ -1838,38 +1882,27 @@ async function* readGeminiToolStream(
       answer += textDelta
       yield { requestId, type: 'text', delta: textDelta }
     }
-    const root = getRecord(event)
-    const candidate = Array.isArray(root?.candidates)
-      ? getRecord(root.candidates[0])
-      : undefined
-    const content = getRecord(candidate?.content)
-    const parts = Array.isArray(content?.parts) ? content.parts : []
-    for (const part of parts) {
-      const call = getRecord(getRecord(part)?.functionCall)
-      if (typeof call?.name === 'string') {
-        toolCalls.push({
-          id: createToolCallId(),
-          name: call.name,
-          arguments: getRecord(call.args) ?? {}
-        })
-      }
-    }
+    functionCallParts.push(...getGeminiFunctionCallParts(event))
+    incompleteReason ??= getGeminiIncompleteReason(event)
     stopped ||= geminiResponseStopped(event)
   }
   if (!stopped) throw new Error('Gemini 流式响应意外中断')
-  const parts: Array<Record<string, unknown>> = []
-  if (answer) parts.push({ text: answer })
-  for (const call of toolCalls) {
-    parts.push({ functionCall: { name: call.name, args: call.arguments } })
-  }
-  return {
+  return createGeminiToolResponse({
     text: answer,
     reasoning,
-    toolCalls,
-    assistantMessage: { role: 'model', parts },
+    functionCallParts,
     usage,
+    incompleteReason,
     streamed: true
+  })
+}
+
+function parseGeminiToolResponse(value: unknown): ModelToolResponse {
+  if (!Array.isArray(value) && !getRecord(value)) {
+    throw new Error('模型接口返回格式无效')
   }
+  const aggregated = aggregateGeminiResponse(value)
+  return createGeminiToolResponse(aggregated)
 }
 
 export class ModelAgentRuntime implements AgentRuntime {
@@ -2066,10 +2099,11 @@ export class ModelAgentRuntime implements AgentRuntime {
         headers.set('anthropic-version', '2023-06-01')
         headers.set('x-api-key', this.options.apiKey)
       } else if (this.options.protocol === 'gemini-generate-content') {
-        headers.set('x-goog-api-key', this.options.apiKey)
-        // The native Google endpoint uses x-goog-api-key; Gemini-compatible
-        // gateways commonly require the OpenAI-style bearer header instead.
-        headers.set('authorization', `Bearer ${this.options.apiKey}`)
+        for (const [name, value] of Object.entries(
+          geminiApiKeyHeaders(this.options.baseUrl, this.options.apiKey)
+        )) {
+          headers.set(name, value)
+        }
       } else {
         headers.set('authorization', `Bearer ${this.options.apiKey}`)
       }
@@ -2502,23 +2536,28 @@ export class ModelAgentRuntime implements AgentRuntime {
       } catch {
         throw new Error('模型接口返回了无效 JSON')
       }
-      const parsed = parseModelToolResponse(
-        payload,
-        protocol === 'anthropic-messages'
-          ? 'anthropic'
-          : protocol === 'openai-responses'
-            ? 'openai-responses'
-            : 'openai'
-      )
+      const gemini = protocol === 'gemini-generate-content'
+      const parsed = gemini
+        ? parseGeminiToolResponse(payload)
+        : parseModelToolResponse(
+            payload,
+            protocol === 'anthropic-messages'
+              ? 'anthropic'
+              : protocol === 'openai-responses'
+                ? 'openai-responses'
+                : 'openai'
+          )
       const ttftMs = hooks.elapsed()
       if (parsed.text) hooks.onFirstToken('text')
       if (!parsed.text) {
         throw new Error('模型接口返回了空内容')
       }
-      const usage = getUsageUpdate(
-        payload,
-        protocol === 'anthropic-messages' ? 'anthropic' : 'openai'
-      )
+      const usage = gemini
+        ? parsed.usage
+        : getUsageUpdate(
+            payload,
+            protocol === 'anthropic-messages' ? 'anthropic' : 'openai'
+          )
       return {
         text: parsed.text,
         reasoningCharacters: 0,
@@ -3647,6 +3686,9 @@ export class ModelAgentRuntime implements AgentRuntime {
       if (providerError) {
         throw new Error(providerError)
       }
+      if (gemini) {
+        return parseGeminiToolResponse(payload)
+      }
       return parseModelToolResponse(
         payload,
         responses
@@ -4407,6 +4449,9 @@ export class ModelAgentRuntime implements AgentRuntime {
             tool_call_id: call.id,
             content: getChatToolResultText(result.parts)
           })
+          chatImageCarrierContent.push(
+            ...getChatToolImageCarrierContent(call.id, result.parts)
+          )
         } else {
           compressionState.messages.push({
             role: 'tool',
@@ -4444,10 +4489,9 @@ export class ModelAgentRuntime implements AgentRuntime {
         })
       } else if (responses) {
         compressionState.messages.push(...responsesResults)
-      } else if (gemini) {
-        // Gemini function responses are represented by the tool message above;
-        // the protocol adapter converts them to a user/functionResponse part.
       } else if (chatImageCarrierContent.length > 0) {
+        // For Gemini the tool messages above become functionResponse parts;
+        // these images join the same user turn when contents are merged.
         compressionState.messages.push({
           role: 'user',
           content: chatImageCarrierContent
