@@ -226,6 +226,48 @@ describe('AgentModelGateway', () => {
     expect(readFileSync(path).includes(Buffer.from(secret))).toBe(false)
   })
 
+  it.each([
+    ['/v1beta/models/sdk-model:streamGenerateContent?alt=sse', 'streamGenerateContent?alt=sse'],
+    ['/v1beta/models/sdk-model:generateContent', 'generateContent']
+  ])('routes Gemini %s to the profile model with the matching method', async (path, method) => {
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:${method}`
+      )
+      const headers = new Headers(init?.headers)
+      expect(headers.get('x-goog-api-key')).toBe(secret)
+      // Google rejects an API key presented as an OAuth bearer token.
+      expect(headers.get('authorization')).toBeNull()
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        generationConfig: { maxOutputTokens: 4_096 }
+      })
+      return new Response('{}')
+    })
+    const { gateway, ledger } = setup(fetcher)
+    const geminiProfile: AgentPromptModelProfile = {
+      ...profile,
+      provider: 'google',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      model: 'gemini-2.5-flash',
+      protocol: 'gemini-generate-content'
+    }
+    const result = await gateway.dispatch(
+      { ...context, profile: geminiProfile },
+      {
+        ...request,
+        path,
+        bodyBase64: Buffer.from(
+          JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Hi' }] }] })
+        ).toString('base64')
+      } as never,
+      new AbortController().signal
+    )
+    await drain(result)
+    await result.acknowledgeDelivery()
+    expect(fetcher).toHaveBeenCalledOnce()
+    ledger.close()
+  })
+
   it('caps provider output hints at the prompt-scoped limit', async () => {
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
       expect(JSON.parse(String(init?.body))).toMatchObject({

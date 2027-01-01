@@ -38,6 +38,23 @@ describe('remote model gateway contracts', () => {
         remoteModelGatewayRequestSchema.parse({ ...validRequest, path })
       ).toThrow()
     }
+    for (const path of [
+      '/v1beta/models/gemini-2.5-flash:generateContent',
+      '/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse'
+    ]) {
+      expect(
+        remoteModelGatewayRequestSchema.parse({ ...validRequest, path }).path
+      ).toBe(path)
+    }
+    for (const path of [
+      '/v1beta/models/m:generateContent?key=secret',
+      '/v1beta/models/m:countTokens',
+      '/v1beta/models/a/b:generateContent'
+    ]) {
+      expect(() =>
+        remoteModelGatewayRequestSchema.parse({ ...validRequest, path })
+      ).toThrow()
+    }
     expect(() =>
       remoteModelGatewayRequestSchema.parse({
         ...validRequest,

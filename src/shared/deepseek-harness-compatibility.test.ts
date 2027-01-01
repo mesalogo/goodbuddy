@@ -86,4 +86,11 @@ describe('DeepSeek Harness model compatibility', () => {
     expect(deepSeekHarnessProviderBaseUrl('https://gateway.example/claude/v1?team=a', 'anthropic-messages'))
       .toBe('https://gateway.example/claude?team=a')
   })
+
+  it('gives pi-ai a versioned Gemini base', () => {
+    expect(deepSeekHarnessProviderBaseUrl('https://generativelanguage.googleapis.com', 'google-generative-ai'))
+      .toBe('https://generativelanguage.googleapis.com/v1beta')
+    expect(deepSeekHarnessProviderBaseUrl('https://gateway.example/gemini/v1beta/', 'google-generative-ai'))
+      .toBe('https://gateway.example/gemini/v1beta')
+  })
 })
