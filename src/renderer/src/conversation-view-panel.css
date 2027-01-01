@@ -116,6 +116,30 @@
   font-size: var(--font-caption);
 }
 
+.conversation-view-cell__runtime-meta {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.conversation-view-cell__runtime-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversation-view-cell[data-tight='true'] .conversation-view-cell__runtime-meta {
+  max-width: 36px;
+}
+
+.conversation-view-cell[data-tight='true'] .conversation-view-cell__runtime-meta > span {
+  display: none;
+}
+
 .conversation-view-tabs {
   display: flex;
   min-width: 0;

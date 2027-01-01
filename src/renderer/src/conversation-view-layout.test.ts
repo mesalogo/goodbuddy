@@ -36,6 +36,14 @@ describe("conversation view layout model", () => {
     ]);
   });
 
+  it("creates the six-cell 2 by 3 preset row by row", () => {
+    const layout = createConversationViewPreset(2, 3, ["a", "b", "c", "d", "e", "f"]);
+    expect(conversationViewLeaves(layout).map(leaf => leaf.conversationId)).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(measureConversationViewLayout(layout).cells.every(cell =>
+      cell.rect.width === 1 / 3 && cell.rect.height === 1 / 2,
+    )).toBe(true);
+  });
+
   it("never fills or assigns one conversation to two cells", () => {
     const layout = fillConversationViewLeaves(createConversationViewPreset(2, 2, ["a"]), ["a", "b", "b", "c"]);
     expect(conversationViewBoundIds(layout)).toEqual(["a", "b", "c"]);

@@ -1,8 +1,8 @@
-import { Columns2, Maximize2, Minimize2, Minus, MoreHorizontal, PictureInPicture2, Rows2, X } from "lucide-react";
+import { Brain, Columns2, Gauge, Maximize2, Minimize2, Minus, MoreHorizontal, PictureInPicture2, Rows2, X } from "lucide-react";
 import { memo, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnchoredMenu } from "./AnchoredMenu";
-import { getConversationDisplayTitle } from "./chat-conversation";
+import { getConversationDisplayTitle, type Conversation } from "./chat-conversation";
 import { useConversation, type ConversationStore } from "./conversation-store";
 import type { ConversationViewStatus } from "./conversation-view-items";
 import type { ConversationViewDirection } from "./conversation-view-layout";
@@ -13,6 +13,35 @@ import { openConversationWindow } from "./use-conversation-view";
 
 /** The title names its cell and tells the buttons of the cells apart. */
 export const conversationViewTitleId = (leafId: string): string => `conversation-view-title-${leafId}`;
+
+function ConversationViewRuntimeMeta({ conversation }: { conversation: Conversation }): React.JSX.Element | null {
+  const { t } = useTranslation("app");
+  const effort = conversation.reasoningEffort ?? "auto";
+  const level = t(`conversationViewPanel.thinkingLevel.${effort}`);
+  const tokens = conversation.contextMetrics?.contextTokens;
+  if (tokens === undefined && !conversation.contextCompressionState) {
+    return <span className="conversation-view-cell__runtime-meta" title={t("conversationViewPanel.thinkingMeta", { level })}>
+      <Brain aria-hidden="true" size={12} />
+      <span>{level}</span>
+    </span>;
+  }
+  const tokenText = tokens === undefined ? undefined : tokens >= 1_000_000
+    ? `${(tokens / 1_000_000).toFixed(1)}M`
+    : tokens >= 1_000 ? `${Math.round(tokens / 1_000)}k` : String(tokens);
+  const compression = conversation.contextCompressionState ? ` · ${t("conversationViewPanel.compressed")}` : "";
+  return <span
+    className="conversation-view-cell__runtime-meta"
+    title={t("conversationViewPanel.runtimeMeta", {
+      level,
+      tokens: tokens?.toLocaleString() ?? t("conversationViewPanel.unknown"),
+      compression,
+    })}
+  >
+    <Brain aria-hidden="true" size={12} />
+    <span>{level}</span>
+    {tokenText && <><Gauge aria-hidden="true" size={12} /><span>{tokenText}{compression}</span></>}
+  </span>;
+}
 
 const splitActions = [
   { direction: "horizontal", Icon: Columns2 },
@@ -74,6 +103,7 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
           <ConversationViewStatusDot status={status} />
           <strong>{title}</strong>
           {projectName && <small>{projectName}</small>}
+          {conversation && <ConversationViewRuntimeMeta conversation={conversation} />}
         </button>
       ) : <span className="conversation-view-cell__title" />}
       {/* An enlarged cell has room for the workbar beside it, which keeps its own tab row. */}

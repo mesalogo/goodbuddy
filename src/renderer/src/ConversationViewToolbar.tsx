@@ -1,4 +1,4 @@
-import { Columns2, Grid2X2, Grid3X3, Layers, X } from "lucide-react";
+import { Columns2, Grid2X2, Grid3X2, Grid3X3, Layers, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnchoredMenu } from "./AnchoredMenu";
@@ -15,6 +15,10 @@ const presets = [
   { rows: 1, columns: 2, Icon: Columns2 },
   { rows: 2, columns: 2, Icon: Grid2X2 },
   { rows: 3, columns: 3, Icon: Grid3X3 },
+  // Six cells are a useful compromise between the two common presets: two
+  // rows leave each conversation readable while three columns fit a wider
+  // working set on a desktop display.
+  { rows: 2, columns: 3, Icon: Grid3X2 },
 ];
 
 /** Panel controls; they take the place of the conversation title in the top bar. */

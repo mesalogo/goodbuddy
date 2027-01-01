@@ -362,7 +362,12 @@ export const app = {
     detached: 'Opened in a separate window',
     tabs: 'Conversation and workspace',
     conversationTab: 'Conversation',
-    showHere: 'Click to show it here'
+    showHere: 'Click to show it here',
+    thinkingMeta: 'Thinking: {{level}}',
+    runtimeMeta: 'Thinking: {{level}} · Context: {{tokens}}{{compression}}',
+    compressed: 'compacted',
+    unknown: 'unknown',
+    thinkingLevel: { auto: 'auto', none: 'off', low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'maximum' }
   },
   route: {
     loading: 'Loading page…',
