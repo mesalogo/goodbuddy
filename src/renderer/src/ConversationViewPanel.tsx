@@ -24,7 +24,6 @@ import { useConversationViewPanel, type ConversationViewPanelStore } from "./con
 import { ConversationDetachedNotice } from "./ConversationDetachedWindows";
 import { ConversationViewCellHeader, conversationViewTitleId } from "./ConversationViewCellHeader";
 import { ConversationViewDividers } from "./ConversationViewDividers";
-import { ConversationViewWorkbarPlaceholder } from "./ConversationViewTabs";
 import { ConversationViewPicker, type ConversationViewProject } from "./ConversationViewPicker";
 import { useStableHandlers } from "./stable-derived-value";
 import "./conversation-view-panel.css";
@@ -159,6 +158,8 @@ export type ConversationViewPanelProps = {
   shown: boolean;
   listItems: () => ConversationViewItem[];
   renderConversation: (conversationId: string) => ReactNode;
+  /** Renders the workbar owned by this conversation cell. */
+  renderWorkbar?: (conversationId: string, active: boolean) => ReactNode;
   onActivate: (conversationId: string, focusComposer?: boolean) => void;
   onNewConversation: (projectId: string) => void;
   onStop: (conversationId: string) => void;
@@ -166,13 +167,13 @@ export type ConversationViewPanelProps = {
 
 /**
  * Shows several live conversations at once. The cells are one flat list of
- * rectangles, so a layout change never remounts a conversation. The window's
- * single composer is laid over the active cell through the CSS variables set
- * below; the other cells show a preview of theirs.
+ * rectangles, so a layout change never remounts a conversation. Workspaces are
+ * rendered by the caller inside their owning cell; they are not moved when a
+ * different cell receives focus.
  */
 export function ConversationViewPanel({
   store, conversationStore, drafts, statuses, busyIds, projects, activeId, activeProjectId, shown,
-  listItems, renderConversation, onActivate, onNewConversation, onStop,
+  listItems, renderConversation, renderWorkbar, onActivate, onNewConversation, onStop,
 }: ConversationViewPanelProps): React.JSX.Element {
   const { t } = useTranslation("app");
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -417,13 +418,7 @@ export function ConversationViewPanel({
                   >
                     {renderConversation(conversationId)}
                   </div>
-                  {workbarOpen && !active && (
-                    <ConversationViewWorkbarPlaceholder
-                      conversationId={conversationId}
-                      onActivate={() => activate(leaf.id, false)}
-                      store={store}
-                    />
-                  )}
+                  {renderWorkbar?.(conversationId, active)}
                   <div className="conversation-view-cell__composer">
                     {!active && (
                       <ComposerPreview

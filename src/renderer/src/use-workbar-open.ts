@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { conversationViewBoundIds } from "./conversation-view-layout";
 import {
   useConversationViewPanel,
@@ -44,6 +44,17 @@ export function useWorkbarOpen({ store, activeId, activeIdRef, view, viewRef }: 
   const celled = useConversationViewPanel(store, state => hasCell(state, activeId)) && panelShown;
   const recordOpen = useConversationViewPanel(store, state => Boolean(state.workbars[activeId]?.open));
   const maximized = useConversationViewPanel(store, state => Boolean(state.maximizedLeafId));
+  const wasPanelShown = useRef(false);
+
+  // The page-level workbar is hidden while the panel is open. Carry its current
+  // visibility into the active cell once, so opening the panel does not make a
+  // visible workbar disappear or require a second click on a tab.
+  useEffect(() => {
+    if (panelShown && !wasPanelShown.current && celled && sideOpen && !store.getState().workbars[activeId]) {
+      store.setWorkbar(activeId, { open: sideOpen });
+    }
+    wasPanelShown.current = panelShown;
+  }, [activeId, celled, panelShown, sideOpen, store]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;

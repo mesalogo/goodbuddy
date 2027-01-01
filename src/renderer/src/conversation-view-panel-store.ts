@@ -55,6 +55,8 @@ export type ConversationViewPanelState = {
   readonly workbarTabs: readonly WorkbarTabInstance[];
   /** Where the active cell's header takes in the workbar's tab row. */
   readonly workbarSlot?: HTMLElement;
+  /** One tab-row portal target per conversation cell. These refs are runtime-only. */
+  readonly workbarSlots: Readonly<Record<string, HTMLElement>>;
 };
 
 export type ConversationViewPanelStore = ReturnType<typeof createConversationViewPanelStore>;
@@ -94,6 +96,7 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
     listOpen: false,
     workbars: {},
     workbarTabs: [],
+    workbarSlots: {},
   };
   const listeners = new Set<() => void>();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -223,6 +226,9 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
         workbars: Object.keys(state.workbars).every(exists)
           ? state.workbars
           : Object.fromEntries(Object.entries(state.workbars).filter(([id]) => exists(id))),
+        workbarSlots: Object.keys(state.workbarSlots).every(exists)
+          ? state.workbarSlots
+          : Object.fromEntries(Object.entries(state.workbarSlots).filter(([id]) => exists(id))),
         pendingConversationId: state.pendingConversationId && exists(state.pendingConversationId)
           ? state.pendingConversationId : undefined,
       });
@@ -383,6 +389,18 @@ export function createConversationViewPanelStore(storage: LayoutStorage | undefi
       if (!element) return undefined;
       update({ workbarSlot: element });
       return () => { if (state.workbarSlot === element) update({ workbarSlot: undefined }); };
+    },
+    /** Registers the tab row of a particular cell. Unlike the legacy single slot,
+     * this never moves when another cell receives keyboard or pointer focus. */
+    attachConversationWorkbarSlot(conversationId: string, element: HTMLElement | null): (() => void) | undefined {
+      if (!element || state.workbarSlots[conversationId] === element) return undefined;
+      update({ workbarSlots: { ...state.workbarSlots, [conversationId]: element } });
+      return () => {
+        if (state.workbarSlots[conversationId] !== element) return;
+        const next = { ...state.workbarSlots };
+        delete next[conversationId];
+        update({ workbarSlots: next });
+      };
     },
   };
 }

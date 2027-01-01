@@ -261,29 +261,14 @@ describe("ConversationViewPanel", () => {
     expect(store.getState().focusedLeafId).toBe(leafId(3));
   });
 
-  it("lets the workbar cover its own cell only, and shows its tabs in the others", () => {
-    store.setWorkbarTabs([
-      { id: "files", appId: "workspace", title: "Files" },
-      { id: "terminal", appId: "terminal", title: "Terminal", targetRef: { type: "conversation", conversationId: "a" } },
-    ] as Parameters<typeof store.setWorkbarTabs>[0]);
+  it("keeps each cell's workbar target in its own cell", () => {
     render(<Panel />);
-    expect(within(cell(1)).queryByRole("button", { name: "Terminal" })).toBeNull();
-    // The active cell takes in the tab row of the workbar itself.
-    expect(cell(0)).toContainElement(store.getState().workbarSlot!);
-    expect(within(cell(0)).queryByRole("button", { name: "Files" })).toBeNull();
-
-    fireEvent.click(within(cell(1)).getByRole("button", { name: "Files" }));
-    expect(store.getState().workbars).toEqual({ b: { open: true, instanceId: "files" } });
-    expect(onActivate).toHaveBeenLastCalledWith("b", false);
-    expect(cell(1)).toContainElement(store.getState().workbarSlot!);
-    expect(cell(1).querySelector(".conversation-view-cell__body")).toHaveAttribute("inert");
-
-    fireEvent.click(screen.getByRole("button", { name: "Body a" }));
-    fireEvent.click(within(cell(1)).getByRole("button", { name: /点击在此显示/u }));
-    expect(onActivate).toHaveBeenLastCalledWith("b", false);
-    fireEvent.click(within(cell(1)).getByRole("button", { name: "会话" }));
-    expect(store.getState().workbars.b!.open).toBe(false);
-    expect(cell(1).querySelector(".conversation-view-cell__body")).not.toHaveAttribute("inert");
+    expect(cell(0).querySelector('[data-leaf-workbar="a"]')).toBeNull();
+    expect(cell(1).querySelector('[data-leaf-workbar="b"]')).toBeNull();
+    fireEvent.click(within(cell(1)).getByRole("button", { name: "工作区" }));
+    expect(store.getState().workbars).toEqual({ b: { open: true } });
+    // Opening a workspace does not activate or resize a different cell.
+    expect(onActivate).not.toHaveBeenCalled();
   });
 });
 

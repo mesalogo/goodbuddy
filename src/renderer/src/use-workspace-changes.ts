@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceChanges } from "../../shared/assistant-contracts";
 import type { AppNotificationInput } from "./notifications";
@@ -9,12 +9,9 @@ import type { AppNotificationInput } from "./notifications";
  */
 export function useWorkspaceChanges({
   activeProjectId,
-  activeProjectIdRef,
   notify,
 }: {
   activeProjectId: string;
-  /** Committed active project, read when a load finishes. */
-  activeProjectIdRef: RefObject<string>;
   notify: (notification: AppNotificationInput) => void;
 }) {
   const { t } = useTranslation("app");
@@ -26,39 +23,30 @@ export function useWorkspaceChanges({
   useEffect(() => {
     notifyRef.current = notify;
   }, [notify]);
-  const [workspaceChanges, setWorkspaceChanges] = useState<{
-    projectId: string;
-    changes: WorkspaceChanges;
-  }>();
-  const requestRef = useRef(0);
+  const [workspaceChanges, setWorkspaceChanges] = useState<Record<string, WorkspaceChanges>>({});
+  const requestRef = useRef(new Map<string, number>());
 
   const loadWorkspaceChanges = useCallback(
     async (projectId: string): Promise<void> => {
-      const requestId = requestRef.current + 1;
-      requestRef.current = requestId;
+      const requestId = (requestRef.current.get(projectId) ?? 0) + 1;
+      requestRef.current.set(projectId, requestId);
       const changes = await window.goodbuddy.workspace.getChanges(projectId);
-      if (
-        requestRef.current === requestId &&
-        activeProjectIdRef.current === projectId
-      ) {
+      if (requestRef.current.get(projectId) === requestId) {
         setWorkspaceChanges((current) => ({
-          projectId,
-          changes:
-            changes.error &&
-            current?.projectId === projectId &&
-            current.changes.available
-              ? { ...current.changes, error: changes.error }
-              : changes,
+          ...current,
+          [projectId]: changes.error && current[projectId]?.available
+            ? { ...current[projectId], error: changes.error }
+            : changes,
         }));
       }
     },
-    [activeProjectIdRef],
+    [],
   );
 
   const refreshWorkspaceChanges = useCallback(async (): Promise<void> => {
     if (!activeProjectId) {
-      requestRef.current += 1;
-      setWorkspaceChanges(undefined);
+      requestRef.current.clear();
+      setWorkspaceChanges({});
       return;
     }
     await loadWorkspaceChanges(activeProjectId);
@@ -118,10 +106,9 @@ export function useWorkspaceChanges({
   }, [refreshWorkspaceChanges]);
 
   return {
-    activeWorkspaceChanges:
-      workspaceChanges?.projectId === activeProjectId
-        ? workspaceChanges.changes
-        : undefined,
+    activeWorkspaceChanges: activeProjectId ? workspaceChanges[activeProjectId] : undefined,
+    workspaceChangesFor: (projectId?: string): WorkspaceChanges | undefined =>
+      projectId ? workspaceChanges[projectId] : undefined,
     loadWorkspaceChanges,
     refreshWorkspaceChanges,
     listWorkspaceDirectory,

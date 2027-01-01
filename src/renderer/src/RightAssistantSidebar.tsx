@@ -151,6 +151,8 @@ export type RightAssistantSidebarProps = {
   panelConversationId?: string
   /** Inside the cell of that conversation instead of beside the page. */
   inCell?: boolean
+  /** Stable DOM id when several cell workbars are mounted in one page. */
+  sidebarId?: string
   tab: AssistantSidebarTab
   approvals: PendingSidebarApproval[]
   schedules: AssistantSchedule[]
@@ -360,11 +362,11 @@ function SupervisionCardContent({
   </section>
 }
 
-function loadPersistedWorkbarLayout(): ReturnType<
+function loadPersistedWorkbarLayout(storageKey = workbarStorageKey): ReturnType<
   typeof workbarLayoutPreferencesSchema.parse
 > | undefined {
   try {
-    const value = localStorage.getItem(workbarStorageKey)
+    const value = localStorage.getItem(storageKey)
     if (!value || value.length > 100_000) {
       return undefined
     }
@@ -381,11 +383,12 @@ function persistWorkbarLayout(
   instances: readonly WorkbarTabInstance[],
   activeInstanceId: string | null,
   expanded: boolean,
-  widthRatio: number
+  widthRatio: number,
+  storageKey = workbarStorageKey
 ): void {
   try {
     localStorage.setItem(
-      workbarStorageKey,
+      storageKey,
       JSON.stringify(
         workbarLayoutPreferencesSchema.parse({
           instances,
@@ -697,6 +700,7 @@ function RightAssistantSidebarView({
   viewPanel,
   panelConversationId,
   inCell = false,
+  sidebarId,
   tab,
   approvals,
   schedules,
@@ -740,7 +744,9 @@ function RightAssistantSidebarView({
   const locale = i18n.resolvedLanguage || 'zh-CN'
   const tabContainer = useSyncExternalStore(
     viewPanel?.subscribe ?? subscribeToNothing,
-    () => inCell ? viewPanel?.getState().workbarSlot : undefined
+    () => inCell && panelConversationId
+      ? viewPanel?.getState().workbarSlots[panelConversationId]
+      : undefined
   )
   // Without the slot there is no cell to show it in yet.
   const open = requestedOpen && (!inCell || Boolean(tabContainer))
@@ -761,9 +767,12 @@ function RightAssistantSidebarView({
       })),
     [t]
   )
+  const workbarPreferenceKey = inCell && panelConversationId
+    ? `${workbarStorageKey}.${panelConversationId}`
+    : workbarStorageKey
   const initialLayout = useMemo(
-    () => loadPersistedWorkbarLayout(),
-    []
+    () => loadPersistedWorkbarLayout(workbarPreferenceKey),
+    [workbarPreferenceKey]
   )
   // Every definition, localized; used before the open tabs are known.
   const allAppDefinitions = useMemo(
@@ -1025,12 +1034,23 @@ function RightAssistantSidebarView({
     }
   }, [activeWorkbarInstanceId, open, panelConversationId, viewPanel])
   useEffect(() => {
-    viewPanel?.setWorkbarTabs(orderWorkbarInstances(localizedWorkbarInstances), panelConversationId)
-  }, [localizedWorkbarInstances, panelConversationId, viewPanel])
+    if (!inCell) {
+      viewPanel?.setWorkbarTabs(orderWorkbarInstances(localizedWorkbarInstances), panelConversationId)
+    }
+  }, [inCell, localizedWorkbarInstances, panelConversationId, viewPanel])
   const currentWorkspacePreview =
     workspacePreview?.projectId === workspaceProjectId
       ? workspacePreview
       : undefined
+  const loadedWorkspaceProjectRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!inCell || !workspaceProjectId || loadedWorkspaceProjectRef.current === workspaceProjectId) return
+    loadedWorkspaceProjectRef.current = workspaceProjectId
+    void onRefreshChanges().catch(() => {
+      // The panel keeps the workspace usable; the normal action error path
+      // reports failures when the user explicitly refreshes it.
+    })
+  }, [inCell, onRefreshChanges, workspaceProjectId])
   useErrorNotification(notify, currentWorkspacePreview?.state === 'error' ? currentWorkspacePreview.error : undefined)
   useErrorNotification(notify, workspacePreviewLoadMoreError)
   if (workspacePreview && workspacePreview.projectId !== workspaceProjectId) {
@@ -1216,13 +1236,15 @@ function RightAssistantSidebarView({
       workbarInstances,
       activeWorkbarInstanceId,
       open,
-      sidebarRatio
+      sidebarRatio,
+      workbarPreferenceKey
     )
   }, [
     activeWorkbarInstanceId,
     open,
     sidebarRatio,
-    workbarInstances
+    workbarInstances,
+    workbarPreferenceKey
   ])
 
   useEffect(() => {
@@ -1983,7 +2005,7 @@ function RightAssistantSidebarView({
           : 'assistant-sidebar'
       }
       data-in-cell={(inCell && !browserFullscreenActive) || undefined}
-      id="assistant-sidebar"
+      id={sidebarId ?? 'assistant-sidebar'}
       inert={!open}
       role="complementary"
       style={

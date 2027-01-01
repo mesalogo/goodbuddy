@@ -112,7 +112,6 @@ export const ConversationViewCellHeader = memo(function ConversationViewCellHead
           active={active}
           conversationId={conversationId}
           onActivate={() => onActivate(leafId, false)}
-          projectId={conversation?.projectId}
           store={store}
         />
       )}

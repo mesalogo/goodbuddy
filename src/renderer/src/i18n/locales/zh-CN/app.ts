@@ -356,6 +356,7 @@ export const app = {
     detached: '已在独立窗口中打开',
     tabs: '会话和工作区',
     conversationTab: '会话',
+    workspaceTab: '工作区',
     showHere: '点击在此显示',
     thinkingMeta: '思考：{{level}}',
     runtimeMeta: '思考：{{level}} · 上下文：{{tokens}}{{compression}}',

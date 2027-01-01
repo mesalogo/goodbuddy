@@ -1491,13 +1491,14 @@ function App(): React.JSX.Element {
   } = useConversationMediaDialogs(notify);
   const {
     activeWorkspaceChanges,
+    workspaceChangesFor,
     loadWorkspaceChanges,
     refreshWorkspaceChanges,
     listWorkspaceDirectory,
     loadWorkspaceFile,
     loadWorkspaceDiff,
     openWorkspaceEntry,
-  } = useWorkspaceChanges({ activeProjectId, activeProjectIdRef, notify });
+  } = useWorkspaceChanges({ activeProjectId, notify });
   const handleWindowControlError = useCallback(
     (message: string): void => {
       notify({ tone: "error", message });
@@ -5330,6 +5331,72 @@ function App(): React.JSX.Element {
     </div>
   );
 
+  /**
+   * Each view-panel cell owns its workbar instance.  Do not reuse the page-level
+   * sidebar here: moving one sidebar between cells loses terminal focus and
+   * makes a browser or file tab appear to require a second click.
+   */
+  const renderConversationWorkbar = (conversationId: string): React.JSX.Element | null => {
+    const project = projectOfConversation(conversationId);
+    const workbar = viewPanel.getState().workbars[conversationId];
+    // Do not pay for a full workbar (and its terminal/browser subscriptions) in
+    // every empty cell. Once a cell has opened one, keep it mounted while closed
+    // so xterm/browser state and scroll position survive focus changes.
+    if (!workbar) return null;
+    const workbarOpen = workbar.open;
+    return (
+      <RightAssistantSidebar
+        notify={notify}
+        {...rightSidebarActions}
+        notesEnabled={magicNotesEnabled}
+        notesSettingsReady={Boolean(applicationSettings)}
+        notesOpenRequest={notesOpenRequest}
+        notesPanel={notesPanel}
+        wecomPanel={wecomPanel}
+        wecomOpenRequest={wecomOpenRequest}
+        feishuPanel={feishuPanel}
+        feishuOpenRequest={feishuOpenRequest}
+        platformAppBlockers={platformAppBlockers}
+        onResolvePlatformApp={resolvePlatformApp}
+        nativeTerminals={nativeTerminals}
+        activeConversationId={conversationId}
+        conversationStats={conversationId === activeId ? conversationStats : undefined}
+        taskDurations={taskDurations}
+        approvals={pendingSidebarApprovals}
+        browserStates={browserStates}
+        conversationTitles={conversationTitles}
+        currentProject={project}
+        supervisionEnabled={isApplicationEnabled(applicationSettings, 'heartbeat')}
+        supervisionLibraries={knowledgeSnapshot.libraries}
+        onOpenSupervisionConversation={openActivityConversation}
+        schedules={assistantSchedules}
+        selectedTaskId={selectedAssistantTaskId}
+        tasks={productAssistantTasks}
+        projectNames={projectNames}
+        onRemoveSchedule={removeAssistantSchedule}
+        onRunSchedule={runAssistantSchedule}
+        onSetScheduleEnabled={setAssistantScheduleEnabled}
+        onListWorkspaceDirectory={listWorkspaceDirectory}
+        onLoadWorkspaceFile={loadWorkspaceFile}
+        onOpenWorkspaceEntry={openWorkspaceEntry}
+        onLoadWorkspaceDiff={loadWorkspaceDiff}
+        onRefreshChanges={refreshWorkspaceChanges}
+        onTabChange={setAssistantSidebarTab}
+        onRequestOpen={() => viewPanel.setWorkbar(conversationId, { open: true })}
+        open={workbarOpen}
+        restoreFocusRef={assistantSidebarToggleRef}
+        tab={assistantSidebarTab}
+        viewPanel={viewPanel}
+        panelConversationId={conversationId}
+        inCell
+        sidebarId={`assistant-sidebar-${conversationId}`}
+        workspaceChanges={workspaceChangesFor(project?.id)}
+        workspaceProjectId={project?.id}
+        workspacePreviewOpenRequest={workspacePreviewRequest}
+      />
+    );
+  };
+
   return (
     <div className="app-shell" data-frosted-glass={applicationSettings?.transparentFrostedEffectEnabled ? 'true' : undefined}>
       <LiveMessageStoreContext value={liveMessages}>
@@ -5710,6 +5777,7 @@ function App(): React.JSX.Element {
                         id, name: projectNames.get(id) ?? name, local: executionSpace.kind !== "ssh",
                       }))}
                       renderConversation={(id) => renderConversationSlot(id, view === "chat")}
+                      renderWorkbar={renderConversationWorkbar}
                       shown={chatShown}
                       statuses={conversationView.statuses}
                       store={viewPanel}
@@ -6146,12 +6214,12 @@ function App(): React.JSX.Element {
             onRefreshChanges={refreshWorkspaceChanges}
             onTabChange={setAssistantSidebarTab}
             onRequestOpen={() => setAssistantSidebarOpen(true)}
-            open={assistantSidebarOpen}
+            open={!viewPanelOpen && assistantSidebarOpen}
             restoreFocusRef={assistantSidebarToggleRef}
             tab={assistantSidebarTab}
             viewPanel={viewPanel}
-            panelConversationId={workbarPanelConversationId}
-            inCell={workbarInCell}
+            panelConversationId={viewPanelOpen ? undefined : workbarPanelConversationId}
+            inCell={!viewPanelOpen && workbarInCell}
             workspaceChanges={activeWorkspaceChanges}
             workspaceProjectId={activeProjectId || undefined}
             workspacePreviewOpenRequest={workspacePreviewRequest}
