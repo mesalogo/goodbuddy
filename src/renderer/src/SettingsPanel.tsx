@@ -2529,25 +2529,28 @@ function SettingsPanelView({
                     )}
                   {profile.protocol !== 'openai-images-generations' &&
                     profile.protocol !== 'system-one' && (() => {
-                      const options = reasoningOptions(profile.modelName, profile.protocol, profile.baseUrl)
+                      const options = reasoningOptions(profile.modelName, profile.protocol, profile.baseUrl).map((option) => ({
+                        ...option,
+                        label: t(`model.profile.reasoning.level.${option.value}`)
+                      }))
                       return (
                         <div className="field" data-testid={`model-reasoning-${profile.id}`}>
                           <span className="inline-help-label">
-                            <label htmlFor={`model-reasoning-${profile.id}`}>思考程度</label>
-                            <InlineHelp label="思考程度" id={`model-reasoning-help-${profile.id}`}>
-                              选择该模型连接的默认思考级别；选择“自动”时不添加思考参数。
+                            <label htmlFor={`model-reasoning-${profile.id}`}>{t('model.profile.reasoning.label')}</label>
+                            <InlineHelp label={t('model.profile.reasoning.label')} id={`model-reasoning-help-${profile.id}`}>
+                              {t('model.profile.reasoning.description')}
                             </InlineHelp>
                           </span>
                           <select
                             id={`model-reasoning-${profile.id}`}
-                            aria-label="思考程度"
+                            aria-label={t('model.profile.reasoning.label')}
                             disabled={options.length <= 1}
                             onChange={(event) => updateModelProfile(profile.id, { reasoningEffort: event.target.value as ModelProfileDraft['reasoningEffort'] })}
                             value={profile.reasoningEffort ?? 'auto'}
                           >
                             {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                           </select>
-                          <small>{options.length <= 1 ? '未识别模型，使用自动模式；可在高级请求体中自行配置。' : '此设置会用于直连模型和共享该连接的 Runtime。'}</small>
+                          <small>{options.length <= 1 ? t('model.profile.reasoning.unrecognized') : t('model.profile.reasoning.runtimeHint')}</small>
                         </div>
                       )
                     })()}

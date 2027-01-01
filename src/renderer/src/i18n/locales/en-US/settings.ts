@@ -977,6 +977,13 @@ export const settings = {
       maximumOutput: 'Anthropic maximum output',
       maximumOutputDescription:
         'The Anthropic Messages protocol requires this value on every request. Enter the token count directly, for example 32000, as a positive whole number; leave blank to use 32000. It limits only one model response, not tool rounds or cumulative usage.',
+      reasoning: {
+        label: 'Thinking level',
+        description: 'Choose the default thinking level for this model connection. “Auto” does not add a thinking parameter.',
+        unrecognized: 'Model not recognized; using automatic mode. You can configure it in the advanced request body.',
+        runtimeHint: 'This setting applies to direct model calls and Runtimes sharing this connection.',
+        level: { auto: 'auto', none: 'off', low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'maximum' }
+      },
       imageQuality: 'Image quality',
       imageQualityAriaLabel: 'Image quality for {{name}}',
       quality: {

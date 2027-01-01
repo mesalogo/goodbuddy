@@ -912,6 +912,13 @@ export const settings = {
       maximumOutput: 'Anthropic 最大输出',
       maximumOutputDescription:
         'Anthropic Messages 协议要求每次请求提供该值。直接填写 token 数，例如 32000，需为正整数；留空时使用 32000。它只限制单次模型响应，不限制工具调用轮次或累计用量。',
+      reasoning: {
+        label: '思考程度',
+        description: '选择该模型连接的默认思考级别；选择“自动”时不添加思考参数。',
+        unrecognized: '未识别模型，使用自动模式；可在高级请求体中自行配置。',
+        runtimeHint: '此设置会用于直连模型和共享该连接的 Runtime。',
+        level: { auto: '自动', none: '关闭', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' }
+      },
       imageQuality: '图片质量',
       imageQualityAriaLabel: '图片质量 {{name}}',
       quality: {

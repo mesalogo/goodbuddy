@@ -348,6 +348,7 @@ export const Composer = memo(function Composer({
       reasoningProfile.baseUrl,
     ).map((option) => ({
       ...option,
+      label: t(`conversationViewPanel.thinkingLevel.${option.value}`),
       description: option.value === "auto"
         ? t("composer.reasoning.autoDescription")
         : t("composer.reasoning.levelDescription", { level: option.label }),
