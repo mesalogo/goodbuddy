@@ -1315,11 +1315,14 @@ function SettingsPanelView({
       status: 'succeeded' | 'failed',
       error?: string
     ): void => {
-      setModelTestRun((current) =>
-        current?.testId === testId
-          ? { ...current, status, finishedAt: Date.now(), ...(error ? { error } : {}) }
-          : current
-      )
+      setModelTestRun((current) => {
+        if (current?.testId !== testId) return current
+        // A failure after the user pressed Stop is the abort itself, not a connection problem.
+        if (status === 'failed' && current.status === 'cancelling') {
+          return { ...current, status: 'cancelled', finishedAt: Date.now() }
+        }
+        return { ...current, status, finishedAt: Date.now(), ...(error ? { error } : {}) }
+      })
     }
     try {
       const status = await runModelConnectionTest(profileId, testId, (event) =>
@@ -1348,6 +1351,30 @@ function SettingsPanelView({
     } finally {
       setTesting(false)
     }
+  }
+
+  const stopModelConnectionTest = (): void => {
+    const run = modelTestRun
+    const cancel = window.goodbuddy.settings.cancelModelConnectionTest
+    if (!run || run.status !== 'running' || !cancel) return
+    const { testId } = run
+    const setStatus = (
+      from: ModelConnectionTestRun['status'],
+      to: ModelConnectionTestRun['status']
+    ): void =>
+      setModelTestRun((current) =>
+        current?.testId === testId && current.status === from
+          ? { ...current, status: to }
+          : current
+      )
+    setStatus('running', 'cancelling')
+    // If the abort could not be delivered, let the user try again.
+    void cancel(testId).then(
+      (accepted) => {
+        if (!accepted) setStatus('cancelling', 'running')
+      },
+      () => setStatus('cancelling', 'running')
+    )
   }
 
   const runEmbeddingDiagnostic = async (
@@ -1636,6 +1663,7 @@ function SettingsPanelView({
                 : ''
             })()}
             onDismiss={() => setModelTestRun(undefined)}
+            onStop={stopModelConnectionTest}
             run={modelTestRun}
           />
         )}

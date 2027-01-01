@@ -113,6 +113,7 @@ export const ipcChannels = {
   runtimeSettingsOpenConfig: 'settings:runtime:open-config',
   runtimeSettingsTestModel: 'settings:runtime:test-model',
   runtimeSettingsTestModelProgress: 'settings:runtime:test-model-progress',
+  runtimeSettingsCancelModelTest: 'settings:runtime:cancel-model-test',
   runtimeSettingsTest: 'settings:runtime:test',
   runtimeCustomizationGet: 'settings:runtime-customization:get',
   runtimeCustomizationUpdate: 'settings:runtime-customization:update',

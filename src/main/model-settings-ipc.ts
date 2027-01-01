@@ -1,4 +1,4 @@
-import { dialog, shell, type BrowserWindow, type ipcMain } from 'electron'
+import { dialog, shell, type BrowserWindow, type IpcMainInvokeEvent, type ipcMain } from 'electron'
 import { mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
@@ -14,6 +14,7 @@ import {
   runtimeNativeSnapshotSchema,
   runtimeSettingsInputSchema,
   type AgentRuntimeDetection,
+  type AgentRuntimeStatus,
   type ModelConnectionTestEvent,
   type RuntimeSettings
 } from '../shared/contracts'
@@ -35,6 +36,8 @@ import type { ExecutionSpaceResolver } from './execution-space'
 import type { RuntimeSettingsStore } from './runtime-settings-store'
 import { assertTrustedSender } from './trusted-ipc-sender'
 import { requestSystemOne } from './agent/system-one-service'
+
+const cancelledModelTestMessage = '模型连接测试已取消'
 
 const runtimeConfigFileMetadata = {
   opencode: {
@@ -362,6 +365,20 @@ export function registerModelSettingsIpcHandlers(
     }
   )
 
+  const runningModelTests = new Map<string, AbortController>()
+
+  registerHandler(
+    ipcChannels.runtimeSettingsCancelModelTest,
+    (event, input: unknown) => {
+      assertTrustedSender(event, window)
+      const testId = modelConnectionTestIdSchema.parse(input)
+      const controller = runningModelTests.get(testId)
+      if (!controller || controller.signal.aborted) return false
+      controller.abort()
+      return true
+    }
+  )
+
   registerHandler(
     ipcChannels.runtimeSettingsTestModel,
     async (event, input: unknown, testIdInput?: unknown) => {
@@ -371,94 +388,132 @@ export function registerModelSettingsIpcHandlers(
         testIdInput === undefined || testIdInput === null
           ? undefined
           : modelConnectionTestIdSchema.parse(testIdInput)
-      const emit = (testEvent: ModelConnectionTestEvent): void => {
-        if (!testId || event.sender.isDestroyed()) return
-        event.sender.send(
-          ipcChannels.runtimeSettingsTestModelProgress,
-          modelConnectionTestProgressSchema.parse({ testId, event: testEvent })
-        )
-      }
-      const settings = await settingsStore.getResolvedSettings()
-      const profile = settings.modelProfiles.find(
-        (candidate) => candidate.id === profileId
-      )
-      if (!profile) {
-        throw new Error('所选模型连接不存在')
-      }
-      if (profile.authentication === 'api-key' && !profile.apiKey) {
-        throw new Error(`模型连接“${profile.name}”未配置 API Key`)
-      }
-      if (profile.protocol === 'system-one') {
-        const controller = new AbortController()
-        const timeout = setTimeout(() => controller.abort(new Error('System One 连接测试超时')), 10_000)
-        const startedAt = performance.now()
-        const elapsed = (): number => Math.round(performance.now() - startedAt)
-        emit({
-          type: 'request',
-          at: Date.now(),
-          protocol: profile.protocol,
-          model: profile.modelName.slice(0, 500),
-          endpoint: profile.baseUrl.split(/[?#]/u)[0]!.slice(0, 2_000),
-          prompt: 'GoodBuddy connection test',
-          stream: false
-        })
-        try {
-          await requestSystemOne(profile, {
-            model: profile.modelName,
-            state: 'GoodBuddy connection test',
-            questions: {
-              healthy: {
-                type: 'noul',
-                instructions: '这是一条连接测试。服务是否能够返回结构化决策结果？'
-              }
-            }
-          }, controller.signal)
-          emit({
-            type: 'complete',
-            at: Date.now(),
-            elapsedMs: elapsed(),
-            outputPreview: 'System One 决策接口可用',
-            outputCharacters: 0,
-            reasoningCharacters: 0
-          })
-          return {
-            id: 'model',
-            label: `System One · ${profile.name}`,
-            available: true,
-            detail: 'System One 决策接口可用',
-            supportsToolExecution: false
-          }
-        } catch (error) {
-          emit({
-            type: 'error',
-            at: Date.now(),
-            elapsedMs: elapsed(),
-            phase: 'connect',
-            message: (error instanceof Error ? error.message : String(error)).slice(0, 2_000)
-          })
-          throw error
-        } finally {
-          clearTimeout(timeout)
+      const cancelController = new AbortController()
+      if (testId) {
+        if (runningModelTests.has(testId)) {
+          throw new Error('模型连接测试标识重复')
         }
+        runningModelTests.set(testId, cancelController)
       }
-      // Use the same network stack as real direct-model chat (Chromium, honours system proxy/PAC).
-      const modelRuntime = createModelProfileRuntime(
-        settings.workspacePath,
-        settings,
-        profile,
-        modelFetcher
-      )
       try {
-        const status = await modelRuntime.testConnection({ onEvent: emit })
-        if (!status.available) {
-          throw new Error(status.detail)
-        }
-        return status
+        return await runModelConnectionTest(
+          event,
+          profileId,
+          testId,
+          cancelController.signal
+        )
       } finally {
-        await modelRuntime.dispose()
+        if (testId) runningModelTests.delete(testId)
       }
     }
   )
+
+  async function runModelConnectionTest(
+    event: IpcMainInvokeEvent,
+    profileId: string,
+    testId: string | undefined,
+    cancelSignal: AbortSignal
+  ): Promise<AgentRuntimeStatus> {
+    const emit = (testEvent: ModelConnectionTestEvent): void => {
+      if (!testId || event.sender.isDestroyed()) return
+      event.sender.send(
+        ipcChannels.runtimeSettingsTestModelProgress,
+        modelConnectionTestProgressSchema.parse({ testId, event: testEvent })
+      )
+    }
+    const settings = await settingsStore.getResolvedSettings()
+    const profile = settings.modelProfiles.find(
+      (candidate) => candidate.id === profileId
+    )
+    if (!profile) {
+      throw new Error('所选模型连接不存在')
+    }
+    if (profile.authentication === 'api-key' && !profile.apiKey) {
+      throw new Error(`模型连接“${profile.name}”未配置 API Key`)
+    }
+    if (cancelSignal.aborted) {
+      throw new Error(cancelledModelTestMessage)
+    }
+    if (profile.protocol === 'system-one') {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(new Error('System One 连接测试超时')), 10_000)
+      const abortFromCaller = (): void =>
+        controller.abort(new Error(cancelledModelTestMessage))
+      cancelSignal.addEventListener('abort', abortFromCaller, { once: true })
+      const startedAt = performance.now()
+      const elapsed = (): number => Math.round(performance.now() - startedAt)
+      emit({
+        type: 'request',
+        at: Date.now(),
+        protocol: profile.protocol,
+        model: profile.modelName.slice(0, 500),
+        endpoint: profile.baseUrl.split(/[?#]/u)[0]!.slice(0, 2_000),
+        prompt: 'GoodBuddy connection test',
+        stream: false
+      })
+      try {
+        await requestSystemOne(profile, {
+          model: profile.modelName,
+          state: 'GoodBuddy connection test',
+          questions: {
+            healthy: {
+              type: 'noul',
+              instructions: '这是一条连接测试。服务是否能够返回结构化决策结果？'
+            }
+          }
+        }, controller.signal)
+        emit({
+          type: 'complete',
+          at: Date.now(),
+          elapsedMs: elapsed(),
+          outputPreview: 'System One 决策接口可用',
+          outputCharacters: 0,
+          reasoningCharacters: 0
+        })
+        return {
+          id: 'model',
+          label: `System One · ${profile.name}`,
+          available: true,
+          detail: 'System One 决策接口可用',
+          supportsToolExecution: false
+        }
+      } catch (error) {
+        const failure = cancelSignal.aborted
+          ? new Error(cancelledModelTestMessage, { cause: error })
+          : error
+        emit({
+          type: 'error',
+          at: Date.now(),
+          elapsedMs: elapsed(),
+          phase: 'connect',
+          message: (failure instanceof Error ? failure.message : String(failure)).slice(0, 2_000)
+        })
+        throw failure
+      } finally {
+        clearTimeout(timeout)
+        cancelSignal.removeEventListener('abort', abortFromCaller)
+      }
+    }
+    // Use the same network stack as real direct-model chat (Chromium, honours system proxy/PAC).
+    const modelRuntime = createModelProfileRuntime(
+      settings.workspacePath,
+      settings,
+      profile,
+      modelFetcher
+    )
+    try {
+      const status = await modelRuntime.testConnection({
+        onEvent: emit,
+        signal: cancelSignal
+      })
+      if (!status.available) {
+        throw new Error(status.detail)
+      }
+      return status
+    } finally {
+      await modelRuntime.dispose()
+    }
+  }
 
   registerHandler(
     ipcChannels.runtimeSettingsTest,

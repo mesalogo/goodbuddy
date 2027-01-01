@@ -543,6 +543,11 @@ const desktopApi: DesktopApi = {
           handler
         )
     },
+    cancelModelConnectionTest: (testId: string) =>
+      ipcRenderer.invoke(
+        ipcChannels.runtimeSettingsCancelModelTest,
+        testId
+      ) as Promise<boolean>,
     testRuntime: (selection: AgentRuntimeSelection) =>
       ipcRenderer.invoke(
         ipcChannels.runtimeSettingsTest,

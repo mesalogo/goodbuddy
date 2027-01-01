@@ -277,6 +277,9 @@ const onModelConnectionTestProgress = vi.fn(
     return () => modelTestProgressListeners.delete(listener)
   }
 )
+const cancelModelConnectionTest = vi.fn<
+  NonNullable<DesktopApi['settings']['cancelModelConnectionTest']>
+>(async () => true)
 const testRuntime = vi.fn<DesktopApi['settings']['testRuntime']>(
   async () => ({
     id: 'continue',
@@ -936,6 +939,7 @@ describe('SettingsPanel runtime files', () => {
           openRuntimeConfig,
           testModelConnection,
           onModelConnectionTestProgress,
+          cancelModelConnectionTest,
           testRuntime
         },
         sshHosts: {
@@ -4029,10 +4033,10 @@ describe('SettingsPanel runtime files', () => {
     expect(within(log).getByText(/POST https:\/\/bigtoken\.ai\/v1\/messages/u)).toBeInTheDocument()
     expect(within(log).getByText('等待响应…')).toBeInTheDocument()
     expect(within(dialog).getByText('正在测试…')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '关闭' })).toBeDisabled()
-    // Escape must not close the test dialog or the settings panel while running.
-    fireEvent.keyDown(dialog, { key: 'Escape' })
-    expect(screen.getByRole('dialog', { name: '模型连接测试' })).toBeInTheDocument()
+    // While running, every close affordance becomes "Stop test"; there is no plain Close.
+    expect(within(dialog).queryByRole('button', { name: '关闭' })).not.toBeInTheDocument()
+    expect(within(dialog).getAllByRole('button', { name: '停止测试' })).toHaveLength(2)
+    expect(cancelModelConnectionTest).not.toHaveBeenCalled()
 
     finish?.()
     expect(await within(log).findByText(/TTFT 1,889 ms · 正文/u)).toBeInTheDocument()
@@ -4054,10 +4058,115 @@ describe('SettingsPanel runtime files', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '复制日志' }))
     expect(await within(dialog).findByText('复制失败，无法访问剪贴板')).toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    fireEvent.click(within(dialog).getAllByRole('button', { name: '关闭' }).at(-1)!)
     expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
     // The connection detail itself no longer contains the log.
     expect(screen.queryByRole('log')).not.toBeInTheDocument()
+  })
+
+  it('stops a running model test from the dialog and keeps it open until the abort settles', async () => {
+    let rejectTest: ((reason: Error) => void) | undefined
+    testModelConnection.mockImplementationOnce(async (_profileId, testId) => {
+      for (const listener of modelTestProgressListeners) {
+        listener({
+          testId: testId!,
+          event: {
+            type: 'request',
+            at: new Date(2026, 0, 1, 11, 22, 1, 123).getTime(),
+            protocol: 'anthropic-messages',
+            model: 'sonnet-5',
+            endpoint: 'https://bigtoken.ai/v1/messages',
+            prompt: 'Hi',
+            stream: true
+          }
+        })
+      }
+      return await new Promise((_resolve, reject) => {
+        rejectTest = reject
+      })
+    })
+    const onClose = vi.fn()
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={onClose}
+        onNotify={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    await within(dialog).findByText(/POST https:\/\/bigtoken\.ai\/v1\/messages/u)
+    const testId = testModelConnection.mock.calls.at(-1)?.[1]
+
+    // Escape stops the request rather than closing the dialog or the settings panel.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(cancelModelConnectionTest).toHaveBeenCalledWith(testId)
+    expect(screen.getByRole('dialog', { name: '模型连接测试' })).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await within(dialog).findAllByText('正在停止…')).not.toHaveLength(0)
+    for (const button of within(dialog).getAllByRole('button', { name: /停止/u })) {
+      expect(button).toBeDisabled()
+    }
+    // A second request to stop is ignored while the first is in flight.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(cancelModelConnectionTest).toHaveBeenCalledOnce()
+
+    rejectTest?.(new Error('模型连接测试已取消'))
+    expect(await within(dialog).findByText('已停止', { selector: '[role="status"]' })).toBeInTheDocument()
+    expect(within(dialog).getByText('测试已由用户停止，请求已中断')).toBeInTheDocument()
+    expect(within(dialog).queryByText('测试失败')).not.toBeInTheDocument()
+    expect(modelTestProgressListeners.size).toBe(0)
+    expect(screen.getByRole('button', { name: '保存并测试模型' })).toBeEnabled()
+
+    fireEvent.click(within(dialog).getAllByRole('button', { name: '关闭' })[0]!)
+    expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
+  })
+
+  it('lets the user stop again when the abort could not be delivered', async () => {
+    let resolveTest: (() => void) | undefined
+    testModelConnection.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTest = () =>
+            resolve({
+              id: 'model',
+              label: 'sonnet-5',
+              available: true,
+              supportsToolExecution: true,
+              detail: 'Ready'
+            })
+        })
+    )
+    cancelModelConnectionTest.mockRejectedValueOnce(new Error('ipc down'))
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onNotify={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    fireEvent.click(within(dialog).getAllByRole('button', { name: '停止测试' }).at(-1)!)
+    await waitFor(() =>
+      expect(within(dialog).getAllByRole('button', { name: '停止测试' }).at(-1)).toBeEnabled()
+    )
+    expect(within(dialog).getByText('正在测试…')).toBeInTheDocument()
+
+    resolveTest?.()
+    expect(await within(dialog).findByText('测试通过')).toBeInTheDocument()
   })
 
   it('keeps the failure in the test dialog', async () => {

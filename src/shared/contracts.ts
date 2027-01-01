@@ -2053,6 +2053,8 @@ export type DesktopApi = {
     onModelConnectionTestProgress?: (
       listener: (progress: ModelConnectionTestProgress) => void
     ) => () => void
+    /** Aborts a running model connection test; resolves false when the test is unknown or finished. */
+    cancelModelConnectionTest?: (testId: string) => Promise<boolean>
     testRuntime: (
       selection: AgentRuntimeSelection
     ) => Promise<AgentRuntimeStatus>

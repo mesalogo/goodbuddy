@@ -107,7 +107,6 @@ type ConversationMessage = {
 // the parent's browser tab and its owning conversation. They acquire no lease.
 type ModelExecutionRequest = AgentExecutionRequest & {
   browserConversationId?: string
-  outputHistory?: ModelToolCallContext['outputHistory']
 }
 
 type ProviderConversationMessage = Pick<
@@ -317,8 +316,6 @@ function getCurrentTimeInstruction(now = new Date()): string {
 
 export type ModelRuntimeOptions = {
   remoteTools?: ModelToolProviderProgrammingOptions['remoteTools']
-  outputStore?: ModelToolProviderProgrammingOptions['outputStore']
-  outputAdopt?: ModelToolProviderProgrammingOptions['outputAdopt']
   apiKey?: string
   baseUrl: string
   model: string
@@ -1954,7 +1951,6 @@ export class ModelAgentRuntime implements AgentRuntime {
       const directModelSubagentService =
         options.directModelSubagentScheduler
           ? new DirectModelSubagentService<ModelSubagentRequestContext>({
-              outputStore: options.outputStore,
               scheduler: options.directModelSubagentScheduler,
               runChild: (input) =>
                 this.runDirectModelSubagent(input),
@@ -1971,11 +1967,8 @@ export class ModelAgentRuntime implements AgentRuntime {
         options.knowledgeGateway,
         options.webSearchEnabled,
         {
-          outputStore: options.outputStore,
-          outputAdopt: options.outputAdopt,
           remoteTools: options.remoteTools,
           processService: options.remoteTools ? undefined : new LocalDirectModelProcessService({
-            outputStore: options.outputStore,
             environment: options.launchEnvironmentProvider
               ? buildLaunchUserEnvironment(options.launchEnvironmentProvider)
               : undefined,
@@ -1999,7 +1992,6 @@ export class ModelAgentRuntime implements AgentRuntime {
       {
         requestId: input.context.childRunId,
         conversationId: input.context.conversationId,
-        outputHistory: input.requestContext.outputHistory,
         browserTabId: input.requestContext.browserTabId,
         browserConversationId:
           input.requestContext.browserConversationId,
@@ -2341,8 +2333,13 @@ export class ModelAgentRuntime implements AgentRuntime {
       timedOut = true
       controller.abort()
     }, timeoutMs)
-    const abortFromCaller = (): void => controller.abort()
+    let cancelled = false
+    const abortFromCaller = (): void => {
+      cancelled = true
+      controller.abort()
+    }
     options.signal?.addEventListener('abort', abortFromCaller, { once: true })
+    if (options.signal?.aborted) abortFromCaller()
     const prompt = imageGeneration
       ? 'Generate a simple image of one solid blue circle centered on a white background.'
       : modelConnectionTestPrompt
@@ -2466,7 +2463,9 @@ export class ModelAgentRuntime implements AgentRuntime {
                 ? '未收到首个 token'
                 : '未完成输出'
           }`
-        : describeConnectionError(error)
+        : cancelled
+          ? '模型连接测试已取消'
+          : describeConnectionError(error)
       emit({
         type: 'error',
         at: Date.now(),
@@ -4027,11 +4026,7 @@ export class ModelAgentRuntime implements AgentRuntime {
       wakeRuntimeEvents?.()
       wakeRuntimeEvents = undefined
     }
-    const outputHistory = request.outputHistory ?? (request.currentAssistantMessageId
-      ? { conversationId: request.conversationId, messageId: request.currentAssistantMessageId }
-      : undefined)
     const toolContext: ModelToolCallContext = {
-      outputHistory,
       imageToolBinding: request.imageToolBinding,
       conversationId: request.conversationId,
       browserTabId: request.browserTabId,
@@ -4046,7 +4041,6 @@ export class ModelAgentRuntime implements AgentRuntime {
         ? {
             subagentBridge: {
               requestContext: {
-                outputHistory,
                 authorize,
                 browserTabId: request.browserTabId,
                 browserConversationId:
@@ -4474,11 +4468,9 @@ export class ModelAgentRuntime implements AgentRuntime {
             state: 'completed',
             summary,
             input,
-            // These results already bound previews and reference spilled streams.
-            // A second truncation would discard inline stdout/stderr from history.
+            // Timeline preview only; the model receives the complete result.
             output: getToolResultPreview(result.parts,
-              tool.name === 'process_execute' || tool.name === 'workspace_rg' ? 256 * 1024 : 16_000),
-            ...(result.outputReferences ? { outputReferences: result.outputReferences } : {})
+              tool.name === 'process_execute' || tool.name === 'workspace_rg' ? 256 * 1024 : 16_000)
           }
         }
       }

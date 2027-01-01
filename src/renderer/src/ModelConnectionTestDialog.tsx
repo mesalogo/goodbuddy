@@ -1,4 +1,4 @@
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +8,8 @@ import { activateModalFocus, trapTabFocus } from './dialog-focus'
 export type ModelConnectionTestRun = {
   testId: string
   profileId: string
-  status: 'running' | 'succeeded' | 'failed'
+  /** `cancelling` means the user asked to stop and the request has not settled yet. */
+  status: 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled'
   startedAt: number
   events: ModelConnectionTestEvent[]
   /** Failure that happened outside the streamed events (e.g. before the request was sent). */
@@ -121,16 +122,33 @@ function useLogLines(run: ModelConnectionTestRun): LogLine[] {
         break
       }
       case 'error':
-        lines.push({
-          at: event.at,
-          tone: 'error',
-          label: t('model.test.failed'),
-          text: `${formatMs(event.elapsedMs)} · ${t(`model.test.phase.${event.phase}`)} · ${event.message}`
-        })
+        lines.push(
+          run.status === 'cancelled'
+            ? {
+                at: event.at,
+                tone: 'detail',
+                label: t('model.test.cancelled'),
+                text: `${formatMs(event.elapsedMs)} · ${t('model.test.cancelledByUser')}`
+              }
+            : {
+                at: event.at,
+                tone: 'error',
+                label: t('model.test.failed'),
+                text: `${formatMs(event.elapsedMs)} · ${t(`model.test.phase.${event.phase}`)} · ${event.message}`
+              }
+        )
         break
     }
   }
-  if (run.error && !run.events.some((event) => event.type === 'error')) {
+  const hasErrorEvent = run.events.some((event) => event.type === 'error')
+  if (run.status === 'cancelled' && !hasErrorEvent) {
+    lines.push({
+      at: run.finishedAt,
+      tone: 'detail',
+      label: t('model.test.cancelled'),
+      text: t('model.test.cancelledByUser')
+    })
+  } else if (run.error && !hasErrorEvent) {
     lines.push({
       at: run.finishedAt,
       tone: 'error',
@@ -152,11 +170,14 @@ function pendingPhase(run: ModelConnectionTestRun): 'request' | 'response' | 'fi
 export function ModelConnectionTestDialog({
   run,
   modelName,
-  onDismiss
+  onDismiss,
+  onStop
 }: {
   run: ModelConnectionTestRun
   modelName: string
   onDismiss(): void
+  /** Aborts the running request. The dialog stays open until the run settles. */
+  onStop(): void
 }): React.JSX.Element {
   const { t } = useTranslation('settings')
   const lines = useLogLines(run)
@@ -167,7 +188,13 @@ export function ModelConnectionTestDialog({
     wall: Date.now()
   }))
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const running = run.status === 'running'
+  const running = run.status === 'running' || run.status === 'cancelling'
+  const cancelling = run.status === 'cancelling'
+  // While the request is in flight every close affordance stops it instead.
+  const closeOrStop = (): void => {
+    if (!running) onDismiss()
+    else if (!cancelling) onStop()
+  }
 
   useEffect(() => {
     if (copyState !== 'copied') return
@@ -208,7 +235,7 @@ export function ModelConnectionTestDialog({
           if (event.key === 'Escape') {
             event.preventDefault()
             event.stopPropagation()
-            if (!running) onDismiss()
+            closeOrStop()
             return
           }
           trapTabFocus(event, event.currentTarget)
@@ -222,10 +249,22 @@ export function ModelConnectionTestDialog({
             <h2 id="model-test-dialog-title">{t('model.test.title')}</h2>
             <p>{modelName}</p>
           </div>
-          <span className="model-test-log__title" role="status">
-            <span aria-hidden="true" className="model-test-log__indicator" />
-            {t(`model.test.status.${run.status}`)}
-          </span>
+          <div className="model-test-dialog__header-end">
+            <span className="model-test-log__title" role="status">
+              <span aria-hidden="true" className="model-test-log__indicator" />
+              {t(`model.test.status.${run.status}`)}
+            </span>
+            <button
+              aria-label={running ? t('model.test.stop') : t('model.test.dismiss')}
+              className="icon-button"
+              disabled={cancelling}
+              onClick={closeOrStop}
+              title={running ? t('model.test.stop') : t('model.test.dismiss')}
+              type="button"
+            >
+              <X aria-hidden="true" size={17} />
+            </button>
+          </div>
         </header>
         <ol aria-live="polite" className="model-test-log__lines" role="log">
           {lines.map((line, index) => (
@@ -244,7 +283,9 @@ export function ModelConnectionTestDialog({
               </time>
               <span className="model-test-log__label">
                 <span aria-hidden="true" className="model-test-log__spinner" />
-                {t(`model.test.waiting.${pendingPhase(run)}`)}
+                {cancelling
+                  ? t('model.test.stopping')
+                  : t(`model.test.waiting.${pendingPhase(run)}`)}
               </span>
               <span className="model-test-log__text">
                 {(Math.max(0, clock.elapsed - run.startedAt) / 1_000).toFixed(1)} s
@@ -278,13 +319,16 @@ export function ModelConnectionTestDialog({
             {t('model.test.copy')}
           </button>
           <button
-            className="primary-button"
-            disabled={running}
-            onClick={onDismiss}
+            className={running ? 'secondary-button' : 'primary-button'}
+            disabled={cancelling}
+            onClick={closeOrStop}
             ref={closeRef}
             type="button"
           >
-            {t('model.test.dismiss')}
+            {running && <Square aria-hidden="true" size={13} />}
+            {running
+              ? t(cancelling ? 'model.test.stopping' : 'model.test.stop')
+              : t('model.test.dismiss')}
           </button>
         </footer>
       </section>

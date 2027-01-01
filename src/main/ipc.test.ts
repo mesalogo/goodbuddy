@@ -3888,6 +3888,7 @@ describe('registerIpcHandlers connection tests', () => {
     const modelRuntime = {
       testConnection: vi.fn<(options?: {
         onEvent?: (event: unknown) => void
+        signal?: AbortSignal
       }) => Promise<Record<string, unknown>>>(async () => ({
         id: 'model',
         label: 'good-model',
@@ -4039,6 +4040,39 @@ describe('registerIpcHandlers connection tests', () => {
     )
     await expect(
       testModelHandler?.(event, profileId, 'not-a-test-id')
+    ).rejects.toThrow()
+
+    // Cancelling a running test aborts the signal handed to the model runtime.
+    const cancelHandler = electronMocks.handlers.get(
+      ipcChannels.runtimeSettingsCancelModelTest
+    ) as ((...args: unknown[]) => Promise<unknown> | unknown) | undefined
+    const cancellableTestId = '00000000-0000-4000-8000-0000000000bb'
+    let receivedSignal: AbortSignal | undefined
+    let markStarted: (() => void) | undefined
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    modelRuntime.testConnection.mockImplementationOnce(
+      (options) =>
+        new Promise((_resolve, reject) => {
+          receivedSignal = options?.signal
+          options?.signal?.addEventListener('abort', () =>
+            reject(new Error('模型连接测试已取消'))
+          )
+          markStarted?.()
+        })
+    )
+    getResolvedSettings.mockResolvedValueOnce(noAuthSettings)
+    const cancellable = testModelHandler?.(event, profileId, cancellableTestId)
+    await started
+    expect(receivedSignal?.aborted).toBe(false)
+    expect(await cancelHandler?.(event, cancellableTestId)).toBe(true)
+    expect(receivedSignal?.aborted).toBe(true)
+    await expect(cancellable).rejects.toThrow('模型连接测试已取消')
+    // Finished or unknown tests cannot be cancelled, and the id must be valid.
+    expect(await cancelHandler?.(event, cancellableTestId)).toBe(false)
+    await expect(
+      Promise.resolve().then(() => cancelHandler?.(event, 'not-a-test-id'))
     ).rejects.toThrow()
 
     await dispose()
@@ -5408,13 +5442,14 @@ describe('registerIpcHandlers Runtime customization', () => {
       ipcChannels.runtimeSettingsSelectWorkspace,
       ipcChannels.runtimeSettingsDetect,
       ipcChannels.runtimeSettingsSelectFile,
-      ipcChannels.runtimeSettingsOpenConfig,
-      ipcChannels.runtimeSettingsTestModel,
-      ipcChannels.runtimeSettingsTest
+       ipcChannels.runtimeSettingsOpenConfig,
+       ipcChannels.runtimeSettingsCancelModelTest,
+       ipcChannels.runtimeSettingsTestModel,
+       ipcChannels.runtimeSettingsTest
     ]
     const registeredChannels = [...electronMocks.handlers.keys()]
     const settingsStart = registeredChannels.indexOf(settingsChannels[0]!)
-    expect(registeredChannels.slice(settingsStart - 1, settingsStart + 13)).toEqual([
+    expect(registeredChannels.slice(settingsStart - 1, settingsStart + 14)).toEqual([
       ipcChannels.agentCompactConversation,
       ...settingsChannels,
       ipcChannels.sshHostsGet
