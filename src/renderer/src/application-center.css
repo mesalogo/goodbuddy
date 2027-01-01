@@ -42,6 +42,41 @@
 .application-center .settings-panel__header h1 {
   font-size: var(--font-section-title);
 }
+.application-center__header-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.application-center__import-menu {
+  position: absolute;
+  z-index: var(--z-dialog);
+  top: calc(100% + var(--space-2));
+  right: 0;
+  min-width: 220px;
+  padding: var(--space-2);
+  display: grid;
+  gap: var(--space-1);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-dialog);
+}
+.application-center__import-menu button {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.application-center__import-menu button:hover,
+.application-center__import-menu button:focus-visible {
+  background: var(--accent-subtle);
+}
+
 
 /* Groups the Installed area for assistive technology without a box of its own. */
 .application-center__area {

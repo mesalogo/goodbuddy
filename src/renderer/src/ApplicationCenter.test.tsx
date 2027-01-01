@@ -515,6 +515,7 @@ describe('Application Center', () => {
           ? Promise.resolve({ skills: options.skills ?? [], mcpServers: options.mcpServers ?? [] } as unknown as CapabilitySnapshot)
           : new Promise<CapabilitySnapshot>(() => undefined)),
         installStoreSkill: vi.fn<(input: { skillId: string; version: string }) => Promise<CapabilitySnapshot>>(),
+        importSkill: vi.fn(async () => ({ skills: [], mcpServers: [] } as unknown as CapabilitySnapshot)),
         installStoreMcp: vi.fn<(input: { url: string }) => Promise<CapabilitySnapshot>>(),
       }
       Object.defineProperty(window, 'goodbuddy', {
@@ -564,11 +565,10 @@ describe('Application Center', () => {
     const entries = (menu: HTMLElement): (string | null)[] =>
       within(menu).getAllByRole('menuitem').map((entry) => entry.textContent)
 
-    it('opens on the Store when connected and on Installed otherwise or for a requested tab', async () => {
+    it('opens on Installed by default, while the Store remains available for connected and offline setups', async () => {
       const first = open()
-      expect(areaTab(/^商店$/u)).toHaveAttribute('aria-selected', 'true')
-      expect(await within(screen.getByRole('tabpanel', { name: '商店' })).findByText('已连接 http://192.168.0.23:8088')).toBeInTheDocument()
-      expect(screen.queryByRole('tablist', { name: '商店分类' })).toBeNull()
+      expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('tablist', { name: '商店分类' })).toBeInTheDocument()
       expect(first.bridge.getStoreCatalog).toHaveBeenCalledOnce()
       cleanup()
       open({ sharing: false })
@@ -580,6 +580,16 @@ describe('Application Center', () => {
       expect(screen.getByRole('tab', { name: 'MCP' })).toHaveAttribute('aria-selected', 'true')
     })
 
+    it('opens the global import and store settings actions from the local library', async () => {
+      const { bridge, capabilities } = open()
+      fireEvent.click(screen.getByRole('button', { name: '导入' }))
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('menuitem', { name: '导入 Skill ZIP' }))
+      expect(capabilities.importSkill).toHaveBeenCalledWith('zip')
+      fireEvent.click(screen.getByRole('button', { name: '设置' }))
+      expect(screen.getByRole('dialog', { name: '设备共享' })).toBeInTheDocument()
+      expect(bridge.getStoreCatalog).toHaveBeenCalledOnce()
+    })
     it('offers shipped Runtimes without a ShareServer and leads to its settings', async () => {
       const { bridge, onNotify, set } = open({ sharing: false, items: [{ ...pi, ...notInstalled }] })
       const panel = showStore()

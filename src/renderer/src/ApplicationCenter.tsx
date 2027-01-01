@@ -433,11 +433,7 @@ export function ApplicationCenter({
     ...(platform || capabilities ? ['connectors' as const] : []),
     ...(capabilities ? ['skills' as const, 'mcp' as const, 'runtimes' as const] : []),
   ], [platform, capabilities])
-  const [area, setArea] = useState<StoreAreaId>(() =>
-    capabilities && isApplicationEnabled(settings, 'device-sharing') &&
-      !initialTab && !initialRuntime && !initialSettings && !platform?.initialChannel
-      ? 'store'
-      : 'installed')
+  const [area, setArea] = useState<StoreAreaId>('installed')
   const currentArea = capabilities ? area : 'installed'
   const [activeTab, setActiveTab] = useState<ApplicationCenterTab>(() =>
     platform?.initialChannel ? 'connectors' : capabilities && initialRuntime ? 'runtimes' : initialTab ?? 'builtin')
@@ -463,6 +459,33 @@ export function ApplicationCenter({
     setArea('installed')
     selectTab(tab)
     setFocused({ tab, id })
+  }
+  const [importMenuOpen, setImportMenuOpen] = useState(false)
+  const importSkill = async (kind: 'directory' | 'zip'): Promise<void> => {
+    setImportMenuOpen(false)
+    if (!window.goodbuddy?.capabilities) return
+    await window.goodbuddy.capabilities.importSkill(kind)
+    installed.reload()
+    setArea('installed')
+    selectTab('skills')
+  }
+  const importRuntime = async (runtimeId: MarketplaceRuntimeId): Promise<void> => {
+    setImportMenuOpen(false)
+    if (!window.goodbuddy?.marketplaceRuntimes) return
+    if (await window.goodbuddy.marketplaceRuntimes.importPackage({ runtimeId })) {
+      await installed.reload()
+      setArea('installed')
+      selectTab('runtimes')
+    }
+  }
+  const openMcpAdd = (): void => {
+    setImportMenuOpen(false)
+    setArea('installed')
+    selectTab('mcp')
+  }
+  const openStoreSettings = (): void => {
+    setImportMenuOpen(false)
+    setSelected('device-sharing')
   }
   const refreshStore = (): void => {
     store.reload()
@@ -613,6 +636,23 @@ export function ApplicationCenter({
             description={selected ? undefined : t('applications.description')}
             actions={
               <>
+                {!selected && capabilities && (
+                  <div className="application-center__header-actions">
+                    <button type="button" className="secondary-button" onClick={() => setImportMenuOpen((open) => !open)} aria-expanded={importMenuOpen}>
+                      {t('applications.import')}
+                    </button>
+                    {importMenuOpen && (
+                      <div className="application-center__import-menu" role="menu">
+                        <button type="button" role="menuitem" onClick={() => void importSkill('zip')}>{t('applications.importSkillZip')}</button>
+                        <button type="button" role="menuitem" onClick={() => void importSkill('directory')}>{t('applications.importSkillDirectory')}</button>
+                        <button type="button" role="menuitem" onClick={() => void importRuntime('pi')}>{t('applications.importRuntime', { name: 'Pi' })}</button>
+                        <button type="button" role="menuitem" onClick={() => void importRuntime('dsh')}>{t('applications.importRuntime', { name: 'DeepSeek Harness' })}</button>
+                        <button type="button" role="menuitem" onClick={openMcpAdd}>{t('applications.addMcp')}</button>
+                      </div>
+                    )}
+                    <button type="button" className="secondary-button" onClick={openStoreSettings}>{t('applications.settingsShort')}</button>
+                  </div>
+                )}
                 {!selected && capabilities && (
                   <PageTabs
                     ariaLabel={t('applications.areas.ariaLabel')}
