@@ -332,7 +332,10 @@ export const Composer = memo(function Composer({
   }, [actions, activeMentionState, composerDrafts, conversationId, document, inputRef, referenceStore, references, t]);
   const view = useComposerConversationView(conversationStore, conversationId);
   const reasoningProfile = useMemo(() => {
-    if (activeRuntimeSelection?.provider !== "model" || !runtimeSettings) return undefined;
+    // External runtimes can also be backed by a GoodBuddy model connection.
+    // The provider decides how the request is executed; the selected profile
+    // decides whether GoodBuddy has a reasoning setting to expose.
+    if (!activeRuntimeSelection?.profileId || !runtimeSettings) return undefined;
     return runtimeSettings.modelProfiles.find(
       (profile) => profile.id === activeRuntimeSelection.profileId,
     );

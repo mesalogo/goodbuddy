@@ -1516,7 +1516,10 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
         await withTimeout(
           state.agent.extMethod(GOODBUDDY_PREPARE, {
             sessionId,
-            requestId: request.requestId
+            requestId: request.requestId,
+            ...(request.reasoningEffort && request.reasoningEffort !== 'auto'
+              ? { reasoningEffort: request.reasoningEffort }
+              : {})
           }),
           this.initializationTimeoutMs,
           '请求准备'

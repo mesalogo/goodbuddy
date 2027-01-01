@@ -298,7 +298,7 @@ function mapEvent(state: SessionState, event: PiSessionEvent): void {
 }
 
 async function openSession(command: Extract<PiHostCommand, { type: 'prompt' }>): Promise<SessionState> {
-  const skillKey = JSON.stringify([command.skillDirectories, command.instructions])
+  const skillKey = JSON.stringify([command.skillDirectories, command.instructions, command.reasoningEffort])
   const existing = sessions.get(command.sessionKey)
   if (existing && existing.workspace === command.workspace && existing.skillKey === skillKey) return existing
   if (existing) releaseSession(command.sessionKey)
@@ -350,7 +350,13 @@ async function openSession(command: Extract<PiHostCommand, { type: 'prompt' }>):
       agentDir: config.agentDir,
       modelRuntime,
       model,
-      thinkingLevel: 'off',
+      thinkingLevel: command.reasoningEffort === undefined
+        ? 'off'
+        : command.reasoningEffort === 'none'
+          ? 'off'
+          : command.reasoningEffort === 'xhigh' || command.reasoningEffort === 'max'
+            ? 'high'
+            : command.reasoningEffort,
       settingsManager,
       resourceLoader,
       sessionManager: sdk.SessionManager.inMemory(command.workspace)

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssistantTask, ConversationListSnapshot, LocalConversationSaveBatch } from "../../shared/assistant-contracts";
 import type { Message } from "./ChatTimeline";
 import type { Conversation } from "./chat-conversation";
-import { createConversationPersistence, createLocalConversationSaveBatch, LOCAL_CONVERSATION_SAVE_BYTES, withRecoveredQuestions, mergePersistedConversations } from "./conversation-persistence";
+import { createConversationPersistence, createLocalConversationSaveBatch, LOCAL_CONVERSATION_SAVE_BYTES, toLocalConversationHeader, withRecoveredQuestions, mergePersistedConversations } from "./conversation-persistence";
 import { storageDataBytes } from "../../shared/storage-data-size";
 import { startConversationRefresh, type ConversationRefreshApi } from "./conversation-refresh";
 import { createConversationStore } from "./conversation-store";
@@ -49,6 +49,13 @@ afterEach(() => {
 });
 
 describe("conversation persistence", () => {
+  it("persists the conversation thinking override", () => {
+    const saved = toLocalConversationHeader(conversation("thinking", undefined, {
+      reasoningEffort: "high",
+    }));
+    expect(saved.reasoningEffort).toBe("high");
+  });
+
   it("batches by bytes, keeps a single large history complete, and drains every batch on quit", async () => {
     const histories = Array.from({ length: 5 }, (_, index) => conversation(`large-${index}`, [
       message(`message-${index}`, { content: "x".repeat(2 * 1024 * 1024) }),

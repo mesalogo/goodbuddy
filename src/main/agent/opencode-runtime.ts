@@ -82,6 +82,7 @@ import {
   opencodeOutputLimitError,
   opencodeOutputLimitNotice,
 } from "../../shared/opencode-output-limit";
+import { reasoningOptions, type ReasoningEffort } from "../../shared/model-reasoning";
 
 const opencodeInterruptionNotice =
   "[The user interrupted the previous turn before it finished. Its request may be incomplete; answer the new message below and do not resume or re-answer the interrupted request unless asked.]";
@@ -160,6 +161,8 @@ type OpenCodeProviderConfig = {
         {
           name: string;
           attachment: boolean;
+          reasoning?: boolean;
+          reasoning_options?: Array<{ type: "effort"; values: string[] }>;
           modalities: {
             input: Array<"text" | "image">;
             output: ["text"];
@@ -168,6 +171,7 @@ type OpenCodeProviderConfig = {
             npm: string;
           };
           limit?: { context: number; input: number; output: number };
+          variants?: Record<string, { reasoningEffort: string }>;
         }
       >;
     }
@@ -235,6 +239,9 @@ function createOpenCodeProviderConfig(
 ): OpenCodeProviderConfig {
   const provider = resolveOpenCodeProvider(profile);
   const limit = openCodeModelLimit(profile, compactionTriggerTokens);
+  const efforts = reasoningOptions(profile.modelName, profile.protocol, profile.baseUrl)
+    .map((option) => option.value)
+    .filter((effort): effort is Exclude<ReasoningEffort, "auto"> => effort !== "auto");
   const options: {
     apiKey?: string;
     baseURL: string;
@@ -259,6 +266,15 @@ function createOpenCodeProviderConfig(
           [profile.modelName]: {
             name: profile.name,
             attachment: profile.supportsImageInput === true,
+            ...(efforts.length > 0
+              ? {
+                  reasoning: true,
+                  reasoning_options: [{ type: "effort" as const, values: efforts }],
+                  variants: Object.fromEntries(
+                    efforts.map((effort) => [effort, { reasoningEffort: effort }]),
+                  ),
+                }
+              : {}),
             modalities: {
               input:
                 profile.supportsImageInput === true
@@ -355,6 +371,16 @@ async function* consumeEventSubscription<T>(
     controller.abort();
     await stream.return();
   }
+}
+
+function effectiveOpenCodeReasoningEffort(
+  request: AgentExecutionRequest,
+  profile: ResolvedModelProfile | undefined,
+): Exclude<ReasoningEffort, "auto"> | undefined {
+  const effort = request.reasoningEffort === "auto"
+    ? profile?.reasoningEffort
+    : request.reasoningEffort;
+  return effort && effort !== "auto" ? effort : undefined;
 }
 
 function awaitWithAbort<T>(
@@ -2349,10 +2375,14 @@ export class OpenCodeRuntime implements AgentRuntime {
     if (runtimeControl?.command && !this.supportsNativeCustomization()) {
       throw new Error("外部 OpenCode Server 不支持由 GoodBuddy 执行原生命令");
     }
-    const selectedAgent = await this.resolveSelectedAgent(
-      client,
+      const selectedAgent = await this.resolveSelectedAgent(
+        client,
+        request,
+        signal,
+      );
+    const reasoningEffort = effectiveOpenCodeReasoningEffort(
       request,
-      signal,
+      this.options.modelProfile,
     );
     let selectedCommand:
       | {
@@ -2781,14 +2811,15 @@ export class OpenCodeRuntime implements AgentRuntime {
                 messageID: promptMessageId,
                 arguments: selectedCommand.arguments,
                 ...(selectedAgent ? { agent: selectedAgent } : {}),
-                ...(this.options.modelProfile
-                  ? {
-                      model: `${
-                        resolveOpenCodeProvider(this.options.modelProfile).id
-                      }/${this.options.modelProfile.modelName}`,
-                    }
-                  : {}),
-                ...(imageParts.length > 0 ? { parts: imageParts } : {}),
+                 ...(this.options.modelProfile
+                   ? {
+                       model: `${
+                         resolveOpenCodeProvider(this.options.modelProfile).id
+                       }/${this.options.modelProfile.modelName}`,
+                     }
+                   : {}),
+                ...(reasoningEffort ? { variant: reasoningEffort } : {}),
+                 ...(imageParts.length > 0 ? { parts: imageParts } : {}),
               },
               { signal },
             )
@@ -2803,6 +2834,7 @@ export class OpenCodeRuntime implements AgentRuntime {
                   }
                 : undefined,
               ...(selectedAgent ? { agent: selectedAgent } : {}),
+              ...(reasoningEffort ? { variant: reasoningEffort } : {}),
               parts: [
                 ...(interruptionNotice
                   ? [

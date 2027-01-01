@@ -115,6 +115,8 @@ export type GoodBuddyHarnessControlConfig = {
 
 type Preparation = {
   requestId: string
+  /** Explicit per-turn effort; omitted means the selected model's default. */
+  reasoningEffort?: string
 }
 
 type OwnedSession = {
@@ -1173,6 +1175,16 @@ export class GoodBuddyHarnessControlPlane {
             'empty prompt'
           )
         }
+        // Model selection is durable in DSH. Re-select on every prompt so an
+        // Auto turn clears the previous turn's explicit effort instead of
+        // accidentally inheriting it from the live session.
+        record.handle.agent.model.select({
+          provider: this.config.provider,
+          model: this.config.model,
+          ...(preparation.reasoningEffort
+            ? { reasoningEffort: preparation.reasoningEffort as never }
+            : {})
+        })
         const attachmentRefs = await this.storePromptImages(
           params.prompt
         )
@@ -1298,6 +1310,18 @@ export class GoodBuddyHarnessControlPlane {
     if (method === GOODBUDDY_PREPARE) {
       const sessionId = requiredString(params, 'sessionId')
       const requestId = requiredString(params, 'requestId')
+      const reasoningEffort = params.reasoningEffort
+      if (
+        reasoningEffort !== undefined &&
+        (typeof reasoningEffort !== 'string' ||
+          reasoningEffort === 'auto' ||
+          !/^(?:none|low|medium|high|xhigh|max)$/u.test(reasoningEffort))
+      ) {
+        throw RequestError.invalidParams(
+          undefined,
+          'reasoningEffort must be a supported explicit effort'
+        )
+      }
       const record = this.requireSession(sessionId)
       if (record.inflight || record.preparation) {
         throw RequestError.invalidParams(
@@ -1305,7 +1329,10 @@ export class GoodBuddyHarnessControlPlane {
           'session is already prepared or running'
         )
       }
-      record.preparation = { requestId }
+      record.preparation = {
+        requestId,
+        ...(reasoningEffort ? { reasoningEffort } : {})
+      }
       return { prepared: true }
     }
     if (method === GOODBUDDY_RELEASE) {

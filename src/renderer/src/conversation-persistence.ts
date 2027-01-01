@@ -68,6 +68,10 @@ export function toLocalConversationHeader(
     knowledgeRetrievalMode: conversation.knowledgeRetrievalMode,
     storyGraphEnabled: conversation.storyGraphEnabled,
     selectedExpertId: conversation.selectedExpertId,
+    // Keep the conversation-level thinking override in the persisted header.
+    // Otherwise the next snapshot after a completed response falls back to
+    // the model profile and the picker appears to reset to "auto".
+    reasoningEffort: conversation.reasoningEffort,
     contextMetrics: conversation.contextMetrics,
     contextCompressionState: conversation.contextCompressionState,
     ...(conversation.branch ? { branch: conversation.branch } : {}),

@@ -90,6 +90,7 @@ export default defineConfig({
         exclude: [
           '@agentclientprotocol/sdk',
           '@deepseek-ai/cordis',
+          '@deepseek-ai/dsh-attachment',
           '@deepseek-ai/dsh-agent',
           '@deepseek-ai/dsh-agent-loop',
           '@deepseek-ai/dsh-bash-local',
@@ -102,6 +103,7 @@ export default defineConfig({
           '@deepseek-ai/dsh-pwsh-local',
           '@deepseek-ai/dsh-sandbox',
           '@deepseek-ai/dsh-sandbox-policy',
+          '@deepseek-ai/dsh-shell',
           '@deepseek-ai/dsh-session',
           '@deepseek-ai/dsh-session-data',
           '@deepseek-ai/dsh-session-data-persisted',

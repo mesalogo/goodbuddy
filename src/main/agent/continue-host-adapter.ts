@@ -34,6 +34,7 @@ import {
 } from '../../shared/runtime-customization-contracts'
 import type { AgentImage, RuntimeAuthorizer } from './runtime'
 import type { ResolvedModelProfile } from '../runtime-settings-store'
+import { reasoningRequestFields, type ReasoningEffort } from '../../shared/model-reasoning'
 import type { RuntimeSkillPackage } from '../capabilities/capability-service'
 import { getAvailableLoopbackPort } from './loopback-port'
 import {
@@ -251,6 +252,8 @@ export type ContinueHostAdapterDependencies = {
 
 export type ContinueHostRunOptions = {
   images?: AgentImage[]
+  /** Per-turn override from the GoodBuddy conversation. */
+  reasoningEffort?: ReasoningEffort
   /** Explicit session capabilities, not MCP servers from a local model config. */
   sessionMcpServers?: Array<{
     name: string
@@ -1362,6 +1365,11 @@ export class ContinueHostAdapter {
     const requestHeaders =
       this.options.modelProfile.requestHeaders ?? {}
     const requestBody = this.options.modelProfile.requestBody ?? {}
+    const reasoningBody = reasoningRequestFields(
+      runOptions.reasoningEffort,
+      this.options.modelProfile.protocol,
+      requestBody,
+    )
     if (
       Object.keys(requestHeaders).length > 0 ||
       Object.keys(requestBody).length > 0
@@ -1371,9 +1379,12 @@ export class ContinueHostAdapter {
           ? { headers: requestHeaders }
           : {}),
         ...(Object.keys(requestBody).length > 0
-          ? { extraBodyProperties: requestBody }
+          ? { extraBodyProperties: { ...requestBody, ...reasoningBody } }
           : {})
       }
+    }
+    if (Object.keys(reasoningBody).length > 0 && Object.keys(requestBody).length === 0) {
+      modelConfig.requestOptions = { extraBodyProperties: reasoningBody }
     }
     const configured = this.options.configPath.trim()
       ? await loadContinueConfig(this.options.configPath.trim())

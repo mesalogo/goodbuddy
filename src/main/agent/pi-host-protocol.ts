@@ -47,6 +47,8 @@ export type PiHostCommand =
       type: 'prompt'
       sessionKey: string
       requestId: string
+      /** Per-turn thinking level. Omitting keeps the profile/host default. */
+      reasoningEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
       workspace: string
       skillDirectories: string[]
       instructions: string

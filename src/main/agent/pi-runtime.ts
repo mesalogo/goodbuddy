@@ -479,6 +479,11 @@ export class PiRuntime implements AgentRuntime {
         type: 'prompt',
         sessionKey,
         requestId: request.requestId,
+        ...(request.reasoningEffort && request.reasoningEffort !== 'auto'
+          ? { reasoningEffort: request.reasoningEffort }
+          : this.#options.profile.reasoningEffort && this.#options.profile.reasoningEffort !== 'auto'
+            ? { reasoningEffort: this.#options.profile.reasoningEffort }
+            : {}),
         workspace,
         skillDirectories: (this.#options.skillPackages ?? []).map((skill) => skill.directory),
         instructions: '',
