@@ -67,6 +67,8 @@ it('asks for early transcription only when told to', async () => {
   expect(socket.send).not.toHaveBeenCalled()
   gateway.transcribeEarly()
   expect(socket.send).toHaveBeenCalledExactlyOnceWith('{"type":"transcribe-early"}')
+  gateway.setTurnEndSilence(1500)
+  expect(socket.send).toHaveBeenLastCalledWith('{"type":"turn-end-silence","ms":1500}')
   gateway.close()
   socket.closed()
 })

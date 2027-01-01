@@ -108,6 +108,8 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
   未知音色返回 `error`。`"format":"pcm"` 时返回 24 kHz PCM16，供连接测试和试听使用。
 - `{"type":"cancel"}`：取消全部正在进行和排队的朗读。
 - `{"type":"transcribe-early"}`：本次连接边说边转写，连接后发送一次。旧网关忽略它，仍在说完后整段转写。
+- `{"type":"turn-end-silence","ms":1000}`：本次连接的轮次结束静音时长，范围 200～5000 ms。
+  旧网关忽略它并使用约 0.7 秒；新网关在服务端再次限制范围。
 
 下行：
 
@@ -168,6 +170,7 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 | `speakReplies` | `true` | 朗读回答 |
 | `bargeIn` | `true` | 朗读时可以插话；关闭时 Main 在 `speaking` 阶段向网关发送静音 |
 | `earlyTranscription` | `true` | 边说边转写；开启时 Main 在会话开始时发送 `transcribe-early` |
+| `turnEndSilenceMs` | `1000` | 用户停顿达到该时长后结束话轮，范围 200～5000 ms |
 
 新增提供方时，在 `realtimeVoiceProviders` 和 `providers` 中加入它自己的字段，并实现它的连接；
 不为尚未接入的提供方预留接口。

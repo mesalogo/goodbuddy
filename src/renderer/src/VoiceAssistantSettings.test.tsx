@@ -52,7 +52,7 @@ describe('voice assistant settings', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('zh-CN')
     vi.resetAllMocks()
-    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
     savedProject = undefined
     voice.getSettings.mockImplementation(async () => settings)
     voice.updateSettings.mockImplementation(async (update: RealtimeVoiceSettingsUpdate) => settings = {
@@ -153,6 +153,17 @@ describe('voice assistant settings', () => {
     fireEvent.click(early)
     await waitFor(() => expect(early).not.toBeChecked())
     expect(settings).toMatchObject({ earlyTranscription: false })
+
+    const pause = screen.getByRole('spinbutton', { name: '停顿多久算说完（秒）' })
+    expect(pause).toHaveValue(1)
+    fireEvent.change(pause, { target: { value: '6' } })
+    fireEvent.blur(pause)
+    expect(await screen.findByRole('alert')).toHaveTextContent('0.2～5')
+    fireEvent.change(pause, { target: { value: '2.5' } })
+    fireEvent.keyDown(pause, { key: 'Enter' })
+    await waitFor(() => expect(settings).toMatchObject({ turnEndSilenceMs: 2500 }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('spinbutton', { name: '停顿多久算说完（秒）' })).toHaveValue(2.5)
     // The voice service is only contacted for the model settings.
     expect(voice.listVoices).not.toHaveBeenCalled()
 

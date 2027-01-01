@@ -5,6 +5,7 @@ import type { ApplicationSettings, ApplicationSettingsUpdate } from '../../share
 import type { AssistantProject } from '../../shared/assistant-contracts'
 import type { RuntimeSettings } from '../../shared/contracts'
 import {
+  realtimeVoiceTurnEndSilenceMs,
   selectedVoiceProvider,
   type RealtimeVoiceSettings,
   type RealtimeVoiceSettingsUpdate
@@ -209,8 +210,55 @@ function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: Ap
           </label>
           <p className="settings-panel__description" id="voice-early-transcription-help">{t('speech.realtime.earlyTranscriptionHelp')}</p>
         </div>
+        <TurnEndSilenceField
+          disabled={!voice}
+          // A saved value replaces whatever was typed.
+          key={voice?.turnEndSilenceMs}
+          onSave={(turnEndSilenceMs) => void change({ turnEndSilenceMs })}
+          value={voice?.turnEndSilenceMs ?? realtimeVoiceTurnEndSilenceMs.default}
+        />
         {error && <p className="settings-warning" role="alert">{error}</p>}
       </section>
     </>
+  )
+}
+
+/** Typed in seconds, saved in milliseconds when the field loses focus or Enter is pressed. */
+function TurnEndSilenceField({ disabled, onSave, value }: {
+  disabled: boolean
+  onSave: (ms: number) => void
+  value: number
+}): React.JSX.Element {
+  const { t } = useTranslation('settingsSections')
+  const [draft, setDraft] = useState(String(value / 1000))
+  const [invalid, setInvalid] = useState(false)
+  const { min, max } = realtimeVoiceTurnEndSilenceMs
+  const save = (): void => {
+    const ms = Math.round(Number(draft) * 1000)
+    const valid = draft.trim() !== '' && Number.isFinite(ms) && ms >= min && ms <= max
+    setInvalid(!valid)
+    if (valid && ms !== value) onSave(ms)
+  }
+  return (
+    <div className="field">
+      <span><label htmlFor="voice-turn-end-silence">{t('speech.realtime.turnEndSilence')}</label></span>
+      <input
+        aria-describedby="voice-turn-end-silence-help"
+        aria-invalid={invalid ? true : undefined}
+        disabled={disabled}
+        id="voice-turn-end-silence"
+        inputMode="decimal"
+        max={max / 1000}
+        min={min / 1000}
+        onBlur={save}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') save() }}
+        step={0.1}
+        type="number"
+        value={draft}
+      />
+      <small id="voice-turn-end-silence-help">{t('speech.realtime.turnEndSilenceHelp')}</small>
+      {invalid && <p className="settings-warning" role="alert">{t('speech.realtime.turnEndSilenceInvalid')}</p>}
+    </div>
   )
 }

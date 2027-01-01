@@ -9,7 +9,7 @@ beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'goodbuddy-voi
 afterEach(() => rm(directory, { recursive: true, force: true }))
 
 const stored = (gatewayUrl: string, voice: string, options: object = {}): object => ({
-  provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl, voice } }, speakReplies: true, bargeIn: true, earlyTranscription: true, ...options
+  provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl, voice } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000, ...options
 })
 
 it('reads files from before providers and options existed and merges concurrent changes', async () => {
@@ -26,6 +26,8 @@ it('reads files from before providers and options existed and merges concurrent 
   ])
   expect(await store.get()).toEqual(stored('ws://voice.test', '男声', { speakReplies: false }))
   expect(() => store.update({ providers: { 'minicpm-o-4.5': { gatewayUrl: 'http://voice.test' } } })).toThrow()
+  expect(() => store.update({ turnEndSilenceMs: 100 })).toThrow()
+  expect(() => store.update({ turnEndSilenceMs: 5001 })).toThrow()
 })
 
 it('reports a change once the new settings can be read', async () => {

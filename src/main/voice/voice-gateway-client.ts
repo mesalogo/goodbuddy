@@ -46,6 +46,8 @@ export type VoiceGateway = {
   readonly voices: string[]
   /** Transcribes at every pause; each turn still has one transcript. Older gateways ignore it. */
   transcribeEarly(): void
+  /** A pause this long ends a turn. Older gateways ignore it and use 0.7 s. */
+  setTurnEndSilence(ms: number): void
   sendAudio(pcm: Uint8Array): void
   /** An empty voice means the default one. */
   speak(id: number, text: string, voice: string, format?: 'pcm'): void
@@ -156,6 +158,7 @@ export async function connectVoiceGateway(
           model: message.model,
           voices: message.voices,
           transcribeEarly: () => send(JSON.stringify({ type: 'transcribe-early' })),
+          setTurnEndSilence: (ms) => send(JSON.stringify({ type: 'turn-end-silence', ms })),
           sendAudio: (pcm) => send(new Uint8Array(pcm)),
           speak: (id, text, voice, format) => send(JSON.stringify({ type: 'speak', id, text, voice, format })),
           cancel: () => send(JSON.stringify({ type: 'cancel' })),

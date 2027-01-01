@@ -14288,7 +14288,7 @@ describe("App", () => {
     api.voiceAssistant = voiceAssistant;
     // Only shown with a service address; no conversation is started here.
     api.realtimeVoice = {
-      getSettings: vi.fn(async () => ({ provider: "minicpm-o-4.5", providers: { "minicpm-o-4.5": { gatewayUrl: "ws://10.0.0.2:8765", voice: "" } }, speakReplies: true, bargeIn: true, earlyTranscription: true })),
+      getSettings: vi.fn(async () => ({ provider: "minicpm-o-4.5", providers: { "minicpm-o-4.5": { gatewayUrl: "ws://10.0.0.2:8765", voice: "" } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 })),
     } as unknown as NonNullable<typeof api.realtimeVoice>;
     try {
       const { container } = render(<App />);

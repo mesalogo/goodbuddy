@@ -119,7 +119,7 @@ describe('voice conversation', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('zh-CN')
     notify.mockClear()
-    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.2:8765', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
     api = {
       getSettings: vi.fn(async () => settings),
       updateSettings: vi.fn(async (update: RealtimeVoiceSettingsUpdate) => settings = {

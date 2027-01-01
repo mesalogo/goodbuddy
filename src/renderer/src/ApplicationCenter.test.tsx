@@ -952,7 +952,7 @@ describe('Application Center', () => {
   })
 
   it('offers the voice assistant only its switch and settings, and leads from there to the MCP tab', async () => {
-    const voice = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: '', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
+    const voice = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: '', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
     Object.defineProperty(window, 'goodbuddy', {
       configurable: true,
       value: {
@@ -983,7 +983,7 @@ describe('Application Center', () => {
   })
 
   it('says that the voice assistant still needs an address when it is turned on without one', async () => {
-    const voice = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: '', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
+    const voice = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: '', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
     Object.defineProperty(window, 'goodbuddy', {
       configurable: true,
       value: { realtimeVoice: { getSettings: vi.fn(async () => structuredClone(voice)) }, voiceAssistant: {} },

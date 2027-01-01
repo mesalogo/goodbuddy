@@ -58,7 +58,8 @@ FRAME = 512  # 32 ms, the only frame size Silero accepts at 16 kHz
 SPEECH_ON, SPEECH_OFF = 0.5, 0.35
 START_WINDOW, START_FRAMES = 10, 7  # speech starts once 7 of the last 10 frames are voiced
 PRE_ROLL_FRAMES = 16
-END_FRAMES = 22  # about 0.7 s of silence ends the turn
+END_FRAMES = 31  # about 1 s of silence ends the turn unless the client asks for another pause
+END_SILENCE_MS = (200, 5000)  # the pauses a client may ask for
 PAUSE_FRAMES = 7  # about 0.2 s of silence ends a piece that is transcribed early
 MIN_VOICED_FRAMES = 3  # fewer than this since the last pause is noise
 KEEP_FRAMES = 2 * INPUT_RATE // FRAME  # shorter pieces are transcribed again together with the next one
@@ -144,6 +145,7 @@ class TurnDetector:
     def __init__(self, session):
         self.session = session
         self.early = False  # also cut turns into pieces at pauses
+        self.end_frames = END_FRAMES
         self.pieces = []
         self.state = np.zeros((2, 1, 128), np.float32)
         self.context = np.zeros(64, np.float32)
@@ -177,7 +179,7 @@ class TurnDetector:
             if self.early and self.silent == PAUSE_FRAMES and sum(
                     p >= SPEECH_ON for p in self.probabilities) >= MIN_VOICED_FRAMES:
                 yield 'pause', self.cut()
-            if self.silent >= END_FRAMES:
+            if self.silent >= self.end_frames:
                 # What follows the last pause of a turn is silence or noise.
                 if not self.pieces:
                     self.cut()
@@ -192,6 +194,12 @@ class TurnDetector:
         self.pieces.append(Piece(self.frames, self.probabilities))
         self.frames, self.probabilities = [], []
         return self.pieces[-1]
+
+
+def silence_frames(ms):
+    """The frames of silence that end a turn, for a pause the client asked for."""
+    low, high = END_SILENCE_MS
+    return max(1, round(min(max(float(ms), low), high) * INPUT_RATE / FRAME / 1000))
 
 
 def split_turn(frames, probabilities):
@@ -375,6 +383,8 @@ async def handle(ws):
                 connection.speech_epoch += 1
             elif command['type'] == 'transcribe-early':
                 detector.early = True
+            elif command['type'] == 'turn-end-silence':
+                detector.end_frames = silence_frames(command['ms'])
     except websockets.ConnectionClosed:
         pass
     finally:

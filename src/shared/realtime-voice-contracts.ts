@@ -13,6 +13,9 @@ export const realtimeVoiceProviderModels: Record<RealtimeVoiceProvider, string> 
   'minicpm-o-4.5': 'MiniCPM-o 4.5'
 }
 
+/** Shorter pauses answer sooner; longer ones let the user stop and think mid-sentence. */
+export const realtimeVoiceTurnEndSilenceMs = { min: 200, max: 5_000, default: 1_000 } as const
+
 const gatewayFields = {
   /** Empty means the user has not configured this provider. */
   gatewayUrl: z.string().trim().max(2048).refine((value) => {
@@ -33,7 +36,11 @@ const optionFields = {
   /** Off: the microphone is ignored while an answer is read aloud. */
   bargeIn: z.boolean(),
   /** On: the gateway transcribes at every pause instead of only after the last word. */
-  earlyTranscription: z.boolean()
+  earlyTranscription: z.boolean(),
+  /** A pause this long ends the user's turn. */
+  turnEndSilenceMs: z.number().int()
+    .min(realtimeVoiceTurnEndSilenceMs.min)
+    .max(realtimeVoiceTurnEndSilenceMs.max)
 }
 export const { gatewayUrl: realtimeVoiceGatewayUrlSchema, voice: realtimeVoiceNameSchema } = gatewayFields
 const gatewaySettingsSchema = z.object({
@@ -46,7 +53,8 @@ export const realtimeVoiceSettingsSchema = z.object({
   providers: z.object({ 'minicpm-o-4.5': gatewaySettingsSchema.prefault({}) }).strict().prefault({}),
   speakReplies: optionFields.speakReplies.default(true),
   bargeIn: optionFields.bargeIn.default(true),
-  earlyTranscription: optionFields.earlyTranscription.default(true)
+  earlyTranscription: optionFields.earlyTranscription.default(true),
+  turnEndSilenceMs: optionFields.turnEndSilenceMs.default(realtimeVoiceTurnEndSilenceMs.default)
 }).strict()
 export type RealtimeVoiceSettings = z.infer<typeof realtimeVoiceSettingsSchema>
 

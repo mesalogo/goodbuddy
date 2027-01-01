@@ -15,7 +15,7 @@ describe('RealtimeVoiceService', () => {
   let handlers: VoiceGatewayHandlers
   let events: RealtimeVoiceEvent[]
   let queue: string[]
-  const gateway = { model: 'MiniCPM-o', voices: ['默认女声', '男声'], transcribeEarly: vi.fn(), sendAudio: vi.fn(), speak: vi.fn(), cancel: vi.fn(), close: vi.fn() }
+  const gateway = { model: 'MiniCPM-o', voices: ['默认女声', '男声'], transcribeEarly: vi.fn(), setTurnEndSilence: vi.fn(), sendAudio: vi.fn(), speak: vi.fn(), cancel: vi.fn(), close: vi.fn() }
   let host: { [Key in keyof RealtimeVoiceHost]: ReturnType<typeof vi.fn<RealtimeVoiceHost[Key]>> }
   let service: RealtimeVoiceService
   let settings: RealtimeVoiceSettings
@@ -42,7 +42,7 @@ describe('RealtimeVoiceService', () => {
       }),
       testRuntime: vi.fn(async () => ({ ok: true, detail: 'ok' }))
     }
-    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
     service = new RealtimeVoiceService({ get: async () => settings } as never)
     service.bind(host)
     await service.start({ sessionId, conversationId })
@@ -310,6 +310,12 @@ describe('RealtimeVoiceService', () => {
     expect(gateway.transcribeEarly).toHaveBeenCalledOnce()
     await restart({ earlyTranscription: false })
     expect(gateway.transcribeEarly).toHaveBeenCalledOnce()
+  })
+
+  it('tells the gateway how long a pause ends a turn', async () => {
+    expect(gateway.setTurnEndSilence).toHaveBeenLastCalledWith(1000)
+    await restart({ turnEndSilenceMs: 2500 })
+    expect(gateway.setTurnEndSilence).toHaveBeenLastCalledWith(2500)
   })
 
   it('ignores the microphone while reading aloud when barge-in is off', async () => {
