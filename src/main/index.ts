@@ -141,6 +141,7 @@ import { extractRuntimeArchiveInWorker } from './marketplace/runtime-archive'
 import { registerMarketplaceRuntimeIpc } from './marketplace/marketplace-runtime-ipc'
 import { runRuntimeDownloadWorker } from './marketplace/runtime-download'
 import { RuntimeStoreService } from './marketplace/runtime-store-service'
+import { createRemoteStoreTasks } from './marketplace/remote-store-tasks'
 import { type PiRuntimeOptions } from './agent/pi-runtime'
 import {
   createStartupFailureDiagnostic,
@@ -1828,8 +1829,6 @@ if (hasSingleInstanceLock) {
     }, knowledgeService)
     deviceSharingService = sharingService
     removeDeviceSharingIpc = registerDeviceSharingIpc(mainWindow, sharingService)
-    sharingService.startDistributionSync()
-    stopDeviceSharingSync = () => sharingService.stopDistributionSync()
     removeDesktopUpdateIpc = registerDesktopUpdateIpc(mainWindow, desktopUpdateService)
     // Close idle Pi Hosts first so install, update or uninstall does not find the version leased.
     const releaseIdleRuntimes = (): Promise<void> => localRuntimeRegistry.closeMatching('pi:')
@@ -1842,6 +1841,15 @@ if (hasSingleInstanceLock) {
       releaseIdleRuntimes
     })
     void runtimeStoreService.cleanupDownloads()
+    sharingService.setStoreTasks(createRemoteStoreTasks({
+      readCatalog: () => sharingService.getStoreCatalog(),
+      capabilities: capabilityService,
+      onCapabilitiesChanged: reconfigureRuntimes,
+      runtimeStore: runtimeStoreService,
+      runtimes: runtimeInstallManager
+    }))
+    sharingService.startDistributionSync()
+    stopDeviceSharingSync = () => sharingService.stopDistributionSync()
     removeMarketplaceRuntimeIpc = registerMarketplaceRuntimeIpc(
       mainWindow, runtimeInstallManager, runtimeStoreService, releaseIdleRuntimes
     )

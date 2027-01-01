@@ -2804,6 +2804,7 @@
 
 .tool-environment .field textarea {
   font-family: var(--font-family-mono);
+  min-height: 148px;
   resize: vertical;
 }
 
@@ -2855,6 +2856,17 @@
 
 .tool-environment-card__header {
   justify-content: space-between;
+}
+
+.tool-environment__variables-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.tool-environment__variables-footer .tool-environment-muted {
+  margin: 0;
 }
 
 .tool-environment-card__header h3,
@@ -3081,6 +3093,11 @@
 }
 
 @media (max-width: 720px) {
+  .tool-environment__variables-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .tool-environment-card__header {
     align-items: stretch;
     flex-direction: column;

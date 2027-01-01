@@ -283,8 +283,16 @@ export function ToolEnvironmentSettingsSection({
     }
   }
 
-  const header = (actions?: React.ReactNode): React.JSX.Element => (
-    <SettingsCategoryHeader actions={actions} category="tool-environment" />
+  const header = (
+    actions?: React.ReactNode,
+    navigation?: React.ReactNode
+  ): React.JSX.Element => (
+    <SettingsCategoryHeader
+      actions={actions}
+      category="tool-environment"
+      error={actionError}
+      navigation={navigation}
+    />
   )
 
   if ((!toolApi || loadError) && !snapshot) {
@@ -684,38 +692,38 @@ export function ToolEnvironmentSettingsSection({
 
   return (
     <>
-    {header(tab === 'tools' &&
-      <button
-        className="secondary-button"
-        disabled={busy !== undefined}
-        onClick={() =>
-          void runSnapshotAction(
-            'diagnose-all',
-            () => api.diagnose('all'),
-            t('toolEnvironment.errors.diagnoseAllFailed')
-          )
-        }
-        type="button"
-      >
-        {busy === 'diagnose-all'
-          ? t('toolEnvironment.actions.diagnosing')
-          : t('toolEnvironment.actions.diagnoseAll')}
-      </button>
-    )}
-    <PageTabs
-      ariaLabel={t('toolEnvironment.tabs.label')}
-      idPrefix="tool-environment"
-      onChange={setTab}
-      tabs={(['tools', 'variables'] as const).map(id => ({ id, label: t(`toolEnvironment.tabs.${id}`) }))}
-      value={tab}
-      variant="segmented"
-    />
-      {actionError && (
-        <p className="tool-environment__error" role="alert">
-          {actionError}
-        </p>
-      )}
-    <div role="tabpanel" id="tool-environment-panel-variables" aria-labelledby="tool-environment-tab-variables" hidden={tab !== 'variables'}>
+     {header(
+       tab === 'tools' ? (
+         <button
+           className="secondary-button"
+           disabled={busy !== undefined}
+           onClick={() =>
+             void runSnapshotAction(
+               'diagnose-all',
+               () => api.diagnose('all'),
+               t('toolEnvironment.errors.diagnoseAllFailed')
+             )
+           }
+           type="button"
+         >
+           {busy === 'diagnose-all'
+             ? t('toolEnvironment.actions.diagnosing')
+             : t('toolEnvironment.actions.diagnoseAll')}
+         </button>
+       ) : undefined,
+       <PageTabs
+         ariaLabel={t('toolEnvironment.tabs.label')}
+         idPrefix="tool-environment"
+         onChange={setTab}
+         tabs={(['tools', 'variables'] as const).map(id => ({
+           id,
+           label: t(`toolEnvironment.tabs.${id}`)
+         }))}
+         value={tab}
+         variant="segmented"
+       />
+     )}
+     <div role="tabpanel" id="tool-environment-panel-variables" aria-labelledby="tool-environment-tab-variables" hidden={tab !== 'variables'}>
       <EnvironmentVariablesEditor
         settings={snapshot.settings}
         disabled={busy !== undefined}

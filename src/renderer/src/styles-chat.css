@@ -3846,6 +3846,13 @@
   width: 148px;
 }
 
+/* The reasoning picker shows only the selected level (for example, "高"). */
+.composer-picker--reasoning > .model-button {
+  width: auto;
+  min-width: 76px;
+  max-width: 112px;
+}
+
 /* Role chip in the top-left corner of the input area. */
 .composer__input-header {
   display: flex;

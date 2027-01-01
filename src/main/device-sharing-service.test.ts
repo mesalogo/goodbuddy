@@ -20,6 +20,7 @@ async function setup(timeout = 1000) {
   const heartbeatExtra: { checkIntervalSeconds?: number; tasks?: SharingRemoteTask[] } = {}
   const catalogOverrides: { signedIn?: boolean; apps?: unknown[] } = {}
   const requests: { path: string; method: string; body: Record<string, unknown>; protocols?: string | string[] }[] = []
+  const remoteTaskHeaders: (string | string[] | undefined)[] = []
   const pathFailures = new Map<string, { status: number; code: string }>()
   let issuedKeys = 0
   let failure = 0
@@ -34,6 +35,7 @@ async function setup(timeout = 1000) {
     const body = JSON.parse(Buffer.concat(buffers).toString() || '{}')
     const path = request.url!
     requests.push({ path, method: request.method!, body, protocols: request.headers['x-goodbuddy-model-protocols'] })
+    if (path.endsWith('/heartbeat')) remoteTaskHeaders.push(request.headers['x-goodbuddy-remote-tasks'])
     let value: unknown
     const failed = [...pathFailures].find(([suffix]) => path.endsWith(suffix))
     if (failed) { response.writeHead(failed[1].status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ code: failed[1].code, message: 'test failure' })); return }
@@ -63,7 +65,7 @@ async function setup(timeout = 1000) {
   const changes: number[] = []
   const service = new DeviceSharingService(file, 'test-version', timeout, modelSettings, () => { changes.push(1) })
   await service.saveSettings({ name: 'Desktop', serverUrl: url })
-  return { service, file, modelsFile, url, requests, devices, models, heartbeatExtra, catalogOverrides, modelSettings, authorizations, changes,
+  return { service, file, modelsFile, url, requests, remoteTaskHeaders, devices, models, heartbeatExtra, catalogOverrides, modelSettings, authorizations, changes,
     restart: () => new DeviceSharingService(file, 'restarted', timeout, modelSettings),
     failPath: (suffix: string, status = 0, code = 'TEST') => { if (status) pathFailures.set(suffix, { status, code }); else pathFailures.delete(suffix) },
     fail: (code: number) => { failure = code }, stall: () => { stall = true } }
@@ -89,7 +91,7 @@ it('applies a changed revision automatically: one device key for gateway items, 
   requests.length = 0
   await service.syncDistribution()
   expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
-  expect(requests.map(request => request.protocols)).toEqual([...Array(3).fill('openai-chat-completions,openai-responses,anthropic-messages'), undefined])
+  expect(requests.map(request => request.protocols)).toEqual([...Array(3).fill('openai-chat-completions,openai-responses,anthropic-messages,gemini-generate-content'), undefined])
   expect(requests[0]!.body).toEqual({ appVersion: 'test-version', platform: process.platform })
   expect(requests[3]!.body).toEqual({ revision: 'r1', results: models.items.map(entry => ({ id: entry.id, releaseId: entry.releaseId, status: 'applied' })) })
   const resolved = await modelSettings.getResolvedSettings()
@@ -548,4 +550,54 @@ it('shares file-backed knowledge documents as multipart upserts, compares local 
   accountRequired = true
   await expect(service.shareKnowledgeDocuments({ knowledgeBaseId: 'kb', documentIds: ['d1'] })).rejects.toThrow('HTTP 403: 需要成员账号')
   await expect(service.listSharedKnowledge()).rejects.toThrow('HTTP 403')
+})
+
+it('lists the operations it can run and runs store tasks through the store services', async () => {
+  const context = await setup()
+  const { service, heartbeatExtra, requests, remoteTaskHeaders } = context
+  await service.registerDevice()
+  await service.syncDistribution()
+  expect(remoteTaskHeaders.at(-1)).toBe('refresh-model-config,device-diagnostics')
+
+  const store = {
+    installSkill: vi.fn(async (appId: string) => `installed ${appId}`),
+    installMcp: vi.fn(async () => { throw new Error('此 MCP 已从商店移除') }),
+    updateRuntime: vi.fn(async () => 'runtime updated'),
+    inventory: vi.fn(async () => ({ skills: Array.from({ length: 400 }, (_, index) => ({ id: `skill-${index}`, version: '1.0.0' })), runtimes: [{ id: 'pi', version: '1.12.0' }] }))
+  }
+  service.setStoreTasks(store)
+  const task = (operation: SharingRemoteTask['operation'], appId?: string): SharingRemoteTask => ({ id: crypto.randomUUID(), batchId: crypto.randomUUID(), name: operation, operation, ...(appId ? { appId } : {}) })
+  const tasks = [task('install-skill', 'skill-app'), task('install-mcp', 'mcp-app'), task('update-runtime', 'pi-app'), task('device-diagnostics')]
+  heartbeatExtra.tasks = tasks
+  requests.length = 0
+  await service.syncDistribution()
+
+  expect(remoteTaskHeaders.at(-1)).toBe('refresh-model-config,device-diagnostics,install-skill,install-mcp,update-runtime')
+  expect(store.updateRuntime).toHaveBeenCalledWith('pi-app', expect.any(AbortSignal))
+  const results = requests.find(request => request.path.endsWith('/task-receipts'))?.body.results as { taskId: string; status: string; result: string }[]
+  expect(results.slice(0, 3)).toEqual([
+    { taskId: tasks[0]!.id, status: 'completed', result: 'installed skill-app' },
+    { taskId: tasks[1]!.id, status: 'failed', result: '此 MCP 已从商店移除' },
+    { taskId: tasks[2]!.id, status: 'completed', result: 'runtime updated' }
+  ])
+  expect(results[3]!.result.length).toBeLessThanOrEqual(4000)
+  expect(JSON.parse(results[3]!.result)).toMatchObject({ appVersion: 'test-version', truncated: true, runtimes: [{ id: 'pi', version: '1.12.0' }] })
+})
+
+it('splits a full heartbeat of large receipts by encoded bytes without losing tasks', async () => {
+  const { service, heartbeatExtra, requests } = await setup()
+  await service.registerDevice()
+  service.setStoreTasks({
+    installSkill: async () => '中文"'.repeat(1500),
+    installMcp: vi.fn(), updateRuntime: vi.fn(), inventory: vi.fn()
+  })
+  const tasks: SharingRemoteTask[] = Array.from({ length: 100 }, () => ({
+    id: crypto.randomUUID(), batchId: crypto.randomUUID(), name: 'Skill', operation: 'install-skill', appId: 'app'
+  }))
+  heartbeatExtra.tasks = tasks
+  await service.syncDistribution()
+  const receipts = requests.filter(request => request.path.endsWith('/task-receipts'))
+  expect(receipts.length).toBeGreaterThan(1)
+  for (const receipt of receipts) expect(Buffer.byteLength(JSON.stringify(receipt.body))).toBeLessThanOrEqual(256 * 1024)
+  expect(receipts.flatMap(({ body }) => (body.results as { taskId: string }[]).map(result => result.taskId))).toEqual(tasks.map(task => task.id))
 })

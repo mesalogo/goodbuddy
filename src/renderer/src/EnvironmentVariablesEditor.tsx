@@ -34,38 +34,65 @@ export function EnvironmentVariablesEditor({ settings, disabled, save }: Props):
   }
 
   return (
-    <div className="tool-environment">
+    <div className="tool-environment tool-environment__variables">
       {(['variables', 'blacklist'] as const).map(field => {
         const rules = field === 'blacklist'
         const id = `tool-env-${field}`
         const invalid = error?.field === field
         return (
-          <div className="field" key={field}>
-            <div className="tool-environment-card__header">
-              <label htmlFor={id}>{t(`toolEnvironment.env.${field}`)}</label>
+          <section className="settings-section" key={field}>
+            <div className="settings-section__title settings-section__title--actions">
+              <div>
+                <strong>{t(`toolEnvironment.env.${field}`)}</strong>
+                <small>{t(`toolEnvironment.env.${field}Hint`)}</small>
+              </div>
               {rules && (
-                <button className="secondary-button" type="button" disabled={disabled}
-                  onClick={() => { setBlacklist(defaultEnvironmentBlacklist); setError(undefined) }}>
+                <button
+                  className="secondary-button"
+                  disabled={disabled}
+                  onClick={() => {
+                    setBlacklist(defaultEnvironmentBlacklist)
+                    setError(undefined)
+                  }}
+                  type="button"
+                >
                   {t('toolEnvironment.env.reset')}
                 </button>
               )}
             </div>
-            <textarea id={id} rows={6} disabled={disabled} spellCheck={false}
-              aria-invalid={invalid} aria-describedby={`${id}-hint${invalid ? ` ${id}-error` : ''}`}
-              value={rules ? environmentBlacklist : environmentVariables}
-              onChange={event => {
-                setError(undefined)
-                if (rules) setBlacklist(event.target.value)
-                else setVariables(event.target.value)
-              }} />
-            <p className="tool-environment-muted" id={`${id}-hint`}>{t(`toolEnvironment.env.${field}Hint`)}</p>
-            {invalid && <p id={`${id}-error`} className="tool-environment__error" role="alert">{error.message}</p>}
-          </div>
+            <label className="field" htmlFor={id}>
+              <span className="sr-only">{t(`toolEnvironment.env.${field}`)}</span>
+              <textarea
+                aria-describedby={invalid ? `${id}-error` : undefined}
+                aria-invalid={invalid}
+                disabled={disabled}
+                id={id}
+                rows={7}
+                spellCheck={false}
+                value={rules ? environmentBlacklist : environmentVariables}
+                onChange={event => {
+                  setError(undefined)
+                  if (rules) setBlacklist(event.target.value)
+                  else setVariables(event.target.value)
+                }}
+              />
+            </label>
+            {invalid && (
+              <p className="tool-environment__error" id={`${id}-error`} role="alert">
+                {error.message}
+              </p>
+            )}
+          </section>
         )
       })}
-      <div className="tool-environment-card__header">
-        <p>{t('toolEnvironment.env.scope')}</p>
-        <button className="primary-button" type="button" disabled={disabled || !dirty} onClick={() => void submit()}>
+      <div className="tool-environment__variables-footer">
+        <p className="tool-environment-muted">{t('toolEnvironment.env.scope')}</p>
+        <button
+          className="primary-button"
+          disabled={disabled || !dirty}
+          onClick={() => void submit()}
+          type="button"
+        >
           {t('toolEnvironment.env.save')}
         </button>
       </div>
