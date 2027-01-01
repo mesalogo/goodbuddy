@@ -355,22 +355,26 @@ describe('controlled DeepSeek Harness host', () => {
     let createdAgent: Agent | undefined
     const create = vi
       .spyOn(host.context.agents, 'create')
-      .mockImplementation(async (options: CreateAgentOptions) => {
+      .mockImplementation(async (options?: CreateAgentOptions) => {
+        const effectiveOptions = options ?? {}
         const agentContext = host.context.extend({
           isolate: ['skills', 'tools']
         })
         createdContext = agentContext
         // DSH 0.3 builds Sessions from Session data instead of `sessions.create`.
-        const data = await host.context.sessionData.create(options.sessionId, {
-          cwd: options.meta?.cwd ?? root
-        })
+        const data = await host.context.sessionData.create(
+          effectiveOptions.sessionId ?? SessionId('skill-test-session'),
+          {
+            cwd: effectiveOptions.meta?.cwd ?? root
+          }
+        )
         const agent = {
-          options: options.agentOptions ?? {},
+          options: effectiveOptions.agentOptions ?? {},
           session: host.context.sessions.prepare(data, { mode: 'create' }),
           ctx: agentContext,
           cancel: vi.fn()
         }
-        await options.setup?.(agentContext, agent as never)
+        await effectiveOptions.setup?.(agentContext, agent as never)
         createdAgent = agent as never
         return {
           agent,

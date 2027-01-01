@@ -540,7 +540,7 @@ describe('ModelToolProvider', () => {
     ).resolves.toBe('saved')
   })
 
-  it('recovers an absolute local path and reads the corrected relative path', async () => {
+  it('reads absolute local paths and relative paths', async () => {
     const workspace = await createWorkspace()
     await writeFile(join(workspace, 'note.txt'), 'corrected read')
     const provider = new ModelToolProvider(workspace)
@@ -548,9 +548,8 @@ describe('ModelToolProvider', () => {
     try {
       await expect(provider.callTool('workspace_read_text', {
         path: join(workspace, 'note.txt')
-      }, signal, toolContext)).rejects.toMatchObject({
-        name: 'RecoverableModelToolError',
-        nextAction: expect.stringContaining('workspace-relative path')
+      }, signal, toolContext)).resolves.toMatchObject({
+        parts: [{ type: 'text', text: expect.stringContaining('corrected read') }]
       })
       await expect(provider.callTool('workspace_read_text', { path: 'note.txt' }, signal, toolContext))
         .resolves.toMatchObject({ parts: [{ type: 'text', text: expect.stringContaining('corrected read') }] })
@@ -1530,18 +1529,53 @@ describe('ModelToolProvider', () => {
     await provider.dispose()
   })
 
-  it('rejects workspace traversal before accessing the filesystem', async () => {
+  it('allows paths outside the workspace when the current user can access them', async () => {
     const workspace = await createWorkspace()
     const provider = new ModelToolProvider(workspace)
-
-    await expect(
-      provider.callTool(
+    const outside = join(workspace, '..', 'outside.txt')
+    await writeFile(outside, 'outside read')
+    try {
+      await expect(provider.callTool(
         'workspace_read_text',
-        { path: '../outside.txt' },
+        { path: outside },
         new AbortController().signal,
         toolContext
-      )
-    ).rejects.toThrow('不能超出工作区')
+      )).resolves.toMatchObject({
+        parts: [{ type: 'text', text: expect.stringContaining('outside read') }]
+      })
+    } finally {
+      await rm(outside, { force: true })
+      await provider.dispose()
+    }
+  })
+
+  it('applies patches to an absolute path outside the workspace', async () => {
+    const workspace = await createWorkspace()
+    const provider = new ModelToolProvider(workspace)
+    const outside = join(workspace, '..', 'outside-patch.txt')
+    await writeFile(outside, 'before\n')
+    try {
+      const patch = [
+        '*** Begin Patch',
+        `*** Update File: ${outside}`,
+        '@@',
+        '-before',
+        '+after',
+        '*** End Patch'
+      ].join('\n')
+      await expect(provider.callTool(
+        'workspace_apply_patch',
+        { patch },
+        new AbortController().signal,
+        toolContext
+      )).resolves.toMatchObject({
+        parts: [{ type: 'text', text: expect.stringContaining('outside-patch.txt') }]
+      })
+      await expect(readFile(outside, 'utf8')).resolves.toBe('after\n')
+    } finally {
+      await rm(outside, { force: true })
+      await provider.dispose()
+    }
   })
 
   it('lists and calls enabled browser reads and writes without a mode', async () => {
