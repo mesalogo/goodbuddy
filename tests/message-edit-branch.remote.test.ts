@@ -22,7 +22,7 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
   ] }])
   const branch = db.branchLocalConversation({ sourceConversationId: sourceId, beforeMessageId: boundaryId, title: 'Remote edit' })
   const profile = { id: randomUUID(), name: 'Fixture', baseUrl: 'https://fixture.invalid/v1', modelName: 'fixture', protocol: 'openai-chat-completions' as const, authentication: 'none' as const, apiKey: '' }
-  const tools = new RemoteModelTools(connection.workspace, {})
+  const tools = new RemoteModelTools(connection.workspace)
   const seen: string[] = []
   const ownedConversations: string[] = []
   const callTool = tools.callTool.bind(tools)

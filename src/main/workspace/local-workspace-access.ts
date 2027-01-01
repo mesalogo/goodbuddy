@@ -414,8 +414,7 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
   ) {}
 
   withExternalPaths(): LocalWorkspaceAccess {
-    this.allowExternalPaths = true
-    return this
+    return new LocalWorkspaceAccess(this.rootPath, true)
   }
 
   private getWorkspace(): Promise<string> {
@@ -430,6 +429,17 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
     inputPath: string,
     expected: 'file' | 'directory'
   ): Promise<{ canonicalPath: string; path: string }> {
+    if (this.allowExternalPaths && (isAbsolute(inputPath) || /^[a-zA-Z]:[\\/]/u.test(inputPath))) {
+      const canonicalPath = await realpath(inputPath)
+      const metadata = await stat(canonicalPath)
+      if (
+        (expected === 'file' && !metadata.isFile()) ||
+        (expected === 'directory' && !metadata.isDirectory())
+      ) {
+        throw new Error(expected === 'file' ? '目标不是普通文件' : '目标不是目录')
+      }
+      return { canonicalPath, path: canonicalPath }
+    }
     const root = await this.getWorkspace()
     if (this.allowExternalPaths) {
       const canonicalPath = await realpath(resolve(root, inputPath))
@@ -464,6 +474,15 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
     canonicalPath: string
     path: string
   }> {
+    if (this.allowExternalPaths && (isAbsolute(inputPath) || /^[a-zA-Z]:[\\/]/u.test(inputPath))) {
+      const candidate = resolve(inputPath)
+      const existing = await lstat(candidate).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+        throw error
+      })
+      if (existing && !existing.isFile()) throw new Error('工作区写入目标不是普通文件')
+      return { canonicalPath: candidate, path: candidate }
+    }
     const root = await this.getWorkspace()
     if (this.allowExternalPaths) {
       const candidate = resolve(root, inputPath)

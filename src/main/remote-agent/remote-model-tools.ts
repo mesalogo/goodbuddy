@@ -14,7 +14,8 @@ import { ProtocolRemoteWorkspaceTransportError } from './protocol-remote-workspa
 export class RemoteModelTools {
   constructor(private readonly workspace: RemoteWorkspaceAccess) {}
 
-  owns(name: string, _args: Record<string, unknown>): boolean {
+  owns(name: string, args: Record<string, unknown>): boolean {
+    void args
     return (remoteModelToolNames as readonly string[]).includes(name)
   }
 
@@ -24,7 +25,8 @@ export class RemoteModelTools {
     return response.tools
   }
 
-  async callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, _context: ModelToolCallContext): Promise<ModelToolResult> {
+  async callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, context: ModelToolCallContext): Promise<ModelToolResult> {
+    void context
     signal.throwIfAborted()
     const callId = randomUUID()
     const action = remoteModelToolsActionSchema.parse({ kind: 'call', callId, name, arguments: args })
@@ -64,7 +66,9 @@ export class RemoteModelTools {
     }
   }
 
-  async releaseConversation(_id: string): Promise<void> {}
+  async releaseConversation(id: string): Promise<void> {
+    void id
+  }
   async dispose(): Promise<void> {}
 
   describeImageSave(description: string): string {

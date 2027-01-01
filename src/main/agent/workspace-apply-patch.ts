@@ -26,8 +26,6 @@ type PreparedOperation =
   | { kind: 'write'; path: string; target: string; content: string; mode: number }
   | { kind: 'delete'; path: string; target: string }
 
-const MAXIMUM_RESULT_BYTES = 200 * 1024
-
 function normalizedPatchPath(value: string, allowExternalPaths = false): string {
   const path = value.trim().replaceAll('\\', '/')
   if (!path || path.includes('\0')) {
@@ -262,12 +260,17 @@ export async function applyWorkspacePatch(
   allowExternalPaths = false
 ): Promise<string> {
   signal.throwIfAborted()
-  const identity = await workspace.getIdentity()
-  if (identity.kind !== 'local') {
-    throw new Error('工作区补丁当前只支持本机工作区')
-  }
-  const root = await realpath(identity.canonicalDisplayPath)
   const operations = parseWorkspacePatch(patch, allowExternalPaths)
+  let root: string
+  if (allowExternalPaths && operations.every(operation => isAbsolute(operation.path) || win32.isAbsolute(operation.path))) {
+    root = await realpath(process.cwd())
+  } else {
+    const identity = await workspace.getIdentity()
+    if (identity.kind !== 'local') {
+      throw new Error('工作区补丁当前只支持本机工作区')
+    }
+    root = await realpath(identity.canonicalDisplayPath)
+  }
   const seen = new Set<string>()
   const prepared: PreparedOperation[] = []
   for (const operation of operations) {
@@ -339,16 +342,5 @@ export async function applyWorkspacePatch(
     )
   }
   const header = `Applied patch to ${applied.length} file(s):`
-  const result = [header]
-  let resultBytes = Buffer.byteLength(header) + 1
-  for (const path of applied) {
-    const bytes = Buffer.byteLength(path) + 1
-    if (resultBytes + bytes > MAXIMUM_RESULT_BYTES) {
-      result.push(`...[${applied.length - result.length + 1} more files]`)
-      break
-    }
-    result.push(path)
-    resultBytes += bytes
-  }
-  return result.join('\n')
+  return [header, ...applied].join('\n')
 }

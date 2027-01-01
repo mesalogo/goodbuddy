@@ -105,12 +105,6 @@ async function run(): Promise<void> {
   const ledger = await runtime.openModelCallLedger(ledgerPath)
   await ledger.claim({ callId: 'call', bindingId: 'binding', operationId: 'operation', promptSequence: 0,
     roundIndex: 0, profileDigest: 'profile', requestDigest: 'request' })
-  const handle = `process:${randomUUID()}`
-  await files.attachments.outputCreate('call', handle)
-  await files.attachments.outputAppend('call', handle, Buffer.from('complete'))
-  await files.attachments.outputFinish('call', handle, 8)
-  await files.attachments.outputAdopt('call', handle, id, 'message', messageId)
-  await files.attachments.outputRelease('call', handle)
   const parsed = { title: 'Source', sourceFormat: '.txt', content: 'Parsed text', sections: [], warnings: [] }
   const parsedResult = await files.results.save('source.txt', Buffer.from('original'), parsed, defaultDocumentParsingSettings, 1)
   await files.results.move(parsedResult.id, join(root, 'knowledge-assets', library.id, document.id, parsedResult.id))
@@ -182,7 +176,6 @@ async function run(): Promise<void> {
   const reopenedFiles = createDesktopStorageFiles(reopened)
   assert.equal((await reopenedFiles.results.get(parsedResult.id)).content, 'Parsed text')
   assert.equal(await reopenedFiles.results.original(parsedResult.id), source.location)
-  assert.equal(Buffer.from(await reopenedFiles.attachments.outputRead(id, handle, 0, 8)).toString(), 'complete')
   const reopenedRuntime = createDesktopRuntimeStorageAdapters((domain, method, args) => reopened.call(domain, method, args))
   const reopenedLedger = await reopenedRuntime.openModelCallLedger(ledgerPath)
   assert.equal((await reopenedLedger.get('call'))!.status, 'outcome-unknown')
@@ -208,11 +201,6 @@ async function run(): Promise<void> {
 
   const lost = new DesktopStorageClient(options)
   await lost.ready
-  const lostFiles = createDesktopStorageFiles(lost)
-  const abandoned = `process:${randomUUID()}`
-  await lostFiles.attachments.outputCreate('crashed-call', abandoned)
-  await lostFiles.attachments.outputAppend('crashed-call', abandoned, Buffer.from('orphan'))
-  await lostFiles.attachments.outputFinish('crashed-call', abandoned, 6)
   const internal = lost as unknown as { transport: { child: { kill(): boolean } } }
   const neverReplayId = randomUUID()
   const neverReplayMessages = histories.map(message => ({ ...message, id: randomUUID() }))
@@ -230,9 +218,6 @@ async function run(): Promise<void> {
   await lost.retry()
   await lost.ready
   assert.deepEqual(await lost.call('assistant', 'searchConversations', ['Never replay']), [])
-  const recoveredFiles = createDesktopStorageFiles(lost)
-  assert.equal(await recoveredFiles.attachments.has(abandoned.split(':')[1]!), false)
-  assert.equal(Buffer.from(await recoveredFiles.attachments.outputRead(id, handle, 0, 8)).toString(), 'complete')
   await lost.close()
 
   const largeChange = (title: string) => [{ header: { id: randomUUID(), title, updatedAt: 123 },

@@ -55,8 +55,6 @@ import type { DesktopDiagnosticFailureObserver } from '../desktop-diagnostics'
 export type AgentCapabilityContext = {
   remoteModelTools?: ModelRuntimeOptions['remoteTools']
   modelFetcher?: ModelRuntimeOptions['fetcher']
-  outputStore?: ModelRuntimeOptions['outputStore']
-  outputAdopt?: ModelRuntimeOptions['outputAdopt']
   observeFailure?: DesktopDiagnosticFailureObserver
   localRuntimeRegistry?: LocalRuntimeRegistry
   skillInstructions?: string
@@ -332,9 +330,7 @@ export function createAgentRuntime(
         new LocalWorkspaceAccess(directory), capabilities.mcpServers, undefined,
         capabilities.knowledgeGateway, capabilities.webSearchEnabled === true,
         {
-          runtimeTarget: 'deepseek-harness',
-          outputStore: capabilities.outputStore,
-          outputAdopt: capabilities.outputAdopt
+          runtimeTarget: 'deepseek-harness'
         }, capabilities.launchEnvironmentProvider
       )
     }
@@ -477,8 +473,6 @@ export function createAgentRuntime(
   ) {
     return new ModelAgentRuntime({
       fetcher: capabilities.modelFetcher,
-      outputStore: capabilities.outputStore,
-      outputAdopt: capabilities.outputAdopt,
       apiKey: modelApiKey ?? '',
       baseUrl:
         defaultModelProfile?.baseUrl ||
@@ -511,7 +505,7 @@ export function createAgentRuntime(
       skillInstructions: capabilities.skillInstructions,
       defaultWorkspace: executionSpace?.kind === 'ssh' ? executionSpace.remoteRootPath : workspace,
       remoteTools: capabilities.remoteModelTools ?? (remote && getWorkspaceAccess() instanceof RemoteWorkspaceAccess
-        ? new RemoteModelTools(getWorkspaceAccess() as RemoteWorkspaceAccess, { outputStore: capabilities.outputStore, outputAdopt: capabilities.outputAdopt })
+        ? new RemoteModelTools(getWorkspaceAccess() as RemoteWorkspaceAccess)
         : undefined),
       mcpServers: capabilities.mcpServers,
       browserService: capabilities.browserService,

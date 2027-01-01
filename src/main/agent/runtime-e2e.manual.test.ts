@@ -44,8 +44,6 @@ import {
 import { createModelRequestProbe } from '../../../tests/support/model-request-probe'
 import { ModelToolProvider } from './model-tool-provider'
 import { LocalDirectModelProcessService, type ProcessExecuteResult } from './direct-model-process-service'
-import type { PagedOutputPage } from './paged-output-store'
-import { FileOutputBacking } from '../../../tests/support/paged-output-backing'
 
 const enabled = process.env.GOODBUDDY_RUN_RUNTIME_E2E === '1'
 const apiKey =
@@ -473,7 +471,7 @@ describe.runIf(enabled)('runtime end-to-end', () => {
   )
 
   it(
-    'searches native rg arguments and reads hidden output through real model',
+    'returns complete native rg output to a real model',
     async () => {
       const marker = `RG_TAIL_${crypto.randomUUID()}`
       await writeFile(join(workspace, 'native-rg.txt'), `target ${' '.repeat(110 * 1024)}${marker}\n`)
@@ -488,11 +486,11 @@ describe.runIf(enabled)('runtime end-to-end', () => {
       })
       const listTools = provider.listTools.bind(provider)
       vi.spyOn(provider, 'listTools').mockImplementation(async (context, signal) =>
-        (await listTools(context, signal)).filter((tool) => ['workspace_rg', 'output_read'].includes(tool.name)))
+        (await listTools(context, signal)).filter((tool) => tool.name === 'workspace_rg'))
       const callTool = provider.callTool.bind(provider)
-      const observed: Array<{ name: string; result: ProcessExecuteResult | PagedOutputPage }> = []
+      const observed: Array<{ name: string; result: ProcessExecuteResult }> = []
       vi.spyOn(provider, 'callTool').mockImplementation(async (name, args, signal, context) => {
-        if (observed.length >= 4) throw new Error('Real rg test exceeded four tool calls')
+        if (observed.length >= 2) throw new Error('Real rg test exceeded two tool calls')
         const result = await callTool(name, args, signal, context)
         const part = result.parts[0]
         if (part?.type === 'text') observed.push({ name, result: JSON.parse(part.text) })
@@ -508,24 +506,19 @@ describe.runIf(enabled)('runtime end-to-end', () => {
           requestId: crypto.randomUUID(), conversationId: crypto.randomUUID(),
           prompt: [
             'Call workspace_rg exactly once with args ["--no-line-number", "-F", "target", "native-rg.txt"].',
-            'The result has a hidden RG_TAIL_ marker after a long line of spaces.',
-            'Read the remaining output using output_read with stdoutReference.handle and stdoutReference.nextCursor.',
-            'Continue until eof. Reply only with the exact RG_TAIL_ marker. Do not guess or repeat the search.'
+            'The result contains an RG_TAIL_ marker after a long line of spaces.',
+            'Reply only with the exact RG_TAIL_ marker. Do not guess or repeat the search.'
           ].join('\n')
         }, AbortSignal.timeout(180000), async () => 'once'))
         expect(observed.filter((item) => item.name === 'workspace_rg')).toHaveLength(1)
-        const search = observed[0]!.result as ProcessExecuteResult
+        const search = observed[0]!.result
         expect(search.exitCode).toBe(0)
-        expect(search.stdoutTruncated).toBe(true)
-        expect(search.stdout).not.toContain(marker)
-        const pages = observed.filter((item) => item.name === 'output_read')
-        expect(pages.length).toBeGreaterThan(0)
-        expect(pages.at(-1)!.result).toMatchObject({ eof: true })
+        expect(search.stdout).toContain(marker)
         expect(events.filter((event) => event.type === 'text').map((event) => event.delta).join('')).toContain(marker)
         expect(events.some((event) => event.type === 'tool' && event.state === 'completed')).toBe(true)
         expect(events.at(-1)).toMatchObject({ type: 'done' })
       } finally {
-        console.info(JSON.stringify({ boundary: 'native-rg-pagination',
+        console.info(JSON.stringify({ boundary: 'native-rg-complete-output',
           realModelCalls: probe.observations.length, toolCalls: observed.map((item) => item.name) }))
         await runtime.dispose()
         await probe.close()
@@ -535,9 +528,9 @@ describe.runIf(enabled)('runtime end-to-end', () => {
   )
 
   it(
-    'recovers hidden process output markers through real-model output_read pagination',
+    'returns complete process output markers to a real model',
     async () => {
-      await writeFile(join(workspace, 'paged-output-e2e.cjs'), [
+      await writeFile(join(workspace, 'large-output-e2e.cjs'), [
         "const { randomUUID } = require('node:crypto')",
         "process.stdout.write('x'.repeat(96 * 1024))",
         "process.stdout.write('\\nMIDDLE=' + randomUUID() + '\\n')",
@@ -550,25 +543,17 @@ describe.runIf(enabled)('runtime end-to-end', () => {
           ? createOpenAIResponsesUrl(baseUrl)
           : createOpenAIChatCompletionsUrl(baseUrl)
       const probe = await createModelRequestProbe({ upstreamUrl, headerName: 'x-goodbuddy-output-test' })
-      // Production injects the storage-owned backing (index.ts); output beyond the
-      // preview requires one, otherwise the tool fails before the model can page.
-      const backingStore = new FileOutputBacking()
       const provider = new ModelToolProvider(workspace, [], undefined, undefined, false, {
-        processService: new LocalDirectModelProcessService({ outputStore: { backingStore } })
+        processService: new LocalDirectModelProcessService()
       })
       const listTools = provider.listTools.bind(provider)
-      let offeredTools: string[] = []
-      vi.spyOn(provider, 'listTools').mockImplementation(async (context, signal) => {
-        const tools = (await listTools(context, signal)).filter((tool) => ['process_execute', 'output_read'].includes(tool.name))
-        offeredTools = tools.map(tool => tool.name)
-        return tools
-      })
+      vi.spyOn(provider, 'listTools').mockImplementation(async (context, signal) =>
+        (await listTools(context, signal)).filter((tool) => tool.name === 'process_execute'))
       const callTool = provider.callTool.bind(provider)
-      const observed: Array<{ name: string; result: ProcessExecuteResult | PagedOutputPage }> = []
+      const observed: Array<{ name: string; result: ProcessExecuteResult }> = []
       vi.spyOn(provider, 'callTool').mockImplementation(async (name, args, signal, context) => {
-        if (observed.length >= 5 || (name === 'process_execute' &&
-          (observed.length > 0 || args.command !== 'node paged-output-e2e.cjs'))) {
-          throw new Error('Boundary test permits one fixture command and at most four output reads')
+        if (observed.length > 0 || args.command !== 'node large-output-e2e.cjs') {
+          throw new Error('Boundary test permits one fixture command')
         }
         const result = await callTool(name, args, signal, context)
         const part = result.parts[0]
@@ -585,53 +570,29 @@ describe.runIf(enabled)('runtime end-to-end', () => {
         for await (const event of runtime.run({
           requestId: crypto.randomUUID(), conversationId: crypto.randomUUID(),
           prompt: [
-            'Verify output pagination using only the supplied tools.',
-            'Run exactly this command once with process_execute: node paged-output-e2e.cjs',
-            'The output exceeds 96 KiB and contains random MIDDLE and TAIL markers beyond the preview.',
-            'Use output_read with stdoutReference.handle and stdoutReference.nextCursor, leaving limitBytes at its default.',
-            'Continue with each returned nextCursor until eof is true. Do not rerun the command or guess markers.',
-            'Reply only with the exact MIDDLE and TAIL lines recovered from the output pages.'
+            'Run exactly this command once with process_execute: node large-output-e2e.cjs',
+            'The output exceeds 96 KiB and contains random MIDDLE and TAIL markers.',
+            'Do not rerun the command or guess markers.',
+            'Reply only with the exact MIDDLE and TAIL lines from the output.'
           ].join('\n')
         }, AbortSignal.timeout(180000), async () => 'once')) {
           events.push(event)
-          if (probe.observations.length > 6) throw new Error('Boundary test exceeded six model requests')
+          if (probe.observations.length > 3) throw new Error('Boundary test exceeded three model requests')
         }
-        expect(observed.filter((item) => item.name === 'process_execute')).toHaveLength(1)
-        const processResult = observed[0]!.result as ProcessExecuteResult
+        expect(observed).toHaveLength(1)
+        const processResult = observed[0]!.result
         expect(processResult.exitCode).toBe(0)
-        expect(processResult.stdoutTruncated).toBe(true)
-        expect(processResult.stdout).not.toMatch(/MIDDLE=|TAIL=/u)
-        const reference = processResult.stdoutReference!
-        let cursor = reference.nextCursor
-        let recovered = ''
-        const pages = observed.filter((item) => item.name === 'output_read')
-        expect(pages.length).toBeGreaterThanOrEqual(2)
-        for (const item of pages) {
-          const page = item.result as PagedOutputPage
-          expect(page.handle).toBe(reference.handle)
-          expect(page.cursor).toBe(cursor)
-          expect(page.nextCursor).toBeGreaterThan(cursor)
-          recovered += page.content
-          cursor = page.nextCursor
-        }
-        expect(cursor).toBe(reference.totalBytes)
-        expect(pages.at(-1)!.result).toMatchObject({ eof: true })
-        const markers = recovered.match(/(?:MIDDLE|TAIL)=[0-9a-f-]{36}/gu) ?? []
+        const markers = processResult.stdout.match(/(?:MIDDLE|TAIL)=[0-9a-f-]{36}/gu) ?? []
         expect(markers).toHaveLength(2)
         const answer = events.filter((event) => event.type === 'text').map((event) => event.delta).join('')
         for (const marker of markers) expect(answer).toContain(marker)
         expect(events.at(-1)).toMatchObject({ type: 'done' })
       } finally {
-        const report = { boundary: 'process-output-pagination', realModelCalls: probe.observations.length, offeredTools,
-          eventTypes: [...new Set(events.map(event => event.type))],
-          toolEvents: events.filter(event => event.type === 'tool').map(event => JSON.stringify(event).slice(0, 400)),
-          errors: events.filter(event => event.type === 'error').map(event => String((event as { message?: string }).message).slice(0, 200)),
-          processCalls: observed.filter((item) => item.name === 'process_execute').length,
-          outputReadCalls: observed.filter((item) => item.name === 'output_read').length }
+        const report = { boundary: 'process-complete-output', realModelCalls: probe.observations.length,
+          processCalls: observed.length }
         console.info(JSON.stringify(report))
         await runtime.dispose()
         await probe.close()
-        await backingStore.dispose()
         if (process.env.GOODBUDDY_E2E_OUTPUT_REPORT) {
           await writeFile(process.env.GOODBUDDY_E2E_OUTPUT_REPORT, JSON.stringify(report))
         }
@@ -639,7 +600,6 @@ describe.runIf(enabled)('runtime end-to-end', () => {
     },
     200000
   )
-
   it(
     'uses real direct-model process execution and a programming Subagent to repair and verify code',
     async () => {

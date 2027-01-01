@@ -290,6 +290,12 @@ async function resolveWorkingDirectory(
   if (input.cwd?.includes('\0')) {
     throw new Error('工作目录包含无效字符')
   }
+  const explicitAbsolute = input.cwd !== undefined && isAbsolute(input.cwd)
+  if (explicitAbsolute) {
+    const canonicalPath = await realpath(input.cwd!)
+    if (!(await stat(canonicalPath)).isDirectory()) throw new Error('工作目录不是目录')
+    return { canonicalPath, displayPath: canonicalPath }
+  }
   const initialIdentity = await workspace.getIdentity()
   if (initialIdentity.kind !== 'local') {
     throw new Error('本机进程不能在远程工作区中运行')

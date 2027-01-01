@@ -1,14 +1,13 @@
 import { join } from 'node:path'
 import type { ConversationAttachmentStorage } from './conversation-attachment-storage'
 import type { DocumentResultStorage } from './document-result-storage'
-import type { PagedOutputBackingStore } from './agent/paged-output-store'
 import type { StorageArgs, StorageResult } from './desktop-storage-contracts'
 
 export const attachmentStorageMethods = [
   'has', 'save', 'saveFile', 'saveDocument', 'applyParsed', 'discardResult', 'adoptDocument', 'get', 'update',
   'copyResult', 'request', 'original', 'readOriginal', 'reference', 'draft', 'release',
   'deleteConversation', 'deleteProject', 'collect',
-  'outputCreate', 'outputAppend', 'outputFinish', 'outputRead', 'outputAdopt', 'outputRelease'
+  'outputRead'
 ] as const satisfies readonly (keyof ConversationAttachmentStorage)[]
 export const documentResultStorageMethods = [
   'save', 'get', 'image', 'original', 'release', 'move', 'detach', 'isTemporaryResult'
@@ -42,7 +41,6 @@ export interface DesktopFilesCaller {
 export function createDesktopStorageFiles(client: DesktopFilesCaller): {
   attachments: AsyncAccess<DesktopFileStorageDomains['attachments']>
   results: AsyncAccess<ResultOperations> & { close(): Promise<void> }
-  backingStore: PagedOutputBackingStore
 } {
   const a = <K extends keyof DesktopFileStorageDomains['attachments']>(method: K) =>
     (...args: FileArgs<'attachments', K>) => client.call('attachments', method, args)
@@ -54,8 +52,7 @@ export function createDesktopStorageFiles(client: DesktopFilesCaller): {
     request: a('request'), original: a('original'), readOriginal: a('readOriginal'),
     reference: a('reference'), draft: a('draft'), release: a('release'), deleteConversation: a('deleteConversation'),
     deleteProject: a('deleteProject'), collect: a('collect'), reconcile: a('reconcile'),
-    outputCreate: a('outputCreate'), outputAppend: a('outputAppend'), outputFinish: a('outputFinish'),
-    outputRead: a('outputRead'), outputAdopt: a('outputAdopt'), outputRelease: a('outputRelease')
+    outputRead: a('outputRead')
   }
   const results = {
     get: r('get'), image: r('image'), original: r('original'), release: r('release'), move: r('move'),
@@ -72,10 +69,7 @@ export function createDesktopStorageFiles(client: DesktopFilesCaller): {
     // The shared host owns closing results, after every producer has drained.
     close: async () => undefined
   }
-  return { attachments, results, backingStore: {
-    create: attachments.outputCreate, append: attachments.outputAppend,
-    finish: attachments.outputFinish, read: attachments.outputRead, release: attachments.outputRelease
-  } }
+  return { attachments, results }
 }
 
 /** Storage-host composition. Await before advertising readiness. */
@@ -124,7 +118,6 @@ export class DesktopStorageFilesOwner {
   close(): Promise<void> {
     // DesktopStorageOwner drains admitted calls before invoking this barrier.
     this.closing ??= (async () => {
-      this.attachments.releaseOutputs()
       await this.results.close()
       this.attachments.close()
     })()

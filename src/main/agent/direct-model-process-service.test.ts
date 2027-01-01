@@ -248,9 +248,7 @@ describe('LocalDirectModelProcessService', () => {
       child.close(0)
       await expect(execution).resolves.toMatchObject({
         cwd:
-          kind === 'relative' || kind === 'absolute'
-            ? 'nested'
-            : expectedPath
+          kind === 'relative' ? 'nested' : expectedPath
       })
       await service.dispose()
     }

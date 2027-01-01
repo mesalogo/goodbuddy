@@ -9,7 +9,6 @@ import { RemoteModelTools } from '../src/main/remote-agent/remote-model-tools'
 import { createAgentRuntime } from '../src/main/agent/create-runtime'
 import { defaultRuntimeSettings } from '../src/shared/contracts'
 import type { ResolvedRuntimeSettings } from '../src/main/runtime-settings-store'
-import type { PagedOutputBackingStore } from '../src/main/agent/paged-output-store'
 import type { RuntimeEvent } from '../src/main/agent/runtime'
 import { SubagentScheduler } from '../src/main/assistant/subagent-scheduler'
 it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST_NODE)('runs direct-model file, search, process, long output and cancellation paths on the real Host', async () => {
@@ -18,14 +17,7 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
   const { local, remote, workspace, capabilities, close } = await connectDirectModelTestHost(host, node)
   try {
     expect(capabilities.capabilities).toContainEqual({ name: 'workspace/model-tools', version: 1, critical: false })
-    const stored = new Map<string, Buffer>()
-    const backingStore: PagedOutputBackingStore = {
-      create: async (_owner, handle) => { stored.set(handle, Buffer.alloc(0)) },
-      append: async (_owner, handle, bytes) => { stored.set(handle, Buffer.concat([stored.get(handle)!, bytes])) },
-      finish: async () => {}, read: async (_owner, handle, cursor, length) => stored.get(handle)!.subarray(cursor, cursor + length),
-      release: async (_owner, handle) => { stored.delete(handle) }
-    }
-    const remoteTools = new RemoteModelTools(workspace, { outputStore: { backingStore } })
+    const remoteTools = new RemoteModelTools(workspace)
     expect((await remoteTools.listTools(new AbortController().signal)).map(tool => tool.name).sort())
       .toEqual(['process_execute', 'workspace_apply_patch', 'workspace_read_text', 'workspace_rg'])
     const context = { conversationId: randomUUID(), runtimeTarget: 'model' as const }
@@ -59,7 +51,7 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
     const runtime = createAgentRuntime(local, { ...defaultRuntimeSettings, provider: 'model', modelProfiles: [profile], defaultModelProfileId: profile.id } as ResolvedRuntimeSettings, {
       executionSpace: { kind: 'ssh', hostId: 'host-test', remoteRootPath: `${remote}/workspace`, cacheIdentity: remote, routeIdentity: remote, workspaceAccess: workspace },
       directModelSubagentScheduler: new SubagentScheduler({ concurrency: 1, queueLimit: 2, timeoutMs: 30000 }),
-      remoteModelTools: remoteTools, outputStore: { backingStore }, modelFetcher: async (_url, init) => {
+      remoteModelTools: remoteTools, modelFetcher: async (_url, init) => {
         const request = JSON.parse(String(init?.body))
         expect(request.tools.map((entry: { function: { name: string } }) => entry.function.name)).toContain('workspace_apply_patch')
         calls++
@@ -76,10 +68,7 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
     expect(text(await run('workspace_read_text', { path: 'example.txt' }))).toContain('remote-parity')
     expect(text(await run('process_execute', { command: 'pwd' }))).toContain(`${remote}/workspace`)
     const long = await run('process_execute', { command: `printf '%120000s' x; printf 'tail'` })
-    expect(long.outputReferences?.length).toBe(1)
-    const reference = long.outputReferences![0]!
-    expect(reference.handle).toMatch(/^remote:/u)
-    expect(text(await run('output_read', { handle: reference.handle, cursor: reference.totalBytes - 4 }))).toContain('tail')
+    expect(long.parts.map(part => part.type === 'text' ? part.text : '').join('')).toContain('tail')
     const failedCommand = JSON.parse(text(await run('process_execute', { command: 'printf expected-error >&2; exit 7' })))
     expect(failedCommand.exitCode).toBe(7)
     expect(failedCommand.stderr).toContain('expected-error')
@@ -101,7 +90,6 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
     expect(text(await run('process_execute', { command: 'printf after-cancel' }))).toContain('after-cancel')
     expect(JSON.parse(text(await run('process_execute', { command: 'test ! -e timed-out.txt' }))).exitCode).toBe(0)
     await runtime.dispose()
-    expect(stored.size).toBe(0)
     console.log(JSON.stringify({ hostTools: 4, scriptedModelCalls: calls, remoteWorkingDirectory: true, longOutputTransferred: true, cancellationSettled: true, connectionReusable: true }))
   } finally {
     await close()
@@ -110,7 +98,7 @@ it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST
 
 it.skipIf(!process.env.GB_DIRECT_MODEL_HOST || !process.env.GB_DIRECT_MODEL_HOST_NODE)('does not replay a remote side effect after a direct-model provider failure', async () => {
   const connection = await connectDirectModelTestHost(process.env.GB_DIRECT_MODEL_HOST!, process.env.GB_DIRECT_MODEL_HOST_NODE!)
-  const tools = new RemoteModelTools(connection.workspace, {})
+  const tools = new RemoteModelTools(connection.workspace)
   const profile = { id: randomUUID(), name: 'Failure fixture', baseUrl: 'https://fixture.invalid/v1', modelName: 'fixture', protocol: 'openai-chat-completions' as const, authentication: 'none' as const, apiKey: '' }
   let calls = 0
   const runtime = createAgentRuntime(connection.local, { ...defaultRuntimeSettings, provider: 'model', modelProfiles: [profile], defaultModelProfileId: profile.id } as ResolvedRuntimeSettings, {

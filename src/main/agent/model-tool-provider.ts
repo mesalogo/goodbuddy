@@ -106,6 +106,7 @@ const goodbuddyConfigWriteToolNameSet = new Set<string>(
 )
 const TOOL_RESULT_TRUNCATION_MARKER =
   '\n...[GoodBuddy result truncated]...'
+const SUBAGENT_EVENT_PREVIEW_BYTES = 16 * 1024
 const scopedToolJsonSchemas = new Map(
   [...scopedDataToolByName].map(([name, definition]) => {
     const schema = z.toJSONSchema(
@@ -774,8 +775,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
             limit: {
               type: 'integer',
               minimum: 1,
-              default: 200,
-              description: '最多返回多少行'
+              description: '返回多少行；省略时返回从 offset 到文件末尾的全部行'
             },
             offsetBytes: {
               type: 'integer',
@@ -1727,7 +1727,12 @@ export class ModelToolProvider implements ModelToolProviderLike {
         }
         const input = readInputSchema.parse(argumentsValue)
         const fileInput = input.cwd && !isAbsolute(input.path)
-          ? { ...input, path: resolve(input.cwd, input.path) }
+          ? {
+              ...input,
+              path: isAbsolute(input.cwd)
+                ? resolve(input.cwd, input.path)
+                : resolve((await this.directFileAccess.getIdentity()).canonicalDisplayPath, input.cwd, input.path)
+            }
           : input
         return createTextToolResult(
           await readWorkspaceLines(this.directFileAccess, fileInput, signal)
@@ -1779,9 +1784,14 @@ export class ModelToolProvider implements ModelToolProviderLike {
     }
     if (name === 'workspace_apply_patch') {
       const input = applyPatchInputSchema.parse(argumentsValue)
-      const patch = input.cwd
-        ? input.patch.replace(/^(\*\*\* (?:Add|Update|Delete) File: )(?![A-Za-z]:[\\/]|\/)(.+)$/gmu,
-          (_, prefix: string, path: string) => `${prefix}${resolve(input.cwd!, path)}`)
+      const patchRoot = input.cwd
+        ? isAbsolute(input.cwd)
+          ? input.cwd
+          : resolve((await this.directFileAccess.getIdentity()).canonicalDisplayPath, input.cwd)
+        : undefined
+      const patch = patchRoot
+        ? input.patch.replace(/^([*][*][*] (?:Add|Update|Delete) File: )(?![A-Za-z]:[\\/]|\/)(.+)$/gmu,
+          (_, prefix: string, path: string) => `${prefix}${resolve(patchRoot, path)}`)
         : input.patch
       return createTextToolResult(
         await applyWorkspacePatch(
@@ -1799,17 +1809,10 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ) {
         throw new Error('当前请求不允许进程执行')
       }
-      const identity = await this.workspaceAccess.getIdentity()
-      if (
-        identity.kind !== 'local' ||
-        (context.executionSpaceIdentity !== undefined &&
-          context.executionSpaceIdentity !== identity.id)
-      ) {
-        throw new Error('进程执行空间与当前工作区不匹配')
-      }
+      const parsedInput = processExecuteInputSchema.parse(argumentsValue)
       return createJsonToolResult(
         await this.programming.processService.execute(
-          processExecuteInputSchema.parse(argumentsValue),
+          parsedInput,
           {
             conversationId: context.conversationId,
             workspace: this.workspaceAccess,
@@ -1948,7 +1951,11 @@ function emitDirectModelSubagentEvent(
   event: DirectModelSubagentEvent,
   bridge: ModelSubagentRequestContext
 ): void {
-  const output = event.output
+  const output = event.output === undefined
+    ? undefined
+    : event.output.length > SUBAGENT_EVENT_PREVIEW_BYTES
+      ? `${event.output.slice(0, SUBAGENT_EVENT_PREVIEW_BYTES)}${TOOL_RESULT_TRUNCATION_MARKER}`
+      : event.output
   const error =
     event.error === undefined
       ? undefined

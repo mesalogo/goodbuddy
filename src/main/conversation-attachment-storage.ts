@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join, relative } from 'node:path'
-import { appendFile, copyFile, mkdir, open, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, open, rm, stat } from 'node:fs/promises'
 import type { ContextAttachment } from '../shared/contracts'
 import type { ParsedDocument } from './knowledge/document-parser'
 import type { DocumentResultStorage } from './document-result-storage'
@@ -306,75 +306,24 @@ export class ConversationAttachmentStorage {
       DELETE FROM attachment_refs WHERE kind = 'parsing'; COMMIT;`)
   }
 
-  private output(ownerId: string, handle: string, requireCall = true): AssetRow {
+  /** Released versions persisted tool output references in history; keep them readable. */
+  private output(conversationId: string, handle: string): AssetRow {
     const row = this.row(handle.slice(handle.lastIndexOf(':') + 1))
     const descriptor = JSON.parse(row.metadata)
-    const call = this.database.prepare("SELECT 1 FROM attachment_refs WHERE attachment_id = ? AND kind = 'output-call' AND owner_id = ?").get(row.id, ownerId)
-    const history = !requireCall && this.database.prepare('SELECT 1 FROM attachment_refs WHERE attachment_id = ? AND conversation_id = ?').get(row.id, ownerId)
-    if (descriptor.outputHandle !== handle || (!call && !history)) throw new Error('Output does not belong to this owner')
+    const history = this.database.prepare('SELECT 1 FROM attachment_refs WHERE attachment_id = ? AND conversation_id = ?').get(row.id, conversationId)
+    if (descriptor.outputHandle !== handle || !history) throw new Error('Output does not belong to this owner')
     return row
   }
 
-  outputCreate(ownerId: string, handle: string): void {
-    const id = handle.slice(handle.lastIndexOf(':') + 1)
-    if (!/^[0-9a-f-]{36}$/iu.test(id)) throw new Error('Invalid output handle')
-    const context = { id, name: 'output.txt', kind: 'text' as const, size: 0, preview: '', outputHandle: handle, outputFinished: false }
-    this.save(context, JSON.stringify(context), Buffer.alloc(0))
-    try {
-      this.database.prepare('INSERT INTO attachment_refs VALUES (?, ?, ?, ?)').run(id, '', 'output-call', ownerId)
-    } catch (error) { this.collectRow(this.row(id)); throw error }
-  }
-
-  async outputAppend(ownerId: string, handle: string, bytes: Uint8Array): Promise<void> {
-    if (bytes.byteLength > 64 * 1024) throw new Error('Output append exceeds 64 KiB')
-    const row = this.output(ownerId, handle)
-    if (JSON.parse(row.metadata).outputFinished) throw new Error('Output is already finished')
-    await appendFile(join(this.root, row.path, 'original.txt'), bytes)
-  }
-
-  async outputFinish(ownerId: string, handle: string, totalBytes: number): Promise<void> {
-    const row = this.output(ownerId, handle)
-    const file = await stat(join(this.root, row.path, 'original.txt'))
-    if (!Number.isSafeInteger(totalBytes) || totalBytes < 0 || file.size !== totalBytes) throw new Error('Incomplete stored output')
-    this.database.prepare('UPDATE attachments SET metadata = ? WHERE id = ?').run(
-      JSON.stringify({ ...JSON.parse(row.metadata), size: totalBytes, outputFinished: true }), row.id)
-  }
-
-  async outputRead(ownerId: string, handle: string, cursor: number, length: number): Promise<Uint8Array> {
+  async outputRead(conversationId: string, handle: string, cursor: number, length: number): Promise<Uint8Array> {
     if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(length) || length < 0 || length > 32 * 1024 + 3) throw new Error('Invalid output page')
-    const row = this.output(ownerId, handle, false)
+    const row = this.output(conversationId, handle)
     const file = await open(join(this.root, row.path, 'original.txt'), 'r')
     try {
       const bytes = Buffer.alloc(length)
       const { bytesRead } = await file.read(bytes, 0, length, cursor)
       return bytes.subarray(0, bytesRead)
     } finally { await file.close() }
-  }
-
-  outputAdopt(ownerId: string, handle: string, conversationId: string, kind: AttachmentReferenceKind, referenceId: string): string {
-    const row = this.output(ownerId, handle)
-    if (!JSON.parse(row.metadata).outputFinished) throw new Error('Output capture has not finished')
-    const existing = this.database.prepare('SELECT attachment_id FROM attachment_refs WHERE kind = ? AND owner_id = ? ORDER BY rowid').all(kind, referenceId) as { attachment_id: string }[]
-    this.reference(conversationId, kind, referenceId, [...existing.map(item => item.attachment_id), row.id])
-    return row.id
-  }
-
-  outputRelease(ownerId: string, handle: string): void {
-    const id = handle.slice(handle.lastIndexOf(':') + 1)
-    if (!this.has(id)) return
-    const row = this.row(id)
-    if (JSON.parse(row.metadata).outputHandle !== handle) throw new Error('Invalid output handle')
-    this.database.prepare("DELETE FROM attachment_refs WHERE attachment_id = ? AND kind = 'output-call' AND owner_id = ?").run(id, ownerId)
-    // Releasing one call must not collect Main's not-yet-referenced attachments.
-    if (!this.database.prepare('SELECT 1 FROM attachment_refs WHERE attachment_id = ?').get(id)) this.collectRow(row)
-  }
-
-  releaseOutputs(): void {
-    const calls = this.database.prepare("SELECT attachment_id, owner_id FROM attachment_refs WHERE kind = 'output-call'").all() as { attachment_id: string; owner_id: string }[]
-    for (const call of calls) {
-      const descriptor = JSON.parse(this.row(call.attachment_id).metadata)
-      this.outputRelease(call.owner_id, descriptor.outputHandle)
-    }
   }
 
   close(): void { this.database.close() }

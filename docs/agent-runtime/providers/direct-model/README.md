@@ -23,10 +23,10 @@
 | 术语 | 定义 |
 | --- | --- |
 | 直连模型 | Runtime provider 为 `model`、由 GoodBuddy 直接调用模型协议的文本模型 |
-| 进程执行 | GoodBuddy 在当前执行空间启动一个前台 Shell 命令并返回有界结果 |
+| 进程执行 | GoodBuddy 在当前执行空间启动一个前台 Shell 命令并返回完整结果 |
 | 工作区搜索 | 通过安装包内置 ripgrep 搜索内容或列出文件，接受原生参数并返回原生输出及退出码 |
 | 工作区补丁 | 通过 `*** Begin Patch` 格式新增、修改或删除工作区文本文件 |
-| 输出续读 | 通过 `output_read` 分页读取当前会话保留的搜索、进程或 Subagent 输出 |
+| 完整输出 | 搜索、进程和 Subagent 工具直接返回完整结果；模型不需要调用续读工具 |
 | 平台 Shell | Windows 上的 PowerShell，macOS/Linux 上的 Bash 或 POSIX Sh |
 | 编程 Subagent | 由直连模型临时委派、使用直连模型 Runtime 执行一个有界子任务的执行者 |
 | 父请求 | 发起进程调用或 Subagent 委派的当前直连模型请求 |
@@ -38,14 +38,13 @@ Task、Job、Subjob、Run 和 Subagent 的对象关系以
 
 ## 功能边界
 
-- `workspace_rg`、`workspace_read_text`、`workspace_apply_patch`、`process_execute`、
-  `subagent_delegate` 和 `output_read` 是 GoodBuddy 直连模型内置工具，不是外部 MCP。
+- `workspace_rg`、`workspace_read_text`、`workspace_apply_patch`、`process_execute` 和
+  `subagent_delegate` 是 GoodBuddy 直连模型内置工具，不是外部 MCP。
 - 直连文本模型的普通问答、工具轮次和上下文摘要会在尚无可见输出时，对可确认请求尚未发出的
   网络错误最多自动重试 3 次；请求超时不重试。
 - OpenCode、Continue 和 DeepSeek Harness 继续使用各自原生执行与委派能力。
 - 正常请求可使用已注册的搜索、读取、补丁与进程工具；Subagent 继承父请求能力范围。
-- 搜索、进程和 Subagent 的长输出返回预览与续读位置，完整内容保留到所属会话或 Runtime 释放。
-  可续读当前会话已取得的输出，详见 [输出契约](./technical-design.md#43-输出边界)。
+- 搜索、进程和 Subagent 工具直接返回完整结果；工具层不再注册 `output_read`，也不把普通开发任务拆成续读轮次。
 - 使用当前执行空间账号权限，不增加第二套工具审批或权限档位。
 - 支持本机 Windows、macOS 和 Linux，以及提供 `workspace/model-tools` 能力的 SSH Agent。
   远端直连的模型循环仍在桌面，文件和命令在 Host 执行，不回退到桌面工作区。

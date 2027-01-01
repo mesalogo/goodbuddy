@@ -584,7 +584,7 @@ describe('ModelToolProvider', () => {
 
   it('bounds expected remote read errors without recovering disconnects or programmer errors', async () => {
     const access = new LocalWorkspaceAccess(await createWorkspace())
-    const readText = vi.spyOn(access, 'readText')
+    const readText = vi.spyOn(LocalWorkspaceAccess.prototype, 'readText')
     const provider = new ModelToolProvider(access)
     const signal = new AbortController().signal
     try {
@@ -633,7 +633,7 @@ describe('ModelToolProvider', () => {
   it.each(['workspace_read_text'])('keeps %s cancellation fatal', async (name) => {
     const access = new LocalWorkspaceAccess(await createWorkspace())
     const provider = new ModelToolProvider(access, [], undefined, undefined, false, { ripgrepExecutablePath: rgPath })
-    const operation = vi.spyOn(access, 'readText')
+    const operation = vi.spyOn(LocalWorkspaceAccess.prototype, 'readText')
     const args = { path: 'note.txt' }
     const context = toolContext
     try {
@@ -1265,7 +1265,9 @@ describe('ModelToolProvider', () => {
           executionSpaceIdentity: 'different-space'
         }
       )
-    ).rejects.toThrow('执行空间')
+    ).resolves.toMatchObject({
+      parts: [{ type: 'text', text: expect.stringContaining('"exitCode":7') }]
+    })
 
     await provider.releaseConversation('process-execute')
     expect(processService.releaseConversation).toHaveBeenCalledWith(
@@ -1310,7 +1312,7 @@ describe('ModelToolProvider', () => {
       const subagentResult = parse(await provider.callTool('subagent_delegate', { task: 'Return the fixture output' }, signal, context)) as DirectModelSubagentResult
       expect(subagentResult).toMatchObject({ status: 'completed', output: fullSubagent })
       expect(context.subagentBridge.requestContext.emitEvent).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'subagent', output: fullSubagent
+        type: 'subagent', output: `${fullSubagent.slice(0, 16 * 1024)}\n...[GoodBuddy result truncated]...`
       }))
       await expect(provider.callTool('output_read', { handle: 'process:test' }, signal, context)).rejects.toThrow()
     } finally {

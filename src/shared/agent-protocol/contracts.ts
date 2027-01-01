@@ -6,7 +6,7 @@ export const AGENT_PROTOCOL_VERSION = {
 } as const
 
 export const AGENT_PROTOCOL_LIMITS = {
-  maximumControlFrameBytes: 1024 * 1024,
+  maximumControlFrameBytes: 32 * 1024 * 1024,
   maximumAcpFrameBytes: 1024 * 1024,
   maximumBlobFrameBytes: 2 * 1024 * 1024,
   maximumAckFrameBytes: 1024,
@@ -14,7 +14,7 @@ export const AGENT_PROTOCOL_LIMITS = {
   maximumChannelsPerConnection: 64,
   maximumIdentifierBytes: 128,
   maximumMethodLength: 200,
-  maximumEventPayloadBytes: 1024 * 1024,
+  maximumEventPayloadBytes: 32 * 1024 * 1024,
   runEventJournalBytes: 8 * 1024 * 1024,
   runTerminalReserveBytes: 512 * 1024,
   daemonJournalBytes: 512 * 1024 * 1024,

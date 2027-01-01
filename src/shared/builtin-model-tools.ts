@@ -27,14 +27,14 @@ export const builtinModelTools = [
     name: 'workspace_rg',
     displayName: '搜索工作区',
     description:
-      '使用内置 ripgrep 原生参数搜索或列出文件，使用当前账号权限，长输出可分页续读。',
+      '使用内置 ripgrep 原生参数搜索或列出可访问文件，使用当前账号权限。',
     access: 'read',
     group: 'filesystem'
   },
   {
     name: 'workspace_read_text',
     displayName: '读取工作区文本',
-    description: '分页读取可访问的文件；二进制文件使用 base64。',
+    description: '读取可访问的文件；二进制文件使用 base64。',
     access: 'read',
     group: 'filesystem'
   },

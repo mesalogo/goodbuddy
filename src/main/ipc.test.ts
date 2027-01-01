@@ -4863,125 +4863,6 @@ describe('registerIpcHandlers local conversation persistence', () => {
     }
   })
 
-  it.each([false, true])('validates full handles across child adoption, stale/current saves and branching (edit: %s), and releases deleted history', async (editing) => {
-    const parent = join(process.cwd(), 'temp', 'output-history-ipc')
-    await mkdir(parent, { recursive: true })
-    const root = await mkdtemp(join(parent, 'fixture-'))
-    const database = new AssistantDatabase(join(root, 'assistant.sqlite'))
-    const results = new DocumentResultStorage(join(root, 'temp', 'document-parsing'))
-    const assets = new ConversationAttachmentStorage(root, results)
-    let dispose: ReturnType<typeof registerIpcHandlers> | undefined
-    try {
-      await database.initialize(root)
-      const conversationId = crypto.randomUUID(), messageId = crypto.randomUUID()
-      const childTaskId = crypto.randomUUID()
-      const outputId = crypto.randomUUID(), handle = `process:${outputId}`
-      const text = '\u4e2d\ud83d\ude00'.repeat(20000) + '-complete-tail'
-      const bytes = Buffer.from(text)
-      assets.outputCreate(childTaskId, handle)
-      for (let offset = 0; offset < bytes.length; offset += 65536) await assets.outputAppend(childTaskId, handle, bytes.subarray(offset, offset + 65536))
-      await assets.outputFinish(childTaskId, handle, bytes.length)
-      const reference = { handle, totalBytes: bytes.length, nextCursor: 0 }
-      const childHandle = `subagent:${crypto.randomUUID()}`, progressHandle = `rg:${crypto.randomUUID()}`
-      for (const outputHandle of [childHandle, progressHandle]) {
-        assets.outputCreate(childTaskId, outputHandle)
-        await assets.outputAppend(childTaskId, outputHandle, Buffer.from('child output'))
-        await assets.outputFinish(childTaskId, outputHandle, 12)
-      }
-      const childReference = { handle: childHandle, totalBytes: 12, nextCursor: 0 }
-      const progressReference = { ...childReference, handle: progressHandle }
-      const handles = [handle, childHandle, progressHandle]
-      const tool = { callId: 'call', name: 'Process', state: 'completed' as const, summary: 'Output', output: 'preview', outputReferences: [reference] }
-      const batch = [{ header: { id: conversationId, title: 'Output history', updatedAt: 1 }, messages: [{
-        id: messageId, role: 'assistant' as const, content: '', state: 'complete' as const, createdAt: 1,
-        tools: [tool], blocks: [{ id: crypto.randomUUID(), type: 'tool' as const, tool }],
-        subagents: [{ childTaskId, actor: { kind: 'direct-model' as const, label: '编程 Subagent' as const }, routingMode: 'native' as const,
-          state: 'completed' as const, outputReference: childReference,
-          progress: [{ id: crypto.randomUUID(), type: 'tool' as const, tool: { ...tool, outputReferences: [progressReference] } }] }]
-      }] }]
-      database.saveLocalConversations(batch)
-      for (const outputHandle of handles) assets.outputAdopt(childTaskId, outputHandle, conversationId, 'message', messageId)
-      const referenced = vi.spyOn(assets, 'reference')
-      const contextManager = { assets, clear: vi.fn(), activeContextIds: () => [], cancelUnavailableImport: vi.fn() }
-      const webContents = { on: vi.fn(), removeListener: vi.fn(), mainFrame: { url: 'file:///goodbuddy/index.html' },
-        getURL: () => 'file:///goodbuddy/index.html', send: vi.fn() }
-      const window = { webContents, isDestroyed: () => false, on: vi.fn(), removeListener: vi.fn() }
-      dispose = registerIpcHandlers(window as never, { capability: 'text' } as never,
-        'CommandOrControl+Shift+Space', {} as never, {} as never, contextManager as never,
-        {} as never, database, {} as never, vi.fn(async () => {}))
-      const event = { sender: webContents, senderFrame: webContents.mainFrame }
-      const save = electronMocks.handlers.get(ipcChannels.conversationsSaveLocal)!
-      await save(event, [{ ...batch[0], messages: [{ ...batch[0]!.messages[0], tools: [], blocks: [], subagents: [] }] }])
-      expect(referenced).toHaveBeenLastCalledWith(conversationId, 'message', messageId, [], [])
-      for (const outputHandle of handles) assets.outputRelease(childTaskId, outputHandle)
-      assets.collect()
-      const read = electronMocks.handlers.get(ipcChannels.contextReadOutput)!
-      for (const outputHandle of handles) expect(await read(event, { conversationId, handle: outputHandle })).toHaveProperty('content')
-      await save(event, batch)
-      expect(referenced).toHaveBeenLastCalledWith(conversationId, 'message', messageId,
-        handles.map(outputHandle => outputHandle.split(':')[1]), handles)
-      const saved = database.getConversation(conversationId)
-      const unfinishedHandle = `process:${crypto.randomUUID()}`
-      assets.outputCreate(childTaskId, unfinishedHandle)
-      for (const [invalidHandle, error] of [
-        [`process:${crypto.randomUUID()}`, '附件资源不存在'],
-        [unfinishedHandle, 'Full output is missing or unfinished'],
-        [`rg:${outputId}`, 'Full output is missing or unfinished']
-      ] as const) {
-        await expect(save(event, [{ ...batch[0], messages: [{ ...batch[0]!.messages[0], content: 'must not persist',
-          tools: [{ ...tool, outputReferences: [reference, { ...reference, handle: invalidHandle }] }]
-        }] }])).rejects.toThrow(error)
-        expect(database.getConversation(conversationId)).toEqual(saved)
-      }
-      assets.outputRelease(childTaskId, unfinishedHandle)
-      let restored = '', cursor = 0
-      while (cursor < bytes.length) {
-        const page = await read(event, { conversationId, handle, cursor }) as import('../shared/conversation-output').ConversationOutputPage
-        expect(Buffer.byteLength(page.content)).toBeLessThanOrEqual(32768)
-        expect(page.nextCursor).toBeGreaterThan(cursor)
-        restored += page.content
-        cursor = page.nextCursor
-      }
-      expect(restored).toBe(text)
-      expect(await read(event, { conversationId, handle, limitBytes: 1 })).toMatchObject({ content: '\u4e2d', nextCursor: 3 })
-      await expect(read(event, { conversationId, handle, cursor: 1 })).rejects.toThrow('UTF-8')
-      await expect(read(event, { conversationId, handle, limitBytes: 32769 })).rejects.toThrow()
-      await expect(read(event, { conversationId: crypto.randomUUID(), handle })).rejects.toThrow('owner')
-      await expect(read({ ...event, sender: {} }, { conversationId, handle })).rejects.toThrow()
-      const boundaryId = crypto.randomUUID()
-      if (editing) database.saveLocalConversations([{ header: batch[0]!.header, messages: [{ id: boundaryId, role: 'user', content: 'edit here', state: 'complete', createdAt: 2 }] }])
-      if (editing) {
-        const beforeIds = database.listConversations().map(item => item.id)
-        referenced.mockImplementationOnce(() => { throw new Error('reference failed') })
-        await expect(electronMocks.handlers.get(ipcChannels.conversationsBranchLocal)!(event, { sourceConversationId: conversationId, title: 'Failed branch', beforeMessageId: boundaryId })).rejects.toThrow('reference failed')
-        expect(database.listConversations().map(item => item.id)).toEqual(beforeIds)
-        expect(await read(event, { conversationId, handle })).toHaveProperty('content')
-      }
-      const branch = await electronMocks.handlers.get(ipcChannels.conversationsBranchLocal)!(event, { sourceConversationId: conversationId, title: 'Branch', ...(editing ? { beforeMessageId: boundaryId } : {}) }) as ConversationSnapshot
-      expect(branch.messages[0]?.tools?.[0]?.outputReferences).toEqual([reference])
-      if (editing) expect(branch.messages[0]?.subagents).toEqual(batch[0]!.messages[0]!.subagents)
-      else expect(branch.messages[0]?.subagents).toBeUndefined()
-      expect(referenced).toHaveBeenLastCalledWith(branch.id, 'message', branch.messages[0]!.id,
-        editing ? handles.map(outputHandle => outputHandle.split(':')[1]) : [outputId], editing ? handles : [handle])
-      await electronMocks.handlers.get(ipcChannels.conversationsDeleteLocal)!(event, conversationId)
-      await save(event, [{ header: { id: branch.id, title: 'Header-only update', updatedAt: Date.now() }, messages: [] }])
-      expect(await read(event, { conversationId: branch.id, handle, cursor: bytes.length - 4 })).toMatchObject({ content: 'tail', eof: true })
-      for (const outputHandle of [childHandle, progressHandle]) {
-        expect(assets.has(outputHandle.split(':')[1]!)).toBe(editing)
-        if (editing) expect(await read(event, { conversationId: branch.id, handle: outputHandle })).toMatchObject({ content: 'child output', eof: true })
-      }
-      await electronMocks.handlers.get(ipcChannels.conversationsDeleteLocal)!(event, branch.id)
-      await expect(read(event, { conversationId: branch.id, handle })).rejects.toThrow()
-      for (const outputHandle of handles) expect(assets.has(outputHandle.split(':')[1]!)).toBe(false)
-    } finally {
-      await dispose?.()
-      assets.close()
-      await results.close()
-      database.close()
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
   it('validates and forwards incremental saves, branches, and explicit deletions', async () => {
     const conversationId =
       '00000000-0000-4000-8000-000000000301'
@@ -12847,7 +12728,7 @@ describe('registerIpcHandlers agent terminal state', () => {
     const { connectDirectModelTestHost } = await import('../../tests/support/remote-direct-model-connection')
     const { RemoteModelTools } = await import('./remote-agent/remote-model-tools')
     const connection = await connectDirectModelTestHost(process.env.GB_DIRECT_MODEL_HOST!, process.env.GB_DIRECT_MODEL_HOST_NODE!)
-    const tools = new RemoteModelTools(connection.workspace, {})
+    const tools = new RemoteModelTools(connection.workspace)
     const harness = createHarness({
       capability: 'chat', supportsToolExecution: true,
       async *run(request: { requestId: string }) {

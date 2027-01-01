@@ -24,7 +24,7 @@
   直连模型 Runtime，继承父请求执行空间与能力范围，工具事件记入子任务；
   不把这些本机工具表述为远程 OpenCode 子会话。
 - OpenCode、Continue 和 DeepSeek Harness 各自的 Shell/Agent 能力。
-- 直连模型 `process_execute`、`subagent_delegate` 和 `output_read`。
+- 直连模型 `process_execute`、`subagent_delegate` 和工作区文件工具。
 - 不创建顶层 Task/Conversation 的编程 Subagent actor 与活动归并。
 
 ## 2. 总体架构
@@ -64,27 +64,18 @@ OpenCode、Continue 和 DeepSeek Harness 的创建路径不接收
 目标平台的 rg；命令 PATH 加入 Agent Node 所在目录，并保留 Host 的正常环境。桌面的 Python、
 PATH 等本机工具配置不会复制到 Host。
 
-工具请求包含 list/call/read/cancel/release 操作，调用 ID 仅用于在途取消和输出归属，不持久化
-新操作日志。控制通道沿用 Runtime 启动的异步分发方式，让取消和其他会话不会等待长命令。
+工具请求包含 list/call/cancel/release 操作，调用 ID 仅用于在途取消，不持久化新操作日志。控制通道沿用 Runtime 启动的异步分发方式，让取消和其他会话不会等待长命令。
 取消等待所属进程树结算，连接关闭或 Agent 停止时清理调用；不重放写入与命令。
 
-长输出暂存在 Agent 调用目录，按页传入桌面既有输出存储，完成历史 adoption 后释放 Agent
-资源。模型收到桌面输出句柄，`output_read` 和历史读取使用同一正文。短输出直接传输。
-没有输出引用或以错误结束的调用由 Agent 在完成时自行释放；桌面只在复制输出引用后或没有
-收到响应时发送 release，因此短输出调用只需一次请求。Agent 为每个规范化工作区根复用一个
-`ModelToolProvider`，每个调用仍按调用 ID 拥有并清理自己的输出和进程。远程附件先用一次
-`process_execute` 创建空文件，再以一次读写 grant 和 256 KiB 的 `workspace/manage`
-`importFile` 块写入；10 MB 附件约 43 次请求。
+工具结果直接传输完整输出，不创建 Agent 调用目录或桌面输出句柄。调用完成后释放调用资源；取消、
+连接关闭或 Agent 停止时清理调用和进程，不重放写入与命令。
 
-Cancellation also stops paginated output transfer and releases its partial
-Desktop backing. A release failure must not replace the original execution or
-transfer error. If a complete result has already reached Desktop, a connection
-closure during release preserves that known result instead of reporting the
-command as failed. Other release errors remain visible.
+Cancellation stops the active tool call and waits for process settlement. A release failure must not replace the
+original execution error; once a complete result reached Desktop, connection closure during cleanup preserves it.
 
-Agent retirement accounts for active calls and completed calls with retained
-output; the lifecycle rules are owned by
-[remote Host design](../../../features/remote-host/technical-design.md).
+Agent retirement accounts for active calls; completed direct tool output is already owned by the returned
+model result and has no retained output handle.
+The lifecycle rules are owned by the [remote Host design](../../../features/remote-host/technical-design.md).
 The [fault matrix](../../../features/unified-execution/progress.md#2026-10-25-remote-lifecycle-fault-matrix)
 records real-Host timeout, cancellation isolation, disconnect/shutdown cleanup,
 output transfer during upgrade, and Provider failure after a remote side effect.
@@ -122,8 +113,7 @@ type BuiltinModelToolSummary = {
 
 - `workspace_rg` 接受 `{ args: string[], cwd?: string }`，直接启动随包 rg，不经过 Shell。
   默认参数为 `--no-config --color=never --line-number`，随后传入原生 args；cwd 默认工作区。
-  保留原生 stdout、stderr 和退出码，不强制 JSON、不裁剪匹配行。完整输出复用进程服务的
-  临时文件与 `output_read`；搜索不另设时限，取消和会话释放终止进程树。
+  保留原生 stdout、stderr 和退出码，不强制 JSON、不裁剪匹配行；结果直接返回。取消和会话释放终止进程树。
 - `workspace_read_text` 接受 `path`、从 1 开始的 `offset` 和 `limit`，通过现有
   `WorkspaceAccess.readText` 字节分页组装带行号结果；`offsetBytes` 提供原始字节续读，
   覆盖跨多个页面的超长单行。
@@ -131,8 +121,8 @@ type BuiltinModelToolSummary = {
   和 `Delete File`。全部操作先解析并验证；更新文件保留原换行和权限位，单文件原子替换。
 - 本机正常工具请求注册全部三个工具。旧的目录列表和整文件覆盖不再进入
   新工具清单。
-- 输入和目标文件不设固定总量上限。单次工具结果仍遵守直连模型上下文边界；读取返回续读
-  位置，搜索预览省略的内容通过 `output_read` 续读。
+- 输入和目标文件不设固定总量上限。工具结果直接返回完整内容；实际模型上下文或外部协议边界
+  仍可能拒绝无法承载的单次响应。
 
 ### 读取与搜索失败恢复
 
@@ -148,8 +138,8 @@ Runtime 向模型返回 `{ ok: false, recoverable: true, error, nextAction }` �
 下一次模型请求，由模型决定重试、调整方法或说明失败；不自动重放工具，也不增加重试次数限制。
 Anthropic 的失败结果同时设置 `is_error: true`。请求取消及 `AbortError` 仍向外传播并停止循环。
 
-`workspace_read_text` 仍只接受工作区内相对路径。搜索原样接受 rg 参数及账号可访问的路径，
-不增加逐工具授权；保留 `--no-config` 默认参数、原生退出码、取消和分页，不提升系统权限。
+`workspace_read_text` 支持绝对路径、相对于 `cwd` 的路径和 `encoding=base64`；搜索和补丁沿用当前账号
+可访问范围，不增加逐工具授权。
 
 ripgrep 结果按退出状态处理：
 
@@ -228,30 +218,14 @@ type ProcessExecuteResult = {
 
 ### 4.3 输出边界
 
-- stdout 和 stderr 各返回最多 96 KiB 的前缀预览，JSON 转义后的内容也计入预览预算。
-- `PagedOutputStore` 将流式输出完整写入系统临时目录，内存只保留预览；超限后继续写盘。
-  存储失败明确报错，不把缺失内容标记为完整结果。
-- 预览省略内容时返回 `stdoutReference` 或 `stderrReference`，包含 `handle`、`nextCursor`
-  和 `totalBytes`。短输出返回完整文本并删除临时文件，不附带句柄。
-- JSON 结果加上元数据后必须低于 `ModelToolProvider` 现有 256 KiB 工具结果上限。
-- 输出按 UTF-8 解码，无效序列使用替换字符并保留字节计数。
+- stdout、stderr、搜索结果和 Subagent 结果直接返回完整内容，不生成预览引用或分页句柄。
+- 结果不复制到临时输出文件；调用完成、取消或释放时只清理实际进程和调用资源。
+- 工具结果仍受模型协议和上下文能够承载的自然边界约束；超出时由协议明确失败，不伪造完整结果。
+- 输出按 UTF-8 解码；二进制文件通过 `workspace_read_text` 的 `encoding=base64` 读取。
 
-### 4.4 输出续读
-
-`output_read` 接受严格对象 `{ handle, cursor?, limitBytes? }`：`cursor` 为从 0 开始的 UTF-8
-字节位置，省略时从头读取；`limitBytes` 为 1 至 32,768 的整数，默认 32,768。页面返回
-`{ handle, content, cursor, nextCursor, totalBytes, eof }`，模型沿 `nextCursor` 读取至 `eof`。
-页面在字符边界结束；若请求大小容不下首个完整字符，最多扩展到 4 字节，保证续读前进。
-位于 UTF-8 延续字节的输入 cursor、负数、越界和未知字段均拒绝。
-
-Provider 根据 `rg:`、`process:` 或 `subagent:` 前缀选择服务，以当前 `conversationId` 校验所有者，
-不接受模型另传 owner。工具总数为此预留一个槽位；不要求本轮能够启动
-命令或再次委派。分页结果直接 JSON 序列化，不进行二次文本裁剪，以免 cursor 与内容不一致。
-32 KiB 的页面即使全部需要 JSON 转义，也能保留在现有工具结果容量内。
-
-进程输出归属调用会话，Subagent 最终输出归属父会话。子级临时会话释放后，父模型仍能续读
-Subagent 结果。会话释放会等待活动调用结算再删除所属文件；服务退出关闭写入句柄并删除临时
-目录。输出不写入 SQLite，不跨 Runtime 重启恢复。
+`output_read` 已从工具目录和远程协议移除。模型只调用产生结果的工具，避免把一次文件或命令操作拆成
+`process_execute → output_read` 等额外轮次。输出归属当前调用，会话释放等待活动调用结算后释放进程资源；
+不写临时输出文件，不跨 Runtime 重启恢复。
 
 ## 5. 平台执行
 
@@ -440,8 +414,8 @@ DeepSeek Harness 的 Main 工具代理必须使用仅包含分配 MCP 和 Web �
 - `failed`：启动或契约失败。
 - `cancelled`：父请求取消。
 
-结果包含 Shell、工作目录、退出码、耗时、输出预览和续读引用，不写应用诊断日志。
-通用工具活动仍显示有界摘要，模型通过 `output_read` 取得的页面记为后续工具活动。
+结果包含 Shell、工作目录、退出码、耗时和完整 stdout/stderr，不写应用诊断日志。
+通用工具活动显示有界摘要，但模型收到的工具结果保持完整；不再产生独立续读活动。
 
 ### 9.2 Subagent 事件
 
@@ -556,9 +530,8 @@ Runtime；GoodBuddy 不再额外保留最后 20 条或限制为 128,000 字符�
 
 每个平台一次完整场景即可，不进行批量或高成本调用。记录准确模型调用次数，不记录 API Key。
 
-输出边界场景复用 `runtime-e2e.manual.test.ts`：真实模型运行一次专用 Node 脚本，输出超过
-96 KiB，并在预览之后生成随机中间与结尾标记。模型必须通过生产 `output_read` 连续读到 EOF，
-最终回答包含两个标记。测试限制工具为进程与续读，记录上游请求数和工具调用数；凭据由现有
+输出边界场景复用 `runtime-e2e.manual.test.ts`：真实模型运行一次专用 Node 脚本，验证完整 stdout/stderr
+和 Subagent 结果直接返回，并记录上游请求数与工具调用数。
 加密设置解密后仅在内存及测试子进程环境中传递。
 
 ### 12.4 项目验证

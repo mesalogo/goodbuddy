@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { createDesktopStorageFiles, openDesktopStorageFiles, type DesktopFilesCaller, type DesktopStorageFilesOwner } from './desktop-storage-files'
-import { PagedOutputStore } from './agent/paged-output-store'
 import { defaultDocumentParsingSettings } from './document-parsing-settings-store'
 
 const roots: string[] = []
@@ -36,167 +35,50 @@ const parsed = {
   parsingSettings: defaultDocumentParsingSettings
 }
 
-it('retains adopted child output through stale and current renderer reference replacement', async () => {
-  const { attachments } = await setup()
+async function saveReleasedOutput(attachments: Awaited<ReturnType<typeof setup>>['attachments'], handle: string, text: string) {
+  const id = handle.slice(handle.lastIndexOf(':') + 1)
+  const context = { id, name: 'output.txt', kind: 'text' as const, size: Buffer.byteLength(text), preview: '', outputHandle: handle, outputFinished: true }
+  await attachments.save(context, JSON.stringify(context), Buffer.from(text))
+  return id
+}
+
+it('keeps output persisted by released versions readable from history and branches', async () => {
+  const { root, owner, attachments } = await setup()
   const conversation = randomUUID(), message = randomUUID(), handle = `subagent:${randomUUID()}`
-  await attachments.outputCreate('child-call', handle)
-  await attachments.outputAppend('child-call', handle, Buffer.from('complete child output'))
-  await attachments.outputFinish('child-call', handle, 21)
-  const id = await attachments.outputAdopt('child-call', handle, conversation, 'message', message)
-  await attachments.reference(conversation, 'message', message, [])
-  await attachments.outputRelease('child-call', handle)
-  await attachments.reference(conversation, 'message', message, [id], [handle])
+  const id = await saveReleasedOutput(attachments, handle, 'complete child output')
+  await attachments.reference(conversation, 'message', message, [id])
   expect(Buffer.from(await attachments.outputRead(conversation, handle, 0, 21)).toString()).toBe('complete child output')
+  await expect(attachments.outputRead('unrelated', handle, 0, 21)).rejects.toThrow('owner')
+  // Renderer snapshots that omit the attachment id keep explicitly referenced output.
+  await attachments.reference(conversation, 'message', message, [], [handle])
   const branch = randomUUID(), branchMessage = randomUUID()
   await attachments.reference(branch, 'message', branchMessage, [], [handle])
-  await attachments.reference(branch, 'message', branchMessage, [])
   await attachments.deleteConversation(conversation)
-  expect(Buffer.from(await attachments.outputRead(branch, handle, 0, 21)).toString()).toBe('complete child output')
-  await attachments.release('message', branchMessage)
-  await attachments.collect()
-  expect(await attachments.has(id)).toBe(false)
-  await expect(attachments.reference(branch, 'message', branchMessage, [id], [handle])).rejects.toThrow()
+  await owner.close(); owners.delete(owner)
+  const reopened = await openDesktopStorageFiles(root, () => true)
+  owners.add(reopened)
+  reopened.attachments.reconcile(() => true, true)
+  expect(Buffer.from(await reopened.attachments.outputRead(branch, handle, 0, 21)).toString()).toBe('complete child output')
+  reopened.attachments.release('message', branchMessage)
+  reopened.attachments.collect()
+  expect(reopened.attachments.has(id)).toBe(false)
 })
 
-it.each(['draft', 'message', 'queue'] as const)('keeps output refs until authoritative %s cancellation and call settlement', async kind => {
-  const { attachments } = await setup()
-  const conversation = randomUUID(), reference = randomUUID(), handle = `process:${randomUUID()}`
-  await attachments.outputCreate('call', handle)
-  await attachments.outputAppend('call', handle, Buffer.from('full'))
-  await attachments.outputFinish('call', handle, 4)
-  const id = await attachments.outputAdopt('call', handle, conversation, kind, reference)
-  const attachmentId = randomUUID()
-  await attachments.save({ id: attachmentId, name: 'source.txt', kind: 'text', size: 4, preview: 'text' }, '{}', Buffer.from('text'))
-  await attachments.reference(conversation, kind, reference, [attachmentId])
-  await attachments.reference(conversation, kind, reference, [])
-  await attachments.collect()
-  expect(await attachments.has(attachmentId)).toBe(false)
-  expect(Buffer.from(await attachments.outputRead(conversation, handle, 0, 4)).toString()).toBe('full')
-  await attachments.release(kind, reference)
-  await attachments.collect()
-  expect(await attachments.has(id)).toBe(true)
-  await expect(attachments.outputRead(conversation, handle, 0, 4)).rejects.toThrow('owner')
-  await attachments.outputRelease('call', handle)
-  expect(await attachments.has(id)).toBe(false)
-})
-
-it('rejects explicit missing, wrong and unfinished handles without replacing current references', async () => {
+it('rejects missing and wrong output handles without replacing current references', async () => {
   const { attachments } = await setup()
   const conversation = randomUUID(), message = randomUUID(), id = randomUUID()
   await attachments.save({ id, name: 'source.txt', kind: 'text', size: 4, preview: 'text' }, '{}', Buffer.from('text'))
   await attachments.reference(conversation, 'message', message, [id])
   const handle = `process:${randomUUID()}`
-  await attachments.outputCreate('call', handle)
-  await attachments.outputAppend('call', handle, Buffer.from('full'))
-  for (const invalid of [handle, `process:${randomUUID()}`, `process:${id}`]) {
+  await saveReleasedOutput(attachments, handle, 'full')
+  for (const invalid of [`process:${randomUUID()}`, `process:${id}`, handle.replace('process:', 'rg:')]) {
     await expect(attachments.reference(conversation, 'message', message, [], [invalid])).rejects.toThrow()
   }
   await attachments.collect()
   expect(await attachments.has(id)).toBe(true)
-  await attachments.outputFinish('call', handle, 4)
-  await expect(attachments.reference(conversation, 'message', message, [], [handle.replace('process:', 'rg:')])).rejects.toThrow('missing')
-  await attachments.outputRelease('call', handle)
   await attachments.release('message', message)
   await attachments.collect()
   expect(await attachments.has(id)).toBe(false)
-})
-
-it('reconciles preserved output refs against authoritative history on clear and cancelled publication', async () => {
-  const { owner, attachments } = await setup()
-  const conversation = randomUUID(), message = randomUUID(), handle = `process:${randomUUID()}`
-  await attachments.outputCreate('call', handle)
-  await attachments.outputAppend('call', handle, Buffer.from('full'))
-  await attachments.outputFinish('call', handle, 4)
-  const id = await attachments.outputAdopt('call', handle, conversation, 'message', message)
-  await attachments.reference(conversation, 'message', message, [])
-  await attachments.outputRelease('call', handle)
-  owner.attachments.reconcile((c, kind, ref) => c === conversation && kind === 'message' && ref === message, true)
-  expect(await attachments.has(id)).toBe(true)
-  owner.attachments.reconcile(() => false)
-  expect(await attachments.has(id)).toBe(false)
-})
-
-it('captures, pages, adopts and reopens one backing file; project deletion preserves other history', async () => {
-  const { root, owner, backingStore, attachments } = await setup()
-  const store = new PagedOutputStore('process', { backingStore })
-  const writer = await store.create('call', 7)
-  const content = 'prefix-\u4e2d\u6587\ud83d\ude00-tail'.repeat(10_000)
-  const bytes = Buffer.from(content)
-  for (let offset = 0; offset < bytes.length; offset += 65536) await writer.append(bytes.subarray(offset, offset + 65536))
-  const finished = await writer.finish()
-  const handle = finished.reference!.handle
-  let cursor = finished.reference!.nextCursor
-  let restored = finished.text
-  while (cursor < bytes.length) {
-    const page = await store.read('call', handle, cursor, 16384)
-    restored += page.content
-    cursor = page.nextCursor
-  }
-  expect(restored).toBe(content)
-  const conversation = randomUUID(), other = randomUUID()
-  const id = await attachments.outputAdopt('call', handle, conversation, 'message', 'message-one')
-  await attachments.outputAdopt('call', handle, other, 'message', 'message-two')
-  await store.dispose()
-  const path = join(root, 'conversation-assets', conversation, 'documents', id)
-  expect((await readdir(path)).sort()).toEqual(['original.txt', 'request.json'])
-  expect(await readFile(join(path, 'original.txt'))).toEqual(bytes)
-  expect(await readFile(join(path, 'request.json'), 'utf8')).not.toContain(content)
-  expect(Buffer.from(await attachments.outputRead(conversation, handle, 0, 10))).toEqual(bytes.subarray(0, 10))
-  await expect(attachments.outputRead('unrelated', handle, 0, 10)).rejects.toThrow('owner')
-  await owner.close(); owners.delete(owner)
-  const reopened = await openDesktopStorageFiles(root, () => true)
-  owners.add(reopened)
-  reopened.attachments.reconcile(() => true, true)
-  reopened.attachments.deleteProject([conversation])
-  expect(reopened.attachments.has(id)).toBe(true)
-  expect(Buffer.from(await reopened.attachments.outputRead(other, handle, bytes.length - 4, 4))).toEqual(bytes.subarray(-4))
-  reopened.attachments.deleteProject([other])
-  expect(reopened.attachments.has(id)).toBe(false)
-  await expect(readFile(join(path, 'original.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
-})
-
-it('keeps short output in memory and cleans aborted, failed and unadopted captures without collecting active attachments', async () => {
-  const { owner, root, backingStore, attachments } = await setup()
-  const store = new PagedOutputStore('search', { backingStore })
-  const small = await store.create('call', 100)
-  await small.append('short')
-  expect(await small.finish()).toEqual({ text: 'short', truncated: false })
-  const id = randomUUID()
-  await attachments.save({ id, name: 'draft.txt', kind: 'text', size: 1, preview: 'x' }, '{}', Buffer.from('x'))
-  const writer = await store.create('call', 1)
-  await writer.append('full output')
-  await expect(attachments.outputFinish('call', writer.handle, 3)).rejects.toThrow('Incomplete')
-  await expect(attachments.outputAdopt('call', writer.handle, randomUUID(), 'message', 'message')).rejects.toThrow('not finished')
-  await expect(attachments.outputAppend('other', writer.handle, Buffer.from('x'))).rejects.toThrow('owner')
-  await expect(attachments.outputAppend('call', writer.handle, Buffer.alloc(65537))).rejects.toThrow('64 KiB')
-  await writer.abort()
-  expect(await attachments.has(id)).toBe(true)
-  expect(await attachments.has(writer.handle.split(':').at(-1)!)).toBe(false)
-  const abandoned = await store.create('call', 1)
-  await abandoned.append('never adopted')
-  await abandoned.finish()
-  await store.dispose()
-  expect(await readdir(join(root, 'temp', 'document-parsing'))).toEqual([id])
-  owner.attachments.collect()
-})
-
-it('reclaims crashed call references on startup without losing adopted history', async () => {
-  const { root, owner, attachments } = await setup()
-  const abandoned = `process:${randomUUID()}`, retained = `process:${randomUUID()}`
-  for (const handle of [abandoned, retained]) {
-    await attachments.outputCreate('call', handle)
-    await attachments.outputAppend('call', handle, Buffer.from('complete'))
-    await attachments.outputFinish('call', handle, 8)
-  }
-  const conversation = randomUUID()
-  await attachments.outputAdopt('call', retained, conversation, 'message', 'message')
-  // Simulate process exit, bypassing orderly call-reference release.
-  owner.attachments.close(); owners.delete(owner)
-  const reopened = await openDesktopStorageFiles(root, () => true)
-  owners.add(reopened)
-  reopened.attachments.reconcile(() => true, true)
-  expect(reopened.attachments.has(abandoned.split(':')[1]!)).toBe(false)
-  expect(Buffer.from(await reopened.attachments.outputRead(conversation, retained, 0, 8)).toString()).toBe('complete')
 })
 
 it('writes only manifest content, copies new results without parsed.md, and reads released layouts', async () => {

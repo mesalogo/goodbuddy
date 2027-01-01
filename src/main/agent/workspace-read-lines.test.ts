@@ -37,7 +37,7 @@ describe('workspace line reader', () => {
     expect(last).not.toContain('5:')
   })
 
-  it('bounds a line that spans multiple byte pages', async () => {
+  it('returns a complete line that spans multiple byte pages', async () => {
     const root = await mkdtemp(join(tmpdir(), 'goodbuddy-read-lines-'))
     temporaryDirectories.push(root)
     await writeFile(join(root, 'long.txt'), `${'x'.repeat(300_000)}\nnext`, 'utf8')
@@ -48,17 +48,18 @@ describe('workspace line reader', () => {
       new AbortController().signal
     )
 
-    expect(result).toContain('1: ')
-    expect(result).toContain('...[line truncated]')
+    expect(result).toContain(`1: ${'x'.repeat(300_000)}`)
+    expect(result).not.toContain('...[line truncated]')
     expect(result).toContain('2: next')
-    expect(Buffer.byteLength(result)).toBeLessThan(20_000)
+    expect(Buffer.byteLength(result)).toBeGreaterThan(300_000)
 
     const rawPage = await readWorkspaceLines(
       new LocalWorkspaceAccess(root),
       { path: 'long.txt', offset: 1, limit: 1, offsetBytes: 0 },
       new AbortController().signal
     )
-    expect(rawPage).toContain('continue with offsetBytes=')
+    expect(rawPage).toContain(`1: ${'x'.repeat(300_000)}`)
+    expect(rawPage).toContain('[lines 1-1; more available]')
   })
 
   it('reads binary files as base64 without UTF-8 decoding', async () => {

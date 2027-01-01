@@ -9,7 +9,6 @@ import { createDirectModelTools } from './direct-model-tools'
 import type { RemoteModelToolsAction, RemoteModelToolsResult } from '../shared/remote-model-tools-contracts'
 const firstCall = '00000000-0000-4000-8000-000000000001'
 const secondCall = '00000000-0000-4000-8000-000000000002'
-const linuxIt = process.platform === 'win32' ? it.skip : it
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'goodbuddy-direct-lifecycle-'))
@@ -38,28 +37,25 @@ describe('direct model tool lifecycle', () => {
     } finally { await test.close() }
   })
 
-  linuxIt('keeps a call with output references until release and reuses one provider per root', async () => {
+  it('returns complete process output and reuses one provider per root', async () => {
     const test = await fixture()
     try {
-      const long = await test.invoke({ kind: 'call', callId: firstCall, name: 'process_execute', arguments: { command: 'head -c 300000 /dev/zero | tr "\\0" a' } })
-      expect(long.kind === 'result' && long.result.outputReferences?.length).toBeTruthy()
-      const reference = long.kind === 'result' ? long.result.outputReferences![0]! : undefined
-      const page = await test.invoke({ kind: 'read', callId: firstCall, handle: reference!.handle, cursor: 0 })
-      expect(page).toMatchObject({ kind: 'page', page: { cursor: 0, totalBytes: reference!.totalBytes } })
+      const long = await test.invoke({ kind: 'call', callId: firstCall, name: 'process_execute', arguments: { command: `node -e "process.stdout.write('a'.repeat(300000))"` } })
+      expect(long.kind).toBe('result')
+      if (long.kind === 'result') {
+        expect(long.result.parts[0]?.text).toContain('a'.repeat(300000))
+      }
       expect((await test.invoke({ kind: 'call', callId: secondCall, name: 'process_execute', arguments: { command: 'echo next' } })).kind).toBe('result')
-      expect(test.tools.drain()).toBe(false)
-      await test.invoke({ kind: 'release', callId: firstCall })
       expect(test.tools.drain()).toBe(true)
-      await expect(test.invoke({ kind: 'read', callId: firstCall, handle: reference!.handle, cursor: 0 })).rejects.toThrow('released')
       expect(test.lookups()).toBe(2)
     } finally { await test.close() }
   })
 
-  linuxIt('cleans retained calls on disconnect and makes repeated cleanup harmless', async () => {
+  it('cleans retained calls on disconnect and makes repeated cleanup harmless', async () => {
     const test = await fixture()
     try {
-      await test.invoke({ kind: 'call', callId: firstCall, name: 'process_execute', arguments: { command: 'head -c 300000 /dev/zero | tr "\\0" a' } })
-      expect(test.tools.drain()).toBe(false)
+      await test.invoke({ kind: 'call', callId: firstCall, name: 'process_execute', arguments: { command: `node -e "process.stdout.write('a'.repeat(300000))"` } })
+      expect(test.tools.drain()).toBe(true)
       test.disconnected.abort()
       await test.tools.dispose()
       expect(test.tools.drain()).toBe(true)
