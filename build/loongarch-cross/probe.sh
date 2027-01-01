@@ -206,7 +206,7 @@ test "$(
 echo "== Koffi prebuilt probe =="
 mkdir "${results}/koffi"
 npm pack \
-  "@koromix/koffi-linux-loong64@3.1.4" \
+  "@koromix/koffi-linux-loong64@3.6.0" \
   --ignore-scripts \
   --pack-destination "${results}/koffi"
 koffi_archive="$(

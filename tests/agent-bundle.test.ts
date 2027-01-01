@@ -158,7 +158,7 @@ function writeKoffiPayload(
       join(packageRoot, 'package.json'),
       JSON.stringify({
         name: 'koffi',
-        version: '3.1.4',
+        version: '3.6.0',
         type: 'module',
         exports: { '.': { import: './index.js' } }
       })
@@ -179,7 +179,7 @@ function writeKoffiPayload(
       join(nativeRoot, 'package.json'),
       JSON.stringify({
         name: nativePackage,
-        version: '3.1.4',
+        version: '3.6.0',
         main: './index.js',
         os: ['linux'],
         cpu: [architecture]
@@ -254,7 +254,7 @@ function writeFixtureBundle(): {
     nodeVersion: '24.19.0',
     zodVersion: '4.4.3',
     acpSdkVersion: '0.25.1',
-    koffiVersion: '3.1.4',
+    koffiVersion: '3.6.0',
     koffiNativePackage: '@koromix/koffi-linux-x64',
     arch: 'x64',
     protocol: { major: 1, minor: 0 },
@@ -317,7 +317,7 @@ describe('deterministic signed Agent manifests', () => {
       nodeVersion: '24.19.0',
       zodVersion: '4.4.3',
       acpSdkVersion: '0.25.1',
-      koffiVersion: '3.1.4',
+      koffiVersion: '3.6.0',
       koffiNativePackage: '@koromix/koffi-linux-x64',
       arch: 'x64',
       protocol: { major: 1, minor: 0 },

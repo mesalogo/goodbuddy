@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "runtimes": {
     "opencode": {
-      "version": "1.19.3",
+      "version": "1.19.6",
       "provider": "opencode",
       "entrypoint": "bin/opencode",
       "entrypointIdentity": "opencode-acp",
@@ -27,15 +27,15 @@
       "targets": {
         "x64": {
           "package": "opencode-linux-x64-baseline",
-          "integrity": "sha512-FnhCNzuPrjNxjZjfE3J5H5lPjcP6//7kMzaVnRPjvqZzznRQcMoOJhb0ApkyAUtP+6FgvBNNUNI7vy7G+85hcw=="
+          "integrity": "sha512-514i1cj8ZGcgQKXg3EqAe2YVV5ID7EK3u6LuIqsSPhpVnWDwWjiJejYzhOWHbRMYpfbVbt6DHabs9BUbwHn7zg=="
         },
         "darwin-arm64": {
           "package": "opencode-darwin-arm64",
-          "integrity": "sha512-NmDF28jD8W7m9a/k4mc3rajEWftDemGecrzBJItzTWwN0Eu5WFSEFBocvmmasUr4nh8ei9Zl1pwRvv66R4dN6A=="
+          "integrity": "sha512-GZjEsOTlr/e8fUF+lsFtTJGNIyHfUZcN9+iN6uXAbsH6t1PJABZrWE+5Lu2raX7g/EUXXCCB9NJ9L0AyMcWkKA=="
         },
         "arm64": {
           "package": "opencode-linux-arm64",
-          "integrity": "sha512-Y1HIsJNK+zxbtd54TCrEI/G3m/RSALCaKbzAaaxJYF+ZHQE2PFlHmueqWDigQoT1tbiPi/8tPMirxpGgcXEprg=="
+          "integrity": "sha512-WnlZe6BgxKMeauniWrfiKNSq2tkz4FGwAdsBMeN5WPwsxURVu6Qm2eQuv1SvmJYGEmNKxyVfX3m1worvcP+c9Q=="
         }
       }
     },

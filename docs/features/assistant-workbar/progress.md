@@ -1,5 +1,13 @@
 # 工作栏实现与验证进度
 
+## 2027-01-01：OpenCode 1.19.6 与稳定依赖升级
+
+OpenCode CLI、SDK、Plugin 统一升级到 `1.19.6`；远程 Runtime 锁文件和构建版本校验同步更新。`koffi` 升级到稳定版 `3.6.0`，`node-pty` 从纯 beta 版本回退到最新稳定版 `1.1.0`。同时更新了 `@napi-rs/canvas`、Playwright、字体和 Three.js 等已确认兼容的依赖，并补充 PDF.js 6.5 所需的 `getNoAlphaContext`。
+
+验证：`npm ci --dry-run --ignore-scripts`、`npm run build:bundle` 通过；OpenCode Runtime 170 项、生命周期 4 项、权限 1 项、远程 Bundle 6 项（测试超时上限调整为 30 秒后）、Agent Bundle 17 项及发布构建 47 项通过。OpenCode 生命周期测试使用真实 1.19.6 程序，包含 MCP 恢复、并行运行和压缩后的流关闭。
+
+当前 `npm run typecheck` 与 `node build/build-portable.cjs` 仍被工作区中另一组未完成的存储／Direct Model 测试改动阻塞，错误不涉及本次依赖升级；未将这些并行文件混入升级改动。Linux x64 远程 Host 尚未用当前本地候选同步验证，因此不能把本轮标记为全平台完成。
+
 ## 2026-12-03：移动目录后刷新仍读取旧路径
 
 FR-W1：修复手动刷新和任务完成刷新继续读取已移走目录、显示 `ENOENT realpath` 的问题。

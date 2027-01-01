@@ -8,7 +8,7 @@ output_root="${3:-/preview-output}"
 
 electron_version="42.3.0"
 electron_sha256="92b0ca0c9c18ed90166918a4ac1970266c4fa967aee9277031b3b250b905526e"
-koffi_version="3.1.4"
+koffi_version="3.6.0"
 node_gyp_version="11.4.2"
 preview_iteration="1"
 application_directory="GoodBuddy-LoongArch-Preview"

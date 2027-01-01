@@ -88,7 +88,7 @@ function readRuntimeLock(projectRoot = root) {
     typeof lock.agentVersion !== 'string' ||
     !semanticVersionPattern.test(lock.agentVersion) ||
     lock.node?.version !== '24.19.0' ||
-    lock.koffi?.version !== '3.1.4' ||
+    lock.koffi?.version !== '3.6.0' ||
     !Number.isSafeInteger(lock.protocol?.major) ||
     !Number.isSafeInteger(lock.protocol?.minor)
   ) {

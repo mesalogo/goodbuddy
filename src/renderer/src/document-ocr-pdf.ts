@@ -27,6 +27,15 @@ export class WorkerPdfCanvasFactory {
     }
   }
 
+  getNoAlphaContext(
+    canvas: OffscreenCanvas
+  ): OffscreenCanvasRenderingContext2D | null {
+    return canvas.getContext('2d', {
+      alpha: false,
+      willReadFrequently: true
+    })
+  }
+
   reset(
     entry: PdfCanvasEntry,
     width: number,

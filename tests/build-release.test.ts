@@ -247,7 +247,7 @@ function portableDirectory(parent: string): string {
   const directory = join(parent, 'portable')
   const plugin = join(directory, 'resources', 'runtimes', 'opencode-config', 'node_modules', '@opencode-ai', 'plugin')
   mkdirSync(join(plugin, 'dist'), { recursive: true })
-  writeFileSync(join(plugin, 'package.json'), '{"name":"@opencode-ai/plugin","version":"1.19.3"}')
+  writeFileSync(join(plugin, 'package.json'), '{"name":"@opencode-ai/plugin","version":"1.19.6"}')
   writeFileSync(join(plugin, 'dist', 'index.js'), 'export const tool = true')
   mkdirSync(
     join(directory, 'resources', 'runtimes', 'opencode'),
@@ -512,12 +512,12 @@ describe('release build arguments', () => {
       to: 'licenses/onnxruntime-web-MIT.txt'
     })
     expect(packageJson.optionalDependencies).toEqual({
-      '@koromix/koffi-darwin-arm64': '3.1.4',
-      '@koromix/koffi-darwin-x64': '3.1.4',
-      '@koromix/koffi-linux-arm64': '3.1.4',
-      '@koromix/koffi-linux-x64': '3.1.4',
-      '@koromix/koffi-win32-arm64': '3.1.4',
-      '@koromix/koffi-win32-x64': '3.1.4'
+      '@koromix/koffi-darwin-arm64': '3.6.0',
+      '@koromix/koffi-darwin-x64': '3.6.0',
+      '@koromix/koffi-linux-arm64': '3.6.0',
+      '@koromix/koffi-linux-x64': '3.6.0',
+      '@koromix/koffi-win32-arm64': '3.6.0',
+      '@koromix/koffi-win32-x64': '3.6.0'
     })
   })
 
@@ -925,7 +925,7 @@ describe('release build arguments', () => {
         'node_modules', '@opencode-ai', 'plugin'
       )
       mkdirSync(configPlugin, { recursive: true })
-      writeFileSync(join(configPlugin, 'package.json'), JSON.stringify({ version: '1.19.3' }))
+      writeFileSync(join(configPlugin, 'package.json'), JSON.stringify({ version: '1.19.6' }))
       const webPackages = {
         '@deepseek-ai/dsh': { version: '0.2.1-rc.2', dependencies: { sharp: '0.35.4', koffi: '3.1.4' } },
         sharp: { version: '0.35.4', optionalDependencies: { '@img/sharp-win32-x64': '0.35.4' } },
@@ -959,7 +959,7 @@ describe('release build arguments', () => {
         JSON.stringify({
           packages: {
             [`node_modules/${packageName}`]: {
-              version: '1.19.3',
+              version: '1.19.6',
               integrity
             },
             [`node_modules/${ripgrepPackageName}`]: {
@@ -987,7 +987,7 @@ describe('release build arguments', () => {
         ),
         JSON.stringify({
           packageName,
-          version: '1.19.3',
+          version: '1.19.6',
           integrity,
           executableSha256: createHash('sha256')
             .update(executable)

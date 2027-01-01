@@ -19,7 +19,7 @@ The probe validates:
 - C, C++, and Rust execution through QEMU
 - A minimal NAPI-RS Rust addon cross-build
 - A Debian package with `Architecture: loong64`
-- Koffi 3.1.4's published LoongArch glibc binding and the absence of a musl
+- Koffi 3.6.0's published LoongArch glibc binding and the absence of a musl
   binding
 - The current npm availability of an `@napi-rs/canvas` LoongArch package
 - A source cross-build of node-pty 1.1.0
@@ -50,7 +50,7 @@ QEMU only checks user-mode execution against the cross sysroot. Native Electron
 loading, PTY behavior, desktop integration, GPU, audio, and packaging must
 still be validated on a real Debian `loong64` host.
 
-Koffi 3.1.4 currently publishes only `linux_loong64/koffi.node`, not a
+Koffi 3.6.0 currently publishes only `linux_loong64/koffi.node`, not a
 `musl_loong64` binding. That is sufficient for a Debian desktop package but
 does not satisfy GoodBuddy Agent's current dual-glibc/musl bundle contract.
 
