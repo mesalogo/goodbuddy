@@ -54,7 +54,6 @@ import { detectRuntimeBinary } from "./runtime-discovery";
 import { getAvailableLoopbackPort } from "./loopback-port";
 import type { ResolvedModelProfile } from "../runtime-settings-store";
 import {
-  applyLaunchEnvironmentPath,
   buildExplicitProfileRuntimeEnvironment,
   buildRuntimeEnvironment,
   runtimePrivacyEnvironment,
@@ -1301,7 +1300,7 @@ export class OpenCodeRuntime implements AgentRuntime {
         throw new Error("OpenCode Server 启动已取消");
       }
       const profile = this.options.modelProfile;
-      let env = profile
+      const env = profile
         ? buildExplicitProfileRuntimeEnvironment(
             runtimePrivacyEnvironment,
             profile.authentication === "api-key" && profile.apiKey
@@ -1313,12 +1312,10 @@ export class OpenCodeRuntime implements AgentRuntime {
                   value: profile.apiKey,
                 }
               : undefined,
+            process.env,
+            this.options.launchEnvironmentProvider,
           )
-        : buildRuntimeEnvironment(runtimePrivacyEnvironment);
-      env = applyLaunchEnvironmentPath(
-        env,
-        this.options.launchEnvironmentProvider,
-      );
+        : buildRuntimeEnvironment(runtimePrivacyEnvironment, process.env, this.options.launchEnvironmentProvider);
       delete env.OPENCODE_CONFIG;
       delete env.OPENCODE_CONFIG_CONTENT;
       delete env.OPENCODE_CONFIG_DIR;

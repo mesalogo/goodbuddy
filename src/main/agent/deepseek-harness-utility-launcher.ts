@@ -50,7 +50,7 @@ export type DeepSeekHarnessFork = (
 export type DeepSeekHarnessUtilityLauncherOptions = {
   bundledHostPath: string
   dshHome: string
-  environment: NodeJS.ProcessEnv
+  environment: NodeJS.ProcessEnv | (() => NodeJS.ProcessEnv)
   launchEnvironmentProvider?: LaunchEnvironmentProvider
   fork: DeepSeekHarnessFork
   terminateProcess?: (utility: UtilityProcess) => void
@@ -165,7 +165,7 @@ export function createDeepSeekHarnessUtilityLauncher(
     options.signal.throwIfAborted()
     const utility = launcherOptions.fork(canonicalHostPath, [], {
       cwd: canonicalWorkspace,
-      env: applyLaunchEnvironmentPath(
+      env: typeof launcherOptions.environment === 'function' ? launcherOptions.environment() : applyLaunchEnvironmentPath(
         { ...launcherOptions.environment },
         launcherOptions.launchEnvironmentProvider
       ),

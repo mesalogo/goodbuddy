@@ -36,9 +36,9 @@ async function fixture() {
     ...defaultLocalToolEnvironmentSettings
   }
   const settingsStore = {
-    get: vi.fn(async () => ({ localToolEnvironment: settings })),
-    update: vi.fn(async (input: { localToolEnvironment: LocalToolEnvironmentSettings }) => {
-      settings = input.localToolEnvironment
+    getLocalToolSettings: vi.fn(async () => settings),
+    updateLocalToolSettings: vi.fn(async (input: LocalToolEnvironmentSettings) => {
+      settings = input
       return { localToolEnvironment: settings }
     })
   }
@@ -188,9 +188,7 @@ describe('LocalToolEnvironmentService', () => {
       artifactDownloadSource: 'oss'
     }
     await service.updateSettings(next)
-    expect(settingsStore.update).toHaveBeenCalledWith({
-      localToolEnvironment: next
-    })
+    expect(settingsStore.updateLocalToolSettings).toHaveBeenCalledWith(next)
     await expect(
       service.updateSettings({ ...next, command: 'node' })
     ).rejects.toThrow()
@@ -212,6 +210,22 @@ describe('LocalToolEnvironmentService', () => {
     // Only the wrapper files change; PATH (and therefore runtime reuse keys)
     // stays identical, so reused runtimes are not restarted.
     expect(service.launchEnvironmentProvider()).toBe(initial)
+  })
+
+  it('resolves Windows names case-insensitively and rejects reserved overrides before writing', async () => {
+    const { options, settingsStore } = await fixture()
+    const service = new LocalToolEnvironmentService({ ...options,
+      baseEnvironment: { Path: 'C:\\system', Java_Home: 'C:\\jdk', GH_TOKEN: 'inherited', Opencode_Config: 'ignore' }
+    }, { toolEnvironment: { platform: 'win32', spawnProcess: fakeInspectionSpawn() } })
+    const settings = { ...defaultLocalToolEnvironmentSettings, environmentBlacklist: '',
+      environmentVariables: 'path=${JAVA_HOME}\\bin;${PATH}' }
+    await service.updateSettings(settings)
+    const env = service.launchEnvironmentProvider.prepared?.()?.environment
+    expect(env?.PATH).toContain('C:\\jdk\\bin;C:\\system')
+    expect(env?.GH_TOKEN).toBe('inherited')
+    expect(env?.OPENCODE_CONFIG).toBeUndefined()
+    await expect(service.updateSettings({ ...settings, environmentVariables: 'GoodBuddy_private=x' })).rejects.toThrow()
+    expect(settingsStore.updateLocalToolSettings).toHaveBeenCalledOnce()
   })
 
   it('does not run any executable while starting up', async () => {
@@ -272,11 +286,9 @@ describe('LocalToolEnvironmentService', () => {
   it('keeps executable paths inside the Main-owned picker callback', async () => {
     const { service, settingsStore, python } = await fixture()
     const snapshot = await service.selectExecutable('python')
-    expect(settingsStore.update).toHaveBeenCalledWith({
-      localToolEnvironment: {
-        ...defaultLocalToolEnvironmentSettings,
-        python: { source: 'custom', executablePath: python }
-      }
+    expect(settingsStore.updateLocalToolSettings).toHaveBeenCalledWith({
+      ...defaultLocalToolEnvironmentSettings,
+      python: { source: 'custom', executablePath: python }
     })
     expect(snapshot.settings.python).toEqual({
       source: 'custom',
@@ -304,7 +316,7 @@ describe('LocalToolEnvironmentService', () => {
     await expect(customService.selectExecutable('node')).rejects.toThrow(
       'Selected node executable is invalid'
     )
-    expect(settingsStore.update).not.toHaveBeenCalled()
+    expect(settingsStore.updateLocalToolSettings).not.toHaveBeenCalled()
     expect((await customService.getSnapshot()).settings.node).toEqual({
       source: 'auto'
     })
@@ -352,9 +364,7 @@ describe('LocalToolEnvironmentService', () => {
         node: { source: 'custom', executablePath: node }
       })
     ).rejects.toThrow()
-    expect(settingsStore.update).toHaveBeenLastCalledWith({
-      localToolEnvironment: defaultLocalToolEnvironmentSettings
-    })
+    expect(settingsStore.updateLocalToolSettings).toHaveBeenLastCalledWith(defaultLocalToolEnvironmentSettings)
     expect((await customService.getSnapshot()).settings).toEqual(
       defaultLocalToolEnvironmentSettings
     )

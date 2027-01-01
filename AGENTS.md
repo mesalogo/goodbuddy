@@ -432,9 +432,9 @@ Host above, and run the GoodBuddy client locally against the Host's IP address.
   over SSH, not through the mount. The mount shows everything on the Host,
   including live data and secrets, so never delete or move directories in bulk
   there.
-- Before editing, check `git status` in both the remote and local ShareServer
-  checkouts. Bring over uncommitted local work first, and do not edit the same
-  change in both places.
+- Use `../remote-dev-dir` as the only ShareServer workspace on Windows. Do not
+  create a second local clone. Before editing, check the remote `git status` over
+  SSH and the local GoodBuddy status. If disconnected, remount before writing.
 - The Host also runs the live `goodbuddy-shareserver` Compose project. Use a
   separate port, data directory, and disposable database for development, and
   update the live deployment only when the user asks.

@@ -3,7 +3,7 @@
 本文定义 GoodBuddy 端的商店页、下载安装和三种 Runtime 的适配范围。
 
 2026-12-30 状态：商店页、下载安装、打包工具、Pi 升级（阶段 1、2）、Skill 和 MCP 安装已实现，在 Windows x64
-开发构建上跑通，见 [Pi 验证进度](../providers/pi/progress.md)和下文“Skill 安装”“MCP 安装”。模型协议下发和三种新 Runtime（阶段 3 至 6）未开始。
+开发构建上跑通，见 [Pi 验证进度](../providers/pi/progress.md)和下文“Skill 安装”“MCP 安装”。阶段 3 已接入三协议协商，三种新 Runtime（阶段 4 至 6）未开始。
 
 制品模型、上传下载接口和协议下发以 ShareServer 的
 [Runtime 商店](../../../../goodbuddy-shareserver/docs/features/share-server/runtime-store.md)为准；发布、更新和撤回按
@@ -153,8 +153,7 @@ Linux 包默认面向 glibc；Codex 官方 Linux 版本为 musl 静态构建，�
 | Claude Code | `anthropic-messages` | 其他协议经网关转换时，thinking 等内容块可能报 `UNSUPPORTED_CONTENT` |
 | OMP | `openai-chat-completions` | 其余协议接入时验证 |
 
-- `sharingModelConfigSchema.protocol` 扩展为三种协议，并在 `heartbeat` 和 `model-configs` 请求中发送
-  `X-GoodBuddy-Model-Protocols`。兼容规则见 ShareServer 文档第 5 节。
+- `heartbeat`、`model-configs` 和 `gateway-key` 请求通过 `X-GoodBuddy-Model-Protocols` 声明 Chat Completions、Responses 和 Anthropic Messages。兼容规则见 ShareServer 文档第 5 节。
 - `isProfileCompatibleWithProvider` 对未列出的 provider 默认返回兼容，需为三者按上表显式增加规则，使
   选择器只列出可用模型。没有可用模型时，提示所需协议。
 - GoodBuddy 的 Anthropic 连接地址可带或不带 `/v1`，而 Claude Code 会自行追加 `/v1/messages`，转发时需

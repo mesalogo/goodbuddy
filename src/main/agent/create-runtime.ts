@@ -50,7 +50,7 @@ import {
   REMOTE_EXECUTION_SPACE_UNAVAILABLE,
   type ExecutionSpaceDescriptor
 } from '../execution-space'
-import type { LaunchEnvironmentProvider } from '../local-tool-environment/launch-environment-provider'
+import { launchEnvironmentKey, type LaunchEnvironmentProvider } from '../local-tool-environment/launch-environment-provider'
 import type { DesktopDiagnosticFailureObserver } from '../desktop-diagnostics'
 export type AgentCapabilityContext = {
   remoteModelTools?: ModelRuntimeOptions['remoteTools']
@@ -287,7 +287,7 @@ export function createAgentRuntime(
         compactionTriggerTokens,
         skillPackages: capabilities.skillPackages,
         mcpServers: capabilities.mcpServers,
-        launchEnvironment: capabilities.launchEnvironmentProvider?.()
+        launchEnvironment: launchEnvironmentKey(capabilities.launchEnvironmentProvider)
       },
       workspace,
       create
@@ -346,7 +346,7 @@ export function createAgentRuntime(
         ...configuration,
         mcpServers: capabilities.mcpServers,
         webSearchEnabled: capabilities.webSearchEnabled === true,
-        launchEnvironment: capabilities.launchEnvironmentProvider?.()
+        launchEnvironment: launchEnvironmentKey(capabilities.launchEnvironmentProvider)
       },
       workspace,
       create
@@ -449,7 +449,7 @@ export function createAgentRuntime(
       `opencode:${settings?.opencodeModelProfile?.id ?? 'native'}`,
       {
         ...configuration,
-        launchEnvironment: capabilities.launchEnvironmentProvider?.()
+        launchEnvironment: launchEnvironmentKey(capabilities.launchEnvironmentProvider)
       },
       workspace,
       create

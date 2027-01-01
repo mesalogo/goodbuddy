@@ -21,7 +21,7 @@ import type { TerminalSessionManager, NativeTerminalLaunch } from '../terminal/t
 import type { BundledRuntimePaths } from './bundled-runtimes'
 import { ContinueHostAdapter, loadContinueConfig } from './continue-host-adapter'
 import { detectRuntimeBinary } from './runtime-discovery'
-import { applyLaunchEnvironmentPath, buildCredentialFilteredUserEnvironment, runtimePrivacyEnvironment } from './process-environment'
+import { buildLaunchUserEnvironment, runtimePrivacyEnvironment } from './process-environment'
 import { stageRuntimeSkillPackages } from './runtime-skill-packages'
 import { createRuntimeTemporaryDirectory, recordRuntimeTemporaryChild, removeRuntimeTemporaryDirectory, runtimeTemporaryProcessIsActive } from '../runtime-temporary-directory'
 
@@ -249,9 +249,7 @@ export class NativeTerminalClient {
     runtimePath: string,
     lease: RuntimeInstallationLease | undefined
   ): Promise<NativeTerminalLaunch> {
-    const env = applyLaunchEnvironmentPath({
-      ...buildCredentialFilteredUserEnvironment(), ...runtimePrivacyEnvironment
-    }, this.options.launchEnvironmentProvider)
+    const env: NodeJS.ProcessEnv = { ...buildLaunchUserEnvironment(this.options.launchEnvironmentProvider), ...runtimePrivacyEnvironment }
     // Do not inherit another native client's provider/config selection.
     for (const name of Object.keys(env)) {
       if (/^(OPENCODE_|CONTINUE_|PI_)/u.test(name)) delete env[name]

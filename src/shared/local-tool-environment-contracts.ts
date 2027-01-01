@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { environmentError } from './tool-environment-rules'
 
 const absoluteExecutablePathPattern =
   /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+(?:[\\/]|$))/u
@@ -34,13 +35,18 @@ export const localToolRuntimeSelectionSchema = z.discriminatedUnion('source', [
 
 export const artifactDownloadSourceSchema = z.enum(['native', 'oss'])
 
-export const localToolEnvironmentSettingsSchema = z
+export const toolchainSettingsSchema = z
   .object({
     node: localToolRuntimeSelectionSchema,
     python: localToolRuntimeSelectionSchema,
     artifactDownloadSource: artifactDownloadSourceSchema
   })
   .strict()
+
+export const localToolEnvironmentSettingsSchema = toolchainSettingsSchema.extend({
+  environmentVariables: z.string().refine(text => !environmentError(text)).optional(),
+  environmentBlacklist: z.string().refine(text => !environmentError(text, true)).optional()
+})
 
 export const defaultLocalToolEnvironmentSettings: LocalToolEnvironmentSettings =
   {

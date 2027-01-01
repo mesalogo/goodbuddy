@@ -199,6 +199,11 @@ Python、虚拟环境或 Conda 环境时，也不能被 GoodBuddy 静默替换�
 - 入口调整不改写 Skills/MCP 业务数据；定向入口必须进入对应 Tab 或分类。
 - 切换 Tab 不丢弃当前编辑状态；不把当前 Tab 持久化为产品设置。
 
+### FR-13 本机环境变量
+
+本机 Runtime 默认继承 GoodBuddy 启动时的用户环境，按黑名单过滤。用户可以编辑黑名单、
+恢复默认规则并显式设置变量。即使系统没有安装 ripgrep，新进程也应能离线运行内置 `rg`。
+
 ## 6. 产品验收
 
 - 无系统 Node.js 时，托管 Node 可以真实执行 JavaScript SKILL 和 stdio MCP。

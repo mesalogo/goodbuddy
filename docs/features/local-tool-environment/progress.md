@@ -81,6 +81,12 @@ MCP 自 2026-11-13 起在应用中心对应 Tab 中管理（原“能力与工�
 
 ## 已验证证据
 
+### 2027-01-01 本机环境变量（FR-13 / US-C5）
+
+- Windows 隔离 Electron 窗口使用真实设置页、Preload、工具环境 IPC 和 safeStorage 保存两个字段，重新打开设置文件后可读回自定义文本。新运行环境展开了 `JAVA_HOME`、排除了匹配变量，并在系统搜索路径没有 rg 时运行内置 `ripgrep 15.0.0`。
+- 两轮定向 Vitest 分别通过 380 项、194 项，各跳过 1 项，包含重复用例。覆盖编辑草稿、恢复默认、错误行号、Windows 大小写、凭据隔离、启动快照与复用键；`npm run typecheck`、`npm run lint` 通过。
+- 本次仅 Desktop 的 `LocalToolEnvironmentService` 提供已处理的环境。远端 OpenCode 使用 `src/agent-daemon/opencode-runtime-profile.ts`，远端 Continue helper 不传本机环境提供器，远端直连模型使用 Agent 目录下的 rg。本机设置不传给 Host。
+
 ### 2026-09-27 MCP 编辑器遮挡修复
 
 真实 Electron App 经“设置 → 能力与工具 → MCP → 自定义 MCP → 添加 Server”复现。

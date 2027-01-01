@@ -19,7 +19,7 @@ async function setup(timeout = 1000) {
   const models: SharingModelDistribution = { revision: 'r1', gatewayKeyActive: true, items: [] }
   const heartbeatExtra: { checkIntervalSeconds?: number; tasks?: SharingRemoteTask[] } = {}
   const catalogOverrides: { signedIn?: boolean; apps?: unknown[] } = {}
-  const requests: { path: string; method: string; body: Record<string, unknown> }[] = []
+  const requests: { path: string; method: string; body: Record<string, unknown>; protocols?: string | string[] }[] = []
   const pathFailures = new Map<string, { status: number; code: string }>()
   let issuedKeys = 0
   let failure = 0
@@ -33,7 +33,7 @@ async function setup(timeout = 1000) {
     for await (const chunk of request) buffers.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(buffers).toString() || '{}')
     const path = request.url!
-    requests.push({ path, method: request.method!, body })
+    requests.push({ path, method: request.method!, body, protocols: request.headers['x-goodbuddy-model-protocols'] })
     let value: unknown
     const failed = [...pathFailures].find(([suffix]) => path.endsWith(suffix))
     if (failed) { response.writeHead(failed[1].status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ code: failed[1].code, message: 'test failure' })); return }
@@ -89,6 +89,7 @@ it('applies a changed revision automatically: one device key for gateway items, 
   requests.length = 0
   await service.syncDistribution()
   expect(paths(requests)).toEqual(['heartbeat', 'model-configs', 'gateway-key', 'receipts'])
+  expect(requests.map(request => request.protocols)).toEqual([...Array(3).fill('openai-chat-completions,openai-responses,anthropic-messages'), undefined])
   expect(requests[0]!.body).toEqual({ appVersion: 'test-version', platform: process.platform })
   expect(requests[3]!.body).toEqual({ revision: 'r1', results: models.items.map(entry => ({ id: entry.id, releaseId: entry.releaseId, status: 'applied' })) })
   const resolved = await modelSettings.getResolvedSettings()

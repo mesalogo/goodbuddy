@@ -2,7 +2,8 @@
 
 本目录是 GoodBuddy“工具执行环境”功能的唯一文档入口。该功能为本机 SKILL 和本机
 stdio MCP 提供明确、可诊断的 Node.js 与 Python 环境，同时允许专业用户选择自己维护的
-解释器。
+解释器。“环境变量”页签可为新启动的本机 Runtime 和工具设置变量及继承黑名单，
+具体见[环境继承规则](./logic-design.md#10-runtime-与-mcp)。
 
 本功能不作用于 SSH Host 上的 GoodBuddy Agent、固定 Node、签名 Runtime、SKILL 或 MCP。
 用户从设置中心的“工具执行环境”分类进入。Skills 和 MCP 在应用中心的同名 Tab 中管理，

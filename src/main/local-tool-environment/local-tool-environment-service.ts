@@ -37,6 +37,8 @@ import {
 import { downloadPythonArtifact } from './python-artifact-download'
 import { extractPythonArtifact } from './python-artifact-extract'
 import type { LaunchEnvironmentProvider } from './launch-environment-provider'
+import { prepareUserEnvironment } from './user-environment'
+import { isDeepStrictEqual } from 'node:util'
 import {
   terminateProcessTreeAndWait,
   type WaitableProcessTreeChild
@@ -51,6 +53,7 @@ const validationTerminationWaitMs = 500
 
 export type LocalToolEnvironmentServiceOptions = {
   settingsStore: ApplicationSettingsStore
+  ripgrepDirectory?: string
   binDirectory: string
   managedPythonRoot: string
   pythonArtifactCatalogPath: string
@@ -138,14 +141,15 @@ async function candidateDirectories(
 
   const home = environment.USERPROFILE ?? environment.HOME
   const localAppData = environment.LOCALAPPDATA
-  const programFiles = environment.ProgramFiles
-  const programData = environment.ProgramData
+  const programFiles = environment.ProgramFiles ?? environment.PROGRAMFILES
+  const programData = environment.ProgramData ?? environment.PROGRAMDATA
+  const systemDrive = environment.SystemDrive ?? environment.SYSTEMDRIVE
 
   if (platform === 'win32') {
     add(programFiles ? join(programFiles, 'nodejs') : undefined)
     add(localAppData ? join(localAppData, 'Programs', 'nodejs') : undefined)
     for (const version of ['314', '313', '312', '311', '310']) {
-      add(environment.SystemDrive ? join(environment.SystemDrive, `Python${version}`) : undefined)
+      add(systemDrive ? join(systemDrive, `Python${version}`) : undefined)
       add(programFiles ? join(programFiles, `Python${version}`) : undefined)
     }
     addMany(
@@ -461,8 +465,10 @@ export class LocalToolEnvironmentService {
   private rebuildQueue: Promise<void> = Promise.resolve()
   private listeners = new Set<ProgressListener>()
   private initialization?: Promise<void>
-  readonly launchEnvironmentProvider: LaunchEnvironmentProvider = () =>
-    this.launchEnvironment
+  private prepared?: { environment: Readonly<NodeJS.ProcessEnv>; revision: number }
+  readonly launchEnvironmentProvider: LaunchEnvironmentProvider = Object.assign(
+    () => this.launchEnvironment, { prepared: () => this.prepared }
+  )
 
   constructor(
     private readonly options: LocalToolEnvironmentServiceOptions,
@@ -492,7 +498,7 @@ export class LocalToolEnvironmentService {
   }
 
   private async settings(): Promise<LocalToolEnvironmentSettings> {
-    return (await this.options.settingsStore.get()).localToolEnvironment
+    return this.options.settingsStore.getLocalToolSettings()
   }
 
   private get toolDependencies(): LocalToolEnvironmentDependencies {
@@ -513,6 +519,7 @@ export class LocalToolEnvironmentService {
   private rebuildLaunchEnvironment(): Promise<LocalToolEnvironment> {
     const rebuild = this.rebuildQueue.then(async () => {
       const settings = await this.settings()
+      const user = prepareUserEnvironment(this.baseEnvironment, settings, this.platform)
       const catalog = await loadPythonArtifactCatalog(
         this.options.pythonArtifactCatalogPath
       )
@@ -526,17 +533,22 @@ export class LocalToolEnvironmentService {
           managedPythonExecutablePath: await this.installedPython(
             catalog.pythonVersion
           ),
-          baseEnvironment: this.baseEnvironment,
-          pythonSearchDirectories: await this.automaticPythonDirectories()
+          baseEnvironment: user,
+          pythonSearchDirectories: await this.automaticPythonDirectories(user)
         },
         this.toolDependencies
       )
-      this.toolEnvironment = environment
-      if (this.launchEnvironment.PATH !== environment.environment.PATH) {
-        this.launchEnvironment = Object.freeze({ ...environment.environment })
+      const PATH = [this.options.ripgrepDirectory, environment.environment.PATH].filter(Boolean).join(this.platform === 'win32' ? ';' : ':')
+      if (this.launchEnvironment.PATH !== PATH) {
+        this.launchEnvironment = Object.freeze({ PATH })
       }
+      const next = Object.freeze({ ...user, PATH })
+      if (!isDeepStrictEqual(this.prepared?.environment, next)) {
+        this.prepared = { environment: next, revision: (this.prepared?.revision ?? 0) + 1 }
+      }
+      this.toolEnvironment = { ...environment, environment: this.launchEnvironment }
       this.diagnostics = {}
-      return environment
+      return this.toolEnvironment
     })
     this.rebuildQueue = rebuild.then(
       () => undefined,
@@ -550,13 +562,13 @@ export class LocalToolEnvironmentService {
    * environments are left out: picking one of several arbitrarily would be
    * surprising, so they stay available through "Specific path".
    */
-  private async automaticPythonDirectories(): Promise<string[]> {
+  private async automaticPythonDirectories(user: NodeJS.ProcessEnv): Promise<string[]> {
     const activeEnvironments = [
-      this.baseEnvironment.VIRTUAL_ENV,
-      this.baseEnvironment.CONDA_PREFIX
+      user.VIRTUAL_ENV,
+      user.CONDA_PREFIX
     ].filter((value): value is string => Boolean(value))
     return (
-      await candidateDirectories(this.baseEnvironment, this.platform, false)
+      await candidateDirectories(user, this.platform, false)
     ).filter(
       (directory) =>
         !/[\\/]envs[\\/][^\\/]+(?:[\\/]bin)?$/iu.test(directory) ||
@@ -575,7 +587,7 @@ export class LocalToolEnvironmentService {
   async resolveTool(name: LocalToolName): Promise<ResolvedLocalTool | undefined> {
     await this.initialized()
     const environment = this.toolEnvironment ?? (await this.rebuildLaunchEnvironment())
-    return resolveLocalTool(name, environment, this.baseEnvironment, this.platform)
+    return resolveLocalTool(name, environment, this.prepared?.environment ?? this.baseEnvironment, this.platform)
   }
 
   /**
@@ -661,20 +673,17 @@ export class LocalToolEnvironmentService {
         }
       }
     }
-    await this.options.settingsStore.update({
-      localToolEnvironment: settings
-    })
+    let environment: LocalToolEnvironment
+    await this.options.settingsStore.updateLocalToolSettings(settings)
     try {
-      await this.rebuildLaunchEnvironment()
+      environment = await this.rebuildLaunchEnvironment()
     } catch (error) {
-      await this.options.settingsStore.update({
-        localToolEnvironment: current
-      })
+      await this.options.settingsStore.updateLocalToolSettings(current)
       await this.rebuildLaunchEnvironment().catch(() => undefined)
       throw error
     }
     // The change was made from the settings page, which shows the result.
-    return this.diagnose('all')
+    return this.detect(environment, settings)
   }
 
   async refreshCandidates(): Promise<LocalToolEnvironmentSnapshot> {
@@ -707,11 +716,14 @@ export class LocalToolEnvironmentService {
     void target
     await this.initialized()
     const environment = await this.rebuildLaunchEnvironment()
-    const settings = await this.settings()
+    return this.detect(environment, await this.settings())
+  }
+
+  private async detect(environment: LocalToolEnvironment, settings: LocalToolEnvironmentSettings): Promise<LocalToolEnvironmentSnapshot> {
     const detected = await detectLocalTools(
       environment,
       { node: settings.node, python: settings.python },
-      this.baseEnvironment,
+      this.prepared?.environment ?? this.baseEnvironment,
       {},
       this.toolDependencies
     )

@@ -148,6 +148,34 @@ describe('ToolEnvironmentSettingsSection', () => {
 
   afterEach(cleanup)
 
+  it('keeps drafts across tabs, validates lines and only saves the chosen rules on demand', async () => {
+    render(<ToolEnvironmentSettingsSection />)
+    fireEvent.click(await screen.findByRole('tab', { name: '环境变量' }))
+    const variables = screen.getByLabelText('自定义环境变量')
+    const rules = screen.getByLabelText('环境变量黑名单') as HTMLTextAreaElement
+    const defaults = rules.value
+    expect(defaults).toContain('*_TOKEN')
+    const save = screen.getByRole('button', { name: '保存' })
+    fireEvent.change(variables, { target: { value: '# test\nNODE_OPTIONS=x' } })
+    fireEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('第 2 行')
+    const draft = '# test\n\nJAVA_HOME=/jdk\nPATH=${JAVA_HOME}/bin:${PATH}'
+    fireEvent.change(variables, { target: { value: draft } })
+    fireEvent.change(rules, { target: { value: 'A=B' } })
+    fireEvent.click(save)
+    expect(rules).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
+    expect(rules.value).toBe(defaults)
+    fireEvent.change(rules, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('tab', { name: '工具链' }))
+    fireEvent.click(screen.getByRole('tab', { name: '环境变量' }))
+    expect(variables).toHaveValue(draft)
+    expect(updateSettings).not.toHaveBeenCalled()
+    fireEvent.click(save)
+    await waitFor(() => expect(save).toBeDisabled())
+    expect(updateSettings).toHaveBeenCalledWith({ ...baseSnapshot.settings, environmentVariables: draft, environmentBlacklist: '' })
+  })
+
   it('loads and unsubscribes while preserving an invalid selected path', async () => {
     const view = render(<ToolEnvironmentSettingsSection />)
 

@@ -29,11 +29,9 @@ describeLive('live local tool environment', () => {
     }
     const service = new LocalToolEnvironmentService({
       settingsStore: {
-        get: async () => ({ localToolEnvironment: settings }),
-        update: async (input: {
-          localToolEnvironment: LocalToolEnvironmentSettings
-        }) => {
-          settings = input.localToolEnvironment
+        getLocalToolSettings: async () => settings,
+        updateLocalToolSettings: async (input: LocalToolEnvironmentSettings) => {
+          settings = input
           return { localToolEnvironment: settings }
         }
       } as never,

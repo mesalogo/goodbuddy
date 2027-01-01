@@ -1979,7 +1979,7 @@ export class ModelAgentRuntime implements AgentRuntime {
             environment: options.launchEnvironmentProvider
               ? buildLaunchUserEnvironment(options.launchEnvironmentProvider)
               : undefined,
-            ...(options.ripgrepExecutablePath
+            ...(options.ripgrepExecutablePath && !options.launchEnvironmentProvider?.prepared
               ? { toolBinDirectory: dirname(options.ripgrepExecutablePath) }
               : {})
           }),

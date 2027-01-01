@@ -133,8 +133,7 @@ import {
 import {
   buildControlledHarnessEnvironment,
   buildCredentialFilteredUserEnvironment,
-  buildPiHostEnvironment,
-  applyLaunchEnvironmentPath
+  buildPiHostEnvironment
 } from './agent/process-environment'
 import { RuntimeInstallManager } from './marketplace/runtime-install-manager'
 import { marketplaceRuntimeProviders } from '../shared/marketplace-runtime-contracts'
@@ -726,7 +725,7 @@ if (hasSingleInstanceLock) {
       secureCipher
     )
     const applicationSettingsStore = new ApplicationSettingsStore(
-      join(app.getPath('userData'), 'application-settings.json')
+      join(app.getPath('userData'), 'application-settings.json'), secureCipher
     )
     const toolEnvironmentRoot = join(
       app.getPath('userData'),
@@ -737,9 +736,15 @@ if (hasSingleInstanceLock) {
       resourcesPath: process.resourcesPath,
       packaged: app.isPackaged
     })
+    const bundledRuntimePaths = resolveBundledRuntimePaths({
+      appPath: app.getAppPath(),
+      resourcesPath: process.resourcesPath,
+      packaged: app.isPackaged
+    })
     const startupLocalToolEnvironmentService =
       new LocalToolEnvironmentService({
         settingsStore: applicationSettingsStore,
+        ripgrepDirectory: dirname(bundledRuntimePaths.ripgrep),
         binDirectory: join(toolEnvironmentRoot, 'bin'),
         managedPythonRoot: join(
           toolEnvironmentRoot,
@@ -1101,11 +1106,6 @@ if (hasSingleInstanceLock) {
       }
     })
     browserService = new BrowserService({ parentWindow: mainWindow, downloadsDirectory: join(app.getPath('downloads'), 'GoodBuddy') })
-    const bundledRuntimePaths = resolveBundledRuntimePaths({
-      appPath: app.getAppPath(),
-      resourcesPath: process.resourcesPath,
-      packaged: app.isPackaged
-    })
     const deepSeekHarnessHome = join(
       app.getPath('userData'),
       'deepseek-harness'
@@ -1141,11 +1141,9 @@ if (hasSingleInstanceLock) {
       createDeepSeekHarnessUtilityLauncher({
         bundledHostPath: bundledRuntimePaths.deepseekHarness,
         dshHome: deepSeekHarnessHome,
-        environment: buildControlledHarnessEnvironment(
-          deepSeekHarnessHome
+        environment: () => buildControlledHarnessEnvironment(
+          deepSeekHarnessHome, process.env, startupLocalToolEnvironmentService.launchEnvironmentProvider
         ),
-        launchEnvironmentProvider:
-          startupLocalToolEnvironmentService.launchEnvironmentProvider,
         fork: forkDeepSeekHarness,
         terminateProcess: terminateHarnessUtilityProcess,
         onExtensionStartupFailures: (extensionIds) =>
@@ -1156,8 +1154,8 @@ if (hasSingleInstanceLock) {
     const piHostLaunch: Pick<PiRuntimeOptions, 'hostPath' | 'agentDir' | 'environment' | 'fork' | 'terminate'> = {
       hostPath: bundledRuntimePaths.piHost ?? join(mainModuleDirectory, 'pi-host-bootstrap.js'),
       agentDir: piAgentDirectory,
-      environment: () => applyLaunchEnvironmentPath(
-        buildPiHostEnvironment(piAgentDirectory),
+      environment: () => buildPiHostEnvironment(
+        piAgentDirectory, process.env,
         startupLocalToolEnvironmentService.launchEnvironmentProvider
       ),
       fork: forkDeepSeekHarness,

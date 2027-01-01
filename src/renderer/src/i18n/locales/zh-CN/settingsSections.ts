@@ -839,6 +839,17 @@ export const settingsSections = {
     deleteAria: '删除 {{name}}'
   },
   toolEnvironment: {
+    tabs: { label: '工具执行环境', tools: '工具链', variables: '环境变量' },
+    env: {
+      variables: '自定义环境变量',
+      variablesHint: '每行一个 KEY=VALUE，用 ${变量名} 引用已有值。以 # 开头的行是注释。',
+      blacklist: '环境变量黑名单',
+      blacklistHint: '只过滤从系统继承的变量。每行一个变量名，支持 * 通配符和 # 注释。自定义值优先，内部保留变量除外。',
+      scope: '保存后对新启动的本机运行时和工具生效。',
+      reset: '恢复默认', save: '保存', saved: '已保存环境变量设置',
+      invalid: '第 {{line}} 行格式有误，请按字段说明填写。',
+      reserved: '第 {{line}} 行是内部保留变量，不能自定义。'
+    },
     loading: '正在读取工具执行环境…',
     runtimeSourceLegend: '{{runtime}} 来源',
     sources: {

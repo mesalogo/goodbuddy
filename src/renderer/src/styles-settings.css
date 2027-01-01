@@ -2802,6 +2802,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.tool-environment .field textarea {
+  font-family: var(--font-family-mono);
+  resize: vertical;
+}
+
 .tool-environment {
   display: grid;
   min-width: 0;

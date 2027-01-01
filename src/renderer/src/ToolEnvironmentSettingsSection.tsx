@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InlineHelp } from './InlineHelp'
+import { PageTabs } from './WorkspacePrimitives'
+import { EnvironmentVariablesEditor } from './EnvironmentVariablesEditor'
 import { SettingsCategoryHeader } from './SettingsPrimitives'
 import type {
   LocalToolEnvironmentSettings,
@@ -49,6 +51,7 @@ export function ToolEnvironmentSettingsSection({
   onNotify = () => {}
 }: ToolEnvironmentSettingsSectionProps): React.JSX.Element {
   const { t } = useTranslation('settingsSections')
+  const [tab, setTab] = useState<'tools' | 'variables'>('tools')
   const [snapshot, setSnapshot] =
     useState<LocalToolEnvironmentSnapshot>()
   const [loadError, setLoadError] = useState<string>()
@@ -92,7 +95,7 @@ export function ToolEnvironmentSettingsSection({
         // is open rather than on every application start.
         return api.diagnose('all').then(
           (detected) => {
-            if (active) setSnapshot(detected)
+            if (active) setSnapshot(current => current === next ? detected : current)
           },
           () => undefined
         )
@@ -681,7 +684,7 @@ export function ToolEnvironmentSettingsSection({
 
   return (
     <>
-    {header(
+    {header(tab === 'tools' &&
       <button
         className="secondary-button"
         disabled={busy !== undefined}
@@ -699,12 +702,28 @@ export function ToolEnvironmentSettingsSection({
           : t('toolEnvironment.actions.diagnoseAll')}
       </button>
     )}
-    <div className="tool-environment">
+    <PageTabs
+      ariaLabel={t('toolEnvironment.tabs.label')}
+      idPrefix="tool-environment"
+      onChange={setTab}
+      tabs={(['tools', 'variables'] as const).map(id => ({ id, label: t(`toolEnvironment.tabs.${id}`) }))}
+      value={tab}
+      variant="segmented"
+    />
       {actionError && (
         <p className="tool-environment__error" role="alert">
           {actionError}
         </p>
       )}
+    <div role="tabpanel" id="tool-environment-panel-variables" aria-labelledby="tool-environment-tab-variables" hidden={tab !== 'variables'}>
+      <EnvironmentVariablesEditor
+        settings={snapshot.settings}
+        disabled={busy !== undefined}
+        save={settings => updateSettings(settings, t('toolEnvironment.env.saved'))}
+      />
+    </div>
+    <div role="tabpanel" id="tool-environment-panel-tools" aria-labelledby="tool-environment-tab-tools" hidden={tab !== 'tools'}>
+    <div className="tool-environment">
       {renderRuntimeCard('node')}
       {renderRuntimeCard('python')}
       <section className="tool-environment-card">
@@ -756,6 +775,7 @@ export function ToolEnvironmentSettingsSection({
           {t('toolEnvironment.downloadSource.noFallback')}
         </p>
       </section>
+    </div>
     </div>
     </>
   )

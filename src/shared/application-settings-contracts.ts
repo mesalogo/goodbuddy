@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { supervisionReviewSettingsSchema } from './supervision-review-contracts'
 import { magicNoteCommentFormatSchema } from './magic-notes-contracts'
-import { localToolEnvironmentSettingsSchema } from './local-tool-environment-contracts'
+import { toolchainSettingsSchema } from './local-tool-environment-contracts'
 import { modelDownloadSourceSchema } from './model-download-contracts'
 import { settingsWarningsSchema } from './settings-warning-contracts'
 
@@ -94,7 +94,7 @@ const applicationPreferencesSchema = z
     chatMinimapEnabled: z.boolean().default(true),
     updateSource: updateSourceSchema,
     modelDownloadSource: modelDownloadSourceSchema,
-    localToolEnvironment: localToolEnvironmentSettingsSchema,
+    localToolEnvironment: toolchainSettingsSchema,
     conversationHtmlRenderingEnabled: z.boolean(),
     remoteProjectsEnabled: z.boolean(),
     applicationNavigation: applicationNavigationSchema.default(defaultApplicationNavigation),

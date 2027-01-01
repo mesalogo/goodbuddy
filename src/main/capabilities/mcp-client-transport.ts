@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { ResolvedMcpServer } from './capability-service'
 import {
-  applyLaunchEnvironmentPath,
+  buildLaunchUserEnvironment,
   buildCredentialFilteredUserEnvironment
 } from '../agent/process-environment'
 import type { LaunchEnvironmentProvider } from '../local-tool-environment/launch-environment-provider'
@@ -46,10 +46,7 @@ export function createMcpTransport(
 ): Transport {
   if (server.transport === 'stdio') {
     const inherited = launchEnvironmentProvider
-      ? applyLaunchEnvironmentPath(
-          buildCredentialFilteredUserEnvironment(),
-          launchEnvironmentProvider
-        )
+      ? buildLaunchUserEnvironment(launchEnvironmentProvider)
       : server.environment
         ? buildCredentialFilteredUserEnvironment()
         : undefined

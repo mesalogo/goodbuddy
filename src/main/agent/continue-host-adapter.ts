@@ -37,7 +37,6 @@ import type { ResolvedModelProfile } from '../runtime-settings-store'
 import type { RuntimeSkillPackage } from '../capabilities/capability-service'
 import { getAvailableLoopbackPort } from './loopback-port'
 import {
-  applyLaunchEnvironmentPath,
   buildExplicitProfileRuntimeEnvironment,
   buildRuntimeEnvironment,
   runtimePrivacyEnvironment
@@ -1488,7 +1487,7 @@ export class ContinueHostAdapter {
         : {})
     }
     const profile = this.options.modelProfile
-    let environment = profile
+    const environment = profile
       ? buildExplicitProfileRuntimeEnvironment(
           environmentOverrides,
           profile.authentication === 'api-key' && profile.apiKey
@@ -1501,13 +1500,11 @@ export class ContinueHostAdapter {
                        : 'OPENAI_API_KEY',
                 value: profile.apiKey
               }
-            : undefined
+            : undefined,
+          process.env,
+          this.options.launchEnvironmentProvider
         )
-      : buildRuntimeEnvironment(environmentOverrides)
-    environment = applyLaunchEnvironmentPath(
-      environment,
-      this.options.launchEnvironmentProvider
-    )
+      : buildRuntimeEnvironment(environmentOverrides, process.env, this.options.launchEnvironmentProvider)
     signal.throwIfAborted()
     let child: ContinueHostChild
     try {

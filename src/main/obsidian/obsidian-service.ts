@@ -5,7 +5,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CallToolResultSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
-import { applyLaunchEnvironmentPath, buildCredentialFilteredUserEnvironment } from '../agent/process-environment'
+import { buildLaunchUserEnvironment } from '../agent/process-environment'
 import type { LaunchEnvironmentProvider, LaunchEnvironmentReady } from '../local-tool-environment/launch-environment-provider'
 
 export type ObsidianSettings = { vaultPath?: string }
@@ -125,10 +125,7 @@ export class ObsidianService {
       throw new Error(`Bundled Obsidian MCPVault server is missing: ${serverPath}`, { cause })
     })
     await this.options.launchEnvironmentReady?.()
-    const env = applyLaunchEnvironmentPath(
-      buildCredentialFilteredUserEnvironment(this.options.environment ?? process.env),
-      this.options.launchEnvironmentProvider
-    )
+    const env = buildLaunchUserEnvironment(this.options.launchEnvironmentProvider, this.options.environment)
     const client = new Client({ name: 'goodbuddy-obsidian', version: '1.0.0' })
     const transport = new StdioClientTransport({
       command: 'node',

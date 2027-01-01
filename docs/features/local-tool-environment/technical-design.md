@@ -24,12 +24,11 @@ GoodBuddy 已具备：
 - Runtime 可执行文件探测、版本读取和自定义路径模式。
 - 下载、摘要校验、进度、取消和暂存清理模式。
 
-当前缺少统一工具来源设置、通用 PATH 注入和托管 Python。
-
 ## 2. 设置契约
 
 ```ts
 type LocalToolEnvironmentSelection =
+  | { source: 'auto' }
   | { source: 'managed' }
   | { source: 'custom'; executablePath: string }
 
@@ -37,15 +36,19 @@ type LocalToolEnvironmentSettings = {
   node: LocalToolEnvironmentSelection
   python: LocalToolEnvironmentSelection
   artifactDownloadSource: 'native' | 'oss'
+  environmentVariables?: string
+  environmentBlacklist?: string
 }
 ```
 
-只持久化用户意图。不持久化候选列表、版本、PATH、shim 路径、诊断结果或可重新读取的托管
+两个文本字段只通过工具环境 IPC 读写。ApplicationSettingsStore 在同一次原子写入中用系统安全存储
+加密自定义变量原文、保存黑名单；普通应用设置和配置工具不返回这两个字段。
+不持久化候选列表、版本、展开后的 PATH、shim 路径、诊断结果或可重新读取的托管
 包元数据。
 
 ### 2.1 兼容迁移
 
-- 全新用户默认 `managed`。
+- 全新用户默认 `auto`。
 - 旧设置没有该字段时，Main 按升级前 PATH 分别解析有效 Node 和 Python 3。
 - 有效候选写成 `custom + 规范化绝对路径`。
 - 没有有效候选时写成 `managed`。
@@ -222,11 +225,14 @@ URL 只存在于 Main/构建目录，不进入 Renderer。两个 Target 共用�
 
 ## 9. 环境注入
 
-新启动的以下本机进程将工具 bin 放到现有筛选 PATH 前面：
+按[FR-13 / US-C5](./logic-design.md#10-runtime-与-mcp)合成用户环境，保留工具链原有的前置和回退目录，
+再把随包 `rg` 的目录放到 PATH 首位。LocalToolEnvironmentService 发布不可变快照，
+有效环境变化时更新复用键中的版本号。使用这份环境的本机进程包括：
 
 - OpenCode Server。
 - Continue Utility Process。
 - DeepSeek Harness Utility Process。
+- Pi Host、直连模型命令及原生客户端。
 - Main 启动的 stdio MCP。
 - Runtime 启动的 stdio MCP。
 
@@ -293,7 +299,7 @@ Renderer 接收：
 - 安装进度和脱敏错误。
 - 受管工具工件下载源选择，以及活动任务实际冻结的来源。
 
-Renderer 不能提交 PATH、环境变量、下载 URL、摘要、安装目录、shim 内容或任意命令参数。
+Renderer 只能通过工具环境设置提交经共享 schema 校验的变量与规则文本。下载 URL、摘要、安装目录、shim 内容和命令参数仍由 Main 管理。
 所有 IPC 输入使用共享 Zod schema，Main 重新验证路径和解释器。
 
 ## 12. 受管工具工件下载

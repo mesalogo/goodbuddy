@@ -888,6 +888,17 @@ export const settingsSections = {
     deleteAria: 'Delete {{name}}'
   },
   toolEnvironment: {
+    tabs: { label: 'Tool environment', tools: 'Toolchain', variables: 'Environment variables' },
+    env: {
+      variables: 'Custom environment variables',
+      variablesHint: 'Enter one KEY=VALUE per line. Use ${NAME} to reference an existing value and # to start a comment line.',
+      blacklist: 'Environment variable blocklist',
+      blacklistHint: 'Filters inherited variables only. Enter one name per line. Supports * wildcards and # comments. Custom values take precedence except for reserved names.',
+      scope: 'Changes apply to newly launched local runtimes and tools.',
+      reset: 'Restore defaults', save: 'Save', saved: 'Environment settings saved',
+      invalid: 'Invalid format on line {{line}}. Check the field instructions.',
+      reserved: 'The variable on line {{line}} is reserved.'
+    },
     loading: 'Loading the local tool environment…',
     runtimeSourceLegend: '{{runtime}} source',
     sources: {

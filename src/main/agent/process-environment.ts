@@ -87,20 +87,22 @@ export function applyLaunchEnvironmentPath(
 /**
  * Full environment for a local child process that should behave like the
  * user's own shell: the credential-filtered user environment plus the tool
- * environment PATH. The launch environment provider only contributes PATH, so
- * it must never be used as a complete process environment on its own.
+ * environment PATH. Only the desktop service provides a prepared environment.
  */
 export function buildLaunchUserEnvironment(
   provider?: LaunchEnvironmentProvider,
   source: NodeJS.ProcessEnv = process.env
 ): NodeJS.ProcessEnv {
+  const prepared = provider?.prepared?.()
+  if (prepared) return buildCredentialFilteredUserEnvironment(prepared.environment)
   return applyLaunchEnvironmentPath(
     buildCredentialFilteredUserEnvironment(source),
     provider
   )
 }
 
-const runtimeEnvironmentAllowlist = [
+// Used only for isolated launches without Desktop's local environment (e.g. Agent).
+const isolatedEnvironmentAllowlist = [
   'PATH',
   'Path',
   'PATHEXT',
@@ -133,13 +135,18 @@ export type RuntimeProfileCredential = {
 
 export function buildRuntimeEnvironment(
   overrides: NodeJS.ProcessEnv,
-  source: NodeJS.ProcessEnv = process.env
+  source: NodeJS.ProcessEnv = process.env,
+  provider?: LaunchEnvironmentProvider
 ): NodeJS.ProcessEnv {
-  const environment: NodeJS.ProcessEnv = {}
-  for (const name of runtimeEnvironmentAllowlist) {
-    if (source[name] !== undefined) {
-      environment[name] = source[name]
+  const prepared = provider?.prepared?.()
+  let environment: NodeJS.ProcessEnv = {}
+  if (prepared) {
+    environment = prepared.environment
+  } else {
+    for (const name of isolatedEnvironmentAllowlist) {
+      if (source[name] !== undefined) environment[name] = source[name]
     }
+    environment = applyLaunchEnvironmentPath(environment, provider)
   }
   return {
     ...environment,
@@ -151,11 +158,12 @@ export function buildRuntimeEnvironment(
 export function buildExplicitProfileRuntimeEnvironment(
   overrides: NodeJS.ProcessEnv,
   credential?: RuntimeProfileCredential,
-  source: NodeJS.ProcessEnv = process.env
+  source: NodeJS.ProcessEnv = process.env,
+  provider?: LaunchEnvironmentProvider
 ): NodeJS.ProcessEnv {
-  const environment = buildRuntimeEnvironment(overrides, source)
-  for (const name of runtimeProviderEnvironmentNames) {
-    delete environment[name]
+  const environment = buildRuntimeEnvironment(overrides, source, provider)
+  for (const name of Object.keys(environment)) {
+    if (userProcessCredentialEnvironmentNames.has(name.toUpperCase())) delete environment[name]
   }
   if (credential) {
     environment[credential.name] = credential.value
@@ -165,7 +173,8 @@ export function buildExplicitProfileRuntimeEnvironment(
 
 export function buildControlledHarnessEnvironment(
   dshHome: string,
-  source: NodeJS.ProcessEnv = process.env
+  source: NodeJS.ProcessEnv = process.env,
+  provider?: LaunchEnvironmentProvider
 ): NodeJS.ProcessEnv {
   const environment = buildExplicitProfileRuntimeEnvironment(
     {
@@ -174,7 +183,7 @@ export function buildControlledHarnessEnvironment(
       ...runtimePrivacyEnvironment
     },
     undefined,
-    source
+    source, provider
   )
   delete environment.NODE_TLS_REJECT_UNAUTHORIZED
   return environment
@@ -183,7 +192,8 @@ export function buildControlledHarnessEnvironment(
 /** Pi Host: isolated agent directory, no update check or telemetry. */
 export function buildPiHostEnvironment(
   agentDir: string,
-  source: NodeJS.ProcessEnv = process.env
+  source: NodeJS.ProcessEnv = process.env,
+  provider?: LaunchEnvironmentProvider
 ): NodeJS.ProcessEnv {
   const environment = buildExplicitProfileRuntimeEnvironment(
     {
@@ -194,7 +204,7 @@ export function buildPiHostEnvironment(
       ...runtimePrivacyEnvironment
     },
     undefined,
-    source
+    source, provider
   )
   delete environment.NODE_TLS_REJECT_UNAUTHORIZED
   for (const name of Object.keys(environment)) {

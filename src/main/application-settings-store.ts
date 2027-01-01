@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { decryptSettingsCredential, encryptedSettingsCredentialSchema, encryptSettingsCredential, type SettingsCredentialCipher } from './settings-credential-cipher'
 import {
   applicationSettingsSchema,
   applicationSettingsUpdateSchema,
@@ -12,6 +13,7 @@ import {
 } from '../shared/application-settings-contracts'
 import {
   defaultLocalToolEnvironmentSettings,
+  localToolEnvironmentSettingsSchema,
   type LocalToolEnvironmentSettings
 } from '../shared/local-tool-environment-contracts'
 import { releaseVersionSchema } from '../shared/release-notes-contracts'
@@ -160,6 +162,8 @@ const storedApplicationSettingsSchema = applicationSettingsSchema
         .transform(pinned => ({ ...defaultApplicationNavigation.pinned, ...pinned }))
     }).default(defaultApplicationNavigation),
     version: z.literal(CURRENT_SETTINGS_VERSION),
+    environmentVariables: encryptedSettingsCredentialSchema.optional(),
+    environmentBlacklist: z.string().optional(),
     lastSeenReleaseNotesVersion: releaseVersionSchema.nullable()
   })
   .strict()
@@ -221,7 +225,27 @@ export class ApplicationSettingsStore {
   private updateQueue: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<(settings: ApplicationSettings) => void>()
 
-  constructor(private readonly filePath: string) {}
+  constructor(private readonly filePath: string, private readonly cipher?: SettingsCredentialCipher) {}
+
+  async getLocalToolSettings(): Promise<LocalToolEnvironmentSettings> {
+    const stored = await this.loadStored()
+    const settings: LocalToolEnvironmentSettings = { ...stored.localToolEnvironment }
+    if (stored.environmentBlacklist !== undefined) settings.environmentBlacklist = stored.environmentBlacklist
+    if (stored.environmentVariables) {
+      if (!this.cipher?.isAvailable()) throw new Error('Secure storage unavailable')
+      settings.environmentVariables = z.string().parse(decryptSettingsCredential(this.cipher, stored.environmentVariables))
+    }
+    return localToolEnvironmentSettingsSchema.parse(settings)
+  }
+
+  updateLocalToolSettings(input: LocalToolEnvironmentSettings): Promise<ApplicationSettings> {
+    const { environmentVariables, environmentBlacklist, ...localToolEnvironment } = localToolEnvironmentSettingsSchema.parse(input)
+    if (environmentVariables && !this.cipher?.isAvailable()) throw new Error('Secure storage unavailable')
+    return this.persistUpdate({ localToolEnvironment }, {
+      environmentVariables: environmentVariables ? encryptSettingsCredential(this.cipher!, environmentVariables) : undefined,
+      environmentBlacklist
+    })
+  }
 
   onChanged(listener: (settings: ApplicationSettings) => void): () => void {
     this.listeners.add(listener)
@@ -510,12 +534,17 @@ export class ApplicationSettingsStore {
   }
 
   update(input: unknown): Promise<ApplicationSettings> {
+    return this.persistUpdate(input)
+  }
+
+  private persistUpdate(input: unknown, toolRules?: Pick<StoredApplicationSettings, 'environmentVariables' | 'environmentBlacklist'>): Promise<ApplicationSettings> {
     const operation = this.updateQueue.then(async () => {
       const updates = applicationSettingsUpdateSchema.parse(input)
       const current = await this.loadStored()
       const next: StoredApplicationSettings = {
         ...current,
         ...updates,
+        ...toolRules,
         version: CURRENT_SETTINGS_VERSION
       }
       await this.persist(next)
