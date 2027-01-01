@@ -25,7 +25,6 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 120_000
 const MAXIMUM_TIMEOUT_MS = 10 * 60_000
-const MAXIMUM_OUTPUT_BYTES = 96 * 1024
 const TERMINATION_WAIT_MS = 2_000
 
 export const processExecuteInputSchema = z
@@ -472,12 +471,12 @@ export class LocalDirectModelProcessService
     )
     const startedAt = (this.options.now ?? Date.now)()
     const stdout = await this.outputs.create(
-      context.conversationId, MAXIMUM_OUTPUT_BYTES
+      context.conversationId, 0
     )
     let stderr: PagedOutputWriter | undefined
     try {
       stderr = await this.outputs.create(
-        context.conversationId, MAXIMUM_OUTPUT_BYTES
+        context.conversationId, 0
       )
       signal.throwIfAborted()
       let child: DirectModelProcessChild

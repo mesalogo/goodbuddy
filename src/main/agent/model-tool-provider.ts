@@ -58,12 +58,7 @@ import type { BrowserTabId } from '../../shared/contracts'
 import { ripgrepInputSchema, searchWorkspaceWithRipgrep } from './direct-model-ripgrep'
 import { applyWorkspacePatch } from './workspace-apply-patch'
 import { readWorkspaceLines } from './workspace-read-lines'
-import {
-  PAGED_OUTPUT_DEFAULT_PAGE_BYTES,
-  PAGED_OUTPUT_MAX_PAGE_BYTES
-} from './paged-output-store'
 
-const MAX_TOOL_RESULT_BYTES = 256 * 1024
 const MCP_TIMEOUT_MS = 30_000
 const MCP_CALL_MAX_TOTAL_TIMEOUT_MS = 5 * 60_000
 const MCP_TASK_CANCEL_TIMEOUT_MS = 5_000
@@ -105,9 +100,6 @@ const processExecuteTool = builtinModelTools.find(
 const subagentDelegateTool = builtinModelTools.find(
   (tool) => tool.name === 'subagent_delegate'
 )!
-const outputReadTool = builtinModelTools.find(
-  (tool) => tool.name === 'output_read'
-)!
 const magicNoteWriteToolNameSet = new Set<string>(
   magicNoteWriteToolNames
 )
@@ -139,7 +131,7 @@ const readInputSchema = z
     cwd: workspacePathSchema.optional(),
     encoding: z.enum(['base64']).optional(),
     offset: z.number().int().min(1).default(1),
-    limit: z.number().int().min(1).default(200),
+    limit: z.number().int().min(1).optional(),
     offsetBytes: z.number().int().min(0).optional()
   })
   .strict()
@@ -148,19 +140,6 @@ const applyPatchInputSchema = z
   .object({
     patch: z.string().min(1),
     cwd: workspacePathSchema.optional()
-  })
-  .strict()
-
-const outputReadInputSchema = z
-  .object({
-    handle: z.string().min(1)
-      .describe('The handle returned in an output reference.'),
-    cursor: z.number().int().min(0).default(0)
-      .describe('UTF-8 byte offset. Use the returned nextCursor to continue, or 0 to reread.'),
-    limitBytes: z.number().int().min(1)
-      .max(PAGED_OUTPUT_MAX_PAGE_BYTES)
-      .default(PAGED_OUTPUT_DEFAULT_PAGE_BYTES)
-      .describe('Maximum page bytes; a tiny limit may expand to fit one complete UTF-8 character.')
   })
   .strict()
 
@@ -375,29 +354,19 @@ type ConnectedMcp = {
 }
 
 function boundedJson(value: unknown, errorMessage: string): string {
-  let serialized: string
   try {
-    serialized = JSON.stringify(value)
+    const serialized = JSON.stringify(value)
+    if (serialized === undefined) throw new Error(errorMessage)
+    return serialized
   } catch (error) {
     throw new Error(errorMessage, { cause: error })
   }
-  if (serialized === undefined) {
-    throw new Error(errorMessage)
-  }
-  if (Buffer.byteLength(serialized) > MAX_TOOL_RESULT_BYTES) {
-    throw new Error('工具结果超过 256KB 安全限制')
-  }
-  return serialized
 }
 
 function createTextToolResult(text: string): ModelToolResult {
-  const contextBytes = Buffer.byteLength(text)
-  if (contextBytes > MAX_TOOL_RESULT_BYTES) {
-    throw new Error('工具结果超过 256KB 安全限制')
-  }
   return {
     parts: [{ type: 'text', text }],
-    contextBytes
+    contextBytes: Buffer.byteLength(text)
   }
 }
 
@@ -422,50 +391,10 @@ function utf8Prefix(value: string, maximumBytes: number): string {
 
 function createBoundedJsonObjectToolResult(
   value: Record<string, unknown>,
-  adjustableFields: readonly string[],
+  _adjustableFields: readonly string[],
   errorMessage: string
 ): ModelToolResult {
-  const candidate = { ...value }
-  let serialized: string
-  try {
-    serialized = JSON.stringify(candidate)
-  } catch (error) {
-    throw new Error(errorMessage, { cause: error })
-  }
-  if (Buffer.byteLength(serialized) <= MAX_TOOL_RESULT_BYTES) {
-    return createTextToolResult(serialized)
-  }
-  for (const field of adjustableFields) {
-    const original = candidate[field]
-    if (typeof original !== 'string') {
-      continue
-    }
-    let low = 0
-    let high = Buffer.byteLength(original)
-    let best = ''
-    while (low <= high) {
-      const middle = Math.floor((low + high) / 2)
-      const prefix = utf8Prefix(original, middle)
-      candidate[field] = `${prefix}${TOOL_RESULT_TRUNCATION_MARKER}`
-      const encoded = JSON.stringify(candidate)
-      if (Buffer.byteLength(encoded) <= MAX_TOOL_RESULT_BYTES) {
-        best = candidate[field] as string
-        low = middle + 1
-      } else {
-        high = middle - 1
-      }
-    }
-    candidate[field] = best || TOOL_RESULT_TRUNCATION_MARKER
-    const flag = `${field}Truncated`
-    if (flag in candidate) {
-      candidate[flag] = true
-    }
-    serialized = JSON.stringify(candidate)
-    if (Buffer.byteLength(serialized) <= MAX_TOOL_RESULT_BYTES) {
-      return createTextToolResult(serialized)
-    }
-  }
-  throw new Error('工具结果超过 256KB 安全限制')
+  return createTextToolResult(boundedJson(value, errorMessage))
 }
 
 function toModelToolJsonSchema(
@@ -555,9 +484,7 @@ function normalizeMcpResult(result: unknown): ModelToolResult {
         ).join('\n')
       : ''
     const message = `MCP Server 报告工具执行失败${detail ? `\n${detail}` : ''}`
-    throw new Error(Buffer.byteLength(message) > MAX_TOOL_RESULT_BYTES
-      ? utf8Prefix(message, MAX_TOOL_RESULT_BYTES - Buffer.byteLength(TOOL_RESULT_TRUNCATION_MARKER)) + TOOL_RESULT_TRUNCATION_MARKER
-      : message)
+    throw new Error(message)
   }
   if ('toolResult' in record) {
     if (
@@ -644,9 +571,6 @@ function normalizeMcpResult(result: unknown): ModelToolResult {
     } else {
       imageBytes += Buffer.byteLength(part.data)
     }
-  }
-  if (textBytes > MAX_TOOL_RESULT_BYTES) {
-    throw new Error('工具结果超过 256KB 安全限制')
   }
   if (imageBytes > MCP_RESULT_IMAGES_MAX_BASE64_BYTES) {
     throw new Error(MCP_RESULT_IMAGES_TOO_LARGE_MESSAGE)
@@ -826,7 +750,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
         name: workspaceRipgrepTool.name,
         displayName: workspaceRipgrepTool.displayName,
         description:
-          'Run the bundled rg executable with native argument passthrough (no shell quoting or command wrapper), e.g. ["--files","-g","*.ts"] or ["-n","-i","TODO","src"]. cwd defaults to the workspace and may be a relative or absolute directory accepted by the current user. Returns native stdout, stderr and exitCode: 1 means no matches; 2 means incomplete search/error. Use output_read with output references to continue large results. External rg config is disabled. For general file operations, scripts, tests, builds, and non-text files, use process_execute.',
+          'Run the bundled rg executable with native argument passthrough (no shell quoting or command wrapper), e.g. ["--files","-g","*.ts"] or ["-n","-i","TODO","src"]. cwd defaults to the workspace and may be a relative or absolute directory accepted by the current user. Returns native stdout, stderr and exitCode: 1 means no matches; 2 means incomplete search/error. External rg config is disabled. For general file operations, scripts, tests, builds, and non-text files, use process_execute.',
         inputSchema: toModelToolJsonSchema(ripgrepInputSchema),
         source: 'builtin'
       },
@@ -943,9 +867,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
         displayName: processExecuteTool.displayName,
         description:
           `Run one foreground command in the current workspace with current-user permissions using ${capability.shell.label}. ` +
-          'Returns stdout/stderr prefix previews, exit status, duration, and truncation state. ' +
-          'Full output is retained until conversation release. When stdoutReference or stderrReference is present, ' +
-          'call output_read with its handle and nextCursor to continue; follow page nextCursor until eof. Non-zero exit codes are command results.',
+          'Returns complete stdout/stderr, exit status, duration, and cancellation state. Non-zero exit codes are command results.',
         inputSchema: toModelToolJsonSchema(
           processExecuteInputSchema
         ),
@@ -971,36 +893,10 @@ export class ModelToolProvider implements ModelToolProviderLike {
         displayName: subagentDelegateTool.displayName,
         description:
           'Delegate one focused task to a temporary direct-model Subagent. ' +
-          'The child inherits the current model, workspace, and enabled tools, cannot delegate again, and returns an output prefix preview to the parent. ' +
-          'When outputReference is present, call output_read with its handle and nextCursor to read the rest, including partial output from failed or cancelled runs. ' +
-          'Full output remains available until the parent conversation is released.',
+          'The child inherits the current model, workspace, and enabled tools, cannot delegate again, and returns its complete output to the parent.',
         inputSchema: toModelToolJsonSchema(
           directModelSubagentInputSchema
         ),
-        source: 'builtin'
-      }
-    ]
-  }
-
-  private getOutputReadTool(
-    context: ModelToolCallContext
-  ): ModelToolDefinition[] {
-    if (
-      context.runtimeTarget !== 'model' ||
-      (!this.programming.remoteTools && !this.programming.ripgrepExecutablePath && !this.programming.processService && !this.programming.subagentService)
-    ) {
-      return []
-    }
-    return [
-      {
-        name: outputReadTool.name,
-        displayName: outputReadTool.displayName,
-        description:
-          'Read retained search, process or Subagent output from this conversation. ' +
-          'Use the reference handle and nextCursor to continue a preview, or cursor 0 to reread. ' +
-          'Follow each page nextCursor until eof; cursors are UTF-8 byte offsets. ' +
-          'Handles expire when the conversation or runtime is released.',
-        inputSchema: toModelToolJsonSchema(outputReadInputSchema),
         source: 'builtin'
       }
     ]
@@ -1272,7 +1168,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ? this.getWebSearchDefinitions()
       : []
     const subagentTools = this.getSubagentTool(context)
-    const outputTools = this.getOutputReadTool(context)
+    const outputTools: ModelToolDefinition[] = []
     const workspaceTools = this.programming.remoteTools
       ? await this.programming.remoteTools.listTools(signal)
       : await this.getWorkspaceTools(signal)
@@ -1398,16 +1294,6 @@ export class ModelToolProvider implements ModelToolProviderLike {
         description: path
           ? `会使用当前用户权限写入：${path}`
           : '会使用当前用户权限将会话图片写入本地文件。',
-        toolName: tool.displayName,
-        argumentSummary,
-        allowPermanent: false
-      }
-    }
-    if (tool.name === 'output_read') {
-      return {
-        scopeKey: 'model:builtin:output_read',
-        title: '允许续读工具输出？',
-        description: '读取当前会话已保留的搜索、进程或 Subagent 输出，不运行新命令。',
         toolName: tool.displayName,
         argumentSummary,
         allowPermanent: false
@@ -1919,26 +1805,6 @@ export class ModelToolProvider implements ModelToolProviderLike {
           true
         )
       )
-    }
-    if (name === 'output_read') {
-      if (context.runtimeTarget !== 'model') {
-        throw new Error('当前请求不允许续读工具输出')
-      }
-      const input = outputReadInputSchema.parse(argumentsValue)
-      const service = input.handle.startsWith('rg:')
-        ? this.ripgrepService
-        : input.handle.startsWith('process:')
-          ? this.programming.processService
-          : input.handle.startsWith('subagent:')
-            ? this.programming.subagentService
-            : undefined
-      if (!service) {
-        throw new Error('分页输出句柄无效或服务不可用')
-      }
-      const page = await service.readOutput(
-        context.conversationId, input.handle, input.cursor, input.limitBytes
-      )
-      return createTextToolResult(boundedJson(page, '分页输出无法序列化'))
     }
     if (name === 'process_execute') {
       if (

@@ -47,6 +47,8 @@ let captureBytes = 0
 export class PagedOutputWriter {
   private preview: Buffer
   private previewLength = 0
+  private readonly fullOutput: boolean
+  private readonly fullChunks: Buffer[] = []
   private totalBytes = 0
   private failure?: Error
   private closed = false
@@ -62,6 +64,11 @@ export class PagedOutputWriter {
     readonly ownerId: string,
     private readonly previewBytes: number
   ) {
+    this.fullOutput = previewBytes === 0
+    if (this.fullOutput) {
+      this.preview = Buffer.alloc(0)
+      return
+    }
     if (captureBytes + previewBytes > MAX_CAPTURE_BYTES) throw new Error('Tool output capture is busy')
     this.preview = Buffer.alloc(previewBytes)
     captureBytes += previewBytes
@@ -73,6 +80,12 @@ export class PagedOutputWriter {
     }
     const length = Buffer.byteLength(chunk)
     if (!length) return Promise.resolve()
+    const value = Buffer.from(chunk)
+    if (this.fullOutput) {
+      this.fullChunks.push(value)
+      this.totalBytes += value.length
+      return Promise.resolve()
+    }
     const previousLength = this.previewLength
     const spill = this.backed || this.totalBytes + length > this.previewBytes
     if (spill) {
@@ -87,7 +100,6 @@ export class PagedOutputWriter {
       this.failure = new Error('Tool output capture is busy; producer must await append')
       throw this.failure
     }
-    const value = Buffer.from(chunk)
     this.previewLength += value.copy(this.preview, this.previewLength, 0, this.previewBytes - this.previewLength)
     this.totalBytes += length
     if (!spill) return Promise.resolve()
@@ -137,6 +149,10 @@ export class PagedOutputWriter {
     if (this.failure) {
       await this.store.discard(this)
       throw new Error('无法保存完整工具输出', { cause: this.failure })
+    }
+    if (this.fullOutput) {
+      await this.store.discard(this)
+      return { text: Buffer.concat(this.fullChunks).toString('utf8'), truncated: false }
     }
     let previewLength = utf8PrefixLength(this.preview, this.previewLength)
     let text = this.preview.subarray(0, previewLength).toString('utf8')
@@ -194,8 +210,9 @@ export class PagedOutputWriter {
   }
 
   releaseMemory(): void {
-    captureBytes -= this.preview.byteLength
+    if (!this.fullOutput) captureBytes -= this.preview.byteLength
     this.preview = Buffer.alloc(0)
+    this.fullChunks.length = 0
   }
 
   async releaseBacking(): Promise<void> {
@@ -243,7 +260,7 @@ export class PagedOutputStore {
     if (this.disposed) {
       throw new Error('分页输出存储已关闭')
     }
-    if (!Number.isSafeInteger(previewBytes) || previewBytes < 1 || previewBytes > MAX_CAPTURE_BYTES) {
+    if (!Number.isSafeInteger(previewBytes) || previewBytes < 0 || previewBytes > MAX_CAPTURE_BYTES) {
       throw new Error('Invalid output preview size')
     }
     if (this.writers.size + this.entries.size >= MAX_OUTPUTS) throw new Error('Tool output store is busy')

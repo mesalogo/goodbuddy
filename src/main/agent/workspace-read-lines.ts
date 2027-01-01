@@ -1,29 +1,35 @@
 import type { WorkspaceAccess } from '../workspace'
 
 const READ_CHUNK_BYTES = 128 * 1024
-const MAXIMUM_RESULT_BYTES = 240 * 1024
-const MAXIMUM_LINE_CHARACTERS = 8_000
+const MAXIMUM_RESULT_BYTES = Number.MAX_SAFE_INTEGER
+const MAXIMUM_LINE_CHARACTERS = Number.MAX_SAFE_INTEGER
 
 export async function readWorkspaceLines(
   workspace: WorkspaceAccess,
-  input: { path: string; offset: number; limit: number; offsetBytes?: number; encoding?: 'base64' },
+  input: { path: string; offset: number; limit?: number; offsetBytes?: number; encoding?: 'base64' },
   signal: AbortSignal
 ): Promise<string> {
+  const maximumLines = input.limit ?? Number.MAX_SAFE_INTEGER
   if (input.encoding === 'base64') {
-    const offsetBytes = input.offsetBytes ?? 0
-    const page = await workspace.readText({
-      path: input.path,
-      encoding: 'base64',
-      offsetBytes,
-      maximumBytes: MAXIMUM_RESULT_BYTES,
-      allowTruncated: true,
-      signal
-    })
-    const nextOffset = page.offsetBytes + page.bytesRead
-    const footer = page.truncated
-      ? `[bytes ${page.offsetBytes}-${nextOffset}; continue with offsetBytes=${nextOffset}]`
-      : `[bytes ${page.offsetBytes}-${nextOffset}; end of file; ${page.size} bytes]`
-    return `${page.content}\n${footer}`
+    const chunks: string[] = []
+    let offsetBytes = input.offsetBytes ?? 0
+    let size = 0
+    while (true) {
+      const page = await workspace.readText({
+        path: input.path,
+        encoding: 'base64',
+        offsetBytes,
+        maximumBytes: READ_CHUNK_BYTES,
+        allowTruncated: true,
+        signal
+      })
+      chunks.push(page.content)
+      offsetBytes = page.offsetBytes + page.bytesRead
+      size = page.size
+      if (!page.truncated) break
+      if (page.bytesRead === 0) throw new Error('工作区读取分页无法继续')
+    }
+    return `${chunks.join('')}\n[bytes ${input.offsetBytes ?? 0}-${offsetBytes}; end of file; ${size} bytes]`
   }
   if (input.offsetBytes !== undefined) {
     const page = await workspace.readText({
@@ -75,7 +81,7 @@ export async function readWorkspaceLines(
 
     for (const [lineIndex, rawLine] of lines.entries()) {
       if (currentLine >= input.offset) {
-        if (output.length >= input.limit) {
+        if (output.length >= maximumLines) {
           moreAvailable = true
           break
         }
@@ -99,7 +105,7 @@ export async function readWorkspaceLines(
     }
     if (moreAvailable) break
     if (!page.truncated) {
-      if (pending && currentLine >= input.offset && output.length < input.limit) {
+      if (pending && currentLine >= input.offset && output.length < maximumLines) {
         const formatted = `${currentLine}: ${pending.slice(0, MAXIMUM_LINE_CHARACTERS)}`
         if (resultBytes + Buffer.byteLength(formatted) + 1 <= MAXIMUM_RESULT_BYTES) {
           output.push(formatted)

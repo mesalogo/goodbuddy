@@ -12,7 +12,7 @@ import {
 import { SubagentScheduler } from './subagent-scheduler'
 
 export const DIRECT_MODEL_SUBAGENT_TASK_MAX_LENGTH = 100_000
-export const DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES = 192 * 1024
+export const DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES = 0
 export const DIRECT_MODEL_SUBAGENT_ERROR_MAX_BYTES = 2 * 1024
 export const directModelSubagentInputSchema = z
   .object({

@@ -1,52 +1,15 @@
-import { mkdtemp, open, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import type { ModelToolProvider } from '../main/agent/model-tool-provider'
-import type { PagedOutputBackingStore } from '../main/agent/paged-output-store'
 import { remoteModelToolNames, remoteModelToolsRequestSchema, remoteModelToolsResultSchema, type RemoteModelToolsResult } from '../shared/remote-model-tools-contracts'
 import type { ProtocolMethodHandler } from './protocol-server'
 import type { WorkspaceRegistry } from './workspace-registry'
 
-// Output lives only for the call and its bounded transfer to Desktop's existing
-// output owner. No model credentials or conversation history travel to the Host.
-function outputBacking(directory: () => Promise<string>): PagedOutputBackingStore {
-  const files = new Map<string, Awaited<ReturnType<typeof open>>>()
-  const get = (handle: string) => {
-    const file = files.get(handle)
-    if (!file) throw new Error('Unknown remote tool output')
-    return file
-  }
-  return {
-    create: async (_owner, handle) => { files.set(handle, await open(join(await directory(), handle.replace(':', '-')), 'wx+')) },
-    append: async (_owner, handle, bytes) => {
-      let offset = 0
-      while (offset < bytes.length) offset += (await get(handle).write(bytes, offset, bytes.length - offset)).bytesWritten
-    },
-    finish: async () => {},
-    read: async (_owner, handle, cursor, length) => {
-      const bytes = Buffer.alloc(length)
-      const result = await get(handle).read(bytes, 0, length, cursor)
-      return bytes.subarray(0, result.bytesRead)
-    },
-    release: async (_owner, handle) => {
-      const file = files.get(handle)
-      files.delete(handle)
-      await file?.close()
-      await rm(join(await directory(), handle.replace(':', '-')), { force: true })
-    }
-  }
-}
-
-export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot: string, ripgrepExecutablePath = 'rg'): {
+export function createDirectModelTools(workspaces: WorkspaceRegistry, _outputRoot: string, ripgrepExecutablePath = 'rg'): {
   handler: ProtocolMethodHandler; drain(): boolean; dispose(): Promise<void>
 } {
   type Call = { controller: AbortController; provider: Promise<ModelToolProvider>; settled?: Promise<RemoteModelToolsResult>; cleanup(): Promise<void> }
   const calls = new Map<string, Call>()
-  // Building a provider dominated per-call latency, so each canonical root keeps
-  // one until shutdown. Calls stay isolated because each owns its outputs and
-  // processes under its callId.
   const providers = new Map<string, Promise<ModelToolProvider>>()
-  let outputDirectory: Promise<string> | undefined
-  const outputStore = { backingStore: outputBacking(() => outputDirectory ??= mkdtemp(join(outputRoot, 'model-tools-'))) }
   let disposed = false
   let draining = false
   const providerFor = (root: string): Promise<ModelToolProvider> => {
@@ -57,7 +20,7 @@ export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot
           import('../main/agent/model-tool-provider'), import('../main/agent/direct-model-process-service')
         ])
         return new ModelToolProvider(root, [], undefined, undefined, false, {
-          outputStore, processService: new LocalDirectModelProcessService({ outputStore, toolBinDirectory: dirname(process.execPath) }), ripgrepExecutablePath
+          processService: new LocalDirectModelProcessService({ toolBinDirectory: dirname(process.execPath) }), ripgrepExecutablePath
         })
       })()
       provider.catch(() => { if (providers.get(root) === provider) providers.delete(root) })
@@ -79,14 +42,6 @@ export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot
       await call?.settled?.catch(() => undefined)
       if (action.kind === 'release') await call?.cleanup()
       return { kind: 'done' }
-    }
-    if (action.kind === 'read') {
-      const call = calls.get(key)
-      if (!call) throw new Error('Remote tool output has been released')
-      const result = await (await call.provider).callTool('output_read', { handle: action.handle, cursor: action.cursor }, new AbortController().signal, { conversationId: action.callId, runtimeTarget: 'model' })
-      const part = result.parts[0]
-      if (part?.type !== 'text') throw new Error('Invalid remote output page')
-      return remoteModelToolsResultSchema.parse({ kind: 'page', page: JSON.parse(part.text) })
     }
     if (action.kind === 'list') {
       const tools = await (await resolveProvider()).listTools({ conversationId: 'catalog', runtimeTarget: 'model' }, context.signal ?? new AbortController().signal)
@@ -120,11 +75,9 @@ export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot
           ...(error instanceof Error && error.name === 'RecoverableModelToolError' && 'nextAction' in error && typeof error.nextAction === 'string' ? { nextAction: error.nextAction } : {}) }
       }
     })()
-    // An already-aborted connection does not dispatch another abort event.
     if (context.signal?.aborted) disconnected()
     const response = await call.settled
-    // Desktop releases only calls whose output it still has to page in.
-    if (response.kind !== 'result' || !response.result.outputReferences?.length) await call.cleanup()
+    await call.cleanup()
     return response
   }
   return {
@@ -136,8 +89,6 @@ export function createDirectModelTools(workspaces: WorkspaceRegistry, outputRoot
       const cached = [...providers.values()]
       providers.clear()
       await Promise.allSettled(cached.map(async provider => (await provider).dispose()))
-      const directory = await outputDirectory?.catch(() => undefined)
-      if (directory) await rm(directory, { recursive: true, force: true })
     }
   }
 }
