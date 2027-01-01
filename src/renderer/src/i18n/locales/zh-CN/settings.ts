@@ -955,8 +955,10 @@ export const settings = {
       title: '模型连接测试',
       status: {
         running: '正在测试…',
+        cancelling: '正在停止…',
         succeeded: '测试通过',
-        failed: '测试失败'
+        failed: '测试失败',
+        cancelled: '已停止'
       },
       request: '发送请求',
       prompt: '提示词',
@@ -985,6 +987,10 @@ export const settings = {
       copy: '复制日志',
       copied: '已复制到剪贴板',
       copyFailed: '复制失败，无法访问剪贴板',
+      stop: '停止测试',
+      stopping: '正在停止…',
+      cancelled: '已停止',
+      cancelledByUser: '测试已由用户停止，请求已中断',
       dismiss: '关闭'
     },
     embedding: {

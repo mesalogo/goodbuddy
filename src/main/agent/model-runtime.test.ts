@@ -620,12 +620,64 @@ describe('ModelAgentRuntime', () => {
       message: '模型连接测试已取消'
     })
 
-    // A signal that is already aborted never leaves the request running.
+    // A signal that is already aborted never sends the HTTP request.
+    const preAbortedEvents: ModelConnectionTestEvent[] = []
     const aborted = AbortSignal.abort()
-    await expect(runtime.testConnection({ signal: aborted })).rejects.toThrow(
-      '模型连接测试已取消'
-    )
-    expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
+    await expect(
+      runtime.testConnection({
+        signal: aborted,
+        onEvent: (event) => preAbortedEvents.push(event)
+      })
+    ).rejects.toThrow('模型连接测试已取消')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(preAbortedEvents).toEqual([
+      expect.objectContaining({
+        type: 'error',
+        phase: 'connect',
+        message: '模型连接测试已取消'
+      })
+    ])
+
+    // Cancelling after HTTP 200 headers arrive immediately cancels a stalled SSE stream.
+    const streamController = new AbortController()
+    const streamRuntime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://model.example/v1',
+      model: 'chat-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'api-key',
+      fetcher: vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start() {
+                // Intentionally never pushes chunks or closes.
+              }
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' }
+            }
+          )
+      )
+    })
+    const streamEvents: ModelConnectionTestEvent[] = []
+    const streamPending = streamRuntime.testConnection({
+      signal: streamController.signal,
+      onEvent: (event) => {
+        streamEvents.push(event)
+        if (event.type === 'response') {
+          streamController.abort()
+        }
+      }
+    })
+    await expect(streamPending).rejects.toThrow('模型连接测试已取消')
+    expect(streamEvents.at(-1)).toMatchObject({
+      type: 'error',
+      phase: 'first-token',
+      message: '模型连接测试已取消'
+    })
   })
 
   it('accepts a JSON body when the gateway ignores stream mode', async () => {

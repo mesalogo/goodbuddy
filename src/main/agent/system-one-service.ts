@@ -58,7 +58,26 @@ export async function requestSystemOne(
     if (signal.aborted) throw error
     throw new SystemOneRequestError('System One 请求失败', undefined, { cause: error })
   }
-  const text = await response.text()
+  const text = await new Promise<string>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    const onAbort = (): void => {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    response.text().then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+    )
+  })
   let body: unknown
   try {
     body = JSON.parse(text)

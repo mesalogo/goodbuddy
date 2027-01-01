@@ -1288,6 +1288,14 @@
   overflow-wrap: anywhere;
 }
 
+.model-test-dialog__header-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin: -4px -4px 0 0;
+}
+
 .model-test-dialog__actions {
   display: flex;
   align-items: center;
@@ -1325,8 +1333,14 @@
   background: var(--accent);
 }
 
-.model-test-log--running .model-test-log__indicator {
+.model-test-log--running .model-test-log__indicator,
+.model-test-log--cancelling .model-test-log__indicator {
   animation: model-test-log-pulse 1s ease-in-out infinite;
+}
+
+.model-test-log--cancelling .model-test-log__indicator,
+.model-test-log--cancelled .model-test-log__indicator {
+  background: var(--text-muted);
 }
 
 .model-test-log--succeeded .model-test-log__indicator {

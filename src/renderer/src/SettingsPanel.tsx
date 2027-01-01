@@ -29,6 +29,7 @@ import type {
   RuntimeSettings
 } from '../../shared/contracts'
 import {
+  cancelledModelConnectionTestMessage,
   defaultContextCompressionSettings,
   defaultAnthropicMaximumOutputTokens,
   builtinEmbeddingConnectionId,
@@ -560,6 +561,12 @@ function SettingsPanelView({
   const keepEditingRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const testModelButtonRef = useRef<HTMLButtonElement>(null)
+  const activeModelTestIdRef = useRef<string | undefined>(undefined)
+  const restoreModelTestFocus = useCallback(
+    () => testModelButtonRef.current ?? closeRef.current,
+    []
+  )
   const leaveTriggerRef = useRef<HTMLElement | undefined>(undefined)
   const settingsBodyRef = useRef<HTMLDivElement>(null)
   const hydrateSettings = useCallback(
@@ -790,6 +797,7 @@ function SettingsPanelView({
         setPlatformFeaturesDirty(false)
         setDocumentParsingDirty(false)
         setPendingLeave(undefined)
+        setModelTestRun(undefined)
         hydrateSettings(value)
       })
       .catch((reason: unknown) => {
@@ -948,6 +956,7 @@ function SettingsPanelView({
     setPlatformFeaturesDirty(false)
     setDocumentParsingDirty(false)
     setPendingLeave(undefined)
+    setModelTestRun(undefined)
     setError(undefined)
   }
 
@@ -1026,8 +1035,37 @@ function SettingsPanelView({
     return undefined
   }, [open, presentation])
 
+  useEffect(() => {
+    if (open) {
+      return
+    }
+    const activeTestId = activeModelTestIdRef.current
+    if (activeTestId) {
+      activeModelTestIdRef.current = undefined
+      void window.goodbuddy.settings
+        .cancelModelConnectionTest?.(activeTestId)
+        .catch(() => undefined)
+    }
+  }, [open])
+
+  useEffect(
+    () => () => {
+      const activeTestId = activeModelTestIdRef.current
+      if (activeTestId) {
+        activeModelTestIdRef.current = undefined
+        void window.goodbuddy.settings
+          .cancelModelConnectionTest?.(activeTestId)
+          .catch(() => undefined)
+      }
+    },
+    []
+  )
+
   useLayoutEffect(() => {
     const requestLeave: SettingsLeaveRequester = (proceed) => {
+      if (saving || testing || clearingLocalData) {
+        return
+      }
       if (hasUnsavedDrafts) {
         leaveTriggerRef.current =
           document.activeElement instanceof HTMLElement
@@ -1041,7 +1079,13 @@ function SettingsPanelView({
     }
     onLeaveRequestReady(requestLeave)
     return () => onLeaveRequestReady(undefined)
-  }, [hasUnsavedDrafts, onLeaveRequestReady])
+  }, [
+    clearingLocalData,
+    hasUnsavedDrafts,
+    onLeaveRequestReady,
+    saving,
+    testing
+  ])
 
   if (!open) {
     return null
@@ -1304,6 +1348,7 @@ function SettingsPanelView({
       return
     }
     const testId = crypto.randomUUID()
+    activeModelTestIdRef.current = testId
     setModelTestRun({
       testId,
       profileId,
@@ -1317,11 +1362,22 @@ function SettingsPanelView({
     ): void => {
       setModelTestRun((current) => {
         if (current?.testId !== testId) return current
-        // A failure after the user pressed Stop is the abort itself, not a connection problem.
-        if (status === 'failed' && current.status === 'cancelling') {
-          return { ...current, status: 'cancelled', finishedAt: Date.now() }
+        const resolvedStatus =
+          status === 'failed' &&
+          (error === cancelledModelConnectionTestMessage ||
+            current.events.some(
+              (event) =>
+                event.type === 'error' &&
+                event.message === cancelledModelConnectionTestMessage
+            ))
+            ? 'cancelled'
+            : status
+        return {
+          ...current,
+          status: resolvedStatus,
+          finishedAt: Date.now(),
+          ...(resolvedStatus === 'failed' && error ? { error } : {})
         }
-        return { ...current, status, finishedAt: Date.now(), ...(error ? { error } : {}) }
       })
     }
     try {
@@ -1336,19 +1392,24 @@ function SettingsPanelView({
         throw new Error(status.detail)
       }
       finishModelTestRun('succeeded')
-      onNotify({
-        tone: 'success',
-        message: modelProfiles.find((profile) => profile.id === profileId)?.protocol === 'system-one'
-          ? t('notifications.systemOneTestSucceeded', { label: status.label })
-          : t('notifications.modelGenerationTestSucceeded', {
-              label: status.label
-            }),
-        dedupeKey: 'model-connection-tested'
-      })
+      if (activeModelTestIdRef.current === testId) {
+        onNotify({
+          tone: 'success',
+          message: modelProfiles.find((profile) => profile.id === profileId)?.protocol === 'system-one'
+            ? t('notifications.systemOneTestSucceeded', { label: status.label })
+            : t('notifications.modelGenerationTestSucceeded', {
+                label: status.label
+              }),
+          dedupeKey: 'model-connection-tested'
+        })
+      }
     } catch (reason) {
       // Model test failures are shown in the test log next to the connection.
       finishModelTestRun('failed', settingsErrorMessage(reason, t('errors.testModel')))
     } finally {
+      if (activeModelTestIdRef.current === testId) {
+        activeModelTestIdRef.current = undefined
+      }
       setTesting(false)
     }
   }
@@ -1664,6 +1725,7 @@ function SettingsPanelView({
             })()}
             onDismiss={() => setModelTestRun(undefined)}
             onStop={stopModelConnectionTest}
+            restoreFocusTo={restoreModelTestFocus}
             run={modelTestRun}
           />
         )}
@@ -1780,6 +1842,7 @@ function SettingsPanelView({
                         className="secondary-button"
                         disabled={saving || testing}
                         onClick={() => void testConnection()}
+                        ref={testModelButtonRef}
                         type="button"
                       >
                         {testing

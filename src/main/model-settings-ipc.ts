@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import {
   agentRuntimeSettingsInputSchema,
+  cancelledModelConnectionTestMessage,
   modelConnectionTestIdSchema,
   modelConnectionTestProgressSchema,
   modelProfileIdSchema,
@@ -36,8 +37,6 @@ import type { ExecutionSpaceResolver } from './execution-space'
 import type { RuntimeSettingsStore } from './runtime-settings-store'
 import { assertTrustedSender } from './trusted-ipc-sender'
 import { requestSystemOne } from './agent/system-one-service'
-
-const cancelledModelTestMessage = '模型连接测试已取消'
 
 const runtimeConfigFileMetadata = {
   opencode: {
@@ -389,8 +388,14 @@ export function registerModelSettingsIpcHandlers(
           ? undefined
           : modelConnectionTestIdSchema.parse(testIdInput)
       const cancelController = new AbortController()
+      const abortOnDestroyed = (): void => cancelController.abort()
+      event.sender.on?.('destroyed', abortOnDestroyed)
+      if (event.sender.isDestroyed()) {
+        cancelController.abort()
+      }
       if (testId) {
         if (runningModelTests.has(testId)) {
+          event.sender.removeListener?.('destroyed', abortOnDestroyed)
           throw new Error('模型连接测试标识重复')
         }
         runningModelTests.set(testId, cancelController)
@@ -403,6 +408,7 @@ export function registerModelSettingsIpcHandlers(
           cancelController.signal
         )
       } finally {
+        event.sender.removeListener?.('destroyed', abortOnDestroyed)
         if (testId) runningModelTests.delete(testId)
       }
     }
@@ -432,26 +438,35 @@ export function registerModelSettingsIpcHandlers(
       throw new Error(`模型连接“${profile.name}”未配置 API Key`)
     }
     if (cancelSignal.aborted) {
-      throw new Error(cancelledModelTestMessage)
+      throw new Error(cancelledModelConnectionTestMessage)
     }
     if (profile.protocol === 'system-one') {
       const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(new Error('System One 连接测试超时')), 10_000)
-      const abortFromCaller = (): void =>
-        controller.abort(new Error(cancelledModelTestMessage))
+      let cancelled = false
+      const timeout = setTimeout(() => {
+        if (controller.signal.aborted) return
+        controller.abort(new Error('System One 连接测试超时'))
+      }, 10_000)
+      const abortFromCaller = (): void => {
+        if (controller.signal.aborted) return
+        cancelled = true
+        controller.abort(new Error(cancelledModelConnectionTestMessage))
+      }
       cancelSignal.addEventListener('abort', abortFromCaller, { once: true })
+      if (cancelSignal.aborted) abortFromCaller()
       const startedAt = performance.now()
       const elapsed = (): number => Math.round(performance.now() - startedAt)
-      emit({
-        type: 'request',
-        at: Date.now(),
-        protocol: profile.protocol,
-        model: profile.modelName.slice(0, 500),
-        endpoint: profile.baseUrl.split(/[?#]/u)[0]!.slice(0, 2_000),
-        prompt: 'GoodBuddy connection test',
-        stream: false
-      })
       try {
+        controller.signal.throwIfAborted()
+        emit({
+          type: 'request',
+          at: Date.now(),
+          protocol: profile.protocol,
+          model: profile.modelName.slice(0, 500),
+          endpoint: profile.baseUrl.split(/[?#]/u)[0]!.slice(0, 2_000),
+          prompt: 'GoodBuddy connection test',
+          stream: false
+        })
         await requestSystemOne(profile, {
           model: profile.modelName,
           state: 'GoodBuddy connection test',
@@ -478,8 +493,8 @@ export function registerModelSettingsIpcHandlers(
           supportsToolExecution: false
         }
       } catch (error) {
-        const failure = cancelSignal.aborted
-          ? new Error(cancelledModelTestMessage, { cause: error })
+        const failure = cancelled
+          ? new Error(cancelledModelConnectionTestMessage, { cause: error })
           : error
         emit({
           type: 'error',

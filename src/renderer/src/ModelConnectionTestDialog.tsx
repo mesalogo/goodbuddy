@@ -2,7 +2,10 @@ import { Check, Copy, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { ModelConnectionTestEvent } from '../../shared/contracts'
+import {
+  cancelledModelConnectionTestMessage,
+  type ModelConnectionTestEvent
+} from '../../shared/contracts'
 import { activateModalFocus, trapTabFocus } from './dialog-focus'
 
 export type ModelConnectionTestRun = {
@@ -123,7 +126,7 @@ function useLogLines(run: ModelConnectionTestRun): LogLine[] {
       }
       case 'error':
         lines.push(
-          run.status === 'cancelled'
+          event.message === cancelledModelConnectionTestMessage
             ? {
                 at: event.at,
                 tone: 'detail',
@@ -171,13 +174,15 @@ export function ModelConnectionTestDialog({
   run,
   modelName,
   onDismiss,
-  onStop
+  onStop,
+  restoreFocusTo
 }: {
   run: ModelConnectionTestRun
   modelName: string
   onDismiss(): void
   /** Aborts the running request. The dialog stays open until the run settles. */
   onStop(): void
+  restoreFocusTo?: () => HTMLElement | null
 }): React.JSX.Element {
   const { t } = useTranslation('settings')
   const lines = useLogLines(run)
@@ -203,13 +208,24 @@ export function ModelConnectionTestDialog({
   }, [copyState])
 
   useEffect(
-    () => activateModalFocus(() => dialogRef.current),
-    []
+    () =>
+      activateModalFocus(
+        () => closeRef.current ?? dialogRef.current,
+        restoreFocusTo
+      ),
+    [restoreFocusTo]
   )
 
   useEffect(() => {
-    if (!running) {
+    if (cancelling) {
+      dialogRef.current?.focus()
+    } else {
       closeRef.current?.focus()
+    }
+  }, [cancelling, running])
+
+  useEffect(() => {
+    if (!running) {
       return
     }
     const timer = window.setInterval(
@@ -232,9 +248,9 @@ export function ModelConnectionTestDialog({
         aria-modal="true"
         className={`model-test-dialog model-test-log--${run.status}`}
         onKeyDown={(event) => {
+          event.stopPropagation()
           if (event.key === 'Escape') {
             event.preventDefault()
-            event.stopPropagation()
             closeOrStop()
             return
           }

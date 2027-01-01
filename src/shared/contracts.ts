@@ -1344,6 +1344,8 @@ export const modelConnectionTestProgressSchema = z
   .strict()
 export type ModelConnectionTestProgress = z.infer<typeof modelConnectionTestProgressSchema>
 
+export const cancelledModelConnectionTestMessage = '模型连接测试已取消'
+
 export type AgentRuntimeStatus = {
   id:
     | 'setup'

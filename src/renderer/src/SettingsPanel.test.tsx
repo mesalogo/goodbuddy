@@ -4099,7 +4099,9 @@ describe('SettingsPanel runtime files', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
     await screen.findByDisplayValue('默认模型')
-    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+    const initialTestButton = screen.getByRole('button', { name: '保存并测试模型' })
+    initialTestButton.focus()
+    fireEvent.click(initialTestButton)
     const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
     await within(dialog).findByText(/POST https:\/\/bigtoken\.ai\/v1\/messages/u)
     const testId = testModelConnection.mock.calls.at(-1)?.[1]
@@ -4116,16 +4118,65 @@ describe('SettingsPanel runtime files', () => {
     // A second request to stop is ignored while the first is in flight.
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(cancelModelConnectionTest).toHaveBeenCalledOnce()
+    // Focus stays inside the modal while all buttons are disabled during stopping.
+    expect(dialog.contains(document.activeElement)).toBe(true)
 
     rejectTest?.(new Error('模型连接测试已取消'))
     expect(await within(dialog).findByText('已停止', { selector: '[role="status"]' })).toBeInTheDocument()
     expect(within(dialog).getByText('测试已由用户停止，请求已中断')).toBeInTheDocument()
     expect(within(dialog).queryByText('测试失败')).not.toBeInTheDocument()
     expect(modelTestProgressListeners.size).toBe(0)
-    expect(screen.getByRole('button', { name: '保存并测试模型' })).toBeEnabled()
+    const testButton = screen.getByRole('button', { name: '保存并测试模型' })
+    expect(testButton).toBeEnabled()
+
+    // Tabbing inside the portaled dialog must not be hijacked by SettingsPanel's focus trap.
+    const bottomClose = within(dialog).getAllByRole('button', { name: '关闭' }).at(-1)!
+    expect(bottomClose).toHaveFocus()
+    const tabEvent = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true
+    })
+    bottomClose.dispatchEvent(tabEvent)
+    expect(tabEvent.defaultPrevented).toBe(false)
 
     fireEvent.click(within(dialog).getAllByRole('button', { name: '关闭' })[0]!)
     expect(screen.queryByRole('dialog', { name: '模型连接测试' })).not.toBeInTheDocument()
+    expect(testButton).toHaveFocus()
+  })
+
+  it('preserves a real connection failure when it settles while a stop request is in flight', async () => {
+    let rejectTest: ((reason: Error) => void) | undefined
+    testModelConnection.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectTest = reject
+        })
+    )
+    cancelModelConnectionTest.mockImplementationOnce(() => new Promise(() => {}))
+    render(
+      <SettingsPanel
+        {...heartbeatSettingsProps}
+        open
+        onClearLocalData={vi.fn(async () => {})}
+        onClose={vi.fn()}
+        onNotify={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型连接' }))
+    await screen.findByDisplayValue('默认模型')
+    fireEvent.click(screen.getByRole('button', { name: '保存并测试模型' }))
+    const dialog = await screen.findByRole('dialog', { name: '模型连接测试' })
+    fireEvent.click(within(dialog).getAllByRole('button', { name: '停止测试' }).at(-1)!)
+    expect(await within(dialog).findAllByText('正在停止…')).not.toHaveLength(0)
+
+    rejectTest?.(new Error('HTTP 401：invalid x-api-key'))
+    expect(await within(dialog).findByText('测试失败', { selector: '[role="status"]' })).toBeInTheDocument()
+    expect(within(dialog).getByText('HTTP 401：invalid x-api-key')).toBeInTheDocument()
+    expect(within(dialog).queryByText('测试已由用户停止，请求已中断')).not.toBeInTheDocument()
   })
 
   it('lets the user stop again when the abort could not be delivered', async () => {

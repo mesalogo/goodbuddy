@@ -13,6 +13,7 @@ import type {
   RuntimeConversationCompactInput
 } from '../../shared/contracts'
 import {
+  cancelledModelConnectionTestMessage,
   defaultAnthropicMaximumOutputTokens,
   mergeModelRequestBody,
   mergeModelRequestHeaders
@@ -1445,18 +1446,26 @@ function parseSseData(
 }
 
 async function* readSseBlocks(
-  response: Response
+  response: Response,
+  signal?: AbortSignal
 ): AsyncGenerator<string, void, void> {
   if (!response.body) {
     throw new Error('模型接口未返回流式响应')
   }
   const reader = response.body.getReader()
+  const abortReader = (): void => {
+    void reader.cancel(signal?.reason).catch(() => undefined)
+  }
+  signal?.addEventListener('abort', abortReader, { once: true })
+  if (signal?.aborted) abortReader()
   const decoder = new TextDecoder()
   let buffer = ''
   let completed = false
   try {
     while (true) {
+      signal?.throwIfAborted()
       const { done, value } = await reader.read()
+      signal?.throwIfAborted()
       buffer += decoder.decode(value, { stream: !done })
       buffer = buffer.replaceAll('\r\n', '\n')
 
@@ -1475,6 +1484,7 @@ async function* readSseBlocks(
       }
     }
   } finally {
+    signal?.removeEventListener('abort', abortReader)
     if (!completed) {
       await reader.cancel().catch(() => undefined)
     }
@@ -2330,13 +2340,15 @@ export class ModelAgentRuntime implements AgentRuntime {
     const controller = new AbortController()
     let timedOut = false
     const timeout = setTimeout(() => {
+      if (controller.signal.aborted) return
       timedOut = true
       controller.abort()
     }, timeoutMs)
     let cancelled = false
     const abortFromCaller = (): void => {
+      if (controller.signal.aborted) return
       cancelled = true
-      controller.abort()
+      controller.abort(new Error(cancelledModelConnectionTestMessage))
     }
     options.signal?.addEventListener('abort', abortFromCaller, { once: true })
     if (options.signal?.aborted) abortFromCaller()
@@ -2345,6 +2357,7 @@ export class ModelAgentRuntime implements AgentRuntime {
       : modelConnectionTestPrompt
     const endpoint = this.getEndpoint()
     try {
+      controller.signal.throwIfAborted()
       emit({
         type: 'request',
         at: Date.now(),
@@ -2399,18 +2412,22 @@ export class ModelAgentRuntime implements AgentRuntime {
           reasoningCharacters: 0
         })
       } else {
-        const result = await this.readConnectionTestOutput(response, {
-          onFirstToken: (kind) => {
-            phase = 'stream'
-            emit({
-              type: 'first-token',
-              at: Date.now(),
-              elapsedMs: elapsed(),
-              kind
-            })
+        const result = await this.readConnectionTestOutput(
+          response,
+          {
+            onFirstToken: (kind) => {
+              phase = 'stream'
+              emit({
+                type: 'first-token',
+                at: Date.now(),
+                elapsedMs: elapsed(),
+                kind
+              })
+            },
+            elapsed
           },
-          elapsed
-        })
+          controller.signal
+        )
         const outputTokensPerSecond =
           result.outputTokens !== undefined &&
           result.ttftMs !== undefined &&
@@ -2464,7 +2481,7 @@ export class ModelAgentRuntime implements AgentRuntime {
                 : '未完成输出'
           }`
         : cancelled
-          ? '模型连接测试已取消'
+          ? cancelledModelConnectionTestMessage
           : describeConnectionError(error)
       emit({
         type: 'error',
@@ -2515,7 +2532,8 @@ export class ModelAgentRuntime implements AgentRuntime {
     hooks: {
       onFirstToken(kind: 'text' | 'reasoning'): void
       elapsed(): number
-    }
+    },
+    signal?: AbortSignal
   ): Promise<{
     text: string
     reasoningCharacters: number
@@ -2575,7 +2593,7 @@ export class ModelAgentRuntime implements AgentRuntime {
     let ttftMs: number | undefined
     let receivedStop = false
     const usage: ModelUsageAccumulator = { reported: false }
-    for await (const block of readSseBlocks(response)) {
+    for await (const block of readSseBlocks(response, signal)) {
       const parsed = parseStreamBlock(block, protocol)
       if (parsed.usage) {
         applyUsageUpdate(usage, parsed.usage)

@@ -1022,8 +1022,10 @@ export const settings = {
       title: 'Model connection test',
       status: {
         running: 'Testing…',
+        cancelling: 'Stopping…',
         succeeded: 'Test passed',
-        failed: 'Test failed'
+        failed: 'Test failed',
+        cancelled: 'Stopped'
       },
       request: 'Request',
       prompt: 'Prompt',
@@ -1052,6 +1054,10 @@ export const settings = {
       copy: 'Copy log',
       copied: 'Copied to the clipboard',
       copyFailed: 'Copy failed: the clipboard is unavailable',
+      stop: 'Stop test',
+      stopping: 'Stopping…',
+      cancelled: 'Stopped',
+      cancelledByUser: 'Stopped by the user; the request was aborted',
       dismiss: 'Close'
     },
     embedding: {
