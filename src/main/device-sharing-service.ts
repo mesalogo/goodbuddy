@@ -5,7 +5,7 @@ import { hostname } from 'node:os'
 import { z } from 'zod'
 import {
   sharingDeviceSchema, sharingIdSchema, sharingSettingsInputSchema, sharingSettingsSchema, sharingRegistrationInputSchema,
-  sharingGatewayKeySchema, sharingHeartbeatSchema, sharingModelDistributionSchema, sharingKnowledgeShareInputSchema,
+  sharingGatewayKeySchema, sharingHeartbeatSchema, sharingModelDistributionSchema, sharingKnowledgeShareInputSchema, sharingStoreTaskOperations,
   sharedKnowledgeMaxBytes, sharedKnowledgeResourceSchema,
   type SharedKnowledgeItem, type SharingCatalog, type SharingDistributionItem, type SharingDistributionStatus,
   type SharingKnowledgeShareResult, type SharingLocalKnowledge, type SharingSettings, type SharingRemoteTask,
@@ -35,6 +35,33 @@ export const distributionSyncIntervalMs = 60_000
 export const defaultShareServerUrl = 'http://127.0.0.1:8787'
 const minSyncIntervalMs = 15_000, maxSyncIntervalMs = 60 * 60_000
 const modelProtocolHeader = 'openai-chat-completions,openai-responses,anthropic-messages,gemini-generate-content'
+const receiptResultMaxLength = 4000
+
+/** Store operations that remote tasks run; set once the store services exist. */
+export type SharingStoreTasks = {
+  installSkill: (appId: string, signal: AbortSignal) => Promise<string>
+  installMcp: (appId: string, signal: AbortSignal) => Promise<string>
+  updateRuntime: (appId: string, signal: AbortSignal) => Promise<string>
+  /** Installed Skills, MCP servers and Runtimes for device diagnostics. */
+  inventory: () => Promise<Record<string, unknown[]>>
+}
+
+/** Take turns across lists so a long Skill inventory cannot crowd out MCP and Runtime details. */
+function receiptJson(status: Record<string, unknown>, inventory: Record<string, unknown[]> = {}): string {
+  const lists = Object.entries(inventory).map(([name, items]) => ({ name, items, kept: [] as unknown[] }))
+  const result = { ...status, ...Object.fromEntries(lists.map(({ name, kept }) => [name, kept])), truncated: true }
+  let remaining = receiptResultMaxLength - JSON.stringify(result).length
+  for (let i = 0; lists.some(list => list.items.length > i); i++) {
+    for (const { items, kept } of lists) {
+      if (items.length <= i) continue
+      const length = JSON.stringify(items[i]).length + (kept.length ? 1 : 0)
+      if (length > remaining) return JSON.stringify(result)
+      kept.push(items[i])
+      remaining -= length
+    }
+  }
+  return JSON.stringify({ ...result, truncated: undefined })
+}
 
 /** Deterministic local profile id, shared with the former manual import so old imports become managed. */
 export function managedModelProfileId(serverUrl: string, itemId: string): string {
@@ -115,6 +142,7 @@ export class DeviceSharingService {
   private syncController?: AbortController
   private lastRun?: DistributionRun
   private distributionListeners = new Set<(status: SharingDistributionStatus | null) => void>()
+  private storeTasks?: SharingStoreTasks
 
   constructor(private readonly filePath: string, private readonly appVersion: string, private readonly timeoutMs = 10_000,
     private readonly modelSettings?: Pick<RuntimeSettingsStore, 'applyManagedModelProfiles'>,
@@ -149,7 +177,10 @@ export class DeviceSharingService {
       const next = { ...current, ...patch, serverUrl: patch.serverUrl.replace(/\/+$/, '') }
       await this.writeStored(next, this.distribution)
       this.settings = Promise.resolve(next)
-      if (next.serverUrl !== current.serverUrl) void this.syncDistribution(true)
+      if (next.serverUrl !== current.serverUrl) {
+        this.syncController?.abort()
+        void this.syncDistribution(true)
+      }
       return next
     })
     this.updateQueue = operation.catch(() => undefined)
@@ -204,7 +235,7 @@ export class DeviceSharingService {
     if (!credential) throw new Error('请先注册此设备。')
     const response = await fetch(`${settings.serverUrl.replace(/\/+$/, '')}/api/v1/device-sharing/${path}`, {
       method: options?.method ?? (body === undefined ? 'GET' : 'POST'),
-      headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId, ...(path === 'heartbeat' || path === 'model-configs' ? { 'X-GoodBuddy-Model-Protocols': modelProtocolHeader } : {}), ...(body === undefined || body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${credential}`, 'X-Device-Id': settings.deviceId, ...(path === 'heartbeat' || path === 'model-configs' ? { 'X-GoodBuddy-Model-Protocols': modelProtocolHeader } : {}), ...(path === 'heartbeat' ? { 'X-GoodBuddy-Remote-Tasks': this.remoteTaskOperations().join(',') } : {}), ...(body === undefined || body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
       redirect: 'error',
       signal: options?.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeout ?? this.timeoutMs)]) : AbortSignal.timeout(options?.timeout ?? this.timeoutMs)
@@ -454,29 +485,60 @@ export class DeviceSharingService {
     for (const listener of this.distributionListeners) listener(run.status)
   }
 
+  /** Lets remote tasks install store apps. Call before starting the distribution sync. */
+  setStoreTasks(tasks: SharingStoreTasks): void {
+    this.storeTasks = tasks
+  }
+
+  private remoteTaskOperations(): string[] {
+    return ['refresh-model-config', 'device-diagnostics', ...(this.storeTasks ? sharingStoreTaskOperations : [])]
+  }
+
+  private async runStoreTask(task: SharingRemoteTask, signal: AbortSignal): Promise<string> {
+    const store = this.storeTasks
+    if (!store) throw new Error('本机商店服务不可用。')
+    if (!task.appId) throw new Error('任务缺少要安装的应用。')
+    if (task.operation === 'install-skill') return store.installSkill(task.appId, signal)
+    if (task.operation === 'install-mcp') return store.installMcp(task.appId, signal)
+    return store.updateRuntime(task.appId, signal)
+  }
+
   private async executeRemoteTasks(settings: SharingSettings, tasks: SharingRemoteTask[], checkedAt: string, signal: AbortSignal): Promise<void> {
     if (!tasks.length) return
-    const results: SharingRemoteTaskReceiptResult[] = []
+    let results: SharingRemoteTaskReceiptResult[] = []
+    const overhead = Buffer.byteLength('{"results":[]}')
+    let bytes = overhead
     for (const task of tasks) {
+      signal.throwIfAborted()
       try {
         if (task.operation === 'refresh-model-config') {
           if (!this.modelSettings) throw new Error('本机模型配置服务不可用。')
           const catalog = await this.request(settings, 'model-configs', sharingModelDistributionSchema, undefined, { signal })
           await this.applyDistribution(settings, catalog, checkedAt, signal)
           results.push({ taskId: task.id, status: 'completed', result: `已刷新 ${catalog.items.length} 个模型配置。` })
-        } else {
+        } else if (task.operation === 'device-diagnostics') {
           const status = this.lastRun?.status
-          results.push({ taskId: task.id, status: 'completed', result: JSON.stringify({
-            appVersion: this.appVersion,
+          results.push({ taskId: task.id, status: 'completed', result: receiptJson({
+            appVersion: this.appVersion.slice(0, 64),
             platform: process.platform,
             modelConfigStatus: status?.status ?? 'not-checked',
             modelConfigCheckedAt: status?.checkedAt ?? null
-          }) })
+          }, await this.storeTasks?.inventory()) })
+        } else {
+          results.push({ taskId: task.id, status: 'completed', result: (await this.runStoreTask(task, signal)).slice(0, receiptResultMaxLength) })
         }
       } catch (error) {
         if (signal.aborted) return
-        results.push({ taskId: task.id, status: 'failed', result: (error instanceof Error ? error.message : String(error)).slice(0, 4000) })
+        results.push({ taskId: task.id, status: 'failed', result: (error instanceof Error ? error.message : String(error)).slice(0, receiptResultMaxLength) })
       }
+      // The server caps each POST at 256 KiB, including UTF-8 and JSON escaping.
+      const last = results[results.length - 1]!
+      const size = Buffer.byteLength(JSON.stringify(last))
+      if (bytes + size + 1 > 256 * 1024) {
+        await this.request(settings, 'task-receipts', z.undefined(), { results: results.slice(0, -1) }, { signal })
+        results = [last]
+        bytes = overhead + size
+      } else bytes += size + (results.length > 1 ? 1 : 0)
     }
     await this.request(settings, 'task-receipts', z.undefined(), { results }, { signal })
   }

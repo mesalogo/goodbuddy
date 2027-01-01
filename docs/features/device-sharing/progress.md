@@ -1,5 +1,11 @@
 # 设备共享实施记录
 
+## 2027-01-01：FR-M9 商店任务和设备诊断
+
+- [心跳任务](./technical-design.md#受控远程任务客户端)支持商店 Skill、MCP、Runtime 和分类诊断。设备共享、远程商店任务、Skill、MCP、Runtime 商店 5 个定向测试文件共 45 项通过，`npm run typecheck`、`npm run lint` 通过。
+- Linux x64 隔离联调：编译版 ShareServer、已批准的测试设备及真实 `DeviceSharingService`、`CapabilityService`、商店下载与安装管理器。首次安装 Skill 1.0.0、MCP 代理和 Pi 1.12.0，重复任务全部跳过。再由浏览器创建四项任务，Skill 更新至 1.1.0、Pi 更新至 1.13.0、MCP 保持一条，后续诊断与本机清单一致。
+- Pi 为真实打包器生成的最小测试包，MCP 上游使用测试服务。未运行 Electron 界面、下载 Worker、完整 Pi 或 MCP 工具调用；能力变更通知用计数回调核对。未跑客户端全量测试。
+
 ## 2026-12-31：ShareServer 受控远程任务
 
 - GoodBuddy `DeviceSharingService` 已从心跳的可选 `tasks` 字段执行 `refresh-model-config` 和 `device-diagnostics`，

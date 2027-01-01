@@ -78,8 +78,13 @@ export class RuntimeStoreService {
     return { ...offer, status: 'available', version, artifactId: artifact.id, size: artifact.size }
   }
 
+  /** The best package of one store app for this machine. */
+  offerFromApp(runtimeId: MarketplaceRuntimeId, app: StoreApp): RuntimeStoreOffer | undefined {
+    return this.#offer(runtimeId, [app])
+  }
+
   /** Downloads and installs a package; resolves false when the user cancelled the download. */
-  async install({ runtimeId, artifactId }: { runtimeId: MarketplaceRuntimeId; artifactId: string }): Promise<boolean> {
+  async install({ runtimeId, artifactId }: { runtimeId: MarketplaceRuntimeId; artifactId: string }, appId?: string): Promise<boolean> {
     if (!storeRuntimeIds.includes(runtimeId)) throw new Error('此 Runtime 不能从商店安装')
     if (this.#active.has(runtimeId)) throw new Error('此 Runtime 正在下载')
     const operation: StoreOperation = { phase: 'downloading', cancelled: false }
@@ -89,7 +94,8 @@ export class RuntimeStoreService {
       manager.reportDownload(runtimeId, { phase: 'downloading', completedBytes: 0, totalBytes: 0 })
       // Read again: the package may have been withdrawn, or this device's access may have changed.
       const source = await this.#options.readCatalog()
-      const artifact = this.#candidates(runtimeId, source.apps).find((item) => item.artifact.id === artifactId)?.artifact
+      const apps = appId ? source.apps.filter(app => source.headers && app.id === appId && app.category === 'runtime') : source.apps
+      const artifact = this.#candidates(runtimeId, apps).find((item) => item.artifact.id === artifactId)?.artifact
       if (!artifact) throw new Error('安装包已从商店移除，请刷新后重试')
       const job = this.#job(source, artifact)
       if (!operation.cancelled) {

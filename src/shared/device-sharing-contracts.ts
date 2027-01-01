@@ -55,8 +55,13 @@ export const sharingModelConfigSchema = z.object({
 export const sharingModelDistributionSchema = z.object({
   revision: z.string().min(1).max(200), gatewayKeyActive: z.boolean(), items: z.array(sharingModelConfigSchema)
 })
+/** Operations for store apps; a client lists those it can run in its heartbeat, and ShareServer only sends those. */
+export const sharingStoreTaskOperations = ['install-skill', 'install-mcp', 'update-runtime'] as const
 export const sharingRemoteTaskSchema = z.object({
-  id: z.uuid(), batchId: z.uuid(), name: z.string().min(1).max(200), operation: z.enum(['refresh-model-config', 'device-diagnostics'])
+  id: z.uuid(), batchId: z.uuid(), name: z.string().min(1).max(200),
+  operation: z.enum(['refresh-model-config', 'device-diagnostics', ...sharingStoreTaskOperations]),
+  /** Store app to install or update; present for store operations. */
+  appId: z.string().min(1).max(200).optional()
 })
 export const sharingRemoteTaskReceiptResultSchema = z.object({
   taskId: z.uuid(), status: z.enum(['completed', 'failed']), result: z.string().max(4000).optional()

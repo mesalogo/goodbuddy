@@ -24,6 +24,11 @@ function skillCandidates(apps: readonly StoreApp[], host: string): Candidate[] {
     skill && supportsPlatform(platform, host) ? [{ version, app, skill }] : [])))
 }
 
+/** The newest version of one store app's Skill for this machine. */
+export function newestStoreSkill(app: StoreApp, host: string): { version: string; skill: StoreSkill } | undefined {
+  return skillCandidates([app], host)[0]
+}
+
 /** The newest version of each Skill; entries that install under the same ID count as one Skill. */
 export function skillOffers(apps: readonly StoreApp[], host: string): SkillStoreOffer[] {
   const newest = new Map<string, Candidate>()
@@ -45,14 +50,15 @@ export function skillOffers(apps: readonly StoreApp[], host: string): SkillStore
 export async function downloadStoreSkill(
   { serverUrl, headers, apps }: StoreCatalogSource,
   { skillId, version }: SkillStoreInstall,
-  host: string = process.platform
+  host: string = process.platform,
+  signal?: AbortSignal
 ): Promise<{ skillId: string; name: string; version: string; sha512: string; bytes: Uint8Array }> {
   const candidate = skillCandidates(apps, host)
     .find((item) => item.version === version && item.skill.skillId === skillId)
   if (!candidate) throw new Error(REMOVED)
   const { app: { name }, skill } = candidate
   const response = await fetch(`${serverUrl}${skill.url}`, {
-    headers, redirect: 'error', signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
+    headers, redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
   })
   if (!response.ok || !response.body) {
     await response.body?.cancel()
