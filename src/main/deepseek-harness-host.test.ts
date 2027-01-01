@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import BasicCompaction from '@deepseek-ai/dsh-compaction-basic'
+import { createCanvas } from '@napi-rs/canvas'
 
 async function readAllMessages(
   readable: ReadableStream<unknown>
@@ -108,6 +109,29 @@ describe('controlled DeepSeek Harness host', () => {
     expect(host.context.get('attachments')).toBeInstanceOf(
       GoodBuddyHarnessAttachmentStore
     )
+    const attachments = host.context.get('attachments')!
+    expect(attachments).toBeInstanceOf(GoodBuddyHarnessAttachmentStore)
+    const source = createCanvas(1, 1).toBuffer('image/png')
+    const ref = await attachments.saveImage({
+      data: source,
+      mediaType: 'image/png',
+      name: 'probe.png'
+    })
+    const requestImage = await attachments.readImageRequest(ref, {
+      width: 1,
+      height: 1,
+      maxImageBytes: 1024,
+      imageTargetBytes: 1024
+    })
+    expect(requestImage).toMatchObject({
+      attachment: ref,
+      width: 1,
+      height: 1,
+      mediaType: 'image/png',
+      depth: 'uchar',
+      space: 'srgb'
+    })
+    expect(Buffer.from(requestImage.data).byteLength).toBeLessThanOrEqual(1024)
     expect(
       host.context.shell.resolve({
         command: 'echo goodbuddy-host-execution'

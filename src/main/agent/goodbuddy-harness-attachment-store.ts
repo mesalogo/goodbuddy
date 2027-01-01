@@ -10,6 +10,8 @@ import {
   type ImageAttachmentLimits,
   type ImageAttachmentRef,
   type ImageMediaType,
+  type ImageRequestTarget,
+  type RequestImageAttachment,
   type SaveImageAttachment,
   type StoredImageAttachment
 } from '@deepseek-ai/dsh-attachment'
@@ -491,6 +493,70 @@ export class GoodBuddyHarnessAttachmentStore extends AttachmentStore {
     return {
       ref: stored.ref,
       data: Uint8Array.from(stored.data)
+    }
+  }
+
+  async readImageRequest(
+    ref: ImageAttachmentRef,
+    target: ImageRequestTarget,
+    signal?: AbortSignal
+  ): Promise<RequestImageAttachment> {
+    const stored = await this.readImage(ref, signal)
+    const source = Buffer.from(stored.data)
+    if (
+      ref.width <= target.width &&
+      ref.height <= target.height &&
+      source.byteLength <= target.imageTargetBytes
+    ) {
+      return {
+        variantId: `sha256:${createHash('sha256').update(JSON.stringify({ ref, target })).digest('hex')}` as RequestImageAttachment['variantId'],
+        attachment: ref,
+        data: Uint8Array.from(source),
+        mediaType: ref.mediaType,
+        bytes: source.byteLength,
+        width: ref.width,
+        height: ref.height,
+        depth: 'uchar',
+        space: 'srgb',
+        hasAlpha: ref.mediaType === 'image/png'
+      }
+    }
+    const { loadImage, createCanvas } = await import('@napi-rs/canvas')
+    const image = await loadImage(source)
+    let width = Math.min(ref.width, target.width)
+    let height = Math.min(ref.height, target.height)
+    const scale = Math.min(width / ref.width, height / ref.height)
+    width = Math.max(1, Math.round(ref.width * scale))
+    height = Math.max(1, Math.round(ref.height * scale))
+    let data: Buffer
+    for (;;) {
+      signal?.throwIfAborted()
+      const canvas = createCanvas(width, height)
+      canvas.getContext('2d').drawImage(image, 0, 0, width, height)
+      data = ref.mediaType === 'image/jpeg'
+        ? canvas.toBuffer('image/jpeg')
+        : canvas.toBuffer('image/png')
+      if (data.byteLength <= target.maxImageBytes || (width === 1 && height === 1)) break
+      const next = Math.max(1, Math.floor(Math.max(width, height) / 1.25))
+      if (width >= height) {
+        width = next
+        height = Math.max(1, Math.round(next * ref.height / ref.width))
+      } else {
+        height = next
+        width = Math.max(1, Math.round(next * ref.width / ref.height))
+      }
+    }
+    return {
+      variantId: `sha256:${createHash('sha256').update(JSON.stringify({ ref, target })).digest('hex')}` as RequestImageAttachment['variantId'],
+      attachment: ref,
+      data: Uint8Array.from(data),
+      mediaType: ref.mediaType === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+      bytes: data.byteLength,
+      width,
+      height,
+      depth: 'uchar',
+      space: 'srgb',
+      hasAlpha: ref.mediaType === 'image/png'
     }
   }
 
