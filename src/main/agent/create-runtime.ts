@@ -311,6 +311,7 @@ export function createAgentRuntime(
     const options: DeepSeekHarnessRuntimeOptions = {
       defaultWorkspace: capabilities.localRuntimeRegistry ? defaultWorkspace : workspace,
       baseUrl: profile.baseUrl,
+      reasoningEffort: profile.reasoningEffort,
       api,
       model: profile.modelName,
       supportsImageInput: profile.supportsImageInput === true,

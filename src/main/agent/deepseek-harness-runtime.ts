@@ -188,6 +188,8 @@ export type DeepSeekHarnessLaunchOptions = {
 export type DeepSeekHarnessRuntimeOptions = {
   defaultWorkspace: string
   baseUrl: string
+  /** Default thinking level from the selected GoodBuddy model connection. */
+  reasoningEffort?: 'auto' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   /** Wire protocol of the selected connection; defaults to OpenAI Chat Completions. */
   api?: DeepSeekHarnessApi
   model: string
@@ -1512,14 +1514,17 @@ export class DeepSeekHarnessRuntime implements AgentRuntime {
       if (signal.aborted) {
         cancel()
       }
+      const reasoningEffort = request.reasoningEffort && request.reasoningEffort !== 'auto'
+        ? request.reasoningEffort
+        : this.options.reasoningEffort && this.options.reasoningEffort !== 'auto'
+          ? this.options.reasoningEffort
+          : undefined
       try {
         await withTimeout(
           state.agent.extMethod(GOODBUDDY_PREPARE, {
             sessionId,
             requestId: request.requestId,
-            ...(request.reasoningEffort && request.reasoningEffort !== 'auto'
-              ? { reasoningEffort: request.reasoningEffort }
-              : {})
+            ...(reasoningEffort ? { reasoningEffort } : {})
           }),
           this.initializationTimeoutMs,
           '请求准备'

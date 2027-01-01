@@ -1175,9 +1175,9 @@ export class GoodBuddyHarnessControlPlane {
             'empty prompt'
           )
         }
-        // Model selection is durable in DSH. Re-select on every prompt so an
-        // Auto turn clears the previous turn's explicit effort instead of
-        // accidentally inheriting it from the live session.
+        // Model selection is durable in DSH. Re-select on every prompt so the
+        // current turn's explicit effort (or the connection default supplied
+        // by Main) replaces the previous turn instead of leaking across turns.
         record.handle.agent.model.select({
           provider: this.config.provider,
           model: this.config.model,

@@ -1365,8 +1365,14 @@ export class ContinueHostAdapter {
     const requestHeaders =
       this.options.modelProfile.requestHeaders ?? {}
     const requestBody = this.options.modelProfile.requestBody ?? {}
+    // A conversation with no explicit override follows the connection
+    // default.  The host adapter is also used directly in tests and by a few
+    // recovery paths, so do not rely on ContinueRuntime to fill this in.
+    const reasoningEffort = runOptions.reasoningEffort === 'auto'
+      ? this.options.modelProfile.reasoningEffort
+      : runOptions.reasoningEffort ?? this.options.modelProfile.reasoningEffort
     const reasoningBody = reasoningRequestFields(
-      runOptions.reasoningEffort,
+      reasoningEffort,
       this.options.modelProfile.protocol,
       requestBody,
     )

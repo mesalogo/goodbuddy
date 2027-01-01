@@ -543,7 +543,11 @@ export class ContinueAgentRuntime implements AgentRuntime {
               ? { customMcpCapability }
               : {}),
             ...(selectedPreset ? { preset: selectedPreset } : {}),
-            ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}),
+            ...(request.reasoningEffort
+              ? { reasoningEffort: request.reasoningEffort }
+              : this.options.modelProfile?.reasoningEffort
+                ? { reasoningEffort: this.options.modelProfile.reasoningEffort }
+                : {}),
             onEvent
           }
         )
