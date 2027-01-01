@@ -408,7 +408,15 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
   }
   private canonicalWorkspace?: Promise<string>
 
-  constructor(private readonly rootPath: string) {}
+  constructor(
+    private readonly rootPath: string,
+    private allowExternalPaths = false
+  ) {}
+
+  withExternalPaths(): LocalWorkspaceAccess {
+    this.allowExternalPaths = true
+    return this
+  }
 
   private getWorkspace(): Promise<string> {
     this.canonicalWorkspace ??= getCanonicalWorkspace(
@@ -423,10 +431,18 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
     expected: 'file' | 'directory'
   ): Promise<{ canonicalPath: string; path: string }> {
     const root = await this.getWorkspace()
-    const normalized = normalizeRelativePath(
-      inputPath,
-      expected === 'directory'
-    )
+    if (this.allowExternalPaths) {
+      const canonicalPath = await realpath(resolve(root, inputPath))
+      const metadata = await stat(canonicalPath)
+      if (
+        (expected === 'file' && !metadata.isFile()) ||
+        (expected === 'directory' && !metadata.isDirectory())
+      ) {
+        throw new Error(expected === 'file' ? '目标不是普通文件' : '目标不是目录')
+      }
+      return { canonicalPath, path: canonicalPath }
+    }
+    const normalized = normalizeRelativePath(inputPath, expected === 'directory')
     return {
       canonicalPath: await resolveExistingWorkspacePath(
         root,
@@ -449,6 +465,17 @@ export class LocalWorkspaceAccess implements WorkspaceAccess {
     path: string
   }> {
     const root = await this.getWorkspace()
+    if (this.allowExternalPaths) {
+      const candidate = resolve(root, inputPath)
+      const existing = await lstat(candidate).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+        throw error
+      })
+      if (existing && !existing.isFile()) {
+        throw new Error('工作区写入目标不是普通文件')
+      }
+      return { canonicalPath: candidate, path: candidate }
+    }
     const normalized = normalizeRelativePath(inputPath, false)
     const candidate = resolve(root, ...normalized.segments)
     if (!isPathInside(root, candidate) || candidate === root) {

@@ -74,6 +74,18 @@ describe('native ripgrep', () => {
       expect(result).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('$(echo unexpected); target') })
     } finally { await configured.dispose() }
   })
+  it('reports an invalid cwd instead of disguising it as an rg launch failure', async () => {
+    await expect(searchWorkspaceWithRipgrep(
+      rgPath,
+      { args: ['target'], cwd: 'valid.txt' },
+      workspace,
+      new AbortController().signal,
+      service,
+      'owner'
+    )).rejects.toThrow(
+      'Unable to run bundled ripgrep: 工作目录不是目录'
+    )
+  })
   it('allows external paths and directory links with current-user permissions', async () => {
     const outside = await mkdtemp(join(outputFixtureRoot, 'rg-outside-'))
     try {

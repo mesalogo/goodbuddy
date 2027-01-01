@@ -9,7 +9,7 @@ import {
   rm,
   stat
 } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, sep, win32 } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import type { WorkspaceAccess } from '../workspace'
 
 type PatchOperation =
@@ -28,15 +28,16 @@ type PreparedOperation =
 
 const MAXIMUM_RESULT_BYTES = 200 * 1024
 
-function normalizedPatchPath(value: string): string {
+function normalizedPatchPath(value: string, allowExternalPaths = false): string {
   const path = value.trim().replaceAll('\\', '/')
-  if (
-    !path ||
-    isAbsolute(path) ||
-    win32.isAbsolute(path) ||
-    path.includes('\0')
-  ) {
+  if (!path || path.includes('\0')) {
     throw new Error(`补丁路径无效：${value}`)
+  }
+  if (allowExternalPaths && (isAbsolute(path) || win32.isAbsolute(path))) {
+    return path
+  }
+  if (allowExternalPaths) {
+    return path
   }
   const segments = path.split('/')
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) {
@@ -76,7 +77,10 @@ function parseUpdateHunks(lines: string[], path: string): PatchHunk[] {
   return hunks
 }
 
-export function parseWorkspacePatch(patch: string): PatchOperation[] {
+export function parseWorkspacePatch(
+  patch: string,
+  allowExternalPaths = false
+): PatchOperation[] {
   const lines = patch.replaceAll('\r\n', '\n').split('\n')
   if (lines.shift() !== '*** Begin Patch') {
     throw new Error('补丁必须以 *** Begin Patch 开始')
@@ -97,7 +101,7 @@ export function parseWorkspacePatch(patch: string): PatchOperation[] {
     if (!match) {
       throw new Error(`无效补丁文件头：${header}`)
     }
-    const path = normalizedPatchPath(match[2]!)
+    const path = normalizedPatchPath(match[2]!, allowExternalPaths)
     const body: string[] = []
     while (lines.length > 0 && !lines[0]!.startsWith('*** ')) {
       body.push(lines.shift()!)
@@ -196,8 +200,14 @@ function isInside(root: string, target: string): boolean {
 async function resolveTarget(
   root: string,
   patchPath: string,
-  createParents: boolean
+  createParents: boolean,
+  allowExternalPaths = false
 ): Promise<string> {
+  if (allowExternalPaths) {
+    const target = resolve(root, patchPath.replaceAll('/', sep))
+    if (createParents) await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+    return target
+  }
   const segments = patchPath.split('/')
   let current = root
   for (const [index, segment] of segments.slice(0, -1).entries()) {
@@ -248,7 +258,8 @@ async function writeAtomic(target: string, content: string, mode: number): Promi
 export async function applyWorkspacePatch(
   patch: string,
   workspace: WorkspaceAccess,
-  signal: AbortSignal
+  signal: AbortSignal,
+  allowExternalPaths = false
 ): Promise<string> {
   signal.throwIfAborted()
   const identity = await workspace.getIdentity()
@@ -256,7 +267,7 @@ export async function applyWorkspacePatch(
     throw new Error('工作区补丁当前只支持本机工作区')
   }
   const root = await realpath(identity.canonicalDisplayPath)
-  const operations = parseWorkspacePatch(patch)
+  const operations = parseWorkspacePatch(patch, allowExternalPaths)
   const seen = new Set<string>()
   const prepared: PreparedOperation[] = []
   for (const operation of operations) {
@@ -266,7 +277,12 @@ export async function applyWorkspacePatch(
       throw new Error(`同一补丁不能重复操作文件：${operation.path}`)
     }
     seen.add(targetKey)
-    const target = await resolveTarget(root, operation.path, operation.kind === 'add')
+    const target = await resolveTarget(
+      root,
+      operation.path,
+      operation.kind === 'add',
+      allowExternalPaths
+    )
     const metadata = await lstat(target).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return undefined
       throw error

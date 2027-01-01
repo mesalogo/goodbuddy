@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { isAbsolute } from 'node:path'
 import { isIP } from 'node:net'
+import { isAbsolute, resolve } from 'node:path'
 import { z } from 'zod'
 import { builtinModelTools } from '../../shared/builtin-model-tools'
 import {
@@ -131,12 +131,13 @@ const workspacePathSchema = z
   .string()
   .trim()
   .min(1)
-  .refine((value) => !isAbsolute(value), '路径必须相对于工作区')
   .refine((value) => !value.includes('\0'), '路径包含无效字符')
 
 const readInputSchema = z
   .object({
     path: workspacePathSchema,
+    cwd: workspacePathSchema.optional(),
+    encoding: z.enum(['base64']).optional(),
     offset: z.number().int().min(1).default(1),
     limit: z.number().int().min(1).default(200),
     offsetBytes: z.number().int().min(0).optional()
@@ -145,7 +146,8 @@ const readInputSchema = z
 
 const applyPatchInputSchema = z
   .object({
-    patch: z.string().min(1)
+    patch: z.string().min(1),
+    cwd: workspacePathSchema.optional()
   })
   .strict()
 
@@ -687,10 +689,17 @@ export class ModelToolProvider implements ModelToolProviderLike {
       typeof workspace === 'string'
         ? new LocalWorkspaceAccess(workspace)
         : workspace
+    this.directFileAccess =
+      typeof workspace === 'string'
+        ? new LocalWorkspaceAccess(workspace, true)
+        : workspace instanceof LocalWorkspaceAccess
+          ? workspace.withExternalPaths()
+          : workspace
   }
 
   private readonly ripgrepService: LocalDirectModelProcessService
   private readonly workspaceAccess: WorkspaceAccess
+  private readonly directFileAccess: WorkspaceAccess
 
   private getScopedTools(
     context: ModelToolCallContext
@@ -817,7 +826,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
         name: workspaceRipgrepTool.name,
         displayName: workspaceRipgrepTool.displayName,
         description:
-          'Run bundled rg with native args (no shell), e.g. ["--files","-g","*.ts"] or ["-n","-i","TODO","src"]. cwd defaults to the workspace. Returns native stdout, stderr and exitCode: 1 means no matches; 2 means incomplete search/error. Use output_read with output references to continue large results. Uses current-user permissions. External rg config is disabled.',
+          'Run the bundled rg executable with native argument passthrough (no shell quoting or command wrapper), e.g. ["--files","-g","*.ts"] or ["-n","-i","TODO","src"]. cwd defaults to the workspace and may be a relative or absolute directory accepted by the current user. Returns native stdout, stderr and exitCode: 1 means no matches; 2 means incomplete search/error. Use output_read with output references to continue large results. External rg config is disabled. For general file operations, scripts, tests, builds, and non-text files, use process_execute.',
         inputSchema: toModelToolJsonSchema(ripgrepInputSchema),
         source: 'builtin'
       },
@@ -825,13 +834,22 @@ export class ModelToolProvider implements ModelToolProviderLike {
         name: workspaceReadTextTool.name,
         displayName: workspaceReadTextTool.displayName,
         description:
-          'Read any size UTF-8 workspace file. Use offset and limit for line pages, or offsetBytes to continue raw byte pages including very long lines.',
+          'Read a file. path may be absolute or relative to cwd (cwd defaults to the current project). Use offset and limit for text line pages, or encoding=base64 with offsetBytes for binary files.',
         inputSchema: {
           type: 'object',
           properties: {
             path: {
               type: 'string',
-              description: '相对于当前工作区的文件路径'
+              description: '文件路径'
+            },
+            cwd: {
+              type: 'string',
+              description: '相对路径的基目录；省略时使用当前项目'
+            },
+            encoding: {
+              type: 'string',
+              enum: ['base64'],
+              description: '读取二进制文件时使用 base64'
             },
             offset: {
               type: 'integer',
@@ -860,13 +878,17 @@ export class ModelToolProvider implements ModelToolProviderLike {
         name: workspaceApplyPatchTool.name,
         displayName: workspaceApplyPatchTool.displayName,
         description:
-          'Apply one *** Begin Patch block to add, update, or delete UTF-8 files in the workspace. Update hunks use @@ and lines prefixed with space, +, or -. Validate context before applying.',
+          'Apply one *** Begin Patch block to add, update, or delete text files. Paths may be absolute or relative to cwd (cwd defaults to the current project). Update hunks use @@ and lines prefixed with space, +, or -.',
         inputSchema: {
           type: 'object',
           properties: {
             patch: {
               type: 'string',
               description: 'apply_patch 格式的完整补丁文本'
+            },
+            cwd: {
+              type: 'string',
+              description: '相对路径的基目录；省略时使用当前项目'
             }
           },
           required: ['patch'],
@@ -1832,8 +1854,11 @@ export class ModelToolProvider implements ModelToolProviderLike {
           )
         }
         const input = readInputSchema.parse(argumentsValue)
+        const fileInput = input.cwd && !isAbsolute(input.path)
+          ? { ...input, path: resolve(input.cwd, input.path) }
+          : input
         return createTextToolResult(
-          await readWorkspaceLines(this.workspaceAccess, input, signal)
+          await readWorkspaceLines(this.directFileAccess, fileInput, signal)
         )
       } catch (error) {
         signal.throwIfAborted()
@@ -1867,10 +1892,10 @@ export class ModelToolProvider implements ModelToolProviderLike {
         }
         let nextAction = name === 'workspace_rg'
           ? 'Correct native rg args or cwd; use -F for literal text.'
-          : 'Use a workspace-relative path to an existing readable UTF-8 file; correct the path or offset/limit, and discover the filename if needed.'
+          : 'Use an existing readable file path; use encoding=base64 for binary files. Absolute paths and paths relative to cwd are supported. Correct the path or offset/limit, and discover the filename if needed.'
         nextAction += ' Do not retry identical arguments.'
         if ((await this.getProcessTool(context, signal)).length > 0) {
-          nextAction += ' For files outside the workspace, use process_execute.'
+          nextAction += ' If a shell command is preferable, use process_execute.'
         }
         signal.throwIfAborted()
         throw new RecoverableModelToolError(
@@ -1882,8 +1907,17 @@ export class ModelToolProvider implements ModelToolProviderLike {
     }
     if (name === 'workspace_apply_patch') {
       const input = applyPatchInputSchema.parse(argumentsValue)
+      const patch = input.cwd
+        ? input.patch.replace(/^(\*\*\* (?:Add|Update|Delete) File: )(?![A-Za-z]:[\\/]|\/)(.+)$/gmu,
+          (_, prefix: string, path: string) => `${prefix}${resolve(input.cwd!, path)}`)
+        : input.patch
       return createTextToolResult(
-        await applyWorkspacePatch(input.patch, this.workspaceAccess, signal)
+        await applyWorkspacePatch(
+          patch,
+          this.directFileAccess,
+          signal,
+          true
+        )
       )
     }
     if (name === 'output_read') {

@@ -34,15 +34,15 @@ export const builtinModelTools = [
   {
     name: 'workspace_read_text',
     displayName: '读取工作区文本',
-    description: '按行分页读取当前工作区内的 UTF-8 文本文件。',
+    description: '分页读取可访问的文件；二进制文件使用 base64。',
     access: 'read',
     group: 'filesystem'
   },
   {
     name: 'workspace_apply_patch',
-    displayName: '应用工作区补丁',
+    displayName: '应用补丁',
     description:
-      '使用 apply_patch 格式在当前工作区内新增、修改或删除 UTF-8 文本文件。',
+      '使用 apply_patch 格式新增、修改或删除可访问的文本文件。',
     access: 'write',
     group: 'filesystem'
   },
@@ -155,7 +155,7 @@ export const builtinModelToolGroups = [
     id: 'filesystem',
     name: '工作区文件',
     description:
-      '搜索和分页读取工作区文件，通过补丁新增、修改或删除文件。',
+      '搜索和分页读取文件，通过补丁新增、修改或删除文本文件；需要批量处理、脚本、测试、构建或其他文件操作时使用进程执行。',
     tools: builtinModelTools.filter((tool) => tool.group === 'filesystem'),
     location: 'project'
   },

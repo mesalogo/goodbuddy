@@ -6,9 +6,25 @@ const MAXIMUM_LINE_CHARACTERS = 8_000
 
 export async function readWorkspaceLines(
   workspace: WorkspaceAccess,
-  input: { path: string; offset: number; limit: number; offsetBytes?: number },
+  input: { path: string; offset: number; limit: number; offsetBytes?: number; encoding?: 'base64' },
   signal: AbortSignal
 ): Promise<string> {
+  if (input.encoding === 'base64') {
+    const offsetBytes = input.offsetBytes ?? 0
+    const page = await workspace.readText({
+      path: input.path,
+      encoding: 'base64',
+      offsetBytes,
+      maximumBytes: MAXIMUM_RESULT_BYTES,
+      allowTruncated: true,
+      signal
+    })
+    const nextOffset = page.offsetBytes + page.bytesRead
+    const footer = page.truncated
+      ? `[bytes ${page.offsetBytes}-${nextOffset}; continue with offsetBytes=${nextOffset}]`
+      : `[bytes ${page.offsetBytes}-${nextOffset}; end of file; ${page.size} bytes]`
+    return `${page.content}\n${footer}`
+  }
   if (input.offsetBytes !== undefined) {
     const page = await workspace.readText({
       path: input.path,

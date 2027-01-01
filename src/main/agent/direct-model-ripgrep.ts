@@ -25,8 +25,12 @@ export async function searchWorkspaceWithRipgrep(
     )
   } catch (error) {
     signal.throwIfAborted()
-    // Spawn failures are installation/environment failures, not search errors.
-    throw new Error('Unable to launch bundled ripgrep', { cause: error })
+    // Keep the original execution diagnostic. In particular, an invalid cwd is
+    // a workspace/runtime problem, not a failure to launch rg. The old wrapper
+    // hid that distinction and produced the misleading "Unable to launch"
+    // message for errors such as "工作目录不是目录".
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`Unable to run bundled ripgrep: ${detail}`, { cause: error })
   }
   const { shell, ...result } = execution
   void shell
