@@ -15,13 +15,6 @@ import {
   type WaitableProcessTreeChild
 } from './child-process-termination'
 import { buildCredentialFilteredUserEnvironment } from './process-environment'
-import {
-  PagedOutputStore,
-  type PagedOutputPage,
-  type PagedOutputReference,
-  type PagedOutputWriter,
-  type PagedOutputStoreOptions
-} from './paged-output-store'
 
 const DEFAULT_TIMEOUT_MS = 120_000
 const MAXIMUM_TIMEOUT_MS = 10 * 60_000
@@ -66,10 +59,6 @@ export type ProcessExecuteResult = {
   durationMs: number
   stdout: string
   stderr: string
-  stdoutTruncated: boolean
-  stderrTruncated: boolean
-  stdoutReference?: PagedOutputReference
-  stderrReference?: PagedOutputReference
 }
 
 export type DirectModelProcessCapability =
@@ -94,14 +83,11 @@ export interface DirectModelProcessService {
     input: ProcessExecuteInput,
     context: DirectModelProcessExecutionContext
   ): Promise<ProcessExecuteResult>
-  readOutput(ownerId: string, handle: string, cursor?: number, limitBytes?: number): Promise<PagedOutputPage>
   releaseConversation(conversationId: string): Promise<void>
   dispose(): Promise<void>
 }
 
 type ProcessOutput = {
-  pause?(): unknown
-  resume?(): unknown
   on(event: 'data', listener: (chunk: Buffer | string) => void): unknown
   once(event: 'error', listener: (error: Error) => void): unknown
   removeListener?(
@@ -134,8 +120,6 @@ export type DirectModelProcessSpawn = (
 ) => DirectModelProcessChild
 
 export type LocalDirectModelProcessServiceOptions = {
-  outputStore?: PagedOutputStoreOptions
-  outputPrefix?: string
   platform?: NodeJS.Platform
   environment?: NodeJS.ProcessEnv
   toolBinDirectory?: string
@@ -347,7 +331,6 @@ export class LocalDirectModelProcessService
   implements DirectModelProcessService
 {
   private readonly activeCalls = new Map<string, Set<ActiveCall>>()
-  private readonly outputs: PagedOutputStore
   private readonly shell: Promise<ResolvedProcessShell | undefined>
   private disposed = false
   private disposePromise?: Promise<void>
@@ -355,7 +338,6 @@ export class LocalDirectModelProcessService
   constructor(
     private readonly options: LocalDirectModelProcessServiceOptions = {}
   ) {
-    this.outputs = new PagedOutputStore(options.outputPrefix ?? 'process', options.outputStore)
     this.shell = resolveProcessShell(options)
   }
 
@@ -470,46 +452,36 @@ export class LocalDirectModelProcessService
       platform
     )
     const startedAt = (this.options.now ?? Date.now)()
-    const stdout = await this.outputs.create(
-      context.conversationId, 0
-    )
-    let stderr: PagedOutputWriter | undefined
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
+    signal.throwIfAborted()
+    let child: DirectModelProcessChild
     try {
-      stderr = await this.outputs.create(
-        context.conversationId, 0
-      )
-      signal.throwIfAborted()
-      let child: DirectModelProcessChild
-      try {
-        child = (
-          this.options.spawnProcess ??
-          (spawn as unknown as DirectModelProcessSpawn)
-        )(input.executable, input.args, {
-          cwd: workingDirectory.canonicalPath,
-          detached: platform !== 'win32',
-          env: environment,
-          shell: false,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true
-        })
-      } catch (error) {
-        throw new Error('无法启动命令 Shell', { cause: error })
-      }
-
-      return await this.waitForProcess(
-        child,
-        shell,
-        workingDirectory.displayPath,
-        input.timeoutMs,
-        signal,
-        startedAt,
-        stdout,
-        stderr
-      )
+      child = (
+        this.options.spawnProcess ??
+        (spawn as unknown as DirectModelProcessSpawn)
+      )(input.executable, input.args, {
+        cwd: workingDirectory.canonicalPath,
+        detached: platform !== 'win32',
+        env: environment,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      })
     } catch (error) {
-      await Promise.all([stdout.abort(), stderr?.abort()])
-      throw error
+      throw new Error('无法启动命令 Shell', { cause: error })
     }
+
+    return await this.waitForProcess(
+      child,
+      shell,
+      workingDirectory.displayPath,
+      input.timeoutMs,
+      signal,
+      startedAt,
+      stdout,
+      stderr
+    )
   }
 
   private waitForProcess(
@@ -519,8 +491,8 @@ export class LocalDirectModelProcessService
     timeoutMs: number | undefined,
     cancellationSignal: AbortSignal,
     startedAt: number,
-    stdout: PagedOutputWriter,
-    stderr: PagedOutputWriter
+    stdout: Buffer[],
+    stderr: Buffer[]
   ): Promise<ProcessExecuteResult> {
     return new Promise((resolveResult, rejectResult) => {
       let settled = false
@@ -540,27 +512,19 @@ export class LocalDirectModelProcessService
           stream.removeListener?.('data', listener)
         }
       }
-      const result = async (): Promise<ProcessExecuteResult> => {
-        const stdoutResult = await stdout.finish()
-        const stderrResult = await stderr.finish()
-        return {
-          shell: { kind: shell.kind, label: shell.label },
-          cwd,
-          exitCode,
-          ...(exitSignal ? { signal: exitSignal } : {}),
-          ...(terminationReason ? { terminationReason } : {}),
-          durationMs: Math.max(
-            0,
-            (this.options.now ?? Date.now)() - startedAt
-          ),
-          stdout: stdoutResult.text,
-          stderr: stderrResult.text,
-          stdoutTruncated: stdoutResult.truncated,
-          stderrTruncated: stderrResult.truncated,
-          ...(stdoutResult.reference ? { stdoutReference: stdoutResult.reference } : {}),
-          ...(stderrResult.reference ? { stderrReference: stderrResult.reference } : {})
-        }
-      }
+      const result = (): ProcessExecuteResult => ({
+        shell: { kind: shell.kind, label: shell.label },
+        cwd,
+        exitCode,
+        ...(exitSignal ? { signal: exitSignal } : {}),
+        ...(terminationReason ? { terminationReason } : {}),
+        durationMs: Math.max(
+          0,
+          (this.options.now ?? Date.now)() - startedAt
+        ),
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8')
+      })
       const finishResult = (): void => {
         if (settled) {
           return
@@ -626,19 +590,10 @@ export class LocalDirectModelProcessService
         failure = error
         startCleanup()
       }
-      const capture = (stream: ProcessOutput | null | undefined, writer: PagedOutputWriter): void => {
+      const capture = (stream: ProcessOutput | null | undefined, chunks: Buffer[]): void => {
         if (!stream) return
         const listener = (chunk: Buffer | string): void => {
-          if (settled) return
-          stream.pause?.()
-          try {
-            void writer.append(chunk).then(
-              () => { if (!settled) stream.resume?.() },
-              (error: Error) => { failFromOutput(error) }
-            )
-          } catch (error) {
-            failFromOutput(error instanceof Error ? error : new Error('Unable to capture tool output'))
-          }
+          if (!settled) chunks.push(Buffer.from(chunk))
         }
         outputListeners.push({ stream, listener })
         stream.on('data', listener)
@@ -693,11 +648,6 @@ export class LocalDirectModelProcessService
       call.controller.abort(abortError('对话进程资源已释放'))
     }
     await Promise.all(calls.map((call) => call.done))
-    await this.outputs.releaseOwner(conversationId)
-  }
-
-  readOutput(ownerId: string, handle: string, cursor?: number, limitBytes?: number): Promise<PagedOutputPage> {
-    return this.outputs.read(ownerId, handle, cursor, limitBytes)
   }
 
   dispose(): Promise<void> {
@@ -717,6 +667,5 @@ export class LocalDirectModelProcessService
       call.controller.abort(abortError('进程执行服务已关闭'))
     }
     await Promise.all(calls.map((call) => call.done))
-    await this.outputs.dispose()
   }
 }

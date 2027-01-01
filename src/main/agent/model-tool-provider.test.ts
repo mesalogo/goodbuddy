@@ -31,8 +31,6 @@ import {
   type DirectModelSubagentResult
 } from '../assistant/direct-model-subagent-service'
 import { SubagentScheduler } from '../assistant/subagent-scheduler'
-import type { PagedOutputPage } from './paged-output-store'
-import { FileOutputBacking } from '../../../tests/support/paged-output-backing'
 
 const mocks = vi.hoisted(() => {
   const tasks = {
@@ -1010,41 +1008,6 @@ describe('ModelToolProvider', () => {
     } finally { await provider.dispose() }
   })
 
-  it.each(['release', 'dispose'] as const)('waits for output adoption before %s drops the call reference', async (cleanup) => {
-    const workspace = new LocalWorkspaceAccess(await createWorkspace())
-    const service = new LocalDirectModelProcessService()
-    const reference = { handle: 'process:retained', totalBytes: 100000, nextCursor: 100 }
-    vi.spyOn(service, 'execute').mockResolvedValue({
-      shell: { kind: 'powershell', label: 'pwsh' }, cwd: '.', exitCode: 0, durationMs: 1,
-      stdout: 'preview', stderr: '', stdoutTruncated: true, stderrTruncated: false, stdoutReference: reference
-    })
-    const release = vi.spyOn(service, 'releaseConversation')
-    const dispose = vi.spyOn(service, 'dispose')
-    let finishAdoption!: () => void
-    let adoptionStarted!: () => void
-    const started = new Promise<void>(resolve => { adoptionStarted = resolve })
-    const pending = new Promise<void>(resolve => { finishAdoption = resolve })
-    const outputAdopt = vi.fn(async () => { adoptionStarted(); await pending; return 'resource' })
-    const provider = new ModelToolProvider(workspace, [], undefined, undefined, false,
-      { processService: service, outputAdopt })
-    try {
-      const result = provider.callTool('process_execute', { command: 'fixture' }, new AbortController().signal, {
-        conversationId: 'owner', runtimeTarget: 'model',
-        outputHistory: { conversationId: 'parent', messageId: 'message' }
-      })
-      await started
-      const closing = cleanup === 'release' ? provider.releaseConversation('owner') : provider.dispose()
-      await Promise.resolve()
-      expect(release).not.toHaveBeenCalled()
-      expect(dispose).not.toHaveBeenCalled()
-      finishAdoption()
-      expect((await result).outputReferences).toEqual([reference])
-      await closing
-      expect(outputAdopt).toHaveBeenCalledWith('owner', reference.handle, 'parent', 'message', 'message')
-      expect(cleanup === 'release' ? release : dispose).toHaveBeenCalledOnce()
-    } finally { finishAdoption(); await provider.dispose() }
-  })
-
   it('exposes large MCP catalogs together with the granted scoped data tools', async () => {
     const workspace = await createWorkspace()
     const gateway = {
@@ -1083,7 +1046,7 @@ describe('ModelToolProvider', () => {
     )
     await expect(
       provider.listTools(context, new AbortController().signal)
-    ).resolves.toHaveLength(4 + scopedDataToolByName.size + 300)
+    ).resolves.toHaveLength(3 + scopedDataToolByName.size + 300)
     await provider.dispose()
   })
 
@@ -1103,10 +1066,10 @@ describe('ModelToolProvider', () => {
     mocks.client.getServerCapabilities.mockReturnValue({ tools: { listChanged: true } })
     mocks.client.listTools.mockResolvedValue(catalog(90))
     try {
-      const scopedCount = 4 + scopedDataToolByName.size
+      const scopedCount = 3 + scopedDataToolByName.size
       await expect(provider.listTools(scoped, signal)).resolves.toHaveLength(scopedCount + 90)
       const tools = await provider.listTools(unscoped, signal)
-      expect(tools).toHaveLength(94)
+      expect(tools).toHaveLength(93)
       const name = tools.find((tool) => tool.source === 'mcp')!.name
       await expect(provider.callTool(name, {}, signal, scoped)).resolves.toBeDefined()
       await expect(provider.callTool(name, {}, signal, unscoped)).resolves.toBeDefined()
@@ -1119,7 +1082,7 @@ describe('ModelToolProvider', () => {
       mocks.client.listTools.mockResolvedValue(catalog(250))
       options.listChanged.tools.onChanged(null)
       await expect(provider.listTools(scoped, signal)).resolves.toHaveLength(scopedCount + 250)
-      await expect(provider.listTools(unscoped, signal)).resolves.toHaveLength(4 + 250)
+      await expect(provider.listTools(unscoped, signal)).resolves.toHaveLength(3 + 250)
       expect(mocks.client.listTools).toHaveBeenCalledTimes(2)
       expect(mocks.client.connect).toHaveBeenCalledOnce()
     } finally {
@@ -1215,11 +1178,8 @@ describe('ModelToolProvider', () => {
         exitCode: 7,
         durationMs: 12,
         stdout: 'out',
-        stderr: 'err',
-        stdoutTruncated: false,
-        stderrTruncated: false
+        stderr: 'err'
       })),
-      readOutput: vi.fn(),
       releaseConversation: vi.fn(async () => undefined),
       dispose: vi.fn(async () => undefined)
     } satisfies DirectModelProcessService
@@ -1282,9 +1242,7 @@ describe('ModelToolProvider', () => {
       exitCode: 0,
       durationMs: 12,
       stdout: '\0'.repeat(96 * 1024),
-      stderr: '\0'.repeat(96 * 1024),
-      stdoutTruncated: false,
-      stderrTruncated: false
+      stderr: '\0'.repeat(96 * 1024)
     })
     const escapedResult = await provider.callTool(
       'process_execute',
@@ -1292,10 +1250,10 @@ describe('ModelToolProvider', () => {
       new AbortController().signal,
       executeContext
     )
-    expect(escapedResult.contextBytes).toBeLessThanOrEqual(256 * 1024)
-    expect(escapedResult.parts[0]).toMatchObject({
-      type: 'text',
-      text: expect.stringContaining('"stdoutTruncated":true')
+    expect(escapedResult.contextBytes).toBeGreaterThan(2 * 96 * 1024 * 6)
+    const escapedPart = escapedResult.parts[0]!
+    expect(escapedPart.type === 'text' && JSON.parse(escapedPart.text)).toMatchObject({
+      stdout: '\0'.repeat(96 * 1024), stderr: '\0'.repeat(96 * 1024)
     })
     await expect(
       provider.callTool(
@@ -1317,127 +1275,50 @@ describe('ModelToolProvider', () => {
     expect(processService.dispose).toHaveBeenCalledOnce()
   })
 
-  it.each(['process', 'subagent'] as const)('exposes %s output reads independently of shell availability and delegation depth', async (source) => {
+  it('returns complete escaped process and Subagent output without paging', async () => {
     const workspace = await createWorkspace()
-    const scheduler = new SubagentScheduler({ concurrency: 1, queueLimit: 1, timeoutMs: 10000 })
-    const programming = source === 'process'
-      ? { processService: new LocalDirectModelProcessService({ executableExists: async () => false }) }
-      : { subagentService: new DirectModelSubagentService<ModelSubagentRequestContext>({
-        scheduler, runChild: async () => {}, releaseConversation: async () => {}
-      }) }
-    const provider = new ModelToolProvider(workspace, [], undefined, undefined, false, programming)
-    const unconfigured = new ModelToolProvider(workspace)
-    const signal = new AbortController().signal
-    try {
-        const context = { ...toolContext, runtimeTarget: 'model' as const, delegationDepth: 1 as const }
-        const tools = await provider.listTools(context, signal)
-        const tool = tools.find((item) => item.name === 'output_read')!
-        expect(tool).toMatchObject({
-          source: 'builtin',
-          inputSchema: {
-            type: 'object', additionalProperties: false, required: ['handle'],
-            properties: {
-              cursor: { type: 'integer', minimum: 0, default: 0 },
-              limitBytes: { type: 'integer', minimum: 1, maximum: 32768, default: 32768 }
-            }
-          }
-        })
-        expect(provider.getApproval(tool, { handle: 'process:test' }, 'read', context)).toMatchObject({
-          scopeKey: 'model:builtin:output_read', description: expect.stringContaining('当前会话')
-        })
-        expect(tools.some((item) => item.name === 'process_execute')).toBe(false)
-        expect((await unconfigured.listTools(context, signal)).some((item) => item.name === 'output_read')).toBe(false)
-        await expect(unconfigured.callTool('output_read', { handle: 'process:test' }, signal, context)).rejects.toThrow('服务不可用')
-      expect((await provider.listTools(toolContext, signal)).some((item) => item.name === 'output_read')).toBe(false)
-      await expect(provider.callTool('output_read', { handle: 'process:test' }, signal, toolContext)).rejects.toThrow('不允许')
-    } finally {
-      await provider.dispose()
-      await unconfigured.dispose()
-      scheduler.dispose()
-    }
-  })
-
-  it('preserves complete escaped process and Subagent output through provider pagination and owner cleanup', async () => {
-    const workspace = await createWorkspace()
-    const backingStore = new FileOutputBacking()
-    const outputStore = { backingStore }
-    const processService = new LocalDirectModelProcessService({ outputStore })
+    const processService = new LocalDirectModelProcessService()
     const scheduler = new SubagentScheduler({ concurrency: 1, queueLimit: 2, timeoutMs: 10000 })
     const fullStdout = '\0'.repeat(110000) + '\u4f60\ud83d\ude00\ufffdstdout-tail'
     const fullStderr = 'y'.repeat(110000) + 'stderr-tail'
     const fullSubagent = '\u4f60'.repeat(70000) + 'subagent-tail'
     const subagentService = new DirectModelSubagentService<ModelSubagentRequestContext>({
-      outputStore,
       scheduler,
       runChild: async (input) => { await input.onOutput(fullSubagent) },
       releaseConversation: async (conversationId) => { await provider.releaseConversation(conversationId) }
     })
-    const provider = new ModelToolProvider(workspace, [], undefined, undefined, false, { processService, subagentService, outputStore })
+    const provider = new ModelToolProvider(workspace, [], undefined, undefined, false, { processService, subagentService })
     const context = {
-      ...toolContext, runtimeTarget: 'model' as const, requestId: 'paged-provider-request',
+      ...toolContext, runtimeTarget: 'model' as const, requestId: 'complete-output-request',
       executionSpaceIdentity: (await new LocalWorkspaceAccess(workspace).getIdentity()).id,
       subagentBridge: { requestContext: { emitEvent: vi.fn() } }
     }
-    const askContext = context
     const signal = new AbortController().signal
     const parse = (result: ModelToolResult) => {
-      expect(result.contextBytes).toBeLessThan(256 * 1024)
       const part = result.parts[0]!
       expect(part.type).toBe('text')
       if (part.type !== 'text') throw new Error('Expected JSON result')
       return JSON.parse(part.text)
     }
     try {
-      await writeFile(join(workspace, 'output-pages.cjs'),
+      const tools = await provider.listTools(context, signal)
+      expect(tools.some((tool) => tool.name === 'output_read')).toBe(false)
+      await writeFile(join(workspace, 'output-full.cjs'),
         `process.stdout.write(${JSON.stringify(fullStdout)}); process.stderr.write(${JSON.stringify(fullStderr)})`)
-      const processResult = parse(await provider.callTool('process_execute', { command: 'node output-pages.cjs' }, signal, context)) as ProcessExecuteResult
-      expect(processResult.exitCode).toBe(0)
-      const subagentResult = parse(await provider.callTool('subagent_delegate', { task: 'Return the fixture output' }, signal, askContext)) as DirectModelSubagentResult
-      expect(subagentResult.status).toBe('completed')
+      const processResult = parse(await provider.callTool('process_execute', { command: 'node output-full.cjs' }, signal, context)) as ProcessExecuteResult
+      expect(processResult).toMatchObject({ exitCode: 0, stdout: fullStdout, stderr: fullStderr })
+      const subagentResult = parse(await provider.callTool('subagent_delegate', { task: 'Return the fixture output' }, signal, context)) as DirectModelSubagentResult
+      expect(subagentResult).toMatchObject({ status: 'completed', output: fullSubagent })
       expect(context.subagentBridge.requestContext.emitEvent).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'subagent', outputReference: subagentResult.outputReference
+        type: 'subagent', output: fullSubagent
       }))
-      for (const [preview, reference, expected] of [
-        [processResult.stdout, processResult.stdoutReference!, fullStdout],
-        [processResult.stderr, processResult.stderrReference!, fullStderr],
-        [subagentResult.output, subagentResult.outputReference!, fullSubagent]
-      ] as const) {
-        expect(reference).toBeDefined()
-        let output = preview
-        let cursor = reference.nextCursor
-        while (cursor < reference.totalBytes) {
-          const page = parse(await provider.callTool('output_read', { handle: reference.handle, cursor }, signal, askContext)) as PagedOutputPage
-          expect(page.nextCursor).toBeGreaterThan(cursor)
-          output += page.content
-          cursor = page.nextCursor
-          expect(page.eof).toBe(cursor === reference.totalBytes)
-        }
-        expect(output).toBe(expected)
-        const first = parse(await provider.callTool('output_read', { handle: reference.handle, limitBytes: 1 }, signal, context)) as PagedOutputPage
-        expect(first.cursor).toBe(0)
-        expect(first.nextCursor).toBeGreaterThan(0)
-        await expect(provider.callTool('output_read', { handle: reference.handle }, signal, { ...askContext, conversationId: 'other-owner' })).rejects.toThrow('不属于')
-      }
-      const handle = processResult.stdoutReference!.handle
-      for (const args of [
-        { handle, cursor: -1 }, { handle, cursor: 0.5 }, { handle, limitBytes: 0 },
-        { handle, limitBytes: 32769 }, { handle, extra: true }, { handle: '' }, { handle: 'unknown:test' }
-      ]) {
-        await expect(provider.callTool('output_read', args, signal, context)).rejects.toThrow()
-      }
-      await expect(provider.callTool('output_read', { handle }, AbortSignal.abort(), context)).rejects.toThrow()
-      await provider.releaseConversation(context.conversationId)
-      for (const reference of [processResult.stdoutReference!, processResult.stderrReference!, subagentResult.outputReference!]) {
-        await expect(provider.callTool('output_read', { handle: reference.handle }, signal, askContext)).rejects.toThrow('不存在')
-      }
+      await expect(provider.callTool('output_read', { handle: 'process:test' }, signal, context)).rejects.toThrow()
     } finally {
       await provider.dispose()
-      await backingStore.dispose()
       scheduler.dispose()
     }
   })
-
-  it('reserves the output_read slot when loading a full MCP catalog', async () => {
+  it('keeps every tool from a full MCP catalog', async () => {
     const workspace = await createWorkspace()
     const processService = new LocalDirectModelProcessService()
     const provider = new ModelToolProvider(workspace, [createMcpServer()], undefined, undefined, false, { processService })
@@ -1446,8 +1327,8 @@ describe('ModelToolProvider', () => {
     })) })
     try {
       const tools = await provider.listTools({ ...toolContext, runtimeTarget: 'model' }, new AbortController().signal)
-      expect(tools).toHaveLength(100)
-      expect(tools.filter((tool) => tool.name === 'output_read')).toHaveLength(1)
+      expect(tools.filter((tool) => tool.source === 'mcp')).toHaveLength(96)
+      expect(tools.some((tool) => tool.name === 'output_read')).toBe(false)
     } finally {
       await provider.dispose()
     }
@@ -2345,14 +2226,8 @@ describe('ModelToolProvider', () => {
         expect(error).toBeInstanceOf(Error)
         const message = (error as Error).message
         expect(message).toContain('MCP Server')
-        expect(Buffer.byteLength(message)).toBeLessThanOrEqual(256 * 1024)
-        if (Buffer.byteLength(detail) > 256 * 1024) {
-          expect(message).toContain(detail.slice(0, 100))
-          expect(message).toContain('[GoodBuddy result truncated]')
-          expect(message).not.toContain('\ufffd')
-        } else {
-          expect(message).toContain(`${detail}\nUse list_directory.`)
-        }
+                expect(message).toContain('Use list_directory.')
+        if (detail) expect(message).toContain(detail)
       }
       mocks.client.callTool.mockResolvedValue({ isError: true, content: [] })
       await expect(provider.callTool(name, {}, signal, toolContext)).rejects.toThrow('MCP Server')
@@ -2463,7 +2338,12 @@ describe('ModelToolProvider', () => {
         { type: 'image', mimeType: 'image/png', data: pngOfSize(16) }
       ]
     })
-    await expect(call()).rejects.toThrow('工具结果超过 256KB')
+    await expect(call()).resolves.toMatchObject({
+      contextBytes: expect.any(Number),
+      parts: expect.arrayContaining([
+        expect.objectContaining({ type: 'text', text: 'x'.repeat(256 * 1024 + 1) })
+      ])
+    })
   })
 
   it('bounds MCP content block and image counts', async () => {

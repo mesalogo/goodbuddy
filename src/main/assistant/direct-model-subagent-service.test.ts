@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeModelUsageEvent } from '../agent/runtime'
 import {
   DIRECT_MODEL_SUBAGENT_ERROR_MAX_BYTES,
-  DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES,
   DIRECT_MODEL_SUBAGENT_TASK_MAX_LENGTH,
   DirectModelSubagentService,
   type DirectModelSubagentEvent,
@@ -11,17 +10,14 @@ import {
   type DirectModelSubagentServiceDependencies
 } from './direct-model-subagent-service'
 import { SubagentScheduler } from './subagent-scheduler'
-import { FileOutputBacking } from '../../../tests/support/paged-output-backing'
 
 type RequestContext = {
   authorizationSnapshot: string
 }
 
 const services: DirectModelSubagentService<RequestContext>[] = []
-const backings: FileOutputBacking[] = []
 afterEach(async () => {
   await Promise.all(services.splice(0).map((service) => service.dispose()))
-  await Promise.all(backings.splice(0).map((backing) => backing.dispose()))
 })
 
 const parent: DirectModelSubagentParent<RequestContext> = {
@@ -43,10 +39,7 @@ function createHarness(
   const events: DirectModelSubagentEvent[] = []
   const usageEvents: unknown[] = []
   const releaseConversation = vi.fn(async () => undefined)
-  const backingStore = new FileOutputBacking()
-  backings.push(backingStore)
   const service = new DirectModelSubagentService<RequestContext>({
-    outputStore: { backingStore },
     scheduler,
     runChild,
     releaseConversation
@@ -65,7 +58,6 @@ function createHarness(
       ...overrides
     })
   return {
-    backingStore,
     service,
     scheduler,
     events,
@@ -105,7 +97,6 @@ describe('DirectModelSubagentService', () => {
     expect(result).toMatchObject({
       status: 'completed',
       output: 'completed output',
-      outputTruncated: false,
       modelUsage: {
         inputTokens: 12,
         outputTokens: 7
@@ -143,7 +134,6 @@ describe('DirectModelSubagentService', () => {
       })
     ])
     expect(harness.releaseConversation).toHaveBeenCalledOnce()
-    expect(harness.backingStore.createdDirectory).toBe(false)
     expect(harness.releaseConversation).toHaveBeenCalledWith(
       result.conversationId,
       childInput?.context
@@ -176,36 +166,6 @@ describe('DirectModelSubagentService', () => {
     harness.scheduler.dispose()
   })
 
-  it('bounds UTF-8 output by bytes and marks partial output explicitly', async () => {
-    const harness = createHarness(async (input) => {
-      await input.onOutput('你'.repeat(100_000))
-      await input.onOutput('late output')
-    })
-
-    const result = await harness.run()
-
-    expect(result.status).toBe('completed')
-    expect(result.outputTruncated).toBe(true)
-    expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(
-      DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES
-    )
-    expect(harness.events.at(-1)?.outputTruncated).toBe(true)
-    const reference = result.outputReference!
-    let fullOutput = result.output
-    let cursor = reference.nextCursor
-    while (cursor < reference.totalBytes) {
-      const page = await harness.service.readOutput('owner', reference.handle, cursor)
-      expect(page.nextCursor).toBeGreaterThan(cursor)
-      fullOutput += page.content
-      cursor = page.nextCursor
-    }
-    expect(fullOutput).toBe('你'.repeat(100_000) + 'late output')
-    expect(harness.events.at(-1)?.outputReference).toEqual(reference)
-    await harness.service.releaseOwner('owner')
-    await expect(harness.service.readOutput('owner', reference.handle)).rejects.toThrow()
-    harness.scheduler.dispose()
-  })
-
   it('returns cancelled state with partial output on parent cancellation', async () => {
     const controller = new AbortController()
     const harness = createHarness(async (input) => {
@@ -234,37 +194,6 @@ describe('DirectModelSubagentService', () => {
     })
     expect(harness.events.at(-1)?.state).toBe('cancelled')
     expect(harness.releaseConversation).toHaveBeenCalledOnce()
-    harness.scheduler.dispose()
-  })
-
-  it.each(['failed', 'cancelled'] as const)('retains all partial output after a %s run until disposal', async (status) => {
-    const controller = new AbortController()
-    const text = 'x'.repeat(DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES) + 'tail'
-    const harness = createHarness(async (input) => {
-      await input.onOutput(text)
-      if (status === 'cancelled') controller.abort(new Error('cancelled'))
-      throw new Error('failed')
-    })
-    const result = await harness.run({ signal: controller.signal })
-    expect(result.status).toBe(status)
-    const reference = result.outputReference!
-    await expect(harness.service.readOutput('owner', reference.handle, reference.nextCursor)).resolves.toMatchObject({
-      content: 'tail', eof: true
-    })
-    await harness.service.dispose()
-    await expect(harness.service.readOutput('owner', reference.handle)).rejects.toThrow()
-    harness.scheduler.dispose()
-  })
-
-  it('retries backing release after a failed service shutdown', async () => {
-    const harness = createHarness(async (input) => {
-      await input.onOutput('x'.repeat(DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES + 1))
-    })
-    await harness.run()
-    vi.spyOn(harness.backingStore, 'release').mockRejectedValueOnce(new Error('file busy'))
-    await expect(harness.service.dispose()).rejects.toThrow('file busy')
-    await harness.service.dispose()
-    expect(harness.backingStore.count).toBe(0)
     harness.scheduler.dispose()
   })
 

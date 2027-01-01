@@ -1,8 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises'
-import { FileOutputBacking, outputFixtureRoot } from '../../../tests/support/paged-output-backing'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LocalWorkspaceAccess } from '../workspace'
 import {
@@ -32,13 +31,7 @@ class FakeChild extends EventEmitter implements DirectModelProcessChild {
 }
 
 const temporaryDirectories: string[] = []
-const backings: FileOutputBacking[] = []
-
-function outputStore() {
-  const backingStore = new FileOutputBacking()
-  backings.push(backingStore)
-  return { backingStore }
-}
+const fixtureRoot = resolve('temp/goodbuddy-process-tests')
 
 // The development shell may run Vitest using Electron's Node mode.
 const spawnNode: DirectModelProcessSpawn = (executable, args, options) =>
@@ -46,7 +39,6 @@ const spawnNode: DirectModelProcessSpawn = (executable, args, options) =>
 
 afterEach(async () => {
   vi.useRealTimers()
-  await Promise.all(backings.splice(0).map((backing) => backing.dispose()))
   for (const directory of temporaryDirectories.splice(0)) {
     await import('node:fs/promises').then(({ rm }) =>
       rm(directory, { recursive: true, force: true })
@@ -58,8 +50,8 @@ async function workspace(): Promise<{
   root: string
   access: LocalWorkspaceAccess
 }> {
-  await mkdir(outputFixtureRoot, { recursive: true })
-  const root = await mkdtemp(join(outputFixtureRoot, 'process-'))
+  await mkdir(fixtureRoot, { recursive: true })
+  const root = await mkdtemp(join(fixtureRoot, 'process-'))
   temporaryDirectories.push(root)
   return { root, access: new LocalWorkspaceAccess(root) }
 }
@@ -79,7 +71,6 @@ function fakeService(
 ) {
   const spawnProcess = vi.fn<DirectModelProcessSpawn>(() => child)
   const service = new LocalDirectModelProcessService({
-    outputStore: outputStore(),
     platform: options.platform ?? 'linux',
     environment: options.environment ?? { PATH: '/usr/bin' },
     executableExists:
@@ -216,7 +207,7 @@ describe('LocalDirectModelProcessService', () => {
     'resolves an existing %s working directory without workspace containment',
     async (kind) => {
       const { root, access } = await workspace()
-      const outside = await mkdtemp(join(outputFixtureRoot, 'outside-'))
+      const outside = await mkdtemp(join(fixtureRoot, 'outside-'))
       temporaryDirectories.push(outside)
       const nested = join(root, 'nested')
       await mkdir(nested)
@@ -291,7 +282,7 @@ describe('LocalDirectModelProcessService', () => {
     await service.dispose()
   })
 
-  it('returns nonzero exits with bounded previews and retains full output for paging', async () => {
+  it('returns nonzero exits with complete stdout and stderr', async () => {
     const { access } = await workspace()
     const child = new FakeChild()
     let now = 1_000
@@ -322,21 +313,11 @@ describe('LocalDirectModelProcessService', () => {
     const result = await execution
     expect(result.exitCode).toBe(7)
     expect(result.durationMs).toBe(125)
-    expect(result.stdoutTruncated).toBe(true)
     expect(result.stdout).toBe(
-      'A'.repeat(48 * 1024) + 'M'.repeat(10) + 'Z'.repeat(48 * 1024 - 10)
+      'A'.repeat(48 * 1024) + 'M'.repeat(10) + 'Z'.repeat(48 * 1024)
     )
     expect(result.stderr).toBe('ordinary error output')
-    expect(result.stderrTruncated).toBe(false)
-    expect(result.stderrReference).toBeUndefined()
-    const reference = result.stdoutReference!
-    expect(reference.totalBytes).toBe(96 * 1024 + 10)
-    await expect(service.readOutput('output', reference.handle, reference.nextCursor)).resolves.toMatchObject({
-      content: 'Z'.repeat(10), eof: true, nextCursor: reference.totalBytes
-    })
-    await expect(service.readOutput('other', reference.handle)).rejects.toThrow()
-    await service.releaseConversation('output')
-    await expect(service.readOutput('output', reference.handle)).rejects.toThrow()
+    expect(result).not.toHaveProperty('stdoutReference')
     await service.dispose()
   })
 
@@ -440,7 +421,6 @@ describe('LocalDirectModelProcessService', () => {
     )
     const terminated: DirectModelProcessChild[] = []
     const service = new LocalDirectModelProcessService({
-      outputStore: outputStore(),
       platform: 'linux',
       executableExists: async (path) => path === '/bin/bash',
       spawnProcess,
@@ -470,9 +450,9 @@ describe('LocalDirectModelProcessService', () => {
     await service.releaseConversation('first')
     expect(terminated).toHaveLength(1)
     await expect(first).resolves.toMatchObject({
-      terminationReason: 'cancelled'
+      terminationReason: 'cancelled',
+      stdout: 'x'.repeat(120000)
     })
-    await expect(service.readOutput('first', (await first).stdoutReference!.handle)).rejects.toThrow()
     const replacementChild = new FakeChild()
     children.push(replacementChild)
     const replacement = run('first')
@@ -488,9 +468,9 @@ describe('LocalDirectModelProcessService', () => {
     expect(terminated.includes(firstChild)).toBe(true)
     expect(terminated.includes(secondChild)).toBe(true)
     await expect(second).resolves.toMatchObject({
-      terminationReason: 'cancelled'
+      terminationReason: 'cancelled',
+      stderr: 'y'.repeat(120000)
     })
-    await expect(service.readOutput('second', (await second).stderrReference!.handle)).rejects.toThrow()
     await service.dispose()
   })
 
@@ -524,43 +504,28 @@ describe('LocalDirectModelProcessService', () => {
     await service.dispose()
   })
 
-  it('pages complete stdout and stderr from a real shell', async () => {
+  it('returns complete stdout and stderr from a real shell', async () => {
     const { access } = await workspace()
-    const service = new LocalDirectModelProcessService({ outputStore: outputStore() })
+    const service = new LocalDirectModelProcessService()
     try {
       expect((await service.getCapability()).available).toBe(true)
       const command = process.platform === 'win32'
         ? "[Console]::Out.Write(('x' * 120000) + 'stdout-end'); [Console]::Error.Write(('y' * 120000) + 'stderr-end')"
         : "printf '%120000sstdout-end' '' | tr ' ' x; printf '%120000sstderr-end' '' | tr ' ' y >&2"
       const result = await service.execute({ command }, {
-        conversationId: 'real-pages', workspace: access,
+        conversationId: 'real-output', workspace: access,
         signal: new AbortController().signal
       })
-      for (const [preview, reference, expected] of [
-        [result.stdout, result.stdoutReference, 'x'.repeat(120000) + 'stdout-end'],
-        [result.stderr, result.stderrReference, 'y'.repeat(120000) + 'stderr-end']
-      ] as const) {
-        expect(reference).toBeDefined()
-        let output = preview
-        let cursor = reference!.nextCursor
-        while (cursor < reference!.totalBytes) {
-          const page = await service.readOutput('real-pages', reference!.handle, cursor, 4096)
-          output += page.content
-          cursor = page.nextCursor
-        }
-        expect(output).toBe(expected)
-      }
-      await service.dispose()
-      await expect(service.readOutput('real-pages', result.stdoutReference!.handle)).rejects.toThrow()
+      expect(result.stdout).toBe('x'.repeat(120000) + 'stdout-end')
+      expect(result.stderr).toBe('y'.repeat(120000) + 'stderr-end')
     } finally {
       await service.dispose()
     }
   })
 
-  it('backpressures real child output larger than the capture budget and retains failed output', async () => {
+  it('returns real child output larger than 10 MiB without truncation', async () => {
     const { access } = await workspace()
-    const storage = outputStore()
-    const service = new LocalDirectModelProcessService({ outputStore: storage, spawnProcess: spawnNode })
+    const service = new LocalDirectModelProcessService({ spawnProcess: spawnNode })
     try {
       const result = await service.executeFile(process.execPath, ['-e', `
         const { once } = require('node:events');
@@ -573,53 +538,27 @@ describe('LocalDirectModelProcessService', () => {
       `], { conversationId: 'large', workspace: access, signal: new AbortController().signal })
       expect(result.exitCode).toBe(7)
       expect(result.stderr).toBe('')
-      expect(storage.backingStore.count).toBe(1)
-      expect(storage.backingStore.maximumWriteBytes).toBeLessThanOrEqual(65536)
-      expect(result.stdoutReference?.totalBytes).toBe(10 * 1024 * 1024)
-      let cursor = result.stdoutReference!.nextCursor
-      while (cursor < result.stdoutReference!.totalBytes) {
-        const page = await service.readOutput('large', result.stdoutReference!.handle, cursor)
-        expect(page.content).toBe('x'.repeat(page.nextCursor - cursor))
-        cursor = page.nextCursor
-      }
-      vi.spyOn(storage.backingStore, 'release').mockRejectedValueOnce(new Error('file busy'))
-      await expect(service.dispose()).rejects.toThrow('file busy')
+      expect(result.stdout.length).toBe(10 * 1024 * 1024)
+      expect(/^x+$/.test(result.stdout)).toBe(true)
     } finally {
       await service.dispose()
     }
-    expect(storage.backingStore.count).toBe(0)
   })
 
-  it('awaits pending file IO when a real child is cancelled and retains captured bytes', async () => {
+  it('returns captured output when a real child is cancelled', async () => {
     const { access } = await workspace()
-    const storage = outputStore()
     const controller = new AbortController()
-    const append = storage.backingStore.append.bind(storage.backingStore)
-    let resume!: () => void
-    const gate = new Promise<void>((resolve) => { resume = resolve })
-    const writing = vi.spyOn(storage.backingStore, 'append').mockImplementationOnce(async (...args) => {
-      controller.abort()
-      await gate
-      await append(...args)
-    })
-    const service = new LocalDirectModelProcessService({ outputStore: storage, spawnProcess: spawnNode })
+    const service = new LocalDirectModelProcessService({ spawnProcess: spawnNode })
     try {
-      let settled = false
       const execution = service.executeFile(process.execPath, ['-e',
         "process.stdout.write('x'.repeat(200000)); setInterval(() => {}, 1000)"
       ], { conversationId: 'cancel-io', workspace: access, signal: controller.signal })
-        .finally(() => { settled = true })
-      await vi.waitFor(() => expect(writing).toHaveBeenCalled())
-      expect(settled).toBe(false)
-      resume()
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      controller.abort()
       const result = await execution
       expect(result.terminationReason).toBe('cancelled')
-      expect(result.stdoutReference).toBeDefined()
-      const page = await service.readOutput('cancel-io', result.stdoutReference!.handle,
-        result.stdoutReference!.nextCursor)
-      expect(page.content).toMatch(/^x+$/)
+      expect(result.stdout).toMatch(/^x+$/)
     } finally {
-      resume()
       await service.dispose()
     }
   })

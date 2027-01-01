@@ -2,17 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { RuntimeModelUsageEvent } from '../agent/runtime'
 import { safeToolErrorDetail } from '../agent/approval-summary'
-import {
-  PagedOutputStore,
-  type PagedOutputPage,
-  type PagedOutputReference,
-  type PagedOutputWriter,
-  type PagedOutputStoreOptions
-} from '../agent/paged-output-store'
 import { SubagentScheduler } from './subagent-scheduler'
 
 export const DIRECT_MODEL_SUBAGENT_TASK_MAX_LENGTH = 100_000
-export const DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES = 0
 export const DIRECT_MODEL_SUBAGENT_ERROR_MAX_BYTES = 2 * 1024
 export const directModelSubagentInputSchema = z
   .object({
@@ -54,8 +46,6 @@ export type DirectModelSubagentEvent = {
   state: DirectModelSubagentState
   reason: string
   output?: string
-  outputTruncated?: boolean
-  outputReference?: PagedOutputReference
   error?: string
   errorTruncated?: boolean
 }
@@ -72,8 +62,6 @@ export type DirectModelSubagentResult = {
   childRunId: string
   conversationId: string
   output: string
-  outputTruncated: boolean
-  outputReference?: PagedOutputReference
   error?: string
   errorTruncated?: boolean
   modelUsage?: {
@@ -96,12 +84,11 @@ export type DirectModelSubagentChildRunInput<TRequestContext = unknown> = {
   context: DirectModelSubagentContext
   requestContext: TRequestContext
   signal: AbortSignal
-  onOutput: (delta: string) => Promise<void>
+  onOutput: (delta: string) => void | Promise<void>
   onModelUsage: (usage: RuntimeModelUsageEvent) => void
 }
 
 export type DirectModelSubagentServiceDependencies<TRequestContext = unknown> = {
-  outputStore?: PagedOutputStoreOptions
   scheduler: SubagentScheduler
   runChild: (
     input: DirectModelSubagentChildRunInput<TRequestContext>
@@ -174,16 +161,13 @@ function addTokenCount(current: number, value: number): number {
 
 export class DirectModelSubagentService<TRequestContext = unknown> {
   private readonly ownerRuns = new Map<string, Set<OwnerRun>>()
-  private readonly outputs: PagedOutputStore
   private disposed = false
   private disposePromise?: Promise<void>
 
   constructor(
     private readonly dependencies:
       DirectModelSubagentServiceDependencies<TRequestContext>
-  ) {
-    this.outputs = new PagedOutputStore('subagent', dependencies.outputStore)
-  }
+  ) {}
 
   async run(
     input: DirectModelSubagentRunInput<TRequestContext>
@@ -243,11 +227,6 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
       run.controller.abort(new Error(reason))
     }
     await Promise.allSettled(runs.map((run) => run.settled))
-    await this.outputs.releaseOwner(ownerId)
-  }
-
-  readOutput(ownerId: string, handle: string, cursor?: number, limitBytes?: number): Promise<PagedOutputPage> {
-    return this.outputs.read(ownerId, handle, cursor, limitBytes)
   }
 
   dispose(): Promise<void> {
@@ -265,7 +244,6 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
         this.releaseOwner(ownerId, '编程 Subagent 服务已关闭')
       )
     )
-    await this.outputs.dispose()
   }
 
   private async execute(
@@ -274,10 +252,8 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
     context: DirectModelSubagentContext,
     signal: AbortSignal
   ): Promise<DirectModelSubagentResult> {
+    const outputChunks: string[] = []
     let output = ''
-    let outputTruncated = false
-    let outputReference: PagedOutputReference | undefined
-    let writer: PagedOutputWriter | undefined
     let inputTokens = 0
     let outputTokens = 0
     let usageReported = false
@@ -306,8 +282,6 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
           state === 'cancelled')
           ? {
               output,
-              outputTruncated,
-              ...(outputReference ? { outputReference } : {}),
               ...(outcome?.error
                 ? {
                     error: outcome.error,
@@ -340,8 +314,6 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
         async (scheduledSignal) => {
           started = true
           try {
-            writer = await this.outputs.create(input.ownerId, DIRECT_MODEL_SUBAGENT_OUTPUT_MAX_BYTES)
-            scheduledSignal.throwIfAborted()
             emit('running')
             await this.dependencies.runChild({
               task,
@@ -354,7 +326,7 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
                     '编程 Subagent 输出必须是字符串'
                   )
                 }
-                return writer!.append(delta)
+                outputChunks.push(delta)
               },
               onModelUsage: (usage) => {
                 usageReported = true
@@ -437,25 +409,13 @@ export class DirectModelSubagentService<TRequestContext = unknown> {
       outcome.status = 'failed'
     }
 
-    try {
-      if (writer) {
-        const saved = await writer.finish()
-        output = saved.text
-        outputTruncated = saved.truncated
-        outputReference = saved.reference
-      }
-      emit(outcome.status, outcome)
-    } catch (error) {
-      await writer?.abort()
-      throw error
-    }
+    output = outputChunks.join('')
+    emit(outcome.status, outcome)
     return {
       status: outcome.status,
       childRunId: context.childRunId,
       conversationId: context.conversationId,
       output,
-      outputTruncated,
-      ...(outputReference ? { outputReference } : {}),
       ...(outcome.error
         ? {
             error: outcome.error,

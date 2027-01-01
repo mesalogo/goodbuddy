@@ -1,6 +1,5 @@
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { FileOutputBacking, outputFixtureRoot } from '../../../tests/support/paged-output-backing'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { rgPath } from '@vscode/ripgrep'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalWorkspaceAccess } from '../workspace'
@@ -10,18 +9,16 @@ import { searchWorkspaceWithRipgrep } from './direct-model-ripgrep'
 let root: string
 let workspace: LocalWorkspaceAccess
 let service: LocalDirectModelProcessService
-let backingStore: FileOutputBacking
+const fixtureRoot = resolve('temp/goodbuddy-rg-tests')
 beforeEach(async () => {
-  await mkdir(outputFixtureRoot, { recursive: true })
-  root = await mkdtemp(join(outputFixtureRoot, 'rg-'))
+  await mkdir(fixtureRoot, { recursive: true })
+  root = await mkdtemp(join(fixtureRoot, 'rg-'))
   workspace = new LocalWorkspaceAccess(root)
-  backingStore = new FileOutputBacking()
-  service = new LocalDirectModelProcessService({ outputStore: { backingStore } })
+  service = new LocalDirectModelProcessService()
   await writeFile(join(root, 'valid.txt'), 'before\ntarget\nafter\n')
 })
 afterEach(async () => {
   await service.dispose()
-  await backingStore.dispose()
   await rm(root, { recursive: true, force: true })
 })
 const search = (args: string[], signal = new AbortController().signal) =>
@@ -40,24 +37,12 @@ describe('native ripgrep', () => {
       exitCode: 2, stdout: expect.stringContaining('target'), stderr: expect.stringContaining('missing.txt')
     })
   })
-  it('retains more than the former 4 MiB capture and resumes through EOF', async () => {
+  it('returns more than the former 4 MiB capture in full', async () => {
     const text = 'target '.repeat(700_000) + 'END-MARKER\n'
     await writeFile(join(root, 'large.txt'), text)
     const result = await search(['--no-line-number', 'target', 'large.txt'])
     expect(result.exitCode).toBe(0)
-    expect(result.stdoutTruncated).toBe(true)
-    const reference = result.stdoutReference!
-    let output = result.stdout
-    let cursor = reference.nextCursor
-    while (cursor < reference.totalBytes) {
-      const page = await service.readOutput('owner', reference.handle, cursor)
-      output += page.content
-      cursor = page.nextCursor
-    }
-    expect(output).toBe(text)
-    await expect(service.readOutput('another', reference.handle)).rejects.toThrow()
-    await service.releaseConversation('owner')
-    await expect(service.readOutput('owner', reference.handle)).rejects.toThrow()
+    expect(result.stdout).toBe(text)
   })
   it.each(['-L', '-z'])('accepts native option %s without a mode', async (option) => {
     expect((await search([option, 'target', 'valid.txt'])).exitCode).toBe(0)
@@ -87,7 +72,7 @@ describe('native ripgrep', () => {
     )
   })
   it('allows external paths and directory links with current-user permissions', async () => {
-    const outside = await mkdtemp(join(outputFixtureRoot, 'rg-outside-'))
+    const outside = await mkdtemp(join(fixtureRoot, 'rg-outside-'))
     try {
       await writeFile(join(outside, 'outside.txt'), 'target\n')
       await symlink(outside, join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')

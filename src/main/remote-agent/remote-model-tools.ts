@@ -6,13 +6,13 @@ import {
   type ImageSaveResult
 } from '../../shared/image-generation-contracts'
 import { remoteModelToolNames, remoteModelToolsActionSchema } from '../../shared/remote-model-tools-contracts'
-import { RecoverableModelToolError, type ModelToolCallContext, type ModelToolDefinition, type ModelToolProviderProgrammingOptions, type ModelToolResult } from '../agent/model-tool-provider'
+import { RecoverableModelToolError, type ModelToolCallContext, type ModelToolDefinition, type ModelToolResult } from '../agent/model-tool-provider'
 import type { RemoteWorkspaceAccess } from '../workspace/remote-workspace-access'
 import { AgentProtocolClientError } from './agent-protocol-client'
 import { ProtocolRemoteWorkspaceTransportError } from './protocol-remote-workspace-transport'
 
 export class RemoteModelTools {
-  constructor(private readonly workspace: RemoteWorkspaceAccess, _options: Pick<ModelToolProviderProgrammingOptions, 'outputAdopt'>) {}
+  constructor(private readonly workspace: RemoteWorkspaceAccess) {}
 
   owns(name: string, _args: Record<string, unknown>): boolean {
     return (remoteModelToolNames as readonly string[]).includes(name)

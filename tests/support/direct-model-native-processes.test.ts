@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LocalDirectModelProcessService, processExecuteInputSchema } from '../../src/main/agent/direct-model-process-service'
-import type { PagedOutputBackingStore } from '../../src/main/agent/paged-output-store'
 import { ModelAgentRuntime } from '../../src/main/agent/model-runtime'
 import { SubagentScheduler } from '../../src/main/assistant/subagent-scheduler'
 import { LocalWorkspaceAccess } from '../../src/main/workspace'
@@ -48,32 +47,10 @@ afterEach(async () => {
   expect(survivors, 'production cleanup must leave no fixture children').toEqual([])
 })
 
-// Test-only asynchronous backing; production capture/paging logic is unchanged.
-function backing(): PagedOutputBackingStore {
-  const entries = new Map<string, { owner: string; path: string }>()
-  const entry = (owner: string, handle: string) => {
-    const value = entries.get(handle)
-    if (!value || value.owner !== owner) throw new Error('Unknown fixture output owner')
-    return value.path
-  }
-  return {
-    async create(owner, handle) {
-      const path = join(directory, randomUUID())
-      await writeFile(path, '')
-      entries.set(handle, { owner, path })
-    },
-    async append(owner, handle, bytes) { await appendFile(entry(owner, handle), bytes) },
-    async finish(owner, handle, total) { expect((await readFile(entry(owner, handle))).length).toBe(total) },
-    async read(owner, handle, cursor, length) { return (await readFile(entry(owner, handle))).subarray(cursor, cursor + length) },
-    async release(owner, handle) {
-      await rm(entry(owner, handle), { force: true })
-      entries.delete(handle)
-    }
-  }
-}
-
-async function fixture(name: string, code: string): Promise<string> {
-  const path = join(directory, `${name}.cjs`)
+function service() {
+  const value = new LocalDirectModelProcessService({
+    environment: { ...process.env, TEMP: directory, TMP: directory, TMPDIR: directory }
+  })
   await writeFile(path, code)
   const quote = (value: string) => `'${value.replaceAll("'", "'" + (process.platform === 'win32' ? "'" : '\\' + "''"))}'`
   return `${process.platform === 'win32' ? '& ' : ''}${quote(process.execPath)} ${quote(path)}`
@@ -206,8 +183,7 @@ it('runs a real subagent process and pages delegated assistant output on the nex
   const runtime = new ModelAgentRuntime({
     baseUrl: 'http://fixture.invalid/v1', model: 'deterministic-fixture',
     protocol: 'openai-chat-completions', authentication: 'none', fetcher,
-    defaultWorkspace: directory, directModelSubagentScheduler: scheduler,
-    outputStore: { backingStore: backing() }
+    defaultWorkspace: directory, directModelSubagentScheduler: scheduler
   })
   cleanups.push(async () => {
     try { await runtime.dispose() } finally { scheduler.dispose(); await scheduler.waitForIdle() }

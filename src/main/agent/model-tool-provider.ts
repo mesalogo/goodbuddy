@@ -52,8 +52,6 @@ import {
   directModelSubagentInputSchema
 } from '../assistant/direct-model-subagent-service'
 import type { LaunchEnvironmentProvider } from '../local-tool-environment'
-import type { AttachmentStorageAccess } from '../desktop-storage-files'
-import type { PagedOutputReference, PagedOutputStoreOptions } from './paged-output-store'
 import type { BrowserTabId } from '../../shared/contracts'
 import { ripgrepInputSchema, searchWorkspaceWithRipgrep } from './direct-model-ripgrep'
 import { applyWorkspacePatch } from './workspace-apply-patch'
@@ -241,14 +239,12 @@ export type ModelToolResultPart =
 export type ModelToolResult = {
   parts: ModelToolResultPart[]
   contextBytes: number
-  outputReferences?: PagedOutputReference[]
 }
 
 export type ModelToolCallContext = {
   imageToolBinding?: ImageToolBinding
   toolCallId?: string
   conversationId: string
-  outputHistory?: { conversationId: string; messageId: string }
   browserTabId?: BrowserTabId
   browserConversationId?: string
   requestId?: string
@@ -261,7 +257,6 @@ export type ModelToolCallContext = {
 }
 
 export type ModelSubagentRequestContext = {
-  outputHistory?: { conversationId: string; messageId: string }
   authorize?: RuntimeAuthorizer
   browserTabId?: BrowserTabId
   browserConversationId?: string
@@ -276,8 +271,6 @@ export type ModelSubagentBridge = {
 
 export type ModelToolProviderProgrammingOptions = {
   remoteTools?: import('../remote-agent/remote-model-tools').RemoteModelTools
-  outputStore?: PagedOutputStoreOptions
-  outputAdopt?: AttachmentStorageAccess['outputAdopt']
   runtimeTarget?: RuntimeTarget
   processService?: DirectModelProcessService
   subagentService?: DirectModelSubagentService<ModelSubagentRequestContext>
@@ -389,9 +382,8 @@ function utf8Prefix(value: string, maximumBytes: number): string {
   return ''
 }
 
-function createBoundedJsonObjectToolResult(
+function createJsonToolResult(
   value: Record<string, unknown>,
-  _adjustableFields: readonly string[],
   errorMessage: string
 ): ModelToolResult {
   return createTextToolResult(boundedJson(value, errorMessage))
@@ -590,7 +582,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
   private readonly clients = new Set<Client>()
   private readonly customMcpClients = new Set<Client>()
   private readonly webSearchClients = new Set<Client>()
-  private readonly outputCalls = new Set<{
+  private readonly activeCalls = new Set<{
     ownerId: string
     controller: AbortController
     settled: Promise<ModelToolResult>
@@ -606,9 +598,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ModelToolProviderProgrammingOptions = {},
     private readonly launchEnvironmentProvider?: LaunchEnvironmentProvider
   ) {
-    this.ripgrepService = new LocalDirectModelProcessService({
-      outputPrefix: 'rg', outputStore: programming.outputStore
-    })
+    this.ripgrepService = new LocalDirectModelProcessService()
     this.workspaceAccess =
       typeof workspace === 'string'
         ? new LocalWorkspaceAccess(workspace)
@@ -1168,7 +1158,6 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ? this.getWebSearchDefinitions()
       : []
     const subagentTools = this.getSubagentTool(context)
-    const outputTools: ModelToolDefinition[] = []
     const workspaceTools = this.programming.remoteTools
       ? await this.programming.remoteTools.listTools(signal)
       : await this.getWorkspaceTools(signal)
@@ -1181,7 +1170,6 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ...(imageSaveTool ? [imageSaveTool] : []),
       ...processTools,
       ...subagentTools,
-      ...outputTools,
       ...browserTools,
       ...webTools,
       ...[...bindings.values()]
@@ -1348,11 +1336,11 @@ export class ModelToolProvider implements ModelToolProviderLike {
       controller,
       settled: this.callToolOnce(name, argumentsValue, AbortSignal.any([signal, controller.signal]), context)
     }
-    this.outputCalls.add(call)
+    this.activeCalls.add(call)
     try {
       return await call.settled
     } finally {
-      this.outputCalls.delete(call)
+      this.activeCalls.delete(call)
     }
   }
 
@@ -1725,7 +1713,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
             throw new Error('GoodBuddy 内置 ripgrep 不可用')
           }
           const input = ripgrepInputSchema.parse(argumentsValue)
-          return await this.createOutputResult(
+          return createJsonToolResult(
             await searchWorkspaceWithRipgrep(
               this.programming.ripgrepExecutablePath,
               input,
@@ -1734,9 +1722,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
               this.ripgrepService,
               context.conversationId
             ),
-            ['stdout', 'stderr'],
-            'ripgrep output could not be serialized',
-            context
+            'ripgrep output could not be serialized'
           )
         }
         const input = readInputSchema.parse(argumentsValue)
@@ -1821,7 +1807,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
       ) {
         throw new Error('进程执行空间与当前工作区不匹配')
       }
-      return this.createOutputResult(
+      return createJsonToolResult(
         await this.programming.processService.execute(
           processExecuteInputSchema.parse(argumentsValue),
           {
@@ -1830,9 +1816,7 @@ export class ModelToolProvider implements ModelToolProviderLike {
             signal
           }
         ),
-        ['stdout', 'stderr'],
-        '进程执行结果无法序列化',
-        context
+        '进程执行结果无法序列化'
       )
     }
     if (name === 'subagent_delegate') {
@@ -1847,7 +1831,6 @@ export class ModelToolProvider implements ModelToolProviderLike {
         throw new Error('当前请求不允许编程 Subagent 委派')
       }
       const input = directModelSubagentInputSchema.parse(argumentsValue)
-      let finalEvent: DirectModelSubagentEvent | undefined
       const result = await this.programming.subagentService.run({
         ownerId: context.conversationId,
         task: input.task,
@@ -1856,30 +1839,18 @@ export class ModelToolProvider implements ModelToolProviderLike {
           requestContext: context.subagentBridge.requestContext
         },
         signal,
-        onEvent: (event) => {
-          if (event.outputReference) {
-            finalEvent = event
-            return
-          }
+        onEvent: (event) =>
           emitDirectModelSubagentEvent(
             event,
             context.subagentBridge!.requestContext
-          )
-        },
+          ),
         onModelUsage: (event) =>
           emitDirectModelSubagentUsage(
             event,
             context.subagentBridge!.requestContext
           )
       })
-      const toolResult = await this.createOutputResult(
-        result,
-        ['output', 'error'],
-        '编程 Subagent 结果无法序列化',
-        context
-      )
-      if (finalEvent) emitDirectModelSubagentEvent(finalEvent, context.subagentBridge.requestContext)
-      return toolResult
+      return createJsonToolResult(result, '编程 Subagent 结果无法序列化')
     }
 
     // Calls use the discovered catalog; only listTools retries failed servers.
@@ -1936,29 +1907,8 @@ export class ModelToolProvider implements ModelToolProviderLike {
     }
   }
 
-  private async createOutputResult(
-    value: { stdoutReference?: PagedOutputReference; stderrReference?: PagedOutputReference; outputReference?: PagedOutputReference },
-    textKeys: string[],
-    errorMessage: string,
-    context: ModelToolCallContext
-  ): Promise<ModelToolResult> {
-    const outputReferences = [value.stdoutReference, value.stderrReference, value.outputReference]
-      .filter((reference): reference is PagedOutputReference => reference !== undefined)
-    if (context.outputHistory && outputReferences.length) {
-      if (!this.programming.outputAdopt) throw new Error('Output history storage owner is not configured')
-      for (const reference of outputReferences) {
-        await this.programming.outputAdopt(context.conversationId, reference.handle,
-          context.outputHistory.conversationId, 'message', context.outputHistory.messageId)
-      }
-    }
-    return {
-      ...createBoundedJsonObjectToolResult(value, textKeys, errorMessage),
-      ...(outputReferences.length ? { outputReferences } : {})
-    }
-  }
-
   async dispose(): Promise<void> {
-    const calls = [...this.outputCalls]
+    const calls = [...this.activeCalls]
     for (const call of calls) call.controller.abort(new Error('Tool provider disposed'))
     await Promise.allSettled(calls.map(call => call.settled))
     const clients = [...this.clients]
@@ -1979,9 +1929,8 @@ export class ModelToolProvider implements ModelToolProviderLike {
   }
 
   async releaseConversation(conversationId: string): Promise<void> {
-    const calls = [...this.outputCalls].filter(call => call.ownerId === conversationId)
+    const calls = [...this.activeCalls].filter(call => call.ownerId === conversationId)
     for (const call of calls) call.controller.abort(new Error('Conversation released'))
-    // Adoption is part of the producing call; releasing capture first loses history.
     await Promise.allSettled(calls.map(call => call.settled))
     await Promise.allSettled([
       this.ripgrepService.releaseConversation(conversationId),
@@ -1999,12 +1948,7 @@ function emitDirectModelSubagentEvent(
   event: DirectModelSubagentEvent,
   bridge: ModelSubagentRequestContext
 ): void {
-  const output =
-    event.output === undefined
-      ? undefined
-      : event.outputTruncated
-        ? `${event.output}${TOOL_RESULT_TRUNCATION_MARKER}`
-        : event.output
+  const output = event.output
   const error =
     event.error === undefined
       ? undefined
@@ -2023,7 +1967,6 @@ function emitDirectModelSubagentEvent(
     state: event.state,
     reason: event.reason,
     ...(output !== undefined ? { output } : {}),
-    ...(event.outputReference ? { outputReference: event.outputReference } : {}),
     ...(error !== undefined
       ? { error: error.slice(0, 1_000) }
       : {})

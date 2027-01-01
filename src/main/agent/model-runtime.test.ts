@@ -25,7 +25,6 @@ import {
   estimateTextTokens
 } from '../../shared/context-window'
 import type { BrowserToolService } from '../browser/browser-model-tools'
-import { FileOutputBacking } from '../../../tests/support/paged-output-backing'
 
 const toolPng = Buffer.from([
   0x89, 0x50, 0x4e, 0x47,
@@ -585,6 +584,48 @@ describe('ModelAgentRuntime', () => {
       })
     ).rejects.toThrow('未收到响应头')
     expect(events.at(-1)).toMatchObject({ type: 'error', phase: 'connect' })
+  })
+
+  it('aborts the request when the caller cancels the test', async () => {
+    const fetcher = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          const abort = (): void =>
+            reject(new DOMException('aborted', 'AbortError'))
+          if (init?.signal?.aborted) abort()
+          init?.signal?.addEventListener('abort', abort)
+        })
+    )
+    const runtime = new ModelAgentRuntime({
+      toolProvider: noModelTools,
+      apiKey: 'test-key',
+      baseUrl: 'https://model.example/v1',
+      model: 'chat-model',
+      protocol: 'openai-chat-completions',
+      authentication: 'api-key',
+      fetcher
+    })
+    const events: ModelConnectionTestEvent[] = []
+    const controller = new AbortController()
+
+    const pending = runtime.testConnection({
+      signal: controller.signal,
+      onEvent: (event) => events.push(event)
+    })
+    controller.abort()
+    await expect(pending).rejects.toThrow('模型连接测试已取消')
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    expect(events.at(-1)).toMatchObject({
+      type: 'error',
+      message: '模型连接测试已取消'
+    })
+
+    // A signal that is already aborted never leaves the request running.
+    const aborted = AbortSignal.abort()
+    await expect(runtime.testConnection({ signal: aborted })).rejects.toThrow(
+      '模型连接测试已取消'
+    )
+    expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
   })
 
   it('accepts a JSON body when the gateway ignores stream mode', async () => {
@@ -2834,11 +2875,10 @@ describe('ModelAgentRuntime', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done' })
   })
 
-  it('runs workspace search, text reads and output paging without generic approval or optional capabilities', async () => {
+  it('runs workspace search, text reads and complete process output without generic approval or optional capabilities', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'goodbuddy-ask-tools-'))
     const workspaceAccess = new LocalWorkspaceAccess(workspace)
-    const backingStore = new FileOutputBacking()
-    const processService = new LocalDirectModelProcessService({ outputStore: { backingStore } })
+    const processService = new LocalDirectModelProcessService()
     const toolProvider = new ModelToolProvider(
       workspaceAccess, [], undefined, undefined, false,
       { processService, ripgrepExecutablePath: rgPath }
@@ -2861,18 +2901,10 @@ describe('ModelAgentRuntime', () => {
       await writeFile(join(workspace, 'README.md'), 'readonly-marker\n')
       await writeFile(join(workspace, 'output.cjs'),
         "process.stdout.write('x'.repeat(110000) + 'retained-tail')")
-      // Seed retained output from a preceding operation in the same conversation.
-      const previous = await processService.execute(
-        { command: 'node output.cjs', timeoutMs: 10_000 },
-        { conversationId, workspace: workspaceAccess, signal }
-      )
-      expect(previous.exitCode).toBe(0)
-      const reference = previous.stdoutReference!
-      expect(reference).toBeDefined()
       const calls = [
         { name: 'workspace_rg', arguments: { args: ['-g', 'README.md', 'readonly-marker'] } },
         { name: 'workspace_read_text', arguments: { path: 'README.md' } },
-        { name: 'output_read', arguments: { handle: reference.handle, cursor: reference.nextCursor } }
+        { name: 'process_execute', arguments: { command: 'node output.cjs', timeoutMs: 10_000 } }
       ]
       responses.push({
         choices: [{ message: {
@@ -2886,12 +2918,12 @@ describe('ModelAgentRuntime', () => {
       const events: RuntimeEvent[] = []
       for await (const event of runtime.run({
         requestId: crypto.randomUUID(), conversationId,
-        prompt: '搜索并读取文件，续读已有输出',
+        prompt: '搜索并读取文件，运行输出脚本',
       }, signal, authorize)) events.push(event)
 
       const firstBody = JSON.parse(String(fetcher.mock.calls[0]![1]!.body))
       expect(firstBody.tools.map((tool: { function: { name: string } }) =>
-        tool.function.name)).toEqual(['workspace_rg', 'workspace_read_text', 'workspace_apply_patch', 'process_execute', 'output_read'])
+        tool.function.name)).toEqual(['workspace_rg', 'workspace_read_text', 'workspace_apply_patch', 'process_execute'])
       const secondBody = JSON.parse(String(fetcher.mock.calls[1]![1]!.body))
       const results = secondBody.messages.filter(
         (message: { role: string }) => message.role === 'tool'
@@ -2900,7 +2932,7 @@ describe('ModelAgentRuntime', () => {
       expect(results[0].content).toContain('README.md:1:readonly-marker')
       expect(results[1].content).toContain('readonly-marker')
       expect(JSON.parse(results[2].content)).toMatchObject({
-        content: expect.stringContaining('retained-tail'), eof: true
+        exitCode: 0, stdout: 'x'.repeat(110000) + 'retained-tail'
       })
       expect(authorize).not.toHaveBeenCalled()
       expect(events.filter((event) =>
@@ -2909,7 +2941,6 @@ describe('ModelAgentRuntime', () => {
       expect(await readFile(join(workspace, 'README.md'), 'utf8')).toBe('readonly-marker\n')
     } finally {
       await runtime.dispose()
-      await backingStore.dispose()
       await rm(workspace, { recursive: true, force: true })
     }
   })
@@ -2954,7 +2985,7 @@ describe('ModelAgentRuntime', () => {
   )
 
   it.each(['openai-chat-completions', 'openai-responses', 'anthropic-messages'] as const)(
-    'lists registered read, write, process and output tools via %s',
+    'lists registered read, write and process tools via %s',
     async (protocol) => {
       const fetcher = vi.fn<typeof fetch>(async () => Response.json(
         protocol === 'anthropic-messages'
@@ -2974,7 +3005,7 @@ describe('ModelAgentRuntime', () => {
         }, new AbortController().signal, async () => 'deny')) void event
         const body = JSON.parse(String(fetcher.mock.calls[0]![1]!.body))
         expect(body.tools.map((tool: { name?: string; function?: { name: string } }) =>
-          tool.function?.name ?? tool.name)).toEqual(['workspace_read_text', 'workspace_apply_patch', 'process_execute', 'output_read'])
+          tool.function?.name ?? tool.name)).toEqual(['workspace_read_text', 'workspace_apply_patch', 'process_execute'])
       } finally {
         await runtime.dispose()
       }
@@ -4970,103 +5001,6 @@ describe('ModelAgentRuntime', () => {
       })
     )
     expect(events.at(-1)).toMatchObject({ type: 'done' })
-  })
-
-  it('recovers an absolute workspace read by retrying a relative path against the real filesystem', async () => {
-    const workspace = await mkdtemp(join(tmpdir(), 'goodbuddy-read-recovery-'))
-    const workspaceAccess = new LocalWorkspaceAccess(workspace)
-    const toolProvider = new ModelToolProvider(workspaceAccess, [])
-    const absolutePath = join(workspace, 'README.md')
-    const marker = `read-recovery-${crypto.randomUUID()}`
-    const responses = [absolutePath, 'README.md'].map((path, index) => ({
-      choices: [{ message: {
-        role: 'assistant',
-        content: null,
-        tool_calls: [{
-          id: `read-${index}`,
-          type: 'function',
-          function: {
-            name: 'workspace_read_text',
-            arguments: JSON.stringify({ path })
-          }
-        }]
-      } }]
-    }))
-    const fetcher = vi.fn<typeof fetch>(async () => {
-      const response = responses.shift()
-      return Response.json(response ?? {
-        choices: [{ message: { role: 'assistant', content: 'Read completed.' } }]
-      })
-    })
-    const runtime = new ModelAgentRuntime({
-      baseUrl: 'https://example.test/v1',
-      model: 'test-model',
-      protocol: 'openai-chat-completions',
-      authentication: 'none',
-      fetcher,
-      toolProvider,
-      workspaceAccess
-    })
-    const events: RuntimeEvent[] = []
-
-    try {
-      await writeFile(absolutePath, `${marker}\n`)
-      for await (const event of runtime.run({
-        requestId: crypto.randomUUID(),
-        conversationId: 'conversation-workspace-read-recovery',
-        prompt: 'Read README.md.',
-      }, new AbortController().signal, async () => 'deny')) {
-        events.push(event)
-      }
-
-      expect(fetcher).toHaveBeenCalledTimes(3)
-      const secondBody = JSON.parse(String(fetcher.mock.calls[1]![1]!.body)) as {
-        messages: Array<{ role: string; tool_call_id?: string; content: string }>
-      }
-      const correction = secondBody.messages.filter((message) => message.role === 'tool')
-      expect(correction).toHaveLength(1)
-      expect(correction[0]).toMatchObject({ tool_call_id: 'read-0' })
-      expect(JSON.parse(correction[0]!.content)).toEqual({
-        ok: false,
-        recoverable: true,
-        error: expect.stringMatching(/^workspace_read_text: [\s\S]*路径必须相对于工作区/u),
-        nextAction: 'Use a workspace-relative path to an existing readable UTF-8 file; correct the path or offset/limit, and discover the filename if needed. Do not retry identical arguments.'
-      })
-      expect(correction[0]!.content).not.toContain(marker)
-
-      const thirdBody = JSON.parse(String(fetcher.mock.calls[2]![1]!.body)) as {
-        messages: Array<{ role: string; tool_call_id?: string; content: string }>
-      }
-      expect(thirdBody.messages.filter((message) => message.role === 'tool')).toEqual([
-        correction[0],
-        expect.objectContaining({
-          tool_call_id: 'read-1',
-          content: expect.stringContaining(marker)
-        })
-      ])
-      const toolEvents = events.filter((event) => event.type === 'tool')
-      expect(toolEvents.map((event) => [event.callId, event.state])).toEqual([
-        ['read-0', 'pending'],
-        ['read-0', 'running'],
-        ['read-0', 'recoverable'],
-        ['read-1', 'pending'],
-        ['read-1', 'running'],
-        ['read-1', 'completed']
-      ])
-      expect(JSON.parse(toolEvents[0]!.input!)).toEqual({ path: absolutePath })
-      expect(toolEvents[2]).toMatchObject({
-        error: expect.stringContaining('路径必须相对于工作区')
-      })
-      expect(JSON.parse(toolEvents[3]!.input!)).toEqual({ path: 'README.md' })
-      expect(toolEvents[5]).toMatchObject({ output: expect.stringContaining(marker) })
-      expect(events).toContainEqual(expect.objectContaining({
-        type: 'text', delta: 'Read completed.'
-      }))
-      expect(events.at(-1)).toMatchObject({ type: 'done' })
-    } finally {
-      await runtime.dispose()
-      await rm(workspace, { recursive: true, force: true })
-    }
   })
 
   it('streams OpenAI Responses text and reasoning through tool rounds', async () => {
