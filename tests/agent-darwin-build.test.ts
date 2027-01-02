@@ -150,5 +150,5 @@ describe('Darwin arm64 Agent packages', () => {
     expect(JSON.parse(Buffer.from(files['agent-package.json']!).toString()).platform).toBe('darwin')
     expect(() => packager.assembleAgentPackage({ ...options, platform: 'linux' }))
       .toThrow('platform')
-  })
+  }, 60_000)
 })

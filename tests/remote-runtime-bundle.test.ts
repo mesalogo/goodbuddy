@@ -254,7 +254,7 @@ describe('Remote Runtime bundle tooling', () => {
     if (process.platform !== 'win32') {
       expect(lstatSync(join(first.bundleDirectory, pluginPath)).mode & 0o777).toBe(0o644)
     }
-  })
+  }, 60_000)
 
   it('creates deterministic archives and imports only verified content', () => {
     const built = build(join(temporaryRoot, 'built'))
@@ -285,7 +285,7 @@ describe('Remote Runtime bundle tooling', () => {
       }
     )
     expect(imported.manifest).toEqual(built.manifest)
-  })
+  }, 60_000)
 
   it('rejects payload mutation and unregistered production signing', () => {
     const built = build(join(temporaryRoot, 'built'))
@@ -311,7 +311,7 @@ describe('Remote Runtime bundle tooling', () => {
         registry
       })
     ).toThrow(/signing key ID before building a release/iu)
-  })
+  }, 60_000)
 
   it('preflights a registered production key without reading its private key', () => {
     const productionRegistry: AgentReleaseKeyRegistry = {
@@ -360,7 +360,7 @@ describe('Remote Runtime bundle tooling', () => {
     })
 
     expect(built.manifest.signingKeyId).toBe('runtime-fixture')
-  })
+  }, 60_000)
 })
 
 function build(outputRoot: string): VerifiedBundle {

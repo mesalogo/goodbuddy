@@ -45,8 +45,9 @@ async function fixture() {
   sql.prepare('UPDATE messages SET metadata_json = ? WHERE id = ?').run(JSON.stringify({ sourceReferences: [
     { documentId: 'document', documentName: 'Reference', snippet: 'Knowledge \u{1f600}', chunkId: 'chunk' }
   ] }), conversations[0]!.messages[0]!.id)
-  db.createTask({ id: randomUUID(), conversationId: conversations[0]!.id, projectId: project.id,
+  const task = db.createTask({ id: randomUUID(), conversationId: conversations[0]!.id, projectId: project.id,
     title: 'Visible task', instructions: 'Test', origin: 'user', visible: true, status: 'completed' })
+  sql.prepare('UPDATE tasks SET created_at = ? WHERE id = ?').run(new Date(now).toISOString(), task.id)
   const state: ReviewState = { request: { trigger: 'manual', scope: { kind: 'global' },
     timeRange: { from: '2026-01-01T00:00:00.000Z', to: '2027-01-01T00:00:00.000Z' } },
     config: { ...supervisionReviewSettingsSchema.parse({}), version: 1, timeoutSeconds: 30, concurrency: 1 }, phase: 'collecting' }

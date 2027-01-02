@@ -5,7 +5,7 @@ export function createOpenCodeConfigFixture(projectRoot: string): string {
   const config = join(projectRoot, '.runtime-resources', 'opencode-config')
   const files = {
     'node_modules/@opencode-ai/plugin/package.json': JSON.stringify({
-      name: '@opencode-ai/plugin', version: '1.19.3'
+      name: '@opencode-ai/plugin', version: '1.19.6'
     }),
     'node_modules/@opencode-ai/plugin/dist/index.js': 'export default {}\n',
     'node_modules/.bin/unused': 'unused CLI shim\n'

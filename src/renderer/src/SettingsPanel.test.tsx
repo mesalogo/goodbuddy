@@ -5320,7 +5320,7 @@ describe('SettingsPanel runtime files', () => {
     fireEvent.click(filesystemToggle)
     expect(screen.getByText('搜索工作区')).toBeInTheDocument()
     expect(screen.getByText('读取工作区文本')).toBeInTheDocument()
-    expect(screen.getByText('应用工作区补丁')).toBeInTheDocument()
+    expect(screen.getByText('应用补丁')).toBeInTheDocument()
     expect(screen.queryByText('浏览器导航')).not.toBeInTheDocument()
     expect(
       screen.getAllByRole('button', { name: /工具组/u })

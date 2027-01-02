@@ -356,10 +356,10 @@ describe('agent binary frames', () => {
         ...header,
         connectionId: maximumIdentifier,
         channelId: maximumIdentifier,
-        kind: 'blob'
+        kind: 'control'
       },
       payload: new Uint8Array(
-        AGENT_PROTOCOL_LIMITS.maximumBlobFrameBytes
+        AGENT_PROTOCOL_LIMITS.maximumControlFrameBytes
       )
     })
     expect(encoded.byteLength).toBe(MAXIMUM_ENCODED_AGENT_FRAME_BYTES)
