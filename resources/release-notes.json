@@ -22,15 +22,16 @@
             "**远程请求的流式稳定性更明确**：聊天请求在持续收到数据时可以运行更长时间，长时间没有任何响应或新数据时会明确超时。图片生成仍使用总时限，不会把流式空闲时限误用于图片生成。",
             "**HTTP 413 提供压缩提示**：工具轮次因请求过大收到 HTTP 413 时，GoodBuddy 会保留当前状态并提示压缩上下文，而不是只显示笼统的请求失败。"
             ,"**更完整的会话侧栏**：全部项目视图可以分步加载更多历史会话，项目活动改为紧凑计数，同时继续保留运行中、待处理和当前会话的可见性。",
-            "**语音助手交互改进**：恢复桌面语音助手的浮动入口，并缩短暂停后的转写和首次播报等待，使连续语音对话更快开始响应。",
+            "**语音助手交互改进**：恢复桌面语音助手的浮动入口，并缩短暂停后的转写和首次播报等待，使连续语音对话更快开始响应。语音助手设置还可以调整用户停止说话后结束一轮实时输入前的静音时长，保存值会在后续会话中使用并限制在有界范围内。",
             "**独立会话窗口使用完整输入框**：在独立会话窗口中也可以使用附件、@ 提及，以及助手、模型和运行时选择；主窗口与独立窗口共享相同的会话输入行为。菜单和文件选择对话框会在发起它们的窗口中打开，并保持在较小窗口内可用。",
             "**笔记和画布工具栏适配主题**：笔记和画布编辑器工具栏的悬停、聚焦、选中状态和展开下拉列表现在使用当前主题颜色，深色主题下图标不再偏暗，浅色主题下文字也保持可读。",
             "**工具按钮和菜单边框更轻**：Runtime、知识库、终端、任务、画布等工具按钮以及菜单、浮层和提示框使用更轻的默认边框，悬停或打开时使用浅色强调边框，减少突兀的深色边框。",
-            "**视图面板与独立窗口工作流**：视图面板的每个格子现在都有单行输入框，附件、语音、知识来源、助手、模型和 Runtime 选项收进“+”菜单，切换格子不会改变高度。独立窗口可以直接编辑消息、加入笔记、查看图片和引用，已完成或失败但未查看的标记在重启后保留。",
-            "**ShareServer 商店**：应用中心改为商店，可从兼容 ShareServer 读取目录，在同一处安装、更新或移除 Skills 和 MCP，并安装或更新 Pi。Pi 包下载支持取消后继续，安装包会按目录提供的 SHA-512 校验；随包版本仍可在需要时恢复。",
+            "**视图面板与独立窗口工作流**：视图面板的每个格子现在都有单行输入框，支持 2x3 布局和 Runtime 信息；附件、语音、知识来源、助手、模型和 Runtime 选项收进“+”菜单，每个格子保留自己的终端、浏览器和文件状态。独立窗口可以直接编辑消息、加入笔记、查看图片和引用，切换、关闭或重新打开格子不会迁移工作区，已完成或失败但未查看的标记在重启后保留。",
+            "**ShareServer 商店**：应用中心改为商店，可从兼容 ShareServer 读取目录，在同一处安装、更新或移除 Skills 和 MCP，并安装或更新 Pi；启用设备共享时默认先打开本地库，在线商店保留为独立入口，导入和 ShareServer 设置也集中在这里。Pi 包下载支持取消后继续，安装包会按目录提供的 SHA-512 校验；已批准设备还可领取刷新模型配置、收集诊断、安装或更新兼容包以及添加 MCP 的任务，任务路径不执行 Shell 命令、脚本或文件路径。",
             "**Gemini 模型连接**：支持将 Gemini 模型连接用于直连模型以及支持的 OpenCode、Continue、Pi 和 DeepSeek Harness 路径，并统一各 Runtime 的端点、认证和请求转发。",
-            "**模型思考程度控制**：模型连接可以设置默认思考程度，当前会话也可以在输入框覆写为自动、关闭或适用的不同级别。GoodBuddy 会按模型协议映射请求参数，不支持的模型只显示适用选项。",
-            "**普通会话的 GoodBuddy Control**：普通对话可以按需启用内置 GoodBuddy Control MCP，以查找、打开、发送消息或停止其他会话；语音助手继续默认提供这些能力，委派任务不会获得该能力，避免对话之间无限触发。"
+            "**模型思考程度控制**：模型连接可以设置默认思考程度，当前会话也可以在输入框覆写为自动、关闭或适用的不同级别，默认值会正确沿用到会话。GoodBuddy 会按直连模型、OpenCode、Continue、Pi 和 DeepSeek Harness 的协议映射请求参数，并只显示当前模型支持的选项。",
+            "**普通会话的 GoodBuddy Control**：普通对话可以按需启用内置 GoodBuddy Control MCP，以查找、打开、发送消息或停止其他会话；语音助手继续默认提供这些能力，委派任务不会获得该能力，避免对话之间无限触发。",
+            "**本机工具环境变量**：在工具执行环境设置中可以为新启动的本机 Runtime 和 stdio MCP 配置显式环境变量及继承排除项。普通终端、系统环境和远程 Host 不受影响。"
           ],
           "fixes": [
             "**修正当前上下文用量偏低的问题**：Pi 和 DeepSeek Harness 现在会计入缓存读取和写入的 Token。Pi 调用报错或中止时，不再用这次调用的用量更新当前上下文。",
@@ -46,7 +47,10 @@
             "**减少多会话流式输出时的输入卡顿**：多个会话同时持续输出长内容时，流式活动计算和会话刷新不再反复扫描无关的完整历史和任务数据。输入框和会话活动状态因此减少不必要的刷新工作。",
             "**修复附件解析和监督来源校验**：附件解析不再因数据库刷新顺序而被错误阻塞，监督者保存来源时也会正确校验跨批次的来源集合。",
             "**修复最小化后的语音助手浮窗**：主窗口最小化后，桌面语音助手浮窗仍保持可见；主窗口尚未恢复时不会被错误隐藏。",
-            "**修复队列状态刷新**：会话中的待答问题和审批状态变化后，侧栏和当前会话会重新读取最新摘要与标题，不会继续显示旧状态。"
+            "**修复队列状态刷新**：会话中的待答问题和审批状态变化后，侧栏和当前会话会重新读取最新摘要与标题，不会继续显示旧状态。",
+            "**直连模型完整工具输出**：文件、搜索、命令、远程 Agent 和 Subagent 工具现在直接返回完整结果，不再要求模型额外调用 `output_read` 续读。取消、超时和工具生命周期边界保持不变。",
+            "**DeepSeek Harness 图片附件**：发送图片附件到 DeepSeek Harness 时，不再因附件投影未实现而被拒绝。图片会按模型请求需要投影，并保留原有有界附件和 Host 路径规则。",
+            "**模型连接测试取消**：设置中的连接测试现在可以可靠停止，包括无响应的流式请求。停止竞态仍保留真实连接错误，关闭设置面板也会清理未完成测试。"
           ],
           "notices": [
             "升级会将 Runtime 设置从版本 22 升至 23，GoodBuddy 0.19.0 无法读取新版设置。如需回退，请在升级前备份用户数据。",
@@ -76,15 +80,16 @@
             "**Clearer streaming limits for remote requests**: Chat requests can run longer while data continues to arrive, and explicitly time out when no response or new data arrives for too long. Image generation keeps its total time limit instead of using the streaming idle limit.",
             "**Helpful guidance for HTTP 413**: When a tool round receives HTTP 413 because the request is too large, GoodBuddy keeps the current status and suggests compacting the context instead of showing only a generic request failure."
             ,"**A more complete conversation sidebar**: The All Projects view can load more historical conversations in steps and uses compact project-activity counts while keeping running, attention-needed, and current conversations visible.",
-            "**Improved Voice Assistant interaction**: Restored the desktop Voice Assistant’s floating entry point and shortened the pause-to-transcription and first-speech wait so realtime voice conversations respond sooner.",
+            "**Improved Voice Assistant interaction**: Restored the desktop Voice Assistant’s floating entry point and shortened the pause-to-transcription and first-speech wait so realtime voice conversations respond sooner. Voice Assistant settings can also adjust how long silence must continue after the user stops speaking before a realtime turn ends; the saved value applies to later sessions and stays within a bounded range.",
             "**Full composer in separate conversation windows**: Separate conversation windows now support attachments, @ mentions, and assistant, model, and Runtime choices just like the main window. Menus and file dialogs open in the window where they were invoked and remain usable in smaller windows.",
             "**Theme-aware note and canvas toolbars**: Hover, focus, selected, and open-dropdown states in note and canvas editor toolbars now use the active theme colors, keeping dark-theme icons and light-theme labels readable.",
             "**Lighter borders for tool buttons and menus**: Runtime, knowledge, terminal, task, canvas, and other tool buttons, along with menus, popovers, and tooltips, now use lighter default borders and a light accent border on hover or while open.",
-            "**View-panel and detached-window workflows**: Every view-panel cell now has a one-line composer, with attachments, voice, knowledge sources, assistant, model, and Runtime options under the “+” menu so switching cells does not change their height. Detached windows can edit messages, add them to notes, and open images and references directly, while finished-or-failed unread markers survive restart.",
-            "**ShareServer Store**: The Application Center is now a Store that reads compatible ShareServer catalogs and can install, update, or remove Skills and MCP servers, as well as install or update Pi. Pi downloads can be canceled and resumed, packages are checked against the catalog SHA-512, and the bundled version can still be restored when needed.",
+            "**View-panel and detached-window workflows**: Every view-panel cell now has a one-line composer, supports a 2x3 layout and Runtime metadata, and keeps its own terminal, browser, and file state while attachments, voice, knowledge sources, assistant, model, and Runtime options stay under the “+” menu. Detached windows can edit messages, add them to notes, and open images and references directly; switching, closing, or reopening a cell no longer moves its workspace, and finished-or-failed unread markers survive restart.",
+            "**ShareServer Store**: The Application Center is now a Store that reads compatible ShareServer catalogs and can install, update, or remove Skills and MCP servers, as well as install or update Pi; with Device Sharing enabled it opens the local library first while the online store remains a separate entry, and Import and ShareServer settings are available together. Pi downloads can be canceled and resumed, packages are checked against the catalog SHA-512, and approved devices can receive tasks to refresh model configurations, collect diagnostics, install or update compatible packages, and add MCP services; these tasks do not execute shell commands, scripts, or file paths.",
             "**Gemini model connections**: Gemini connections can now be used by direct models and supported OpenCode, Continue, Pi, and DeepSeek Harness paths, with endpoint, authentication, and request forwarding normalized across Runtimes.",
-            "**Model thinking-level control**: Set a default thinking level for a model connection and override it for the current conversation from the composer with automatic, disabled, or applicable levels. GoodBuddy maps the request to the model protocol and shows only options supported by the selected model.",
-            "**GoodBuddy Control for ordinary conversations**: Ordinary conversations can opt into the built-in GoodBuddy Control MCP to find, open, message, or stop other conversations. The Voice Assistant continues to have these tools by default, while delegated tasks do not receive them to prevent endless conversation-to-conversation triggering."
+            "**Model thinking-level control**: Set a default thinking level for a model connection and override it for the current conversation from the composer with automatic, disabled, or applicable levels; the default now follows the conversation correctly. GoodBuddy maps the request across direct models, OpenCode, Continue, Pi, and DeepSeek Harness and shows only options supported by the selected model.",
+            "**GoodBuddy Control for ordinary conversations**: Ordinary conversations can opt into the built-in GoodBuddy Control MCP to find, open, message, or stop other conversations. The Voice Assistant continues to have these tools by default, while delegated tasks do not receive them to prevent endless conversation-to-conversation triggering.",
+            "**Local tool environment variables**: Tool Environment settings can define explicit variables and inheritance exclusions for newly started local Runtime and stdio MCP processes. Ordinary terminals, the system environment, and remote Hosts are unaffected."
           ],
           "fixes": [
             "**Correct underreported context usage**: Pi and DeepSeek Harness now count cache reads and writes toward the current context. Failed or aborted Pi calls no longer update the current context figure.",
@@ -100,7 +105,10 @@
             "**Reduce composer stalls during multi-conversation streaming**: When several conversations stream long replies at once, streaming activity and conversation refreshes no longer rescan unrelated full histories and task data. The composer and conversation activity state now avoid that unnecessary refresh work.",
             "**Fix attachment parsing and supervision-source validation**: Attachment parsing is no longer incorrectly blocked by database refresh ordering, and saved Supervisor sources are validated correctly across batches.",
             "**Keep the Voice Assistant floating window after minimize**: The desktop Voice Assistant remains visible when the main window is minimized and is not hidden incorrectly while the main window stays minimized.",
-            "**Refresh queued conversation state**: When a conversation’s pending question or approval changes, the sidebar and current conversation now reload the latest summary and title instead of showing the old state."
+            "**Refresh queued conversation state**: When a conversation’s pending question or approval changes, the sidebar and current conversation now reload the latest summary and title instead of showing the old state.",
+            "**Complete direct-model tool output**: File, search, command, remote-Agent, and Subagent tools now return complete results directly instead of requiring an additional `output_read` call. Cancellation, timeout, and tool-lifecycle boundaries remain unchanged.",
+            "**DeepSeek Harness image attachments**: Sending an image attachment to DeepSeek Harness no longer fails because request-image projection is unavailable. Images are projected for the model request while the existing bounded attachment and Host-path rules remain in place.",
+            "**Cancelable model connection tests**: Connection tests in Settings can now stop reliably, including streams that stop responding. Real connection failures remain visible during stop races, and closing Settings also cleans up unfinished tests."
           ],
           "notices": [
             "Upgrading migrates Runtime settings from version 22 to 23, which GoodBuddy 0.19.0 cannot read. Back up your user data before upgrading if you may need to roll back.",
