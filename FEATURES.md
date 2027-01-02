@@ -164,6 +164,11 @@ records are listed separately and do not introduce another feature status.
   main sidebar and Magic Notes editor's AI pane support pointer and keyboard
   resizing. The AI pane remembers its visibility and width, and stacks below
   the editor at narrow widths.
+- [x] **Conversation view panel and detached windows**: Open several conversations
+  in a 1x1, 1x2, 2x1, or 2x3 panel, with per-cell composer controls and stable
+  terminal, browser, and file state. Each cell keeps its own workspace while
+  switching, closing, and reopening cells; detached windows retain their own
+  conversation actions without moving the main window's active workspace.
 - [ ] **Project Agent Space** (planned): Unifies roles, knowledge, Skills/MCP,
   models, capability assignments, budgets, and timeouts in a Project, with reusable
   templates.
@@ -204,6 +209,12 @@ records are listed separately and do not introduce another feature status.
   endpoint configurations. Credentials are supplied in model settings afterward.
   Imports preserve the default model and existing entries; there is no automatic
   update, and replacing an imported configuration requires deleting it first.
+- [x] **ShareServer remote device tasks**: Approved registered devices can receive
+  allowlisted heartbeat tasks to refresh published model configurations, collect
+  bounded diagnostics, install or update compatible Skills and Pi packages, and
+  add MCP services. Devices choose the newest compatible version, skip existing
+  connections and downgrades, and return bounded receipts; this path does not
+  execute shell commands, scripts, or file paths.
 - [x] **Member registration and server-hosted personas**: Register anonymously
   or with a member account, then configure a persona's model, instructions,
   several instruction Skills, available server knowledge, server-side external
@@ -257,6 +268,11 @@ records are listed separately and do not introduce another feature status.
   (the first three also show their version and source), and the composer's
   Runtime picker
   shows each Runtime's official icon and the GoodBuddy mark.
+- [x] **Conversation reasoning effort across Runtimes**: Model connections expose
+  a default thinking or effort level, and conversations can override it where
+  supported. GoodBuddy follows connection defaults and maps the value across
+  direct models, OpenCode, Continue, Pi, and DeepSeek Harness, showing only
+  choices supported by the selected model.
 - [x] **System One role selection**: Configure a System One decision-model
   connection, assign it to role selection, and enable automatic role routing.
   Manual roles keep priority; uncertain, failed, or timed-out decisions fall back
@@ -559,12 +575,14 @@ records are listed separately and do not introduce another feature status.
     UTF-8 files by line, and apply multi-file patches. Searches use current-account
     permissions; file read and patch APIs retain their workspace-relative contracts.
     No system ripgrep install is required. Search preserves native output and exit
-    codes, with complete large results available through `output_read`; actionable
-    argument errors let the model correct its request and continue.
-- [x] **Long context and paged tool output**: Message history, long replies,
+    codes, and complete file, search, command, and Subagent results are returned
+    directly; actionable argument errors let the model correct its request and
+    continue.
+- [x] **Long context and complete tool output**: Message history, long replies,
   and parsed document text no longer use the previous fixed truncation limits.
-  Direct models can continue reading stored search, command, and Subagent output in
-  pages; the selected model's context window and bounded transports still apply.
+  Direct-model tools return complete results without an extra `output_read`
+  pagination step; the selected model's context window and bounded transports
+  still apply.
 - [x] **Native Runtime interaction routing**: OpenCode and Continue questions
   support choices, yes/no, free-text answers, and skipping through the existing
   question card. Local and managed SSH OpenCode also route questions from
@@ -743,7 +761,8 @@ records are listed separately and do not introduce another feature status.
   source choice, diagnostics, installation progress, cancellation, and
   removal. New local Runtimes and stdio MCP processes receive immutable PATH
   snapshots without changing ordinary terminals, the system environment, or
-  remote Hosts. Managed Node and native-source Python have passed real
+  remote Hosts. Users can also set explicit variables and inheritance
+  exclusions for newly started local Runtime and stdio MCP processes. Managed Node and native-source Python have passed real
   installation validation on Windows x64. Managed Python archive validation
   follows the target filesystem: Linux preserves valid case-distinct paths,
   while every target still rejects exact duplicates and unsafe entries.
@@ -1165,6 +1184,10 @@ records are listed separately and do not introduce another feature status.
   Local recognition remains the default. Audio goes to the configured service;
   final text does not send a message automatically. Real Qwen3 ASR validation
   used file-backed Chromium audio, not a physical microphone or all platforms.
+- [x] **Realtime voice turn-end silence**: Voice Assistant settings can adjust
+  how long silence must continue after the user stops speaking before a realtime
+  turn ends. The saved value applies to later sessions and stays within a
+  bounded range.
 - [x] **Optional local speech-model management**: Model weights are not bundled.
   Provides verified downloads, progress and cancellation, source links, ZIP or
   local-directory import, switching, and removal.
@@ -1215,7 +1238,7 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.20.0-rc.0` is a candidate based on stable `0.19.0`, using the
+- Desktop `0.20.0-rc.7` is a candidate based on stable `0.19.0`, using the
   cumulative range through the current commit. It adds realtime voice
   conversations, a separate Voice Assistant, original-file delivery for every
   attachment, original-message search in Story Graph, browser-tab recovery,
@@ -1225,6 +1248,10 @@ records are listed separately and do not introduce another feature status.
   reachable in narrow panels. It also carries forward the Pi/DeepSeek Harness
   package management, shared compression, compact composer, Windows update,
   Host navigation, remote stale-request, and direct-model tool-catalog fixes.
+  The current candidate also adds ShareServer tasks for approved devices,
+  conversation view-panel layouts with isolated per-cell workspaces, cross-
+  Runtime reasoning effort, complete direct-model tool results, configurable
+  local tool environment variables, and realtime voice turn-end silence.
   The RC does not replace GitHub Latest or the website's stable download index.
   Voice requires a configured voice gateway, and voice weights are not bundled;
   the persona additions require a compatible ShareServer. The database schema

@@ -73,6 +73,7 @@ OpenCode/Continue 的共享实现和历史验证见上述设计文档及
 | 模型请求定制 | [模型连接](../features/model-connections/README.md) |
 | 远程部署与通信 | [远程 Host 技术设计](../features/remote-host/technical-design.md) |
 | 存储与输出 | [Runtime 存储集成](../architecture/desktop-storage-runtime-integration.md)、[输出与后台读取](../architecture/runtime-storage.md)、[执行记录](../features/assistant-workbar/execution-history-storage.md) |
+| 外部大型组件升级 | [外部组件升级清单](../architecture/external-components.md) | 直接依赖、随包 Runtime、Cua、协议 SDK、原生模块的当前版本、仓库和升级验收入口 |
 | 工程与性能 | [功能维护约束](../development/agent-feature-maintenance.md)、[性能原则](../architecture/performance-principles.md)、[并发验收](../quality/concurrent-desktop-acceptance.md) |
 
 通用 storage、Host 安装协议、工作栏 UI 和调度器仍归原文档负责。Runtime 文档引用这些规则，
