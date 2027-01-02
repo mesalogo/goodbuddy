@@ -243,14 +243,16 @@ describe("conversation persistence", () => {
 describe("conversation refresh", () => {
   function refreshApi(summaries: () => ConversationListSnapshot[]) {
     let changed: (() => void) | undefined;
+    let tasksChanged: (() => void) | undefined;
     const api: ConversationRefreshApi = {
       listTasks: vi.fn(async () => []),
       listSchedules: vi.fn(async () => []),
       listSummaries: vi.fn(async () => summaries()),
       onConversationsChanged: vi.fn((listener) => { changed = listener; return () => { changed = undefined; }; }),
+      onTasksChanged: vi.fn((listener) => { tasksChanged = listener; return () => { tasksChanged = undefined; }; }),
       onQueueChanged: vi.fn(() => () => undefined),
     };
-    return { api, emit: () => changed?.() };
+    return { api, emit: () => changed?.(), emitTasks: () => tasksChanged?.() };
   }
 
   it("merges summaries on change notifications, marks remote updates unread and settles finished runs", async () => {
@@ -293,6 +295,26 @@ describe("conversation refresh", () => {
     expect(persistence.acknowledged().get("local")).toBe(persisted[0]);
     stop();
     expect(api.onConversationsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads task status when execution timing reports a task change", async () => {
+    const { store, persistence } = setup([conversation("a")]);
+    const { api, emitTasks } = refreshApi(() => []);
+    const updated = [{ id: "task", status: "completed" }] as AssistantTask[];
+    vi.mocked(api.listTasks).mockResolvedValue(updated);
+    const onTasks = vi.fn();
+    const stop = startConversationRefresh({
+      store, persistence, api, activeRuns: new Map(),
+      activeConversationId: () => "a",
+      retainedConversationIds: () => new Set(),
+      pinState: () => ({ revision: 0, pending: false }),
+      onTasks, onSchedules: vi.fn(), onUnread: vi.fn(), onRunSettled: vi.fn(), onError: vi.fn(), delayMs: 0,
+    });
+
+    emitTasks();
+    await vi.waitFor(() => expect(onTasks).toHaveBeenCalledWith(updated));
+    expect(api.listTasks).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it("does not reread tasks when a conversation event arrives during an in-flight refresh", async () => {

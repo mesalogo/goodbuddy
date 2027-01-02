@@ -20,6 +20,7 @@ export type ConversationRefreshApi = {
   listSummaries: (detailIds: string[]) => Promise<ConversationListSnapshot[]>;
   /** Main reports that persisted conversations, tasks or schedules changed. */
   onConversationsChanged: (listener: () => void) => () => void;
+  onTasksChanged?: (listener: () => void) => () => void;
   onQueueChanged: (listener: () => void) => () => void;
 };
 
@@ -59,6 +60,7 @@ function desktopRefreshApi(): ConversationRefreshApi {
     listSchedules: () => api.schedules.list(),
     listSummaries: (detailIds) => api.conversations.listSummaries(detailIds),
     onConversationsChanged: (listener) => api.conversations.onChanged(listener),
+    onTasksChanged: (listener) => api.tasks.onExecutionStatsChanged(listener),
     onQueueChanged: (listener) => api.conversationQueue.onChanged(() => listener()),
   };
 }
@@ -215,6 +217,7 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
     }
   };
   const removeConversations = api.onConversationsChanged(() => queueRefresh("conversations"));
+  const removeTasks = api.onTasksChanged?.(() => queueRefresh("tasks"));
   const removeQueue = api.onQueueChanged(() => queueRefresh());
   target.addEventListener("focus", refreshWhenVisible);
   doc.addEventListener("visibilitychange", refreshWhenVisible);
@@ -224,6 +227,7 @@ export function startConversationRefresh(deps: ConversationRefreshDependencies):
       clearTimeout(refreshTimer);
     }
     removeConversations();
+    removeTasks?.();
     removeQueue();
     target.removeEventListener("focus", refreshWhenVisible);
     doc.removeEventListener("visibilitychange", refreshWhenVisible);
