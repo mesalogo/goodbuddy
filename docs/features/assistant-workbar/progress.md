@@ -1,5 +1,9 @@
 # 工作栏实现与验证进度
 
+## 2027-01-02：终端行尾中文输入
+
+在 Electron 中向 xterm 行尾输入 `zhongwenshurufa`，曾测得终端网格左移约 12.6 CSS 像素。将 `.xterm` 的溢出处理改为 `clip` 后，组合输入和提交中文时网格左边界保持不变。`npm run test:electron -- tests/terminal-ime.electron.test.ts` 同时检查中文只提交一次、历史输出仍能纵向滚动。
+
 ## 2027-01-01：OpenCode 1.19.6 与稳定依赖升级
 
 OpenCode CLI、SDK、Plugin 统一升级到 `1.19.6`；远程 Runtime 锁文件和构建版本校验同步更新。`koffi` 升级到稳定版 `3.6.0`，`node-pty` 从纯 beta 版本回退到最新稳定版 `1.1.0`。同时更新了 `@napi-rs/canvas`、Playwright、字体和 Three.js 等已确认兼容的依赖，并补充 PDF.js 6.5 所需的 `getNoAlphaContext`。
