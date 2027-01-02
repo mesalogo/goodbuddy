@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
   }
   await win.loadURL(url)
   await wait('!!document.querySelector("#settings")')
-  await js('document.fonts.ready')
+  await js('document.fonts.ready.then(() => true)')
 
   for (const theme of ['light', 'dark']) {
     await js(`window.dispatchEvent(new CustomEvent('fixture-theme', { detail: '${theme}' }))`)

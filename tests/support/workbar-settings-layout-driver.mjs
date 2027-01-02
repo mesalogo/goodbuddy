@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
             win.setContentSize(width, 720)
             await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=settings&category=platform-features&locale=${locale}&theme=${theme}`)
             await wait('document.querySelectorAll("#platform-features-panel-general [role=switch]").length===2')
-            await js('document.fonts.ready')
+            await js('document.fonts.ready.then(() => true)')
             await settle()
             const layout = await js(`(() => {
               const panel=document.getElementById('platform-features-panel-general');
@@ -134,7 +134,7 @@ app.whenReady().then(async () => {
             win.setContentSize(width, 720)
             await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=runtimes&locale=${locale}&theme=${theme}`)
             await wait('!!document.querySelector(".agent-runtimes-section select:not(:disabled)") && document.querySelectorAll(".agent-runtimes-section .runtime-card").length === 5')
-            await js('document.fonts.ready')
+            await js('document.fonts.ready.then(() => true)')
             await settle()
             const layout = await js(`(() => {
               const select=document.querySelector('.agent-runtimes-section select'), s=getComputedStyle(select), r=select.getBoundingClientRect();
@@ -178,7 +178,7 @@ app.whenReady().then(async () => {
               return tab===document.activeElement && !tab.hasAttribute('aria-pressed') && panel?.getAttribute('role')==='tabpanel'
                 && panel.getAttribute('aria-labelledby')===tab.id && !document.getElementById('document-parsing-unsaved-notice');
             })()`), 'Keyboard tab navigation must select its panel without modifying settings')
-            await js('document.fonts.ready')
+            await js('document.fonts.ready.then(() => true)')
             await settle()
             const measure = () => js(`(() => {
               const pane=document.querySelector('.settings-panel__content'), source=document.querySelector('.document-ocr-provider');
@@ -254,7 +254,7 @@ app.whenReady().then(async () => {
         if (process.env.GB_LAYOUT_MODE === 'source') {
           await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=settings&locale=${locale}&theme=${theme}`)
           await wait('!!document.querySelector(".model-download-source-control small") && !document.querySelector(".model-download-source-control [role=status]")')
-          await js('document.fonts.ready')
+          await js('document.fonts.ready.then(() => true)')
           for (const [width, height] of [[640, 420], [960, 720], [1280, 800]]) {
             win.setContentSize(width, height)
             await wait(`innerWidth === ${width} && innerHeight === ${height}`)
@@ -291,13 +291,13 @@ app.whenReady().then(async () => {
             // Reload the fixture to reset its in-memory settings and write log.
             await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=settings&locale=${locale}&theme=${theme}`)
             await wait('!!document.querySelector(".model-download-source-control small") && !document.querySelector(".model-download-source-control [role=status]")')
-            await js('document.fonts.ready')
+            await js('document.fonts.ready.then(() => true)')
           }
           continue
         }
         await win.loadURL(`${process.env.GB_LAYOUT_URL}?locale=${locale}&theme=${theme}`)
         await wait('!!document.querySelector(".workbar-shell__scroll-button")')
-        await js('document.fonts.ready')
+        await js('document.fonts.ready.then(() => true)')
         await settle()
         const scroll = "document.querySelector('.workbar-shell__tab-scroll')"
         for (const many of [false, true]) {
@@ -375,7 +375,7 @@ app.whenReady().then(async () => {
 
         await win.loadURL(`${process.env.GB_LAYOUT_URL}?surface=settings&locale=${locale}&theme=${theme}`)
         await wait('!!document.querySelector(".model-connection-detail select")')
-        await js('document.fonts.ready')
+        await js('document.fonts.ready.then(() => true)')
         const navigation = await js(`(() => {
           const nav = document.querySelector('.settings-tabs');
           return { ids: [...nav.querySelectorAll('[role=tab]')].map(e => e.id),
