@@ -603,7 +603,7 @@ export function ApplicationCenter({
   return createPortal(
     <div className="settings-backdrop" role="presentation">
       <section
-        className={`settings-panel application-center${selected ? ' application-center--detail' : ''}${!selected && currentArea === 'installed' && availableTabs.length > 1 ? ' application-center--tabbed' : ''}${!selected && capabilities ? ' application-center--capabilities' : ''}`}
+        className={`settings-panel application-center${selected ? ' application-center--detail' : ''}${!selected && (currentArea === 'store' || availableTabs.length > 1) ? ' application-center--tabbed' : ''}${!selected && capabilities ? ' application-center--capabilities' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={selected ? 'application-settings-title' : 'application-center-title'}
@@ -637,6 +637,27 @@ export function ApplicationCenter({
             actions={
               <>
                 {!selected && capabilities && (
+                  <PageTabs
+                    ariaLabel={t('applications.areas.ariaLabel')}
+                    idPrefix="application-center-area"
+                    onChange={(next) => {
+                      setImportMenuOpen(false)
+                      setArea(next)
+                    }}
+                    tabs={[
+                      {
+                        id: 'installed',
+                        label: t('applications.areas.installed'),
+                        count: updateCount,
+                        countLabel: t('applications.areas.updates', { count: updateCount }),
+                      },
+                      { id: 'store', label: t('applications.areas.store') },
+                    ]}
+                    value={area}
+                    variant="segmented"
+                  />
+                )}
+                {!selected && capabilities && (
                   <div className="application-center__header-actions">
                     <button type="button" className="secondary-button" onClick={() => setImportMenuOpen((open) => !open)} aria-expanded={importMenuOpen}>
                       {t('applications.import')}
@@ -652,24 +673,6 @@ export function ApplicationCenter({
                     )}
                     <button type="button" className="secondary-button" onClick={openStoreSettings}>{t('applications.settingsShort')}</button>
                   </div>
-                )}
-                {!selected && capabilities && (
-                  <PageTabs
-                    ariaLabel={t('applications.areas.ariaLabel')}
-                    idPrefix="application-center-area"
-                    onChange={setArea}
-                    tabs={[
-                      { id: 'store', label: t('applications.areas.store') },
-                      {
-                        id: 'installed',
-                        label: t('applications.areas.installed'),
-                        count: updateCount,
-                        countLabel: t('applications.areas.updates', { count: updateCount }),
-                      },
-                    ]}
-                    value={area}
-                    variant="segmented"
-                  />
                 )}
                 <button
                   ref={close}
@@ -820,7 +823,7 @@ export function ApplicationCenter({
         {capabilities && (
           <div
             aria-labelledby="application-center-area-tab-store"
-            className="application-center__body"
+            className="application-center__area"
             hidden={currentArea !== 'store'}
             id="application-center-area-panel-store"
             role="tabpanel"

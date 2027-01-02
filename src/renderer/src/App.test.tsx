@@ -15987,8 +15987,7 @@ describe("App", () => {
     expect(screen.queryByRole('dialog', { name: '商店' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '商店' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '管理应用与工具' }))
-    // Connected devices start on what can be installed.
-    fireEvent.click(screen.getByRole('tab', { name: '已安装' }))
+    expect(screen.getByRole('tab', { name: '本地' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(screen.getByRole('button', { name: '设备共享 应用设置' }))
     const disable = screen.getByRole('switch', { name: '启用应用' })
     await waitFor(() => expect(disable).toBeEnabled())

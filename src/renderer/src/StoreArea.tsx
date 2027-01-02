@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { PageTabs } from './WorkspacePrimitives'
 import { useTranslation } from 'react-i18next'
 import { Search } from 'lucide-react'
 import type { MarketplaceRuntimeId } from '../../shared/marketplace-runtime-contracts'
@@ -72,19 +73,17 @@ function StoreSourceStatus({ store, onEnableSharing, onOpenSharing }: {
   )
 }
 
-/** One type of store item: its state, or its cards. */
-function StoreGroup({ title, loading, error, cards }: {
-  title: string
+type Category = 'runtimes' | 'skills' | 'mcp'
+
+function StoreGroup({ loading, error, cards }: {
   loading: boolean
   /** Shown above the cards: why they are missing, or why they cannot be installed. */
   error?: ReactNode
   cards: readonly { key: string; card: React.JSX.Element }[]
 }): React.JSX.Element {
   const { t } = useTranslation('app')
-  const headingId = useId()
   return (
-    <section className="application-center__group" aria-labelledby={headingId}>
-      <h2 id={headingId}>{title}</h2>
+    <>
       {loading && <p role="status">{t('route.loading')}</p>}
       {error}
       {cards.length > 0 && (
@@ -92,7 +91,7 @@ function StoreGroup({ title, loading, error, cards }: {
           {cards.map(({ key, card }) => <div role="listitem" key={key}>{card}</div>)}
         </div>
       )}
-    </section>
+    </>
   )
 }
 
@@ -116,13 +115,26 @@ export function StoreArea({ store, runtimes, skills, mcp, onOpenRuntimeSettings,
   const searchable = skillCount + mcpCount > 0
   // Without the search field nothing may stay filtered.
   const query = searchable ? text.trim().toLocaleLowerCase() : ''
-  const matches = (...values: string[]): boolean => values.join(' ').toLocaleLowerCase().includes(query)
-  const runtimePackages = runtimes.packages.filter(({ item: { runtimeId } }) =>
-    matches(runtimePackageNames[runtimeId], t(`applications.marketplaceRuntimes.${runtimeId}.description`)))
-  const skillPackages = skills.packages.filter(({ offer }) =>
-    matches(offer.name, offer.skillId, offer.description, offer.publisher))
-  const mcpPackages = mcp.packages.filter(({ offer }) => matches(offer.name, offer.description, offer.publisher))
-  return (
+  const [selected, setSelected] = useState<Category>('runtimes')
+  const { runtimePackages, skillPackages, mcpPackages } = useMemo(() => {
+    const matches = (...values: string[]): boolean => values.join(' ').toLocaleLowerCase().includes(query)
+    return {
+      runtimePackages: !query ? runtimes.packages : runtimes.packages.filter(({ item: { runtimeId } }) =>
+        matches(runtimePackageNames[runtimeId], t(`applications.marketplaceRuntimes.${runtimeId}.description`))),
+      skillPackages: !query ? skills.packages : skills.packages.filter(({ offer }) =>
+        matches(offer.name, offer.skillId, offer.description, offer.publisher)),
+      mcpPackages: !query ? mcp.packages : mcp.packages.filter(({ offer }) =>
+        matches(offer.name, offer.description, offer.publisher))
+    }
+  }, [query, runtimes.packages, skills.packages, mcp.packages, t])
+  const categories: Category[] = ['runtimes']
+  if (skillCount) categories.push('skills')
+  if (mcpCount) categories.push('mcp')
+  const counts = { runtimes: runtimePackages.length, skills: skillPackages.length, mcp: mcpPackages.length }
+  const current = categories.includes(selected) ? selected : 'runtimes'
+  const active = query && !counts[current] ? categories.find((id) => counts[id]) ?? current : current
+  const body = useRef<HTMLDivElement>(null)
+  const content = (
     <div className="store-area">
       <StoreSourceStatus store={store} onEnableSharing={onEnableSharing} onOpenSharing={onOpenSharing} />
       {searchable && (
@@ -137,9 +149,8 @@ export function StoreArea({ store, runtimes, skills, mcp, onOpenRuntimeSettings,
           />
         </label>
       )}
-      {(!query || runtimePackages.length > 0) && (
+      {active === 'runtimes' && (
         <StoreGroup
-          title={t('applications.tabs.runtimes')}
           loading={runtimes.status === 'loading'}
           error={runtimes.status === 'unknown' && <RuntimesUnavailable error={runtimes.error} />}
           cards={runtimePackages.map((pack) => ({
@@ -148,9 +159,8 @@ export function StoreArea({ store, runtimes, skills, mcp, onOpenRuntimeSettings,
           }))}
         />
       )}
-      {skillCount > 0 && (!query || skillPackages.length > 0) && (
+      {active === 'skills' && (
         <StoreGroup
-          title={t('applications.tabs.skills')}
           loading={skills.status === 'loading'}
           error={skills.status === 'error' && <p role="alert" className="settings-warning">{skills.error}</p>}
           cards={skillPackages.map((item) => ({
@@ -159,9 +169,8 @@ export function StoreArea({ store, runtimes, skills, mcp, onOpenRuntimeSettings,
           }))}
         />
       )}
-      {mcpCount > 0 && (!query || mcpPackages.length > 0) && (
+      {active === 'mcp' && (
         <StoreGroup
-          title={t('applications.tabs.mcp')}
           loading={mcp.status === 'loading'}
           error={mcp.status === 'error'
             ? <p role="alert" className="settings-warning">{mcp.error}</p>
@@ -179,7 +188,7 @@ export function StoreArea({ store, runtimes, skills, mcp, onOpenRuntimeSettings,
           }))}
         />
       )}
-      {query && runtimePackages.length + skillPackages.length + mcpPackages.length === 0 && (
+      {query && !counts[active] && (
         <div>
           <p>{t('applications.store.noResults')}</p>
           <button className="secondary-button" type="button" onClick={() => setText('')}>
@@ -188,6 +197,35 @@ export function StoreArea({ store, runtimes, skills, mcp, onOpenRuntimeSettings,
         </div>
       )}
     </div>
+  )
+  return (
+    <>
+      <div className="application-center__tabs">
+        <PageTabs<Category>
+          ariaLabel={t('applications.tabs.ariaLabel')}
+          idPrefix="store-category"
+          variant="underline"
+          tabs={categories.map((id) => ({
+            id, label: t(`applications.tabs.${id}`), count: query ? counts[id] : undefined
+          }))}
+          value={active}
+          onChange={(id) => {
+            if (body.current) body.current.scrollTop = 0
+            if (query && !counts[id]) setText('')
+            setSelected(id)
+          }}
+        />
+      </div>
+      <div
+        ref={body}
+        className="application-center__body"
+        role="tabpanel"
+        id={`store-category-panel-${active}`}
+        aria-labelledby={`store-category-tab-${active}`}
+      >
+        {content}
+      </div>
+    </>
   )
 }
 

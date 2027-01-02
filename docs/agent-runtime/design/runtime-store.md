@@ -49,11 +49,11 @@ Linux 包默认面向 glibc；Codex 官方 Linux 版本为 musl 静态构建，�
 
 左下角入口和弹窗标题为“商店”／“Store”（原“应用中心”）。弹窗分两区：
 
-- **商店**：所有可安装的内容，包括随 GoodBuddy 自带的 Pi、DeepSeek Harness 和 ShareServer 提供的 Runtime、Skill、MCP。Runtime 按
-  `runtimeId`、Skill 按 Skill ID、MCP 按地址合并，每个能力一张卡片。有 Skill 或 MCP 时显示搜索框。未连接 ShareServer 时仍显示自带内容，并提示连接。
-- **已安装**：按“内置应用、连接器、Skills、MCP、Runtime”分页签，负责启用、设置、更新和卸载，页签旁显示可更新数量。
+- **本地**（默认）：按“内置应用、连接器、Skills、MCP、Runtime”分页签，负责启用、设置、更新和卸载，页签旁显示可更新数量。
+- **商店**：按 Runtime、Skills、MCP 切换分类，默认显示 Runtime，包括随 GoodBuddy 自带的 Pi、DeepSeek Harness 和 ShareServer 提供的 Runtime。Runtime 按
+  `runtimeId`、Skill 按 Skill ID、MCP 按地址合并，每个能力一张卡片。有 Skill 或 MCP 时显示对应页签和跨分类搜索框。搜索时显示各分类的匹配数；当前分类无匹配时，自动显示首个有结果的分类。
 
-设备共享默认开启，此时先打开“商店”；关闭后先打开“已安装”。还没填写 ShareServer 地址时，商店只有随包内容和连接入口，不报错；从指定应用、连接器或 Runtime 设置进入时直接打开对应页面。还不能安装的
+“本地 / 商店”页签后依次为“导入”和“设置”。还没填写 ShareServer 地址时，商店只有随包内容和连接入口，不报错；从指定应用、连接器或 Runtime 设置进入时直接打开对应页面。还不能安装的
 应用和插件不显示。已注册设备读取设备目录，未注册或凭据无效时读取公开目录；连接失败时保留本地 Runtime 并显示原因。
 
 | 状态 | 条件 | 主按钮 |

@@ -77,7 +77,7 @@ export const app = {
     manage: 'Manage Apps & Tools',
     title: 'Store', description: 'Install and manage apps, connectors, Skills, MCP, and Runtimes.',
     import: 'Import', importSkillZip: 'Import Skill ZIP', importSkillDirectory: 'Import Skill folder', importRuntime: 'Import {{name}} offline package', addMcp: 'Add MCP server',
-    areas: { ariaLabel: 'Store views', store: 'Store', installed: 'Installed', updates: 'updates available: {{count}}' },
+    areas: { ariaLabel: 'Store views', store: 'Store', installed: 'Local', updates: 'updates available: {{count}}' },
     sources: { builtin: 'Built-in', shareServer: 'ShareServer', custom: 'Added by you' },
     tabs: { ariaLabel: 'Store categories', builtin: 'Built-in apps', connectors: 'Connectors', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtimes' },
     tabDescriptions: {

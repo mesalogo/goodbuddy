@@ -567,16 +567,21 @@ describe('Application Center', () => {
 
     it('opens on Installed by default, while the Store remains available for connected and offline setups', async () => {
       const first = open()
-      expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+      const local = areaTab(/^本地/u)
+      expect(local).toHaveAttribute('aria-selected', 'true')
+      const controls = [local, areaTab(/^商店$/u), screen.getByRole('button', { name: '导入' }), screen.getByRole('button', { name: '设置' })]
+      for (const [index, control] of controls.slice(1).entries()) {
+        expect(controls[index]!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
       expect(screen.getByRole('tablist', { name: '商店分类' })).toBeInTheDocument()
       expect(first.bridge.getStoreCatalog).toHaveBeenCalledOnce()
       cleanup()
       open({ sharing: false })
-      expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+      expect(areaTab(/^本地/u)).toHaveAttribute('aria-selected', 'true')
       expect(screen.getByRole('tablist', { name: '商店分类' })).toBeInTheDocument()
       cleanup()
       open({ tab: 'mcp' })
-      expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+      expect(areaTab(/^本地/u)).toHaveAttribute('aria-selected', 'true')
       expect(screen.getByRole('tab', { name: 'MCP' })).toHaveAttribute('aria-selected', 'true')
     })
 
@@ -615,9 +620,9 @@ describe('Application Center', () => {
       const panel = showStore()
       const card = await runtimeCard(panel, 'Pi')
       expect(await within(card).findByRole('button', { name: 'Pi 更新到 1.12.0' })).toHaveTextContent('更新到 1.12.0')
-      // Updates come first, in both views, and are counted on the Installed tab.
+      // Updates come first, in both views, and are counted on the Local tab.
       expect(order()).toEqual(['Pi', 'DeepSeek Harness'])
-      expect(areaTab(/^已安装/u)).toHaveAccessibleName(/1 个更新$/u)
+      expect(areaTab(/^本地/u)).toHaveAccessibleName(/1 个更新$/u)
 
       let finish!: (installed: boolean) => void
       bridge.installFromStore.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
@@ -642,7 +647,7 @@ describe('Application Center', () => {
       // Pi ships with GoodBuddy, so it stays built-in; the version says where it came from.
       expect(current).toHaveTextContent('内置')
       expect(current).toHaveTextContent('版本 1.12.0，来自 ShareServer · 内置版本 1.7.0 · 仅本地项目')
-      expect(areaTab(/^已安装/u)).toHaveAccessibleName('已安装')
+      expect(areaTab(/^本地/u)).toHaveAccessibleName('本地')
 
       const menu = more(current, 'Pi')
       expect(entries(menu)).toEqual(['恢复内置版本 1.7.0', '导入离线包', '导出离线包', '卸载'])
@@ -674,8 +679,7 @@ describe('Application Center', () => {
       fireEvent.click(within(card).getByRole('button', { name: '安装 Pi' }))
       await waitFor(() => expect(bridge.installFromStore).toHaveBeenCalledWith({ runtimeId: 'pi', artifactId: 'a1' }))
       expect(bridge.install).not.toHaveBeenCalled()
-      // Nothing to list, update or count until it is installed.
-      expect(areaTab(/^已安装/u)).toHaveAccessibleName('已安装')
+      expect(areaTab(/^本地/u)).toHaveAccessibleName('本地')
     })
 
     it.each([
@@ -778,7 +782,7 @@ describe('Application Center', () => {
         id, name, description: name, tags: [], source: 'imported', digest: 'd', enabled: true, assignments: ['model'], ...overrides
       })
       const names = (panel: HTMLElement): (string | null | undefined)[] =>
-        within(within(panel).getByRole('region', { name: 'Skills' })).getAllByRole('article')
+        within(within(panel).getByRole('tabpanel', { name: /^Skills/u })).getAllByRole('article')
           .map((entry) => entry.querySelector('strong')?.textContent)
 
       it('installs and updates Skills and leads to their settings', async () => {
@@ -789,11 +793,12 @@ describe('Application Center', () => {
           skills: [old, installed('own', '我的 Skill')],
         })
         const panel = showStore()
+        fireEvent.click(await within(panel).findByRole('tab', { name: 'Skills' }))
         const minutes = await runtimeCard(panel, '纪要')
         expect(names(panel)).toEqual(['周报', '纪要', '同名'])
         expect(minutes).toHaveTextContent('版本 1.0.0 · 运维组 · 2 KB')
         expect(minutes).toHaveTextContent('需要：browser')
-        expect(areaTab(/^已安装/u)).toHaveAccessibleName(/1 个更新$/u)
+        expect(areaTab(/^本地/u)).toHaveAccessibleName(/1 个更新$/u)
 
         const added = installed('minutes', '纪要', { storeVersion: '1.0.0' })
         capabilities.installStoreSkill.mockResolvedValueOnce({ skills: [old, installed('own', '我的 Skill'), added] } as unknown as CapabilitySnapshot)
@@ -811,22 +816,28 @@ describe('Application Center', () => {
         const conflict = within(panel).getByRole('button', { name: '同名 设置' })
         expect(conflict).toHaveAccessibleDescription('已有自行添加的同名 Skill“我的 Skill”，删除后才能安装此版本。')
         fireEvent.click(conflict)
-        expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+        expect(areaTab(/^本地/u)).toHaveAttribute('aria-selected', 'true')
         await waitFor(() => expect(screen.getByRole('switch', { name: '启用 我的 Skill' })).toHaveFocus())
       })
 
       it('searches Runtimes and Skills together', async () => {
         open({ getStoreCatalog: async () => catalog({ scope: 'anonymous', skills: [skillOffer('minutes', '纪要'), skillOffer('weekly', '周报')] }), skills: [] })
         const panel = showStore()
+        const skillsTab = await within(panel).findByRole('tab', { name: 'Skills' })
+        expect(within(panel).queryByText('周报')).toBeNull()
+        fireEvent.keyDown(within(panel).getByRole('tab', { name: 'Runtime' }), { key: 'ArrowRight' })
+        expect(skillsTab).toHaveFocus()
         await runtimeCard(panel, '周报')
         expect(within(panel).getByText(/用成员账号注册此设备后可查看组织内的内容/u)).toBeInTheDocument()
         const search = within(panel).getByRole('searchbox', { name: '搜索商店' })
         fireEvent.change(search, { target: { value: '周报' } })
         expect(names(panel)).toEqual(['周报'])
-        expect(within(panel).queryByRole('region', { name: 'Runtime' })).toBeNull()
+        expect(within(panel).queryByRole('tabpanel', { name: /^Runtime/u })).toBeNull()
+        search.focus()
         fireEvent.change(search, { target: { value: 'pi' } })
-        expect(within(panel).getByRole('region', { name: 'Runtime' })).toBeInTheDocument()
-        expect(within(panel).queryByRole('region', { name: 'Skills' })).toBeNull()
+        expect(search).toHaveFocus()
+        expect(within(panel).getByRole('tabpanel', { name: /^Runtime/u })).toBeInTheDocument()
+        expect(within(panel).queryByRole('tabpanel', { name: /^Skills/u })).toBeNull()
         fireEvent.change(search, { target: { value: '没有' } })
         expect(within(panel).getByText('未找到相关内容')).toBeInTheDocument()
         fireEvent.click(within(panel).getByRole('button', { name: '清除搜索' }))
@@ -842,7 +853,7 @@ describe('Application Center', () => {
         id: `id-${name}`, name, description: '', enabled: true, allowDynamicTools: false, assignments: ['model'], transport: 'http', url, secretConfigured: false
       })
       const names = (panel: HTMLElement): (string | null | undefined)[] =>
-        within(within(panel).getByRole('region', { name: 'MCP' })).getAllByRole('article')
+        within(within(panel).getByRole('tabpanel', { name: /^MCP/u })).getAllByRole('article')
           .map((entry) => entry.querySelector('strong')?.textContent)
       const wiki = mcpOffer('wiki', '百科')
       const search = mcpOffer('search', '检索')
@@ -850,6 +861,7 @@ describe('Application Center', () => {
       it('installs an MCP and leads to its settings', async () => {
         const { capabilities, onNotify } = open({ getStoreCatalog: async () => catalog({ mcpServers: [wiki, search] }), mcpServers: [installed(wiki)] })
         const panel = showStore()
+        fireEvent.click(await within(panel).findByRole('tab', { name: 'MCP' }))
         const card = await runtimeCard(panel, '检索')
         expect(names(panel)).toEqual(['检索', '百科'])
         expect(card).toHaveTextContent('3 个工具 · 运维组')
@@ -867,7 +879,7 @@ describe('Application Center', () => {
         expect(card).toHaveTextContent('已安装')
 
         fireEvent.click(within(card).getByRole('button', { name: '检索 设置' }))
-        expect(areaTab(/^已安装/u)).toHaveAttribute('aria-selected', 'true')
+        expect(areaTab(/^本地/u)).toHaveAttribute('aria-selected', 'true')
         await waitFor(() => expect(screen.getByRole('button', { name: '编辑 检索' })).toHaveFocus())
         // The Installed view shows the same state without reading it again.
         expect(capabilities.getSnapshot).toHaveBeenCalledOnce()
@@ -876,6 +888,7 @@ describe('Application Center', () => {
       it('asks an unregistered device to register first and is part of the search', async () => {
         open({ getStoreCatalog: async () => catalog({ scope: 'public', mcpServers: [wiki, search] }), mcpServers: [installed(wiki)] })
         const panel = showStore()
+        fireEvent.click(await within(panel).findByRole('tab', { name: 'MCP' }))
         const install = within(await runtimeCard(panel, '检索')).getByRole('button', { name: '安装 检索' })
         expect(install).toBeDisabled()
         expect(install).toHaveAccessibleDescription('在“设备共享”中注册此设备后，才能安装和使用 MCP。')

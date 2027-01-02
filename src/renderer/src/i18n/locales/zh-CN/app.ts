@@ -74,7 +74,7 @@ export const app = {
     manage: '管理应用与工具',
     title: '商店', description: '安装和管理应用、连接器、Skills、MCP 与 Runtime。',
     import: '导入', importSkillZip: '导入 Skill ZIP', importSkillDirectory: '导入 Skill 文件夹', importRuntime: '导入 {{name}} 离线包', addMcp: '添加 MCP 服务',
-    areas: { ariaLabel: '商店视图', store: '商店', installed: '已安装', updates: '{{count}} 个更新' },
+    areas: { ariaLabel: '商店视图', store: '商店', installed: '本地', updates: '{{count}} 个更新' },
     sources: { builtin: '内置', shareServer: 'ShareServer', custom: '自行添加' },
     tabs: { ariaLabel: '商店分类', builtin: '内置应用', connectors: '连接器', skills: 'Skills', mcp: 'MCP', runtimes: 'Runtime' },
     tabDescriptions: {
