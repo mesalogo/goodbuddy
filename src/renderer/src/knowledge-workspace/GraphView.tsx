@@ -99,7 +99,7 @@ function GraphSidebarNavigation({
         }
       ]}
       value={value}
-      variant="segmented"
+      variant="underline"
     />
   )
 }

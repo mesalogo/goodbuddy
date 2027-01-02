@@ -344,7 +344,7 @@ export function PlatformFeaturesSettingsSection({
                 { id: 'data-security', label: t('platformFeatures.tabs.dataSecurity') }
               ]}
               value={panel}
-              variant="segmented"
+              variant="underline"
             />
           </div>
         )}

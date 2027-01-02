@@ -1877,7 +1877,7 @@ function SettingsPanelView({
                   <PageTabs
                     ariaLabel={t('model.typeAriaLabel')}
                     idPrefix="settings-model"
-                    variant="segmented"
+                    variant="underline"
                     onChange={(value) => requestTabChange('model', undefined, false, value)}
                     tabs={[
                       { label: t('model.types.llm.label'), id: 'llm' },

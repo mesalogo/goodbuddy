@@ -720,7 +720,7 @@ export function ToolEnvironmentSettingsSection({
            label: t(`toolEnvironment.tabs.${id}`)
          }))}
          value={tab}
-         variant="segmented"
+          variant="underline"
        />
      )}
      <div role="tabpanel" id="tool-environment-panel-variables" aria-labelledby="tool-environment-tab-variables" hidden={tab !== 'variables'}>

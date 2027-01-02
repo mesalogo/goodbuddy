@@ -125,7 +125,7 @@ describe('WorkspacePrimitives', () => {
 
   it('keeps shared segmented controls from collapsing beside scrollable content', () => {
     const segmentedStyles = stylesheet.match(
-      /\.segmented-control,\s*\.page-tabs--segmented\s*\{(?<rules>[^}]*)\}/u
+      /\.segmented-control\s*\{(?<rules>[^}]*)\}/u
     )?.groups?.rules
     expect(segmentedStyles).toBeDefined()
     expect(segmentedStyles).toMatch(/flex:\s*0 0 auto;/u)
@@ -523,12 +523,8 @@ describe('WorkspacePrimitives', () => {
     expect(stylesheet).toMatch(
       /\.page-tabs\s*\{[^}]*overflow-x:\s*auto;[^}]*flex-wrap:\s*nowrap;/u
     )
-    expect(stylesheet).toMatch(
-      /\.knowledge-graph__detail > \.page-tabs--segmented\s*\{[^}]*min-height:\s*36px;[^}]*overflow:\s*hidden;[^}]*flex:\s*0 0 auto;/u
-    )
-    expect(stylesheet).toMatch(
-      /\.knowledge-graph__detail > \.page-tabs--segmented \.page-tabs__tab\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*flex:\s*1;/u
-    )
+    expect(stylesheet).toMatch(/\.knowledge-graph__detail > \.page-tabs\s*\{[^}]*align-self: stretch;[^}]*flex: 0 0 auto;/u)
+    expect(stylesheet).toMatch(/\.knowledge-graph__detail > \.page-tabs\s*\{\s*margin: var\(--space-3\);/u)
     expect(stylesheet).toMatch(
       /\.knowledge-source-row__actions > button\s*\{[^}]*height:\s*var\(--control-height\);[^}]*min-height:\s*var\(--control-height\);[^}]*padding:\s*0 var\(--space-3\);[^}]*align-self:\s*center;/u
     )
@@ -674,6 +670,15 @@ describe('WorkspacePrimitives', () => {
     expect(current).toHaveFocus()
     expect(current).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: '下一页' })).toHaveAttribute('tabindex', '-1')
+  })
+
+  it.each(['missing', 'disabled'])('keeps a keyboard entry when selection is %s', value => {
+    render(<SegmentedControl ariaLabel="筛选" value={value} onChange={vi.fn()} options={[
+      { value: 'disabled', label: '禁用', disabled: true },
+      { value: 'first', label: '第一项' },
+      { value: 'second', label: '第二项' }
+    ]} />)
+    expect(screen.getAllByRole('button').map(button => button.tabIndex)).toEqual([-1, 0, -1])
   })
 
   it('supports arrow-key tab and segmented-control selection', () => {

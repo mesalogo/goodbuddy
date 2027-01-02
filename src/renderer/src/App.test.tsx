@@ -1885,7 +1885,7 @@ describe("App", () => {
       await screen.findByLabelText('更多会话操作 Current discussion');
       fireEvent.change(screen.getByLabelText('向 GoodBuddy 提问'), { target: { value: 'Keep this local draft' } });
       fireEvent.click(screen.getByRole('button', { name: '当前项目' }));
-      fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+      fireEvent.click(within(screen.getByRole('group', { name: '项目类型' })).getByRole('button', { name: '全部' }));
       fireEvent.click(within(screen.getByRole('list', { name: '会话' })).getByRole('button', { name: /Exact background discussion/u }));
       await screen.findByText('Exact conversation content');
       fireEvent.change(screen.getByLabelText('向 GoodBuddy 提问'), { target: { value: 'Keep this background draft' } });
@@ -2006,7 +2006,7 @@ describe("App", () => {
         fireEvent.click(sidebar.querySelector<HTMLButtonElement>(".conversation-more")!);
         expect(screen.getByRole("menu")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "当前项目" }));
-        fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+        fireEvent.click(within(screen.getByRole('group', { name: '项目类型' })).getByRole('button', { name: '全部' }));
         fireEvent.click(within(screen.getByRole('list', { name: '会话' })).getByRole("button", { name: /Exact background discussion/u }));
         expect(await screen.findByText("Exact conversation content")).toBeInTheDocument();
         expect(sidebar).toHaveClass("sidebar--closed");
@@ -2036,8 +2036,9 @@ describe("App", () => {
         fireEvent.click(screen.getByRole("button", { name: "切换侧栏" }));
         const trigger = screen.getByRole("button", { name: "当前项目" });
         fireEvent.click(trigger);
-        expect(screen.getByRole('tab', { name: '全部' })).toHaveFocus();
-        fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+        const all = within(screen.getByRole('group', { name: '项目类型' })).getByRole('button', { name: '全部' });
+        expect(all).toHaveFocus();
+        fireEvent.click(all);
         const conversation = within(screen.getByRole('list', { name: '会话' })).getByRole('button', { name: /Exact background discussion/u });
         act(() => conversation.focus());
         expect(conversation).toHaveFocus();
@@ -2058,7 +2059,7 @@ describe("App", () => {
       fireEvent.click(screen.getByRole("tab", { name: "平台功能" }));
       fireEvent.change(await screen.findByLabelText("默认工作区目录"), { target: { value: "C:\\Unsaved activity draft" } });
       fireEvent.click(screen.getByRole("button", { name: "当前项目" }));
-      fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+      fireEvent.click(within(screen.getByRole('group', { name: '项目类型' })).getByRole('button', { name: '全部' }));
       fireEvent.click(within(screen.getByRole('list', { name: '会话' })).getByRole("button", { name: /Exact background discussion/u }));
       expect(screen.getByRole("heading", { name: "设置中心" })).toBeVisible();
       expect(screen.getAllByRole("alert").some((alert) =>
@@ -2096,9 +2097,8 @@ describe("App", () => {
           expect.objectContaining({ role: "assistant", state: "streaming", status: undefined }),
         ]) }),
       ])));
-      const write = vi.mocked(api.conversations.saveLocal).mock.calls.at(-1)![0]
-        .find((conversation) => conversation.header.id === request.conversationId)!;
-      const saved = { ...write.header, messages: write.messages };
+      // saveLocal writes deltas; list returns the accumulated transcript in message order.
+      const saved = await api.conversations.get(request.conversationId!);
       for (const updatedAt of [saved.updatedAt, saved.updatedAt + 60_000]) {
         const refreshed = { ...saved, updatedAt, title: `Snapshot ${updatedAt}` };
         vi.mocked(api.conversations.list).mockResolvedValue([refreshed]);
@@ -10391,7 +10391,7 @@ describe("App", () => {
       expect(trigger).toHaveTextContent(project.name);
     });
     fireEvent.click(screen.getByRole('button', { name: '返回' }));
-    fireEvent.click(screen.getByRole('tab', { name: kind === 'ssh' ? '远程' : '本地' }));
+    fireEvent.click(within(screen.getByRole('group', { name: '项目类型' })).getByRole('button', { name: kind === 'ssh' ? '远程' : '本地' }));
     fireEvent.pointerOver(screen.getByRole('menuitemradio', { name: /Restored workspace/ }), { pointerType: 'mouse' });
     expect(screen.getByRole('button', { name: /Restored history/ })).toBeVisible();
     expect(trigger).toHaveTextContent(project.name);
@@ -10422,8 +10422,8 @@ describe("App", () => {
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
 
     const menu = screen.getByRole("menu", { name: "当前项目" });
-    const tabs = screen.getByRole('tablist', { name: '项目类型' });
-    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部', '本地', '消息通道']);
+    const categories = within(screen.getByRole('group', { name: '项目类型' }));
+    expect(categories.getAllByRole('button').map((button) => button.textContent)).toEqual(['全部', '本地', '消息通道']);
     expect(within(menu).getByRole('menuitemradio', { name: /本地目录/u })).toHaveTextContent("本地目录 · C:\\Users\\test");
     expect(within(menu).getByRole('menuitemradio', { name: /微信 ClawBot/u })).toHaveTextContent("微信 ClawBot · 远程通道 · C:\\Users\\test");
     const selectedProject = within(menu)
@@ -10433,7 +10433,7 @@ describe("App", () => {
       name: `管理项目 ${channelProject.name}`,
     });
     expect(selectedProject).toHaveAttribute("aria-checked", "true");
-    await waitFor(() => expect(within(tabs).getByRole('tab', { name: '全部' })).toHaveFocus());
+    await waitFor(() => expect(categories.getByRole('button', { name: '全部' })).toHaveFocus());
 
     fireEvent.keyDown(menu, { key: "End" });
     expect(within(menu).getByRole('menuitemradio', { name: /微信 ClawBot/u })).toHaveFocus();

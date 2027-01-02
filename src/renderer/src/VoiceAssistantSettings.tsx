@@ -92,7 +92,7 @@ export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...appli
         onChange={select}
         tabs={tabs.map((id) => ({ id, label: t(`speech.realtime.tabs.${id}`) }))}
         value={tab}
-        variant="segmented"
+        variant="underline"
       />
       {voiceError && <p className="settings-warning" role="alert">{voiceError}</p>}
       {agentError && <p className="settings-warning" role="alert">{agentError}</p>}

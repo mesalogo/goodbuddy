@@ -142,10 +142,14 @@ app.whenReady().then(async () => {
         await click('#application-center-tab-connectors')
         const obsidianCard = '#application-center-local-heading + .application-center__cards .application-card'
         await wait(`!!document.querySelector('${obsidianCard} input[role=switch]:not(:disabled)')`)
-        assert(await js(`!document.querySelector('${obsidianCard} select') &&
-          document.querySelector('${obsidianCard}').getBoundingClientRect().width <
-          document.querySelector('.application-center__area .application-center__body').getBoundingClientRect().width / 2`),
-        'Obsidian must use a compact application card without the settings form')
+        const card = await js<{ width: number; body: number; hasForm: boolean }>(`(() => {
+          const element = document.querySelector('${obsidianCard}');
+          return { width: element.getBoundingClientRect().width,
+            body: element.closest('.application-center__body').getBoundingClientRect().width,
+            hasForm: !!element.querySelector('select') };
+        })()`)
+        assert(!card.hasForm && card.width < card.body / 2,
+          `Obsidian must use a compact application card without the settings form: ${JSON.stringify(card)}`)
         await click(`${obsidianCard} .icon-button`)
         await wait('!!document.querySelector("#application-settings-tab-obsidian[aria-selected=true]") && !!document.querySelector(".capability-diagnostic--obsidian select:not(:disabled)")')
         const obsidianToggle = '.builtin-mcp-card input[role=switch]'

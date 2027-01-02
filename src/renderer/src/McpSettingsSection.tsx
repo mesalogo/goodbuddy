@@ -975,7 +975,7 @@ export function McpSettingsSection({
             }
           ]}
           value={activeTab}
-          variant="segmented"
+          variant="underline"
         />
       </div>
       )}

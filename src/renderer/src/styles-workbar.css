@@ -1429,7 +1429,10 @@
 
 .workspace-files__view-switch { align-self: flex-start; max-width: 100%; }
 
-.workspace-files__view-switch > .page-tabs,
+.workspace-files__view-switch > .page-tabs { gap: var(--space-3); }
+
+.workspace-files__view-switch .page-tabs__tab { min-height: 32px; }
+
 .workspace-git__toolbar > .segmented-control {
   --segmented-background: var(--accent-subtle);
   --segmented-shadow: none;
@@ -1442,7 +1445,6 @@
   gap: var(--space-1);
 }
 
-.workspace-files__view-switch .page-tabs__tab,
 .workspace-git__toolbar .segmented-control__option {
   min-height: 32px;
   padding: var(--space-1) var(--space-2);

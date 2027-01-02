@@ -144,7 +144,7 @@ export function DocumentResultPreview({ resultId, allowAddImages = false, conver
         void window.goodbuddy.documentParsing!.openResultOriginal(result.id).catch((reason: unknown) => setActionError(reason instanceof Error ? reason.message : t('documentParsing.result.originalUnavailable')))
       }}>{t('documentParsing.result.openOriginal')}</button>}</div>
     {actionError && <p role="alert">{actionError}</p>}
-    <PageTabs ariaLabel={t('documentParsing.result.tabsLabel')} idPrefix={prefix} variant="segmented" value={tab} onChange={setTab}
+    <PageTabs ariaLabel={t('documentParsing.result.tabsLabel')} idPrefix={prefix} variant="underline" value={tab} onChange={setTab}
       tabs={[{ id: 'text', label: t('documentParsing.result.textTab') }, { id: 'images', label: t('documentParsing.result.imagesTab', { total: result.images.length }) }, { id: 'details', label: t('documentParsing.result.detailsTab') }]} />
     <section className="document-result-panel" role="tabpanel" id={`${prefix}-panel-${tab}`} aria-labelledby={`${prefix}-tab-${tab}`}>
       {tab === 'text' && result.sections.map((section, index) => <article key={index}>

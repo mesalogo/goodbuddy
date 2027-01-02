@@ -462,29 +462,23 @@ textarea.field-control {
 
 .page-tabs { display: flex; max-width: 100%; overflow-x: auto; flex: 0 0 auto; flex-wrap: nowrap; gap: var(--space-1); }
 
-.page-tabs__tab { display: inline-flex; min-height: var(--control-height); align-items: center; padding: 6px 12px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); cursor: pointer; flex: 0 0 auto; font-size: 11px; font-weight: 650; gap: 6px; white-space: nowrap; }
-
-.page-tabs__tab:hover:where(:not(.page-tabs__tab--active)) { background: var(--surface-subtle); color: var(--text-primary); }
-
-.page-tabs__tab--active { border-color: var(--border-control); background: var(--accent-subtle); color: var(--accent); }
+.page-tabs__tab { display: inline-flex; align-items: center; cursor: pointer; flex: 0 0 auto; gap: 6px; white-space: nowrap; }
 
 .page-tabs__count { display: grid; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--danger); color: var(--text-on-accent); font-size: var(--font-caption); place-items: center; }
 
 .page-tabs__icon { display: grid; place-items: center; }
 
-.segmented-control, .page-tabs--segmented { position: relative; isolation: isolate; display: inline-flex; flex: 0 0 auto; max-width: 100%; padding: 3px; border: 1px solid var(--border-control); border-radius: calc(var(--radius-control) + 2px); overflow-x: auto; background: var(--surface-subtle); gap: 2px; }
+.segmented-control { position: relative; isolation: isolate; display: inline-flex; flex: 0 0 auto; max-width: 100%; padding: 3px; border: 1px solid var(--border-control); border-radius: calc(var(--radius-control) + 2px); overflow-x: auto; background: var(--surface-subtle); gap: 2px; }
 
-.segmented-control__option, .page-tabs--segmented .page-tabs__tab { min-height: 28px; padding: 5px 10px; border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--text-secondary); cursor: pointer; font-size: var(--font-caption); font-weight: 600; white-space: nowrap; }
+.segmented-control__option { min-height: 28px; padding: 5px 10px; border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--text-secondary); cursor: pointer; font-size: var(--font-caption); font-weight: 600; white-space: nowrap; }
 
-.segmented-control__option--active, .page-tabs--segmented .page-tabs__tab--active { color: var(--accent); }
+.segmented-control__option--active { color: var(--accent); }
 
 .segmented-indicator { position: absolute; z-index: -1; top: 0; left: 0; pointer-events: none; border-radius: var(--segmented-radius, calc(var(--radius-control) - 2px)); background: var(--segmented-background, var(--surface-raised)); box-shadow: var(--segmented-shadow, var(--shadow-card)); }
 
 .segmented-indicator[data-ready='true'] { transition: transform var(--motion-normal) ease-out, width var(--motion-normal) ease-out, height var(--motion-normal) ease-out; }
 
 .page-tabs__tab, .segmented-control__option { transition: color var(--motion-fast) ease-out, background-color var(--motion-fast) ease-out; }
-
-.page-tabs--segmented .page-tabs__tab--active { background: transparent; box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .segmented-indicator[data-ready='true'], .page-tabs__tab, .segmented-control__option { transition: none; }

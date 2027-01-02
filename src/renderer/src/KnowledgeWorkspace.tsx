@@ -635,7 +635,7 @@ function KnowledgeWorkspaceView({
                 onChange={setTab}
                 tabs={workspaceTabs}
                 value={visibleTab}
-                variant="segmented"
+                variant="underline"
               />
             </div>
             <div
@@ -684,7 +684,7 @@ function KnowledgeWorkspaceView({
                       }
                     ]}
                     value={graphTab}
-                    variant="segmented"
+                    variant="underline"
                   />
                   <div
                     aria-labelledby={`knowledge-graph-workspace-tab-${graphTab}`}

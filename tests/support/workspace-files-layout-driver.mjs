@@ -158,25 +158,19 @@ app.whenReady().then(async () => {
         assert.equal(await js('document.querySelector(".workspace-files__row[aria-current=true]").title'), 'documents/file-120-workspace-notes.md')
         docked(before, await geometry())
         if (git) {
-          const motion = await js(`(async () => {
+          await click('.workspace-files__view-switch button:last-child')
+          await wait('!!document.querySelector(".workspace-files__view-switch button:last-child[aria-selected=true]")')
+          const selected = await js(`(() => {
             const root = document.querySelector('.workspace-files__view-switch .page-tabs');
-            const indicator = root.querySelector('.segmented-indicator');
             const target = root.querySelector('button:last-child');
-            const start = indicator.getBoundingClientRect().x;
-            target.click();
-            const frames = [];
-            for (let i = 0; i < 24; i++) {
-              await new Promise(requestAnimationFrame);
-              const r = indicator.getBoundingClientRect();
-              frames.push({ x: r.x, width: r.width, overflow: root.scrollWidth - root.clientWidth });
-            }
-            const end = target.getBoundingClientRect();
-            return { start, frames, end: { x: end.x, width: end.width } };
+            const line = getComputedStyle(target, '::after');
+            return { height: line.height, width: parseFloat(line.width), target: target.getBoundingClientRect().width,
+              overflow: root.scrollWidth - root.clientWidth, indicator: !!root.querySelector('.segmented-indicator') };
           })()`)
-          assert(motion.frames.some(frame => frame.x > motion.start + 1 && frame.x < motion.end.x - 1), 'Selection must slide through intermediate frames')
-          assert(Math.abs(motion.frames.at(-1).x - motion.end.x) < 1, 'Selection must align with the target')
-          assert(Math.abs(motion.frames.at(-1).width - motion.end.width) < 1, 'Selection must match the target width')
-          assert(motion.frames.every(frame => frame.overflow === 0), `Selection must not create horizontal overflow: ${JSON.stringify(motion)}`)
+          assert.equal(selected.height, '2px')
+          assert(Math.abs(selected.width - selected.target) < 1)
+          assert.equal(selected.indicator, false)
+          assert.equal(selected.overflow, 0)
           assert.equal(await js(`getComputedStyle(${viewport}).display`), 'none')
           await click('.workspace-files__view-switch button:first-of-type')
           assert.equal(await js(`${viewport}.scrollTop`), after.scrollTop, 'Git view return must retain files scroll')
@@ -217,7 +211,7 @@ app.whenReady().then(async () => {
     win.webContents.setZoomFactor(1)
     await js(`document.documentElement.style.removeProperty('--font-caption')`)
     await js('window.showSegmentedMotion()')
-    await wait('!!document.querySelector("#motion-tab-files")')
+    await wait(`!!document.querySelector('[aria-label="Motion filters"]')`)
     win.webContents.debugger.attach('1.3')
     for (const layout of ['classic', 'workbench']) for (const theme of ['light', 'dark']) {
       await js(`document.documentElement.dataset.layout=${JSON.stringify(layout)}; document.documentElement.dataset.theme=${JSON.stringify(theme)}`)
@@ -227,7 +221,7 @@ app.whenReady().then(async () => {
           features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }]
         })
         const result = await js(`(async () => {
-          const roots = [...document.querySelectorAll('.page-tabs--segmented,.segmented-control')];
+          const roots = [...document.querySelectorAll('.segmented-control')];
           const indicators = roots.map(root => root.querySelector('.segmented-indicator'));
           roots[0].querySelector('button:first-of-type').click();
           await new Promise(resolve => setTimeout(resolve, 220));
@@ -236,7 +230,7 @@ app.whenReady().then(async () => {
           const frames = [];
           for (let i = 0; i < 24; i++) {
             await new Promise(requestAnimationFrame);
-            frames.push(indicators.map(e => ({x:e.getBoundingClientRect().x,width:e.getBoundingClientRect().width})));
+            frames.push(indicators.map((e,i) => ({x:e.getBoundingClientRect().x,width:e.getBoundingClientRect().width,overflow:roots[i].scrollWidth-roots[i].clientWidth})));
           }
           return roots.map((root,index) => {
             const target = root.querySelector('button:last-child').getBoundingClientRect();
@@ -246,6 +240,7 @@ app.whenReady().then(async () => {
           });
         })()`)
         for (const item of result) {
+          assert(item.frames.every(frame => frame.overflow === 0), 'Selection must not create horizontal overflow')
           assert(Math.abs(item.frames.at(-1).x - item.end.x) < 1)
           assert(Math.abs(item.frames.at(-1).width - item.end.width) < 1)
           assert.notEqual(item.background, 'rgba(0, 0, 0, 0)')

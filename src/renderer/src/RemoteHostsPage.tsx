@@ -70,7 +70,7 @@ export function RemoteHostsPage({
         <PageTabs
           ariaLabel={t('remoteHosts.tabsLabel')}
           idPrefix="remote-hosts"
-          variant="segmented"
+          variant="underline"
           onChange={setTab}
           tabs={[
             { id: 'hosts', label: t('remoteHosts.tabs.hosts') },

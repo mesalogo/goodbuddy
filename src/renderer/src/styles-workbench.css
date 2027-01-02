@@ -457,7 +457,7 @@
   border-radius: var(--wb-radius-pill);
 }
 
-:root[data-layout='workbench'] :is(.segmented-control, .page-tabs--segmented) {
+:root[data-layout='workbench'] .segmented-control {
   --segmented-radius: var(--wb-radius-pill);
   --segmented-background: var(--surface-raised);
   --segmented-shadow: var(--wb-raised-shadow);
@@ -466,26 +466,11 @@
   background: var(--surface-muted);
 }
 
-:root[data-layout='workbench'] :is(.segmented-control__option, .page-tabs--segmented .page-tabs__tab) {
+:root[data-layout='workbench'] .segmented-control__option {
   border-radius: var(--wb-radius-pill);
 }
 
-:root[data-layout='workbench'] .page-tabs__tab {
-  border-radius: var(--wb-radius-pill);
-}
-
-/* Selection follows the demo: neutral raised/muted fills with primary text, no accent outlines. */
-:root[data-layout='workbench'] .page-tabs__tab:hover:where(:not(.page-tabs__tab--active)) {
-  background: var(--wb-fill);
-}
-
-:root[data-layout='workbench'] .page-tabs--default .page-tabs__tab--active {
-  border-color: transparent;
-  background: var(--surface-muted);
-  color: var(--text-primary);
-}
-
-:root[data-layout='workbench'] :is(.segmented-control__option--active, .page-tabs--segmented .page-tabs__tab--active) {
+:root[data-layout='workbench'] .segmented-control__option--active {
   background: transparent;
   color: var(--text-primary);
   box-shadow: none;

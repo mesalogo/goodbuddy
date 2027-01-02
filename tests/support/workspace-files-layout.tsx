@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { WorkspaceFilesPanel } from '../../src/renderer/src/WorkspaceFilesPanel'
-import { PageTabs, SegmentedControl } from '../../src/renderer/src/WorkspacePrimitives'
+import { SegmentedControl } from '../../src/renderer/src/WorkspacePrimitives'
 import { UiLocaleProvider } from '../../src/renderer/src/i18n/UiLocaleProvider'
 import { changeUiLocale } from '../../src/renderer/src/i18n'
 import { applyAppearanceTheme } from '../../src/renderer/src/theme'
@@ -52,8 +52,8 @@ function Fixture({ name, git, sidebar, locale = 'en-US' }: LayoutScenario): Reac
 function MotionFixture(): React.JSX.Element {
   const [value, setValue] = useState('files')
   return <div style={{ padding: 20 }}>
-    <PageTabs ariaLabel="Motion tabs" idPrefix="motion" variant="segmented" value={value} onChange={setValue}
-      tabs={[{ id: 'files', label: 'Files' }, { id: 'git', label: 'Git workspace' }]} />
+    <SegmentedControl ariaLabel="Motion filters" value={value} onChange={setValue}
+      options={[{ value: 'files', label: 'All' }, { value: 'git', label: 'Changed files' }]} />
     <SegmentedControl ariaLabel="Motion choices" value={value} onChange={setValue}
       options={[{ value: 'files', label: 'Files' }, { value: 'git', label: 'Git workspace' }]} />
   </div>

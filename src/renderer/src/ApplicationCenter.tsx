@@ -654,7 +654,7 @@ export function ApplicationCenter({
                       { id: 'store', label: t('applications.areas.store') },
                     ]}
                     value={area}
-                    variant="segmented"
+                    variant="underline"
                   />
                 )}
                 {!selected && capabilities && (

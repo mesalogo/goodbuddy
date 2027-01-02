@@ -36,19 +36,19 @@ export type SegmentedOption<T extends string> = {
 }
 
 /** One background follows the committed selection, including content-driven widths. */
-function useSegmentedIndicator(enabled: boolean) {
+function useSegmentedIndicator() {
   const rootRef = useRef<HTMLDivElement>(null)
   const indicatorRef = useRef<HTMLSpanElement>(null)
 
   useLayoutEffect(() => {
     const root = rootRef.current
     const indicator = indicatorRef.current
-    if (!enabled || !root || !indicator) return
+    if (!root || !indicator) return
 
     let frame = 0
     const update = () => {
       const selected = root.querySelector<HTMLButtonElement>(
-        '[aria-selected="true"], [aria-pressed="true"]'
+        '[aria-pressed="true"]'
       )
       if (!selected || !selected.offsetWidth || !selected.offsetHeight) {
         indicator.hidden = true
@@ -215,25 +215,21 @@ export function PageTabs<T extends string>({
   onChange,
   tabs,
   value,
-  variant = 'default'
+  variant = 'underline'
 }: {
   ariaLabel: string
   idPrefix: string
   onChange: (value: T) => void | boolean
   tabs: readonly PageTab<T>[]
   value: T
-  /** `underline`: top-level categories of a dialog, drawn as a text row over a divider. */
-  variant?: 'default' | 'segmented' | 'underline'
+  variant?: 'underline'
 }): React.JSX.Element {
-  const { rootRef, indicatorRef } = useSegmentedIndicator(variant === 'segmented')
   return (
     <nav
-      ref={rootRef}
       aria-label={ariaLabel}
       className={`page-tabs page-tabs--${variant}`}
       role="tablist"
     >
-      {variant === 'segmented' && <span aria-hidden="true" className="segmented-indicator" ref={indicatorRef} />}
       {tabs.map((tab, index) => (
         <button
           aria-controls={`${idPrefix}-panel-${tab.id}`}
@@ -298,7 +294,9 @@ export function SegmentedControl<T extends string>({
   options: readonly SegmentedOption<T>[]
   value: T
 }): React.JSX.Element {
-  const { rootRef, indicatorRef } = useSegmentedIndicator(true)
+  const { rootRef, indicatorRef } = useSegmentedIndicator()
+  const entry = options.find(option => !option.disabled && option.value === value)
+    ?? options.find(option => !option.disabled)
   return (
     <div
       ref={rootRef}
@@ -354,6 +352,7 @@ export function SegmentedControl<T extends string>({
               )
             controls?.[nextIndex]?.focus()
           }}
+          tabIndex={!disabled && option === entry ? 0 : -1}
           type="button"
         >
           {option.label}

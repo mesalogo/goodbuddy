@@ -42,8 +42,6 @@ function Controls({ name }: { name: string }): React.JSX.Element {
     <label className="custom-task-dialog__field">Dialog field<input data-input="dialog" defaultValue="Fixture" /></label>
     <PageTabs ariaLabel={`${name} tabs`} idPrefix={name} value={tab} onChange={setTab}
       tabs={[{ id: 'first', label: 'First' }, { id: 'second', label: 'Second' }]} />
-    <PageTabs ariaLabel={`${name} segmented tabs`} idPrefix={`${name}-segmented`} value={tab} onChange={setTab}
-      variant="segmented" tabs={[{ id: 'first', label: 'First' }, { id: 'second', label: 'Second' }]} />
     <SegmentedControl ariaLabel={`${name} segments`} value="first" onChange={() => {}}
       options={[{ value: 'first', label: 'First' }, { value: 'second', label: 'Second' }]} />
     {['conversation-actions', 'workspace-files__menu'].map(menu => <div key={menu} className={menu} style={{ position: 'static' }}>

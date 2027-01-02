@@ -296,13 +296,13 @@ app.whenReady().then(async () => {
       return menu.closest('.floating-portal').parentElement === document.querySelector('.sidebar') &&
         r.left >= 16 && r.right <= innerWidth - 16 && r.top >= 16 && r.bottom <= innerHeight - 16;
     })()`))
-    await click('.workspace-menu__categories [role="tab"]:last-child')
+    await click('.workspace-menu__categories button:last-child')
     assert(await js('document.querySelectorAll(".workspace-menu [role=menuitemradio]").length === 0'))
-    await click('.workspace-menu__categories [role="tab"]:first-of-type')
+    await click('.workspace-menu__categories button:first-of-type')
     assert(await js(`(() => {
-      const tabs = [...document.querySelectorAll('.workspace-menu__categories [role="tab"]')];
-      return tabs.length === 3 && tabs[0].getAttribute('aria-selected') === 'true' &&
-        tabs.every(tab => tab.getBoundingClientRect().top === tabs[0].getBoundingClientRect().top) &&
+      const filters = [...document.querySelectorAll('.workspace-menu__categories button')];
+      return filters.length === 3 && filters[0].getAttribute('aria-pressed') === 'true' &&
+        filters.every(button => button.getBoundingClientRect().top === filters[0].getBoundingClientRect().top) &&
          document.querySelectorAll('.workspace-menu [role="menuitemradio"]').length === 2 &&
         !document.querySelector('.workspace-menu__scope');
     })()`))

@@ -13,7 +13,7 @@ import { getProjectDisplayText } from './project-display'
 import { ProjectActivityCompactCounts } from './ProjectActivity'
 import { useListWindow } from './use-list-window'
 import { useMenuAim } from './use-menu-aim'
-import { PageTabs, SegmentedControl } from './WorkspacePrimitives'
+import { SegmentedControl } from './WorkspacePrimitives'
 import { useWorkspaceConversations, useWorkspaceConversationTime, workspaceConversationRows, type WorkspaceFilter } from './workspace-menu-selectors'
 import './workspace-menu.css'
 
@@ -97,10 +97,9 @@ export function WorkspaceMenu({
     const project = projectById.get(conversation.projectId ?? '')
     return (!conversation.projectId || project) && (project?.kind !== 'channel' || conversation.channel)
   }), [conversations, projectById])
-  const categoryTabs = useMemo(() => {
+  const categoryOptions = useMemo(() => {
     const categories: ProjectCategory[] = ['allProjects', 'local', ...(remoteProjectsEnabled ? ['remote' as const] : []), 'channels']
-    // The header's "All projects" button switches the sidebar; this tab only filters the list.
-    return categories.map((id) => ({ id, label: t(id === 'allProjects' ? 'workspaceMenu.allCategories' : `workspaceMenu.${id}`) }))
+    return categories.map((value) => ({ value, label: t(value === 'allProjects' ? 'workspaceMenu.allCategories' : `workspaceMenu.${value}`) }))
   }, [remoteProjectsEnabled, t])
   const projectRows = useMemo(() => {
     const hostById = new Map(hosts.map((host) => [host.id, host]))
@@ -216,7 +215,7 @@ export function WorkspaceMenu({
   useEffect(() => {
     const menu = menuRef.current
     const anchor = anchorRef.current
-    categoriesRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+    categoriesRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
     const outside = (event: Event): void => {
       if (!menu?.contains(event.target as Node) && !controlsRef.current?.contains(event.target as Node)) onClose()
     }
@@ -264,7 +263,7 @@ export function WorkspaceMenu({
           flushSync(() => setKeyboardProject(scope ?? undefined))
           const row = Array.from(projectListRef.current?.querySelectorAll<HTMLElement>('[data-list-window-row]') ?? [])
             .find((item) => item.dataset.listWindowRow === scope)
-           const target = row?.querySelector<HTMLButtonElement>('button') ?? (archivedView ? archiveButtonRef.current : categoriesRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]'))
+          const target = row?.querySelector<HTMLButtonElement>('button') ?? (archivedView ? archiveButtonRef.current : categoriesRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]'))
           target?.focus()
         }
       }}>
@@ -289,22 +288,20 @@ export function WorkspaceMenu({
           <input className="field-control workspace-menu__search" type="search" aria-label={t('workspaceMenu.search')}
             placeholder={t('workspaceMenu.search')} value={query} onChange={(event) => setQuery(event.target.value)} />
           <div className="workspace-menu__categories" ref={categoriesRef} hidden={archivedView}>
-            <PageTabs ariaLabel={t('workspaceMenu.categories')} idPrefix={`${id}-categories`} variant="segmented"
-              tabs={categoryTabs} value={category} onChange={(next) => {
-                setCategory(next)
-                if (next === 'allProjects') setScope(null)
-              }} />
+            <SegmentedControl ariaLabel={t('workspaceMenu.categories')} value={category} options={categoryOptions} onChange={(next) => {
+              setCategory(next)
+              if (next === 'allProjects') setScope(null)
+            }} />
           </div>
           {archivedView && <div className="workspace-menu__archive-heading">
             <strong>{t('workspaceMenu.archived')}</strong>
             <button type="button" className="secondary-button" onClick={() => {
               flushSync(() => setArchivedView(false))
-              categoriesRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+              categoriesRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
             }}>{t('workspaceMenu.back')}</button>
           </div>}
-          <div className="workspace-menu__project-panel" role={archivedView ? 'region' : 'tabpanel'} id={`${id}-categories-panel-${category}`}
-            aria-labelledby={archivedView || query.trim() ? undefined : `${id}-categories-tab-${category}`}
-            aria-label={archivedView ? t('workspaceMenu.archived') : query.trim() ? t('workspaceMenu.search') : undefined}>
+          <div className="workspace-menu__project-panel" role="region"
+            aria-label={archivedView ? t('workspaceMenu.archived') : query.trim() ? t('workspaceMenu.search') : categoryOptions.find(option => option.value === category)?.label}>
           <div className="workspace-menu__project-list" ref={projectListRef} role="menu" aria-label={t('projectSwitcher.selector.ariaLabel')}
             onScroll={projectWindow.onScroll} onFocus={projectWindow.onFocus} onBlur={projectWindow.onBlur}
             onPointerLeave={projectAim.leave}

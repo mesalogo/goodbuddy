@@ -1848,7 +1848,7 @@ describe('KnowledgeWorkspace', () => {
     expect(workspace).not.toHaveClass('knowledge-workspace--mobile-list')
     expect(screen.getByRole('tablist', { name: '知识库视图' })).toHaveClass(
       'page-tabs',
-      'page-tabs--segmented'
+      'page-tabs--underline'
     )
     expect(screen.getByLabelText('搜索文档与来源').closest('label')).toHaveClass(
       'knowledge-documents__search'

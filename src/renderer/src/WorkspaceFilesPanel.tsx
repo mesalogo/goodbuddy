@@ -684,7 +684,7 @@ export function WorkspaceFilesPanel({
     </section>}
     <div className="workspace-files__list" hidden={showingDiff}>
       <div className="workspace-files__header">
-        <div className="workspace-files__view-switch"><PageTabs idPrefix={viewTabsId} variant="segmented" ariaLabel={t('files.view')} value={activeView} onChange={setView} tabs={[
+        <div className="workspace-files__view-switch"><PageTabs idPrefix={viewTabsId} ariaLabel={t('files.view')} value={activeView} onChange={setView} tabs={[
           { id: 'files', label: t('files.filesView') },
           ...(showGit ? [{ id: 'changes' as const, label: t('management.gitWorkspace') }] : [])
         ]} /></div>

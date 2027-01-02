@@ -899,7 +899,7 @@
   gap: var(--space-4);
 }
 
-.knowledge-graph-workspace > .page-tabs--segmented {
+.knowledge-graph-workspace > .page-tabs--underline {
   width: fit-content;
 }
 
@@ -1262,9 +1262,7 @@
 
 .knowledge-graph__detail { display: flex; min-width: 0; max-height: clamp(500px, calc(100dvh - 260px), 780px); flex-direction: column; overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-raised); }
 
-.knowledge-graph__detail > .page-tabs--segmented { width: auto; min-height: 36px; margin: var(--space-4); overflow: hidden; align-self: stretch; flex: 0 0 auto; }
-
-.knowledge-graph__detail > .page-tabs--segmented .page-tabs__tab { min-width: 0; overflow: hidden; flex: 1; justify-content: center; text-overflow: ellipsis; }
+.knowledge-graph__detail > .page-tabs { margin: var(--space-4); align-self: stretch; flex: 0 0 auto; }
 
 .knowledge-graph__detail-panel { min-height: 0; padding: 0 var(--space-4) var(--space-4); overflow-y: auto; flex: 1 1 auto; scrollbar-gutter: stable; }
 
@@ -1654,7 +1652,7 @@
     flex-basis: 180px;
   }
 
-  .knowledge-graph__detail > .page-tabs--segmented {
+  .knowledge-graph__detail > .page-tabs {
     margin: var(--space-3);
   }
 }

@@ -100,7 +100,7 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.workspace-menu__categories .page-tabs {
+.workspace-menu__categories .segmented-control {
   box-sizing: border-box;
   width: 100%;
 }

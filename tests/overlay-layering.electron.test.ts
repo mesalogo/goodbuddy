@@ -40,7 +40,7 @@ it('keeps menus and notifications interactive above real Electron modals', async
 }, 120000)
 
 it.each([
-  ['omits product modes and Security and clears local data only after General confirmation', 'unified-execution-main.ts'],
+  ['omits product modes and standalone Security and clears local data only after Data security confirmation', 'unified-execution-main.ts'],
   ['saves the conversation story graph switch from App through production IPC and revokes existing tools', 'story-graph-switch-main.ts'],
   ['opens the MCP editor from App settings with native browser isolation and real persistence', 'mcp-overlay-main.ts'],
   ['keeps nested previews, sandbox keyboard, project modals and native overlays usable', 'overlay-paths-main.ts']

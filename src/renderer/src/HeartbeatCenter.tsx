@@ -115,7 +115,7 @@ function UnifiedSupervisorCenter(props: HeartbeatCenterProps): React.JSX.Element
       <PageTabs
         ariaLabel={t('supervisor.navigation')}
         idPrefix="supervisor"
-        variant="segmented"
+        variant="underline"
         value={pageTab}
         onChange={setPageTab}
         tabs={[
@@ -186,7 +186,7 @@ function SupervisorSettingsTabs(props: HeartbeatCenterProps): React.JSX.Element 
   ]
   return <div className="supervisor-settings">
     <PageTabs ariaLabel={t('settingsTabs.label')} idPrefix="supervisor-settings" value={tab} onChange={setTab}
-      variant="segmented" tabs={tabs} />
+      variant="underline" tabs={tabs} />
     {tabs.map(({ id }) => <div key={id} role="tabpanel" id={`supervisor-settings-panel-${id}`}
       aria-labelledby={`supervisor-settings-tab-${id}`} hidden={tab !== id}>
       {id === 'model' ? <SupervisionModelSettings {...props} /> : <SupervisionReviewSettings section={id} {...reviewProps} />}

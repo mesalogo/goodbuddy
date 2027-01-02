@@ -56,15 +56,21 @@ app.whenReady().then(async () => {
     await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: enabled ? ['hover'] : [] })
   }
   const disabled = (selector, value) => js(`document.querySelector(${JSON.stringify(selector)}).disabled = ${value}`)
-  const focus = async selector => {
-    await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({block:'center'});
-      const start = document.createElement('button'); start.id='focus-start'; start.textContent='Focus start'; e.before(start); start.focus(); })()`)
-    win.focus(); win.webContents.focus()
-    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
-    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
+  const focus = async (selector, arrowFrom) => {
+    if (arrowFrom) {
+      assert.equal(await js(`document.activeElement === document.querySelector(${JSON.stringify(arrowFrom)})`), true)
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' })
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' })
+    } else {
+      await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({block:'center'});
+        const start = document.createElement('button'); start.id='focus-start'; start.textContent='Focus start'; e.before(start); start.focus(); })()`)
+      win.focus(); win.webContents.focus()
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
+    }
     await wait(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`)
-    await js('document.getElementById("focus-start").remove()')
-    const s = await measure(selector, 'native-tab-focus')
+    if (!arrowFrom) await js('document.getElementById("focus-start").remove()')
+    const s = await measure(selector, arrowFrom ? 'native-arrow-focus' : 'native-tab-focus')
     assert.equal(s.focusVisible, true, selector)
     assert.equal(s.outline, 'solid', selector)
     assert.equal(s.outlineWidth, '2px', selector)
@@ -129,8 +135,8 @@ app.whenReady().then(async () => {
           }
           await focus(selector)
         }
-        for (const variant of ['default', 'segmented']) {
-          const tab = `${base} .page-tabs--${variant} .page-tabs__tab--active`
+        {
+          const tab = `${base} .page-tabs--underline .page-tabs__tab--active`
           const selected = await measure(tab, 'active')
           await hover(tab, true)
           const selectedHover = await measure(tab, 'active-hover')
@@ -151,7 +157,7 @@ app.whenReady().then(async () => {
           assert.equal(s.cursor, 'not-allowed')
           assert(Number(s.opacity) < 1)
           await disabled(selector, false)
-          await focus(selector)
+          await focus(selector, suffix === '--active' ? undefined : `${base} .segmented-control__option--active`)
         }
         for (const menu of ['conversation-actions', 'workspace-files__menu']) {
           const menuGhost = `${base} .${menu} [data-menu-ghost]`

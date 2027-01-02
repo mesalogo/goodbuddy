@@ -181,7 +181,7 @@
 
 ### 6.2 PageTabs
 
-使用共享 `PageTabs`，建议使用 `segmented` 视觉变体：
+使用共享横线式 `PageTabs`：
 
 ```tsx
 <PageTabs
@@ -193,7 +193,6 @@
     { id: 'remote-projects', label: '远程项目' }
   ]}
   value={activeSection}
-  variant="segmented"
 />
 ```
 

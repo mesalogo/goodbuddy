@@ -113,7 +113,7 @@ const NativeInventoryTabs = memo(function NativeInventoryTabs({
           'runtime.customization.inventory.tabsAriaLabel'
         )}
         idPrefix={`runtime-native-${provider}`}
-        variant="segmented"
+        variant="underline"
         onChange={setActiveTab}
         tabs={groups.map((group) => ({
           id: group.key,

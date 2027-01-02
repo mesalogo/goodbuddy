@@ -141,6 +141,8 @@ app.whenReady().then(async () => {
     await wait('!!document.querySelector(".settings-tabs")')
     assert(await js('!document.querySelector("#settings-tab-security")'))
     await click('#settings-tab-platform-features')
+    await wait('!!document.querySelector("#platform-features-tab-data-security")')
+    await click('#platform-features-tab-data-security')
     const danger = '.settings-section--danger'
     await wait(`!!document.querySelector('${danger} > .danger-button')`)
     assert.equal(await js(`(() => {
