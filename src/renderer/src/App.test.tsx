@@ -7119,6 +7119,7 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
       target: { value: "Continue" },
     });
+    await waitFor(() => expect(screen.getByLabelText("发送")).toBeEnabled());
     fireEvent.click(screen.getByLabelText("发送"));
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     expect(run.mock.calls[0]?.[0].history).toEqual(
@@ -16256,8 +16257,10 @@ describe("App", () => {
     await waitFor(() => expect(notesPanel.getByRole('button', { name: '返回原会话' })).toBeEnabled())
     vi.mocked(api.conversations.get).mockRejectedValue({ ok: false, code: 'conversation-not-found' })
     fireEvent.click(notesPanel.getByRole('button', { name: '返回原会话' }))
-    expect(await notesPanel.findByRole('button', { name: '原会话已不存在' })).toBeDisabled()
-    expect(notesPanel.getByText('Saved text')).toBeVisible()
+    await waitFor(() => {
+      expect(notesPanel.getByRole('button', { name: '原会话已不存在' })).toBeDisabled()
+      expect(notesPanel.getByText('Saved text')).toBeVisible()
+    })
   }, 15_000)
 
   it('guards disabling Magic Notes with an unsaved quick draft before saving application settings', async () => {

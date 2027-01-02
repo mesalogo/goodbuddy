@@ -3088,7 +3088,14 @@ describe("OpenCodeRuntime embedded permission mediation", () => {
 
   it("applies the total deadline while agent discovery is stalled", async () => {
     const setup = runClient([]);
-    const agents = vi.fn(() => new Promise<never>(() => undefined));
+    let markDiscoveryStarted!: () => void;
+    const discoveryStarted = new Promise<void>((resolve) => {
+      markDiscoveryStarted = resolve;
+    });
+    const agents = vi.fn(() => {
+      markDiscoveryStarted();
+      return new Promise<never>(() => undefined);
+    });
     Object.assign(setup.client, {
       app: { agents },
     });
@@ -3113,15 +3120,24 @@ describe("OpenCodeRuntime embedded permission mediation", () => {
       new AbortController().signal,
     );
 
-    await expect(stream.next()).rejects.toThrow(
-      "OpenCode 执行超过 20 毫秒总时限",
-    );
-    expect(agents).toHaveBeenCalledWith(
-      { directory: process.cwd() },
-      { signal: expect.any(AbortSignal) },
-    );
-    expect(setup.event.subscribe).not.toHaveBeenCalled();
-    await runtime.dispose();
+    vi.useFakeTimers();
+    try {
+      const next = stream.next();
+      await Promise.race([discoveryStarted, next]);
+      expect(agents).toHaveBeenCalledWith(
+        { directory: process.cwd() },
+        { signal: expect.any(AbortSignal) },
+      );
+      const timeout = expect(next).rejects.toThrow(
+        "OpenCode 执行超过 20 毫秒总时限",
+      );
+      await vi.advanceTimersByTimeAsync(20);
+      await timeout;
+      expect(setup.event.subscribe).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      await runtime.dispose();
+    }
   });
 
   it("deletes a session created after timeout and does not reuse it", async () => {
