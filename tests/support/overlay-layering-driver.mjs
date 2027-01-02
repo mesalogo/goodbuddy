@@ -158,7 +158,7 @@ app.whenReady().then(async () => {
   // A notification can outlive a modal; moving its host must not restart its timer.
   await notify('success')
   await click('#applications')
-  await js('window.fixtureToast = document.querySelector(".app-notification")')
+  await js('window.fixtureToast = document.querySelector(".app-notification"); true')
   await key('Escape')
   assert(await js('window.fixtureToast === document.querySelector(".app-notification") && document.querySelector(".floating-portal").parentElement === document.body'))
   await wait('!document.querySelector(".app-notification")')

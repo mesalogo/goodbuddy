@@ -16,7 +16,17 @@ app.whenReady().then(async () => {
     if (event.level === 'error') { errors.push(event.message); console.error('RendererError', event.message) }
     if (event.message.startsWith('MessageExpansionSweep ')) console.log(event.message)
   })
-  const evaluate = source => win.webContents.executeJavaScript(source)
+  // Electron can briefly replace the renderer frame after loadURL; retry only that transient boundary error.
+  const evaluate = async source => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await win.webContents.executeJavaScript(source)
+      } catch (error) {
+        if (!String(error).includes('WebFrame was removed') || attempt === 2) throw error
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    }
+  }
   const started = Date.now()
   const mark = phase => {
     console.log('MessageExpansionPhase ' + JSON.stringify({ phase, elapsedMs: Date.now() - started }))

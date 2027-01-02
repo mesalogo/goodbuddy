@@ -311,7 +311,7 @@ app.whenReady().then(async () => {
           await wait('!!document.querySelector(".workbar-shell__catalog") && document.activeElement.matches("[data-workbar-app-choice]")')
           if (!many) {
             for (const width of [300, 480, 720]) {
-              await js(`Object.assign(document.querySelector('.assistant-sidebar').style,{width:'${width}px',flexBasis:'${width}px'})`)
+              await js(`Object.assign(document.querySelector('.assistant-sidebar').style,{width:'${width}px',flexBasis:'${width}px'}); true`)
               await wait(`Math.abs(document.querySelector('.assistant-sidebar').getBoundingClientRect().width-${width})<1`)
               await settle()
               const cards = await js(`(() => {
@@ -327,7 +327,7 @@ app.whenReady().then(async () => {
               observations.push({locale,theme,width,cards})
               await screenshot(`${locale}-${theme}-catalog-${width}`)
             }
-            await js("Object.assign(document.querySelector('.assistant-sidebar').style,{width:'300px',flexBasis:'300px'})")
+            await js("Object.assign(document.querySelector('.assistant-sidebar').style,{width:'300px',flexBasis:'300px'}); true")
             await wait("Math.abs(document.querySelector('.assistant-sidebar').getBoundingClientRect().width-300)<1")
             await settle()
           }
