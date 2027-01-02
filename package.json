@@ -1,6 +1,6 @@
 {
   "name": "goodbuddy",
-  "version": "0.20.0-rc.7",
+  "version": "0.20.0-rc.8",
   "private": true,
   "description": "Secure desktop AI workspace with controlled Agent Runtimes",
   "desktopName": "GoodBuddy",
@@ -462,7 +462,7 @@
     "json5": "^2.2.3",
     "jspdf": "4.2.1",
     "koffi": "3.6.0",
-    "node-pty": "1.1.0",
+    "node-pty": "1.2.0-beta.15",
     "npm": "11.19.0",
     "onnxruntime-web": "^1.31.1",
     "pdf-lib": "1.17.1",
@@ -549,7 +549,7 @@
     "esbuild@0.28.2": true,
     "fsevents@2.3.3": true,
     "koffi@3.6.0": true,
-    "node-pty@1.1.0": true,
+    "node-pty@1.2.0-beta.15": true,
     "opencode-ai@1.19.6": true,
     "protobufjs@7.6.5": true,
     "ssh2@1.17.0": true

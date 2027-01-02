@@ -9,7 +9,7 @@ import {
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -1101,6 +1101,13 @@ describe('release binary architecture detection', () => {
 })
 
 describe('release Harness package verification', () => {
+  it('shares the packaged node-pty with the Harness spawn-helper setup', () => {
+    const harnessRequire = createRequire(
+      require.resolve('@deepseek-ai/dsh-subprocess-local')
+    )
+    expect(harnessRequire.resolve('node-pty')).toBe(require.resolve('node-pty'))
+  })
+
   it.each([
     ['windows', 'x64', 'prebuilds/win32-x64/conpty.node'],
     ['windows', 'arm64', 'prebuilds/win32-arm64/conpty.node'],
@@ -1109,15 +1116,20 @@ describe('release Harness package verification', () => {
     ['linux', 'x64', 'prebuilds/linux-x64/pty.node'],
     ['linux', 'arm64', 'prebuilds/linux-arm64/pty.node']
   ] as const)(
-    'verifies the rc.8 node-pty prebuild for %s %s',
+    'verifies the installed node-pty prebuild for %s %s',
     (platform, arch, expected) => {
+      const { nodePtyBinary } = releaseBuilder.targetHarnessPaths({
+        ...windowsOptions,
+        platform,
+        arch
+      })
+      expect(nodePtyBinary).toBe(expected)
+      const packageRoot = dirname(require.resolve('node-pty/package.json'))
       expect(
-        releaseBuilder.targetHarnessPaths({
-          ...windowsOptions,
-          platform,
-          arch
-        }).nodePtyBinary
-      ).toBe(expected)
+        releaseBuilder.detectBinaryArchitecture(
+          readFileSync(join(packageRoot, nodePtyBinary))
+        )
+      ).toBe(arch)
     }
   )
 
