@@ -1189,6 +1189,11 @@ const api: DesktopApi & RuntimeNativeClientApi = {
   },
 };
 
+async function clickSendWhenReady(): Promise<void> {
+  await waitFor(() => expect(screen.getByLabelText("发送")).toBeEnabled());
+  fireEvent.click(screen.getByLabelText("发送"));
+}
+
 function composerMenuTrigger(
   label: "专家角色",
 ): HTMLButtonElement {
@@ -4302,6 +4307,7 @@ describe("App", () => {
     vi.mocked(api.conversations.list).mockResolvedValue(snapshots);
     const { container } = render(<App />);
     await screen.findByLabelText("更多会话操作 Pinned discussion");
+    await waitFor(() => expect(api.conversations.onChanged).toHaveBeenCalled());
     const titles = (): string[] => Array.from(container.querySelectorAll(".conversation-item__title")).map(item => item.textContent!);
     expect(titles()).toEqual(["Pinned discussion", "Newer discussion"]);
     let resolveRefresh!: (value: ConversationSnapshot[]) => void;
@@ -4338,7 +4344,7 @@ describe("App", () => {
     for (const [index, title] of ["First", "Second"].entries()) {
       fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${title}`) }));
       fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), { target: { value: `Request ${title}` } });
-      fireEvent.click(screen.getByLabelText("发送"));
+      await clickSendWhenReady();
       await waitFor(() => expect(run).toHaveBeenCalledTimes(index + 1));
     }
     expect(titles()).toEqual(["First", "Second"]);
@@ -5230,7 +5236,7 @@ describe("App", () => {
     const composer = await screen.findByLabelText("向 GoodBuddy 提问");
     await screen.findByText("Sidebar row 29");
     fireEvent.change(composer, { target: { value: "Row isolation" } });
-    fireEvent.click(await screen.findByLabelText("发送"));
+    await clickSendWhenReady();
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     const requestId = run.mock.calls[0]![0].requestId;
     act(() => agentListener?.({ requestId, type: "text", delta: "Streaming" }));
@@ -6130,7 +6136,7 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
       target: { value: "退出前必须保存" },
     });
-    fireEvent.click(screen.getByLabelText("发送"));
+    await clickSendWhenReady();
     expect(await screen.findByText("退出前必须保存")).toBeInTheDocument();
     if (!beforeQuitListener) {
       throw new Error("Missing before-quit persistence listener");
@@ -7087,7 +7093,7 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
       target: { value: "继续工作" },
     });
-    fireEvent.click(screen.getByLabelText("发送"));
+    await clickSendWhenReady();
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     expect(run.mock.calls[0]?.[0].contextCompressionState).toEqual(
       compressionState,
@@ -7119,8 +7125,7 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
       target: { value: "Continue" },
     });
-    await waitFor(() => expect(screen.getByLabelText("发送")).toBeEnabled());
-    fireEvent.click(screen.getByLabelText("发送"));
+    await clickSendWhenReady();
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     expect(run.mock.calls[0]?.[0].history).toEqual(
       messages.map(({ role, content }) => ({ role, content })),
@@ -7136,8 +7141,7 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
       target: { value: "Continue again" },
     });
-    await waitFor(() => expect(screen.getByLabelText("发送")).toBeEnabled());
-    fireEvent.click(screen.getByLabelText("发送"));
+    await clickSendWhenReady();
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     expect(run.mock.calls[1]?.[0].history).toEqual([
       ...messages.map(({ role, content }) => ({ role, content })),
@@ -16148,7 +16152,9 @@ describe("App", () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '保存完整会话到笔记' }))
     expect(await screen.findByLabelText('待加入内容')).toHaveValue('## 助手\n\nOther discussion text')
     expect(screen.getByText('Active discussion text')).toBeVisible()
-    fireEvent.keyDown(screen.getByLabelText('待加入内容'), { key: 'Escape' })
+    await act(async () => {
+      fireEvent.keyDown(screen.getByLabelText('待加入内容'), { key: 'Escape' })
+    })
     await waitFor(() => {
       expect(screen.queryByLabelText('待加入内容')).not.toBeInTheDocument()
       expect(trigger).toHaveFocus()
@@ -16178,7 +16184,10 @@ describe("App", () => {
     expect(panel.getByLabelText('待加入内容')).toHaveValue(message.content)
     expect(panel.getByRole('button', { name: '加入笔记' })).toBeDisabled()
     fireEvent.click(await panel.findByRole('button', { name: /Collected answers/ }))
-    fireEvent.click(panel.getByRole('button', { name: '加入笔记' }))
+    await act(async () => {
+      fireEvent.click(panel.getByRole('button', { name: '加入笔记' }))
+      await import('./MagicNoteContent')
+    })
     await waitFor(() => expect(api.magicNotes.createEntry).toHaveBeenCalledWith({ noteId, content: { version: 1, ops: [{ insert: `${message.content}\n` }] }, source: expect.objectContaining({ kind: 'message', conversationId: conversation.id, messageIds: [message.id] }) }))
     expect(await panel.findByText('Keep existing entry')).toBeVisible()
     const added = await waitFor(() => {
