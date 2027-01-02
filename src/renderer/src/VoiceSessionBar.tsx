@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ApplicationSettings } from '../../shared/application-settings-contracts'
 import { isVoiceAssistantAvailable } from '../../shared/voice-assistant-contracts'
+import { realtimeVoiceProviderModels } from '../../shared/realtime-voice-contracts'
 import type { AppNotificationInput } from './notifications'
 import { loadVoiceSettings, useVoiceSettings } from './voice-settings-store'
 import {
@@ -32,6 +33,11 @@ export function VoiceIndicator({ session }: { session: VoiceSessionSnapshot }): 
   )
 }
 
+export function VoiceLookup({ state }: { state: VoiceSessionSnapshot['lookup'] }): React.JSX.Element | null {
+  const { t } = useTranslation('app')
+  return state ? <small role={state === 'failed' ? 'alert' : 'status'}>{t(`voiceSession.lookup.${state}`)}</small> : null
+}
+
 /** State and controls of the live voice conversation; shown on every page while it runs. */
 export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversationId, onOpenConversation }: {
   /** The conversation on screen, if any. */
@@ -41,7 +47,8 @@ export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversati
   const { t } = useTranslation('app')
   const session = useVoiceSession()
   if (!session) return null
-  const { action, assistant, conversationId, model, muted, notice, phase } = session
+  const { action, answer, assistant, conversationId, model, muted, notice, phase } = session
+  const nativeAnswer = model === realtimeVoiceProviderModels['minicpm-o-5.5'] && answer?.trim()
   return (
     <section aria-label={t(assistant ? 'voiceSession.name.assistant' : 'voiceSession.name.conversation')} className="voice-session" data-phase={phase}>
       <VoiceIndicator session={session} />
@@ -62,7 +69,9 @@ export const VoiceSessionBar = memo(function VoiceSessionBar({ visibleConversati
               >
                 {t(`voiceSession.action.${action.action}`, { title: action.title })}
               </button>
-            : model && <small>{model}</small>}
+            : !session.lookup && !nativeAnswer && model && <small>{model}</small>}
+        <VoiceLookup state={session.lookup} />
+        {nativeAnswer && <div className="voice-session__answer" role="region" aria-label={t('voiceSession.reply')} tabIndex={0}>{nativeAnswer}</div>}
       </div>
       <div className="voice-session__actions">
         {conversationId && conversationId !== visibleConversationId && (

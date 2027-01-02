@@ -497,6 +497,9 @@
 .channel-application-settings__panel[hidden] {
   display: none;
 }
+.channel-application-settings__panel .settings-section__title > svg {
+  flex: none;
+}
 .voice-assistant-mcp {
   display: grid;
   gap: var(--space-3);

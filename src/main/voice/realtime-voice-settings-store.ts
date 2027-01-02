@@ -11,7 +11,7 @@ import { isMissingFileError, writeJsonFileAtomically } from '../settings-file-ut
 function groupByProvider({ gatewayUrl, voice, ...settings }: Record<string, unknown>): Record<string, unknown> {
   return gatewayUrl === undefined && voice === undefined
     ? settings
-    : { ...settings, providers: { 'minicpm-o-4.5': { gatewayUrl, voice } } }
+    : { ...settings, providers: { 'minicpm-o-4.5': { gatewayUrl, voice }, 'minicpm-o-5.5': {} } }
 }
 
 export class RealtimeVoiceSettingsStore {
@@ -34,9 +34,11 @@ export class RealtimeVoiceSettingsStore {
     const changes = realtimeVoiceSettingsUpdateSchema.parse(input)
     const operation = this.queue.then(async () => {
       const current = await this.get()
-      const providers = { ...current.providers }
-      for (const id of realtimeVoiceProviders) providers[id] = { ...providers[id], ...changes.providers?.[id] }
-      const settings = { ...current, ...changes, providers }
+      const providers = { ...current.providers } as Record<string, Record<string, unknown>>
+      for (const id of realtimeVoiceProviders) {
+        providers[id] = { ...providers[id], ...changes.providers?.[id] }
+      }
+      const settings = { ...current, ...changes, providers } as RealtimeVoiceSettings
       await writeJsonFileAtomically(this.path, settings)
       this.onChanged?.()
       return settings

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { voiceAssistantWindowName } from '../../shared/voice-assistant-contracts'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { endVoiceSession, interruptVoiceAnswer, setVoiceMuted, type VoiceSessionSnapshot } from './voice-session-store'
-import { canInterrupt, useVoiceSession, VoiceIndicator, voiceState } from './VoiceSessionBar'
+import { canInterrupt, useVoiceSession, VoiceIndicator, VoiceLookup, voiceState } from './VoiceSessionBar'
 import { mirrorDocument } from './window-document'
 
 const positionKey = 'goodbuddy.voice-assistant-window'
@@ -69,7 +69,7 @@ function FloatContent({ onOpen, session }: {
   const content = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (content.current) content.current.scrollTop = content.current.scrollHeight
-  }, [action, answer, notice, prompt])
+  }, [action, answer, notice, prompt, session.lookup])
   const button = (label: string, icon: React.ReactNode, onClick: () => void, props?: React.ComponentProps<'button'>): React.JSX.Element =>
     <button aria-label={label} className="icon-button" onClick={onClick} title={label} type="button" {...props}>{icon}</button>
   return (
@@ -85,6 +85,7 @@ function FloatContent({ onOpen, session }: {
         {button(t('voiceSession.end'), <PhoneOff aria-hidden="true" size={16} />, () => endVoiceSession(true), { className: 'icon-button danger-ghost' })}
       </header>
       <div className="voice-float__content" ref={content}>
+        <VoiceLookup state={session.lookup} />
         {prompt && <p className="voice-float__prompt">{prompt}</p>}
         {answer?.trim() && <div className="markdown-content"><MarkdownRenderer>{answer.trim()}</MarkdownRenderer></div>}
         {action && (

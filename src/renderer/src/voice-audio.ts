@@ -8,6 +8,8 @@ import captureWorkletUrl from './voice-capture-worklet.js?url&no-inline'
 export type VoicePlayer = {
   /** Opus packets, each with a little-endian 16-bit length in front. */
   play: (utteranceId: number, opus: Uint8Array) => void
+  /** Little-endian mono float32 PCM at 24 kHz. */
+  playFloat32: (utteranceId: number, pcm: Uint8Array) => void
   /** No more audio follows for this utterance. */
   finish: (utteranceId: number) => void
   flush: () => void
@@ -78,6 +80,26 @@ export function createVoicePlayer(
         // Every Opus packet can be decoded on its own; playback order does not use the timestamp.
         decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: 0, data: opus.slice(start, offset) }))
       }
+    },
+    playFloat32(id, pcm) {
+      const bytes = pcm.byteLength - (pcm.byteLength % Float32Array.BYTES_PER_ELEMENT)
+      if (bytes === 0) return
+      const values = new Float32Array(pcm.slice(0, bytes).buffer)
+      const buffer = context.createBuffer(1, values.length, realtimeVoiceOutputRate)
+      buffer.getChannelData(0).set(values)
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(context.destination)
+      const utterance = get(id)
+      const now = Math.ceil(context.currentTime * playbackRate)
+      if (nextFrame < now) nextFrame = now + startDelayFrames
+      utterance.sources.add(source)
+      source.onended = () => {
+        utterance.sources.delete(source)
+        settle(id)
+      }
+      source.start(nextFrame / playbackRate)
+      nextFrame += Math.round(buffer.duration * playbackRate)
     },
     finish(id) {
       get(id).finished = true

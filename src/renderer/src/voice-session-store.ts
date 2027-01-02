@@ -22,6 +22,7 @@ export type VoiceSessionSnapshot = {
   phase: 'connecting' | RealtimeVoicePhase
   muted: boolean
   notice?: RealtimeVoiceNotice
+  lookup?: Extract<RealtimeVoiceEvent, { type: 'lookup' }>['state']
   /** The last question that went to the Agent, and its answer so far. */
   prompt?: string
   answer?: string
@@ -101,7 +102,11 @@ export async function startVoiceSession(
         })
         break
       case 'turn':
-        update({ prompt: event.prompt, answer: undefined })
+        update({ prompt: event.prompt, answer: undefined, notice: undefined,
+          lookup: snapshot?.lookup === 'completed' || snapshot?.lookup === 'failed' ? undefined : snapshot?.lookup })
+        break
+      case 'lookup':
+        update({ lookup: event.state })
         break
       case 'answer':
         update({ answer: (snapshot?.answer ?? '') + event.delta })
@@ -111,6 +116,9 @@ export async function startVoiceSession(
         break
       case 'audio':
         current.audio?.player.play(event.utteranceId, event.opus)
+        break
+      case 'audio-pcm':
+        current.audio?.player.playFloat32(event.utteranceId, event.pcm)
         break
       case 'utterance-end':
         current.audio?.player.finish(event.utteranceId)

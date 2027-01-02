@@ -1068,6 +1068,8 @@ export const app = {
     }
   },
   voiceSession: {
+    reply: 'Voice reply',
+    lookup: { searching: 'Searching conversations…', reading: 'Reading conversation…', completed: 'Conversation lookup complete', failed: 'Could not retrieve conversations. Try again.' },
     name: {
       assistant: 'Voice assistant',
       conversation: 'Voice conversation'

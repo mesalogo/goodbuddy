@@ -31,6 +31,9 @@ describe('RealtimeVoiceService', () => {
     host = {
       send: vi.fn((event) => void events.push(event)),
       isExecuting: vi.fn(() => false),
+      createConversation: vi.fn(async () => conversationId),
+      canUseVoiceTools: vi.fn(async () => false),
+      executeVoiceTool: vi.fn(async () => ({})),
       enqueue: vi.fn(async () => {
         queue.push(`item-${host.enqueue.mock.calls.length}`)
         return queue.at(-1)!
@@ -42,7 +45,7 @@ describe('RealtimeVoiceService', () => {
       }),
       testRuntime: vi.fn(async () => ({ ok: true, detail: 'ok' }))
     }
-    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
+    settings = { provider: 'minicpm-o-4.5', providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' }, 'minicpm-o-5.5': { realtimeUrl: '', voice: '', useNativeAgent: true } }, speakReplies: true, bargeIn: true, earlyTranscription: true, turnEndSilenceMs: 1000 }
     service = new RealtimeVoiceService({ get: async () => settings } as never)
     service.bind(host)
     await service.start({ sessionId, conversationId })
@@ -262,7 +265,7 @@ describe('RealtimeVoiceService', () => {
 
   const restart = async ({ voice = '', ...changes }: Partial<RealtimeVoiceSettings> & { voice?: string }): Promise<void> => {
     service.end(sessionId, 'user', true)
-    settings = { ...settings, ...changes, providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice } } }
+    settings = { ...settings, ...changes, providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice }, 'minicpm-o-5.5': { realtimeUrl: '', voice: '', useNativeAgent: true } } }
     await service.start({ sessionId, conversationId })
   }
 
@@ -304,6 +307,16 @@ describe('RealtimeVoiceService', () => {
       { id: 'connect', ok: false, detail: '此地址运行的是 MiniCPM-o，不是所选的 MiniCPM-o 4.5' }
     ])
     expect(gateway.speak).not.toHaveBeenCalled()
+  })
+
+  it('refuses the unverified MiniCPM-o 5.5 full-duplex mode', async () => {
+    service.end(sessionId, 'user', true)
+    settings = { ...settings, provider: 'minicpm-o-5.5', providers: {
+      'minicpm-o-4.5': { gatewayUrl: 'ws://voice.test', voice: '' },
+      'minicpm-o-5.5': { realtimeUrl: 'ws://realtime.test', voice: '', useNativeAgent: false }
+    } }
+    await expect(service.start({ sessionId, conversationId })).rejects.toThrow('外部 Agent 语音输入输出尚未通过')
+    expect(gatewayMocks.connect).toHaveBeenCalledOnce()
   })
 
   it('asks the gateway to transcribe early unless that is off', async () => {

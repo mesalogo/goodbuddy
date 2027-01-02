@@ -8,7 +8,9 @@ export function isVoiceAssistantAvailable(
   application: Pick<ApplicationSettings, 'voiceAssistantEnabled'>,
   voice: RealtimeVoiceSettings
 ): boolean {
-  return application.voiceAssistantEnabled !== false && selectedVoiceProvider(voice).gatewayUrl !== ''
+  const selected = selectedVoiceProvider(voice)
+  const address = 'gatewayUrl' in selected ? selected.gatewayUrl : selected.realtimeUrl
+  return application.voiceAssistantEnabled !== false && address !== ''
 }
 
 /** The pages the assistant can open and that the renderer reports as visible. */

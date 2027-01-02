@@ -559,7 +559,9 @@ export function ApplicationCenter({
   const setEnabled = (id: ConfigurableApplicationId, enabled: boolean): void => {
     void onUpdate({ [applicationDefinitions[id].enabled]: enabled }).then((saved) => {
       // Without an address no icon appears, so the switch alone would seem to do nothing.
-      if (saved && enabled && id === voiceAssistantId && voice && selectedVoiceProvider(voice).gatewayUrl === '') {
+      const selected = voice && selectedVoiceProvider(voice)
+      const address = selected ? ('gatewayUrl' in selected ? selected.gatewayUrl : selected.realtimeUrl) : ''
+      if (saved && enabled && id === voiceAssistantId && voice && address === '') {
         notify?.({ tone: 'info', message: t('voiceSession.addressNeeded') })
       }
     })

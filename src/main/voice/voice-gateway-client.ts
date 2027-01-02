@@ -34,6 +34,14 @@ export type VoiceGatewayEvent =
   | Exclude<z.infer<typeof gatewayMessageSchema>, { type: 'ready' }>
   /** Opus packets, or PCM16 when speak asked for it. */
   | { type: 'audio'; id: number; data: Uint8Array }
+  /** Native provider audio: little-endian mono float32 PCM. */
+  | { type: 'audio-pcm'; id: number; data: Uint8Array }
+  /** Text produced directly by a model-native realtime Agent. */
+  | { type: 'answer'; delta: string }
+  /** The model-native Agent finished its current response. */
+  | { type: 'agent-done'; cancelled: boolean }
+  /** One complete tool request emitted by a model-native Agent. */
+  | { type: 'tool-call'; callId: string; name: string; input: unknown }
 
 export type VoiceGatewayHandlers = {
   onEvent(event: VoiceGatewayEvent): void
@@ -44,6 +52,8 @@ export type VoiceGatewayHandlers = {
 export type VoiceGateway = {
   readonly model: string
   readonly voices: string[]
+  /** 5.5 owns the Agent loop; no external queue/runtime turn is needed. */
+  readonly agentDriven?: boolean
   /** Transcribes at every pause; each turn still has one transcript. Older gateways ignore it. */
   transcribeEarly(): void
   /** A pause this long ends a turn. Older gateways ignore it and use 0.7 s. */
@@ -53,8 +63,13 @@ export type VoiceGateway = {
   speak(id: number, text: string, voice: string, format?: 'pcm'): void
   /** Stops every running and queued utterance. */
   cancel(): void
+  /** Sends a completed provider-native tool result back into the same session. */
+  sendToolResult?(callId: string, result: unknown): void
   close(): void
 }
+
+/** Small provider contract shared by the 4.5 and 5.5 voice implementations. */
+export type VoiceAgentProvider = VoiceGateway
 
 const CONNECT_TIMEOUT_MS = 10_000
 const CLOSE_TIMEOUT_MS = 2_000

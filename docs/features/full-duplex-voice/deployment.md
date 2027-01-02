@@ -1,7 +1,8 @@
 # 语音网关部署
 
-在一台 Linux GPU 主机上部署 MiniCPM-o 4.5 语音网关，供 GoodBuddy 的实时对话和语音助手使用。
-网关只负责听和说，协议见[技术设计](./technical-design.md)。
+在一台 Linux GPU 主机上部署 MiniCPM-o 4.5 或 MiniCPM-o 5.5 语音服务，供 GoodBuddy 的实时对话和语音助手使用。
+服务只负责听和说，4.5 使用旧版 WebSocket 网关，5.5 使用 `/v1/realtime` WebSocket 协议，
+具体协议见[技术设计](./technical-design.md)。部署完成后，GoodBuddy 设置中的模型选择必须与服务实际模型一致。
 
 网关没有身份验证，也不加密，只能部署在可信内网。部署前先看[安全限制](#8-安全限制)。
 
@@ -217,7 +218,7 @@ Windows PowerShell 中使用 `curl.exe`。
 
 然后打开“应用中心 → 语音助手 → 设置 → 模型设置”：
 
-1. “提供方”选择“MiniCPM-o 4.5（自部署）”。
+1. “模型”选择“MiniCPM-o 4.5”。
 2. “语音服务地址”填写 `ws://<主机>:8765`，不需要 SSH 隧道。
 3. 点击“测试连接”。“连接”“朗读”“识别”“打断”检查网关，“Agent”检查当前 Agent。
 4. 选择音色并试听。
@@ -225,6 +226,39 @@ Windows PowerShell 中使用 `curl.exe`。
 DGX 实测朗读首声约 1.1～2.1 秒；开启“边说边转写”时，从说完到收到文字约 1～3 秒，话越长越慢。
 停顿设置只影响 VAD 何时结束用户轮次：调短会更快提交，调长能容忍更长的思考停顿。可用来
 判断自己的部署是否明显偏慢。
+
+### MiniCPM-o 5.5
+
+5.5 使用独立的 `/v1/realtime` WebSocket 服务，不读取 4.5 网关的 `speak`、`ready` 和
+二进制音频协议。GoodBuddy 选择 5.5 后，地址应填写完整的 Realtime 路径，例如：
+
+```text
+ws://<主机>:8066/v1/realtime
+```
+
+设置页的连接测试会创建临时会话，用静音 Unit 驱动一句试听，并检查返回的 PCM 是否非零。
+它不注册工具。工具回传、插话和播放确认需要另外运行[验收脚本](./progress.md)。
+
+5.5 外部 Agent 语音输入输出模式仍只配置一个 5.5 `/v1/realtime` 地址。GoodBuddy Agent
+生成的外部回答必须注入同一 5.5 会话并由 5.5 朗读，不得在用户选择 5.5 后切换到 4.5
+输出服务。只有在真实服务确认支持 transcription-only、外部回答注入和语音输出后，
+GoodBuddy 才允许开始该模式。
+
+DGX 使用仓库的 `scripts/minicpm-o-55-gateway.py`，参考 CPM-o Desktop 实现 Linux 桥接，
+不需要 Desktop 管理器、Demo 或独立 Worker。`minicpm-o-55-gateway.service` 以 `user` 运行，
+在 `/home/user/voice-eval/gateway` 下用 `/home/user/voice-eval/mini55/venv/bin/python`
+启动同名脚本（Python 3.12、websockets 17）。上游固定为 `ws://127.0.0.1:19095/backend`。
+
+- `MINICPM_GATEWAY_HOST=10.7.0.152`，同时监听回环地址；`MINICPM_GATEWAY_PORT` 默认 `8066`。
+- `MINICPM_REFERENCE_AUDIO=/home/user/voice-eval/gateway/voices/男声.wav`。启动时扫描同目录的
+  `*.wav`，客户端用不带扩展名的名称选择音色，留空使用默认值。
+- 检查 `systemctl is-active minicpm-o-55-{gateway,realtime}`、`curl -fsS localhost:19095/health`
+  和 `curl -fsS localhost:8066/v1/info`。当前上下文为 4096。网关拒绝带 Origin 的连接，
+  不提供身份认证。引擎自身监听所有接口，需同时限制两个端口的访问范围。
+
+当前 DGX 的 5.5 已由 `minicpm-o-55-realtime.service` 管理，使用 Q4_K_M 权重监听 `19095`，
+并设置为开机自启和异常重启。旧的 `goodbuddy-voice.service`（4.5）已停止并禁用；该服务的
+Python 环境仍有 `transformers` 与 `tokenizers` 版本冲突，未在本轮修复。
 
 ## 8. 安全限制
 

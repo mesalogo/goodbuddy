@@ -7771,6 +7771,28 @@ export function registerIpcHandlers(
       }
     },
     isExecuting: isConversationExecuting,
+    createConversation: async () => {
+      const conversationId = randomUUID()
+      await assistantDatabase.saveLocalConversations([{
+        header: { id: conversationId, title: 'VoiceAgent', updatedAt: Date.now() },
+        messages: []
+      }])
+      publishConversationChange()
+      return conversationId
+    },
+    canUseVoiceTools: async conversationId => Boolean(knowledgeGateway && await voiceAssistantService?.isAssistantConversation(conversationId)),
+    executeVoiceTool: async (conversationId, callId, name, input, signal) => {
+      if (!knowledgeGateway || !voiceAssistantService || !(await voiceAssistantService.isAssistantConversation(conversationId)) ||
+        (name !== 'goodbuddy_app_conversation_search' && name !== 'goodbuddy_app_conversation_read')) throw new Error('当前会话无权使用此工具')
+      signal.throwIfAborted()
+      const token = knowledgeGateway.bindAppTools({
+        requestId: `voice:${randomUUID()}:${callId}`,
+        call: (tool, args) => voiceAssistantService.callTool(tool, args)
+      }, signal)
+      try {
+        return await knowledgeGateway.callAppTool(token, name, input, signal)
+      } finally { knowledgeGateway.revoke(token) }
+    },
     enqueue: (conversationId, prompt) =>
       enqueueFollowup(supervisionContinueRequestSchema.parse({ conversationId, prompt })),
     removeQueueItem: async (itemId) => {

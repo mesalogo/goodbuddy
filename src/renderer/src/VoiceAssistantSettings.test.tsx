@@ -141,6 +141,19 @@ describe('voice assistant settings', () => {
     expect(shortcuts.updateVoiceAssistantSettings).toHaveBeenLastCalledWith({ ...defaultVoiceAssistantShortcutSettings })
   })
 
+  it('limits native voice settings to supported controls and read-only tools', async () => {
+    settings = { ...settings, provider: 'minicpm-o-5.5' }
+    await act(loadVoiceSettings)
+    show()
+    expect(screen.queryByRole('switch', { name: '边说边转写' })).toBeNull()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    openTab('模型设置')
+    expect(await screen.findByRole('switch', { name: /原生 Agent/ })).toBeDisabled()
+    openTab('MCP')
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(getSnapshot).not.toHaveBeenCalled()
+  })
+
   it('saves how answers are read aloud', async () => {
     show()
     const bargeIn = screen.getByRole('switch', { name: '朗读时可以插话' })
@@ -179,7 +192,8 @@ describe('voice assistant settings', () => {
     ])
     show()
     openTab('模型设置')
-    expect(screen.getByRole('combobox', { name: /提供方/ })).toHaveDisplayValue('MiniCPM-o 4.5（自部署）')
+    expect(screen.getByRole('combobox', { name: '模型' })).toHaveDisplayValue('MiniCPM-o 4.5')
+    expect(screen.getByRole('option', { name: 'MiniCPM-o 5.5' })).toBeInTheDocument()
     const input = screen.getByRole('textbox', { name: /语音服务地址/ })
     expect(input).toHaveValue('ws://10.0.0.2:8765')
     fireEvent.change(input, { target: { value: 'http://10.0.0.3' } })
@@ -193,6 +207,41 @@ describe('voice assistant settings', () => {
     expect(voice.updateSettings).toHaveBeenCalledWith({ providers: { 'minicpm-o-4.5': { gatewayUrl: 'ws://10.0.0.3:8765' } } })
     expect(screen.getByLabelText('通过')).toBeInTheDocument()
     expect(screen.getByLabelText('未通过')).toBeInTheDocument()
+  })
+
+  it('keeps the active model address on save failure and rejects invalid realtime paths', async () => {
+    settings = { ...settings, provider: 'minicpm-o-5.5' }
+    await act(loadVoiceSettings)
+    show()
+    openTab('模型设置')
+    const url = screen.getByRole('textbox', { name: '语音服务地址' })
+    fireEvent.change(url, { target: { value: 'ws://test/backend' } })
+    fireEvent.blur(url)
+    expect(await screen.findByRole('alert')).toHaveTextContent('/v1/realtime')
+    expect(voice.updateSettings).not.toHaveBeenCalled()
+    fireEvent.change(url, { target: { value: '' } })
+    voice.updateSettings.mockRejectedValueOnce(new Error('保存失败'))
+    fireEvent.change(screen.getByRole('combobox', { name: '模型' }), { target: { value: 'minicpm-o-4.5' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存失败')
+    expect(url).toHaveValue('')
+  })
+
+  it('offers retry for an empty voice list and discards a late preview after leaving the tab', async () => {
+    voice.listVoices.mockResolvedValueOnce([])
+    let finish!: (pcm: Uint8Array) => void
+    voice.previewVoice.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    show()
+    openTab('模型设置')
+    expect(await screen.findByText('语音服务暂未提供音色')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
+    await screen.findByRole('option', { name: '男声' })
+    fireEvent.click(screen.getByRole('button', { name: '试听' }))
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeDisabled()
+    openTab('通用设置')
+    openTab('模型设置')
+    await act(async () => finish(new Uint8Array(4)))
+    expect(playPcm).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled()
   })
 
   it('saves and plays the chosen voice', async () => {

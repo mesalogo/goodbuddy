@@ -7,26 +7,28 @@
 
 ```text
 Renderer                      Main                               GPU 主机（内网）
-麦克风 → AudioWorklet ─PCM──→ VoiceSession ──────────WebSocket─→ 语音网关
-扬声器 ← AudioDecoder ←Opus── │  ↑                               Silero VAD
-控制条 ←──────事件─────────── │  └ RealtimeVoiceService          MiniCPM-o 4.5
-                              ↓
-                       对话消息队列 → Agent Runtime、工具、持久化
+麦克风/画面 → AudioWorklet ─→ VoiceAgentSession ─→ VoiceAgentProvider
+扬声器 ← AudioDecoder ←────── │                                  MiniCPM-o 4.5 / 5.5
+控制条 ←──────事件─────────── │                                  ↓
+                              └────→ Agent Runtime / Tool Broker / 持久化
 ```
 
 | 部分 | 职责 |
 | --- | --- |
 | Renderer | 采集、解码、播放、立即静音、显示状态 |
-| Main | 会话、轮次、分句、已听位置、连接网关、接入 Agent |
-| 网关 | 语音检测、转写、朗读；不生成回答，不接触工具 |
+| Main | 会话、模式、轮次、已听位置、Provider、Agent 和工具桥 |
+| 4.5 网关 | VAD、转写、朗读；不生成回答，不接触工具 |
+| 5.5 Realtime | 独立 Agent 模式下生成文本、语音和工具请求；工具仍由 Main 执行 |
 
-选择“4.5 听说 + Agent 思考”的原因：
+外部 Agent 语音输入输出模式选择“语音听说 + Agent 思考”的原因：
 
 - 回答和工具只有 Agent Runtime 一个来源，不需要协调两个模型的说法。
 - 4.5 自身的说完判断不可靠，句中停顿测试中会抢答，因此由 VAD 判断轮次。
 - 4.5 约占 24 GB 显存，转写和朗读共用一份权重。
 
-代价是听、想、说先后进行，首声延迟高于端到端语音模型。
+代价是听、想、说先后进行，首声延迟高于端到端语音模型。独立 Agent 模式不复用这条
+回答链路；5.5 全双工输入输出模式只有在服务端确认 transcription-only 和外部文本朗读接口
+后才能启用，详见[Agent 归属设计](./modes.md)。
 
 ## 2. 代码位置
 
@@ -38,6 +40,7 @@ Renderer                      Main                               GPU 主机（�
 | `src/main/voice/speakable-text.ts` | 流式 Markdown 分句 |
 | `src/main/voice/voice-gateway-client.ts` | WebSocket 客户端，读取音色列表 |
 | `src/main/voice/voice-gateway-test.ts` | 设置页的真实连接测试和音色试听 |
+| `src/main/voice/minicpm-realtime-client.ts` | MiniCPM-o 5.5 Realtime 会话客户端 |
 | `src/main/voice/realtime-voice-settings-store.ts` | 设置文件 |
 | `src/main/voice/realtime-voice-ipc.ts` | IPC、窗口与电源事件 |
 | `src/renderer/src/voice-session-store.ts` | 模块级会话状态，切换页面不中断 |
@@ -47,6 +50,51 @@ Renderer                      Main                               GPU 主机（�
 | `scripts/minicpm-voice-gateway.py` | 网关 |
 
 语音助手在此基础上增加的部分见[语音助手](./voice-assistant.md)的技术方案。
+
+## 2.1 MiniCPM-o Agent 归属
+
+详细规则见[Agent 归属设计](./modes.md)。实现上，两条链路必须使用不同的会话对象，不能把
+5.5 Realtime 伪装成 4.5 的 `VoiceGateway`：
+
+```text
+独立 Agent 模式
+Renderer → RealtimeAgentSession → MiniCPM-o 5.5 /v1/realtime
+                                      ↓ tool_call
+                                GoodBuddy Tool Broker
+                                      ↓ tool_result
+                                MiniCPM-o 5.5
+
+外部 Agent 语音输入输出模式（能力待服务端验证）
+Renderer → VoiceInputSession → MiniCPM-o 5.5 Realtime → transcript
+                                      ↓
+                                GoodBuddy Agent Runtime
+                                      ↓ text
+                            经过明确的外部文本朗读接口 → 5.5
+```
+
+独立 Agent 模式使用完整 Unit。输入 Provider 需要在本地 VAD 的轮次边界处合并音频，不能
+把现有每 40 ms 的音频块直接作为 5.5 Unit 发送。视觉输入仅在用户开启后采集，并按采样
+策略附加到 Unit。
+
+外部 Agent 语音输入输出模式要求 5.5 会话支持两件事：把用户输入转成转写并交给 GoodBuddy，
+以及接收 GoodBuddy 生成的外部文本并朗读。输入适配器还要关闭 5.5 的自动任务规划和工具
+请求。如果服务端不支持这组控制，适配器不能靠丢弃输出事件来伪造该模式；此时该组合应
+标记为不可用，也不能引入 4.5 作为隐藏的输出服务。
+
+5.5 的工具事件在 Main 中聚合：
+
+```text
+response.tool_call.begin / delta / done
+              ↓
+校验工具、参数、项目、知识范围和权限
+              ↓
+执行 GoodBuddy Tool Runtime
+              ↓
+input.tool_result
+```
+
+工具执行不能放在 GPU 网关中。Main 为每个会话保存 `generationId` 和 `unitId`，迟到的
+文本、音频、工具结果与旧会话不匹配时直接丢弃。
 
 ## 3. 接入 Agent
 
@@ -145,6 +193,28 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 能连接但不响应的服务。每个任务后释放 PyTorch 缓存的空闲显存，否则不同音色和句长会使
 占用持续上升。
 
+### MiniCPM-o 5.5 Realtime 协议
+
+5.5 使用独立的 `/v1/realtime` WebSocket 协议，不能复用本节的 4.5 `speak`、二进制
+PCM 流和 `transcribe-early` 命令。当前已核对的事件为：
+
+| 方向 | 事件 | 用途 |
+| --- | --- | --- |
+| 上行 | `session.init` | 创建 Realtime 会话，内容放在 `payload` 中 |
+| 上行 | `input.append` | 提交一个完整 Unit，包含音频和可选视觉帧 |
+| 上行 | `input.tool_result` | 回传 Main 执行后的工具结果 |
+| 上行 | `session.close` | 结束会话 |
+| 下行 | `session.created` | 会话已创建 |
+| 下行 | `response.output.*` | 文本输出 |
+| 下行 | `response.spoken.*` | 语音输出 |
+| 下行 | `response.think.*` | 思考状态或增量 |
+| 下行 | `response.tool_call.*` | 工具请求的开始、增量和完成 |
+| 下行 | `response.unit.*` | Unit 生命周期 |
+| 下行 | `session.closed` | 会话已关闭 |
+
+5.5 独立 Agent 模式使用这些事件的完整链路。外部 Agent 语音输入输出模式只接收转写相关
+结果，并且要求服务端关闭自动生成；不能在客户端收到回答后简单丢弃来代替输入模式。
+
 ### 部署
 
 安装、启动参数、音色目录和安全限制见[语音网关部署](./deployment.md)。
@@ -164,15 +234,19 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| `provider` | `minicpm-o-4.5` | 所选提供方 |
+| `provider` | `minicpm-o-4.5` | 所选语音模型/provider |
+| `providers['minicpm-o-5.5'].useNativeAgent` | `true` | 是否由 5.5 原生 Agent 负责回答和工具规划 |
 | `providers['minicpm-o-4.5'].gatewayUrl` | 空 | 限 `ws`/`wss`，不得包含账号密码或片段 |
 | `providers['minicpm-o-4.5'].voice` | 空 | 音色名称，空表示网关的默认音色 |
+| `providers['minicpm-o-5.5'].realtimeUrl` | 空 | `/v1/realtime` WebSocket 地址，限 `ws`/`wss`，不得包含账号密码或片段 |
+| `providers['minicpm-o-5.5'].voice` | 空 | 5.5 Realtime 会话使用的音色/参考音配置 |
+| `providers['minicpm-o-5.5'].duplexInputOutputVerified` | `false` | 5.5 外部 Agent + 语音输入输出闭环真实验证通过后才允许该模式 |
 | `speakReplies` | `true` | 朗读回答 |
 | `bargeIn` | `true` | 朗读时可以插话；关闭时 Main 在 `speaking` 阶段向网关发送静音 |
 | `earlyTranscription` | `true` | 边说边转写；开启时 Main 在会话开始时发送 `transcribe-early` |
 | `turnEndSilenceMs` | `1000` | 用户停顿达到该时长后结束话轮，范围 200～5000 ms |
 
-新增提供方时，在 `realtimeVoiceProviders` 和 `providers` 中加入它自己的字段，并实现它的连接；
+新增提供方时，在 `realtimeVoiceProviders` 和 `providers` 中加入它自己的字段，并实现它的协议适配、地址校验和连接测试；
 不为尚未接入的提供方预留接口。
 
 试听和连接测试与会话一样独占网关连接，三者不能同时进行。
@@ -189,14 +263,37 @@ WebSocket，同一时间只接受一个客户端，后来者收到 `error` 后�
 
 ## 8. 连接测试
 
-1. 连接并等待 `ready`，核对其中的 `model` 与所选提供方的模型一致。开始会话时不核对，控制条显示
-   网关报告的模型名。
-2. 用所选音色朗读一句固定文本，记录首声时间。
+测试流程由模型和模式共同决定，不能用 4.5 的测试结果代替 5.5。
+
+### 4.5 全双工输入输出
+
+1. 连接并等待 `ready`，核对模型和协议。
+2. 用所选音色朗读固定文本，记录首声时间。
 3. 把朗读结果送回网关转写，核对识别。
 4. 再次朗读并中途取消，确认停止。
 5. 测试当前 Agent Runtime。
 
-前四项首个失败即停，单项超时 30 秒。
+### 5.5 独立 Agent
+
+1. Main 用 `map.realtime` 子协议连接 `/v1/realtime`，收到 `session.queue_done` 后发送
+   `session.init`（`fc_duplex: true`、`input_mode: audio`），等待 `session.created`。
+2. 25 帧 40 ms 单声道 PCM16 合成一秒，转为 16 kHz Float32LE，经 Base64 放入
+   `input.append.input.audio_base64`。静音期间继续发送，下一 Unit 才能处理工具结果。
+3. `response.spoken.delta.steps` 只取文本。缺少转写时以空提示开始本地轮次。`turn_eos`
+   或 `listen` 结束回答，迟到的 24 kHz Float32LE 音频仍须逐包等待播放器确认。
+4. 设置页只测试连接和试听。集成测试另验独立助手的 MCP：按 ID 匹配 begin/done，校验
+   `done.call` 的工具名和参数，忽略增量代码。5 秒内相同请求复用结果，每个 ID 单独回传
+   `input.tool_result` 的字符串 `content`。10 秒内第 7 个有效请求触发断开，防止连续调用失控。
+
+### 5.5 全双工输入输出
+
+1. 连接 5.5 输入地址，验证服务端不会自动生成任务回答或工具请求，但可以响应外部文本朗读。
+2. 发送一段音频，核对只返回一次最终转写。
+3. 把转写交给测试 Agent，再把 Agent 文本注入同一个 5.5 会话并验证朗读。
+4. 测试插话、取消和输入、输出闭环失败时的错误归属。
+
+前四项首个失败即停，单项超时 30 秒。5.5 全双工输入输出未通过第 1 项时，设置页不允许
+选择该组合。
 
 ## 9. 验证
 

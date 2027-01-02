@@ -1,7 +1,7 @@
 import { MessagesSquare, Plug } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { appToolNames } from '../../shared/app-tools'
+import { appToolNames, appTools } from '../../shared/app-tools'
 import type { ApplicationSettings } from '../../shared/application-settings-contracts'
 import type { AssistantProject } from '../../shared/assistant-contracts'
 import { builtinMcpServers, type BuiltinMcpServerSummary } from '../../shared/builtin-mcp-servers'
@@ -31,7 +31,8 @@ function availableServers(
 }
 
 /** Read-only: MCP servers are assigned per Agent, so changing them here would also affect other conversations. */
-export function VoiceAssistantMcpSection({ agent, onManage, settings }: {
+export function VoiceAssistantMcpSection({ agent, onManage, settings, nativeVoice }: {
+  nativeVoice: boolean
   /** Undefined until loaded; its read error is shown by the page. */
   agent: { project?: AssistantProject; runtimeSettings: RuntimeSettings } | undefined
   onManage?: () => void
@@ -44,9 +45,10 @@ export function VoiceAssistantMcpSection({ agent, onManage, settings }: {
   const [snapshot, setSnapshot] = useState<CapabilitySnapshot>()
   const [error, setError] = useState('')
   useEffect(() => {
+    if (nativeVoice) return
     void window.goodbuddy.capabilities.getSnapshot().then(setSnapshot).catch((reason: unknown) =>
       setError(displayErrorMessage(reason, t('speech.realtime.mcp.readFailed'))))
-  }, [t])
+  }, [t, nativeVoice])
 
   const target = agent && resolveRuntimeChoice(
     agent.runtimeSettings,
@@ -67,11 +69,11 @@ export function VoiceAssistantMcpSection({ agent, onManage, settings }: {
           <MessagesSquare aria-hidden="true" size={17} />
           <div>
             <strong id="voice-assistant-tools-heading">{t('speech.realtime.mcp.ownTools')}</strong>
-            <small>{t('speech.realtime.mcp.ownToolsDescription')}</small>
+            <small>{t(nativeVoice ? 'speech.realtime.nativeAgentHelp' : 'speech.realtime.mcp.ownToolsDescription')}</small>
           </div>
         </div>
         <ul className="voice-assistant-mcp">
-          {appToolNames.map((name) => (
+          {(nativeVoice ? appTools.filter(tool => tool.access === 'read').map(tool => tool.name) : appToolNames).map((name) => (
             <li key={name}>
               <strong>{t(`speech.realtime.mcp.tools.${name}.name`)}</strong>
               <small>{t(`speech.realtime.mcp.tools.${name}.description`)}</small>
@@ -79,7 +81,7 @@ export function VoiceAssistantMcpSection({ agent, onManage, settings }: {
           ))}
         </ul>
       </section>
-      <section aria-labelledby="voice-assistant-mcp-heading" className="settings-section">
+      {!nativeVoice && <section aria-labelledby="voice-assistant-mcp-heading" className="settings-section">
         <div className="settings-section__title settings-section__title--actions">
           <Plug aria-hidden="true" size={17} />
           <div>
@@ -107,7 +109,7 @@ export function VoiceAssistantMcpSection({ agent, onManage, settings }: {
               ))}
             </ul>
           : <p className="settings-empty">{t('speech.realtime.mcp.empty')}</p>)}
-      </section>
+      </section>}
     </>
   )
 }

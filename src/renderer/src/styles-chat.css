@@ -2855,6 +2855,21 @@
   font-size: var(--font-body);
 }
 
+.voice-session__answer {
+  scrollbar-color: var(--border-control) transparent;
+  max-height: 4.5em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.voice-session__answer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .voice-session__text small {
   overflow-wrap: anywhere;
   color: var(--text-muted);
@@ -2954,6 +2969,7 @@
 }
 
 .voice-float__content {
+  scrollbar-color: var(--border-control) transparent;
   display: flex;
   min-height: 0;
   padding: 0 var(--space-3) var(--space-3);

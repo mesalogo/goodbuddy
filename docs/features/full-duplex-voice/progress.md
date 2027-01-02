@@ -1,5 +1,36 @@
 # 语音功能进度
 
+## 2027-01-02：语音助手界面复验（FR-6、FR-7）
+
+- `tests/voice-ui.electron.test.ts` 在隔离的 Electron 窗口中挂载正式设置、控制条和浮窗，
+  使用模拟服务和假麦克风。检查 800 px 中文浅色、380 px 英文深色、360 × 220 浮窗，
+  覆盖页签方向键及焦点环、开关位置、模型名称、长错误换行、只读工具、长回答滚动和浮窗
+  静音、打断、结束与重开。截图复核后修复窄窗口标题图标压缩和深色滚动条。
+- 组件测试覆盖空音色列表重试、切换页签后丢弃迟到的试听、切换失败保留地址、无转写回答和查询状态。
+- 真实服务复测发现试听后立即连接偶发占用。现在只在初始化前收到忙响应时重试，最多三次，
+  可取消。移除试听与下一次连接之间的固定等待后复验通过。MCP 测试同时断言查询开始和完成事件。
+- 启用真实服务后，语音、MCP 和界面定向回归共 15 个文件 134 项通过。类型检查和定向 ESLint 通过。
+  这批检查不包含下方的三轮插话脚本，也未覆盖完整应用中心导航、真实音频设备或历史保存。
+
+## 2027-01-02：5.5 标准入口和 Electron 复验
+
+以下结果覆盖同日早期握手记录。测试地址为 `ws://10.7.0.152:8066/v1/realtime`。
+
+- `node scripts/minicpm-realtime-deep-test.mjs`：列出五个音色；占用时关闭码 1013，非法初始化
+  为 1008。随后普通音频和 FC 会话分别收到 `response.output.delta` 和 `response.unit.committed`。
+- `node scripts/minicpm-electron-probe.mjs <URL> <算术题.wav>`：隔离窗口加载正式 Preload、
+  IPC、采集 worklet 和播放器。试听 2240 ms；文件麦克风送入 277 帧，回答“3加4等于7。”，
+  收到 1 包、播放确认 1 包，回到 listening。窗口静音，未验证物理设备、悬浮窗和历史记录。
+- 设置 `MINICPM_LIVE_URL`、`MINICPM_SEARCH_WAV` 后运行
+  `vitest run src/main/voice/minicpm-live.test.ts`：指定音色试听、关闭朗读和查询最近对话通过。
+  正式服务经 MCP 搜索隔离数据，回答包含“蓝色海洋”，收到 279360 个有效音频样本，模拟确认后
+  回到 listening。该测试注入助手身份，未覆盖正式 IPC 授权判断。
+- `node scripts/minicpm-voice-roundtrip.mjs <URL> <数数.wav> <插话算术题.wav> <北京天气.wav>`：
+  **未通过**。首包约 4.9 秒，37 个 Unit 全部提交，但首音频后插话未得到正确算术答案。
+  天气工具为测试替身，3 次请求中拒绝 1 次。客户端增加调用上限，模型仍可能重复请求。
+- 定向回归 112 项通过；另行运行上述真实服务测试 2 项通过。外部 Agent、长时间多轮、
+  引擎运行中断后的恢复仍待验证。
+
 ## 2026-11-10：远程录音转写
 
 实现范围对应[录音转写 ASR-1 至 ASR-5](./dictation.md)：来源选择、远程服务字段、
@@ -34,11 +65,57 @@
 测试音频、临时凭据及本轮全量运行的临时目录已清理。
 此功能不涉及 Agent 部署和桌面到 Agent 协议；未在 macOS、Linux 或物理麦克风上验证。
 
-## 2026-12-24：MiniCPM-o 5.5 发布核验
+## 2027-01-02：MiniCPM-o 5.5 Realtime 接口核验
 
-- 官方仓库标注 5.5 API 于 2026-12-23 发布，本地权重、代码和部署指南为“即将发布”。
-- 官方 API 文档页面和 Playground 可访问；没有 ModelBest API Key，未做真实 API 测试。
-- 结论：当前实现使用 4.5，5.5 只作为后续候选。
+- 官方仓库和 `llama.cpp-omni` 文档确认 5.5 提供 `/v1/realtime` WebSocket，以及底层 `/backend` 协议。
+- DGX Spark 上的 Q4_K_M 本地引擎已初始化成功；`/backend` 已通过会话初始化、FC 边界、工具调用增量和会话关闭测试。
+- 使用等价转发层验证了 `/v1/realtime` 的 `session.init`、全双工事件、思考事件、工具调用增量和关闭流程。
+- `/v1/realtime` 不是 OpenAI Realtime 事件协议；它是 MiniCPM-o 自己的 Realtime/FC 协议，GoodBuddy 需要单独的 5.5 Provider 适配器。
+- 结论：产品设置应同时列出 MiniCPM-o 4.5 和 5.5。模型选择决定协议、地址字段、连接测试和 Provider；5.5 不能复用 4.5 的旧网关客户端。
+
+## 2027-01-02：MiniCPM-o Agent 归属设计
+
+- 5.5 设计包含“独立 Agent”和“外部 Agent 语音输入输出”两种模式，当前仅开放前者。
+- 独立 Agent 模式由 5.5 生成文本、语音和工具请求，GoodBuddy Main 执行工具并回传
+  `input.tool_result`。
+- 外部 Agent 语音输入输出模式中，5.5 负责输入和输出，GoodBuddy Agent Runtime 负责回答，
+  外部回答注入同一个 5.5 会话后由 5.5 朗读。transcription-only、外部回答注入和输出闭环
+  尚未完成真实验证，暂不能标记为可用。
+- 已新增设计文档 [MiniCPM-o Agent 归属](./modes.md)，并同步产品、逻辑、界面、技术和部署文档。
+
+## 2027-01-02：5.5 Realtime 适配器核验与边界
+
+- 从 Windows 直接连接 DGX `10.7.0.152:19095/backend`，确认 `session.init` 必须使用
+  `{"type":"session.init","payload":{...}}`；服务端返回 `session.created`，随后使用
+  `{"type":"session.close"}` 能收到 `session.closed`。`/backend` 的握手已用真实服务复验。
+- 真实服务的 `input.append` 不是 4.5 的二进制音频流格式，而是一个完整 Unit：
+  `{"type":"input.append","input":{"input_id":"...","audio_base64":"..."}}`。
+  该请求会返回 `response.unit.started`、`response.spoken.end`、思考和工具调用事件。
+- `response.tool_call.begin/delta/done` 的增量格式、`input.tool_result` 的顶层字段已从官方
+  Realtime Client 对照确认；工具结果必须由客户端执行后回传，服务端不会替 GoodBuddy 执行工具。
+- 发现当前 4.5 `VoiceGateway`/`VoiceSession` 契约仍是“持续 PCM 帧上行 → 转写完成 → Agent
+  生成文字 → 单独 speak”，而 5.5 Realtime 是“客户端按 Unit 上行 → 模型直接生成文字、语音和
+  工具调用”。5.5 不接受 4.5 的 `response.create`/独立 `speak` 命令，也不能把每个 40 ms
+  麦克风帧直接当作一个 Unit。因此，5.5 连接适配器和设置分派已通过协议单测及真实握手，完整的
+  5.5 会话仍需独立的 Realtime Session/工具桥接，不能宣称已经完成端到端语音 Agent 接入。
+
+## 2027-01-02：5.5 全双工模式失败复测与服务常驻
+
+- 已停止并禁用 DGX 上失败自动重启的 `goodbuddy-voice.service`（MiniCPM-o 4.5）。该服务失败原因是
+  独立环境中的 `transformers` 要求 `tokenizers>=0.23.1,<0.24.0`，实际环境为 `0.21.4`；本次没有修复
+  4.5 环境。
+- 已将 MiniCPM-o 5.5 `llama-omni-server` 纳入 `minicpm-o-55-realtime.service`，端口为 `19095`，
+  服务设为开机自启和异常重启。当前只保留一个 5.5 进程监听该端口。
+- 真实服务复测确认 `/backend` 的 FC 音频 Unit 必须是约 1 秒、16 kHz 单声道 float32 PCM 的 Base64；
+  GoodBuddy 原适配器发送的是每 40 ms 一包 PCM16，已改为聚合成 Unit 并转换为 float32。
+- 使用正确格式的 Unit 仍收到 `response.think.begin`、`response.tool_call.begin/delta/done` 和
+  `response.unit.committed`，没有 transcription-only 事件。`generate_audio:false` 只关闭语音输出，
+  不关闭模型回答或工具规划；`force_listen` 也不能阻止 FC 生成链路。
+- 服务端代码显示 `input.standalone_event` 只作为下一 Unit 的输入事件上下文，不是外部文本朗读接口；
+  `input.tool_result` 只用于回应模型已经发出的工具调用。当前协议没有可验证的“注入 Agent 文本并让
+  5.5 朗读”接口。因此 5.5 外部 Agent 语音输入输出模式仍不可用，设置页继续禁用该模式。
+- 本轮验证：真实 DGX FC Unit 复测通过；相关单测 3 个文件、29 项通过；类型检查通过；适配器定向
+  ESLint 通过。
 
 ## 2026-12-25：MiniCPM-o 4.5 转写与播报能力探针
 

@@ -35,6 +35,7 @@ export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...appli
 }): React.JSX.Element {
   const { t } = useTranslation('settingsSections')
   const voice = useVoiceSettings()
+  const nativeVoice = voice?.provider === 'minicpm-o-5.5'
   const [agent, setAgent] = useState<{ project?: AssistantProject; runtimeSettings: RuntimeSettings }>()
   const [voiceError, setVoiceError] = useState('')
   const [agentError, setAgentError] = useState('')
@@ -45,10 +46,20 @@ export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...appli
   useEffect(() => {
     void loadVoiceSettings().catch((reason: unknown) =>
       setVoiceError(displayErrorMessage(reason, t('speech.realtime.readFailed'))))
-    void Promise.all([window.goodbuddy.voiceAssistant!.getProject(), window.goodbuddy.settings.getRuntime()])
-      .then(([project, runtimeSettings]) => setAgent({ project, runtimeSettings }))
-      .catch((reason: unknown) => setAgentError(displayErrorMessage(reason, t('speech.realtime.agentReadFailed'))))
   }, [t])
+
+  useEffect(() => {
+    if (nativeVoice) return
+    let active = true
+    void Promise.all([window.goodbuddy.voiceAssistant!.getProject(), window.goodbuddy.settings.getRuntime()])
+      .then(([project, runtimeSettings]) => {
+        if (!active) return
+        setAgentError('')
+        setAgent({ project, runtimeSettings })
+      })
+      .catch((reason: unknown) => { if (active) setAgentError(displayErrorMessage(reason, t('speech.realtime.agentReadFailed'))) })
+    return () => { active = false }
+  }, [nativeVoice, t])
 
   const select = (next: Tab): void => {
     setTab(next)
@@ -68,8 +79,8 @@ export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...appli
     ),
     model: (
       <>
-        {voice && <VoiceServiceSection settings={voice} />}
-        {agent && (
+        {voice && <VoiceServiceSection active={tab === 'model'} key={voice.provider} settings={voice} />}
+        {agent && !nativeVoice && (
           <VoiceAssistantAgentSection
             {...agent}
             onProjectUpdated={(project) => {
@@ -81,7 +92,7 @@ export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...appli
         )}
       </>
     ),
-    mcp: <VoiceAssistantMcpSection agent={agent} onManage={onManageMcp} settings={application.settings} />
+    mcp: <VoiceAssistantMcpSection nativeVoice={nativeVoice} agent={agent} onManage={onManageMcp} settings={application.settings} />
   }
 
   return (
@@ -95,7 +106,7 @@ export function VoiceAssistantSettings({ onManageMcp, onProjectUpdated, ...appli
         variant="underline"
       />
       {voiceError && <p className="settings-warning" role="alert">{voiceError}</p>}
-      {agentError && <p className="settings-warning" role="alert">{agentError}</p>}
+      {!nativeVoice && agentError && <p className="settings-warning" role="alert">{agentError}</p>}
       {tabs.map((id) => visited.has(id) && (
         <div
           aria-labelledby={`voice-assistant-settings-tab-${id}`}
@@ -126,9 +137,11 @@ function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: Ap
       setError(displayErrorMessage(reason, t('speech.realtime.saveFailed')))
     }
   }
+  const selected = voice && selectedVoiceProvider(voice)
+  const address = selected ? ('gatewayUrl' in selected ? selected.gatewayUrl : selected.realtimeUrl) : ''
   return (
     <>
-      {voice && selectedVoiceProvider(voice).gatewayUrl === '' && (
+      {voice && address === '' && (
         <p className="settings-notice voice-select__error">
           <span>{t('speech.realtime.addressMissing')}</span>
           <button className="secondary-button" onClick={onOpenModel} type="button">
@@ -196,27 +209,28 @@ function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: Ap
           </label>
           <p className="settings-panel__description" id="voice-barge-in-help">{t('speech.realtime.bargeInHelp')}</p>
         </div>
-        <div>
-          <label className="toggle-row">
-            <span>{t('speech.realtime.earlyTranscription')}</span>
-            <input
-              aria-describedby="voice-early-transcription-help"
-              checked={voice?.earlyTranscription ?? true}
-              disabled={!voice}
-              onChange={(event) => void change({ earlyTranscription: event.target.checked })}
-              role="switch"
-              type="checkbox"
+        {voice?.provider === 'minicpm-o-4.5' && (
+          <>
+            <div>
+              <label className="toggle-row">
+                <span>{t('speech.realtime.earlyTranscription')}</span>
+                <input
+                  aria-describedby="voice-early-transcription-help"
+                  checked={voice.earlyTranscription}
+                  onChange={(event) => void change({ earlyTranscription: event.target.checked })}
+                  role="switch"
+                  type="checkbox"
+                />
+              </label>
+              <p className="settings-panel__description" id="voice-early-transcription-help">{t('speech.realtime.earlyTranscriptionHelp')}</p>
+            </div>
+            <TurnEndSilenceField
+              key={voice.turnEndSilenceMs}
+              onSave={(turnEndSilenceMs) => void change({ turnEndSilenceMs })}
+              value={voice.turnEndSilenceMs}
             />
-          </label>
-          <p className="settings-panel__description" id="voice-early-transcription-help">{t('speech.realtime.earlyTranscriptionHelp')}</p>
-        </div>
-        <TurnEndSilenceField
-          disabled={!voice}
-          // A saved value replaces whatever was typed.
-          key={voice?.turnEndSilenceMs}
-          onSave={(turnEndSilenceMs) => void change({ turnEndSilenceMs })}
-          value={voice?.turnEndSilenceMs ?? realtimeVoiceTurnEndSilenceMs.default}
-        />
+          </>
+        )}
         {error && <p className="settings-warning" role="alert">{error}</p>}
       </section>
     </>
@@ -224,8 +238,7 @@ function GeneralSettings({ onOpenModel, onUpdate, pending, settings, voice }: Ap
 }
 
 /** Typed in seconds, saved in milliseconds when the field loses focus or Enter is pressed. */
-function TurnEndSilenceField({ disabled, onSave, value }: {
-  disabled: boolean
+function TurnEndSilenceField({ onSave, value }: {
   onSave: (ms: number) => void
   value: number
 }): React.JSX.Element {
@@ -245,7 +258,6 @@ function TurnEndSilenceField({ disabled, onSave, value }: {
       <input
         aria-describedby="voice-turn-end-silence-help"
         aria-invalid={invalid ? true : undefined}
-        disabled={disabled}
         id="voice-turn-end-silence"
         inputMode="decimal"
         max={max / 1000}

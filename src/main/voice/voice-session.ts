@@ -8,7 +8,7 @@ import {
   type RealtimeVoiceSettings
 } from '../../shared/realtime-voice-contracts'
 import { SpeakableTextSplitter, type SpeakablePiece } from './speakable-text'
-import type { VoiceGateway, VoiceGatewayEvent } from './voice-gateway-client'
+import type { VoiceAgentProvider, VoiceGatewayEvent } from './voice-gateway-client'
 
 type Utterance = {
   id: number
@@ -64,6 +64,8 @@ export type VoiceSessionHost = {
   remove(turn: VoiceTurn): Promise<boolean>
   /** Later requests see only this part of the answer. */
   setHeard(messageId: string, heard: string): void
+  /** Receives a complete provider-native tool request. */
+  onToolCall?(call: { callId: string; name: string; input: unknown }): void
 }
 
 // The gateway reads one utterance while the next one waits, so speech has no gaps.
@@ -71,7 +73,15 @@ const MAX_GENERATING = 2
 const MERGED_LENGTH = 60
 const OPUS_PACKET_MS = 20
 
-export class VoiceSession {
+/**
+ * A live voice Agent session.
+ *
+ * This is deliberately named VoiceAgent rather than VoiceSession: the object
+ * owns the listening, turn-taking, answer playback and Agent-run lifecycle.
+ * `VoiceSession` remains an export alias below while the rest of the voice
+ * plumbing is migrated to the clearer name.
+ */
+export class VoiceAgentSession {
   private turn?: VoiceTurn
   private phase?: RealtimeVoicePhase
   private closed = false
@@ -93,7 +103,7 @@ export class VoiceSession {
     readonly conversationId: string,
     /** Fixed for the whole session; later changes apply to the next one. */
     readonly settings: Pick<RealtimeVoiceSettings, 'speakReplies' | 'bargeIn'> & { voice: string },
-    private readonly gateway: VoiceGateway,
+    private readonly gateway: VoiceAgentProvider,
     private readonly host: VoiceSessionHost
   ) {
     this.update()
@@ -118,7 +128,19 @@ export class VoiceSession {
         this.speakingTurn = undefined
         break
       case 'transcript':
-        this.finishListening(event.turn, event.text)
+        if (this.gateway.agentDriven) this.beginNativeTurn(event.text)
+        else this.finishListening(event.turn, event.text)
+        break
+      case 'answer':
+        // Native FC emits spoken text without an input transcript.
+        if (this.gateway.agentDriven && (!this.turn || this.turn.ended)) this.beginNativeTurn('')
+        this.appendNativeAnswer(event.delta)
+        break
+      case 'agent-done':
+        this.finishNativeTurn(event.cancelled)
+        break
+      case 'tool-call':
+        this.host.onToolCall?.(event)
         break
       case 'audio': {
         const utterance = this.turn?.inFlight.get(event.id)
@@ -130,6 +152,19 @@ export class VoiceSession {
         utterance.audioMs += duration
         this.playbackEnd += duration
         this.host.emit({ type: 'audio', sessionId: this.id, utteranceId: event.id, opus: event.data })
+        break
+      }
+      case 'audio-pcm': {
+        if (!this.settings.speakReplies) return
+        if (!this.turn && this.gateway.agentDriven) this.beginNativeTurn('')
+        const utterance = this.ensureNativeUtterance(event.id)
+        if (!utterance) return
+        const now = performance.now()
+        if (this.playbackEnd < now) this.playbackEnd = now + realtimeVoiceStartDelayMs
+        utterance.startsAt ??= this.playbackEnd
+        utterance.audioMs += event.data.byteLength / (4 * 24)
+        this.playbackEnd += event.data.byteLength / (4 * 24)
+        this.host.emit({ type: 'audio-pcm', sessionId: this.id, utteranceId: event.id, pcm: event.data })
         break
       }
       case 'speak-done':
@@ -157,8 +192,8 @@ export class VoiceSession {
     // The report can arrive just after an interruption put the sentences back.
     const pieces = turn.inFlight.get(utteranceId)?.pieces ??
       turn.pending.filter((piece) => piece.id === utteranceId)
-    if (pieces.length === 0) return
-    turn.heardEnd = Math.max(turn.heardEnd, pieces.at(-1)!.end)
+    if (pieces.length === 0 && !this.gateway.agentDriven) return
+    if (pieces.length) turn.heardEnd = Math.max(turn.heardEnd, pieces.at(-1)!.end)
     turn.inFlight.delete(utteranceId)
     turn.pending = turn.pending.filter((piece) => piece.id !== utteranceId)
     this.update()
@@ -168,6 +203,14 @@ export class VoiceSession {
   stopAnswer(): void {
     const turn = this.turn
     if (this.closed || !turn) return
+    if (this.gateway.agentDriven) {
+      this.gateway.cancel()
+      this.host.emit({ type: 'flush', sessionId: this.id })
+      this.turn = undefined
+      this.playbackEnd = 0
+      this.update()
+      return
+    }
     this.silence()
     if (turn.run) this.interrupt(turn)
     else if (!turn.discarded) {
@@ -262,6 +305,56 @@ export class VoiceSession {
     const interrupted = previous && this.interrupt(previous)
     // Later speech waits for the queue item of this one before replacing it.
     this.enqueueSubmission(() => this.submit(transcript, previous, interrupted))
+  }
+
+  /** A 5.5 Realtime Agent owns the response, so the transcript starts a local turn. */
+  private beginNativeTurn(text: string): void {
+    if (this.closed) return
+    this.turn = new VoiceTurn(text)
+    this.host.emit({ type: 'turn', sessionId: this.id, prompt: text })
+    this.update()
+  }
+
+  private appendNativeAnswer(delta: string): void {
+    const turn = this.turn
+    if (this.closed || !turn || turn.discarded || !delta) return
+    this.host.emit({ type: 'answer', sessionId: this.id, delta })
+    turn.answer.push(delta)
+    // 5.5 already generates and streams the matching audio. Do not send the
+    // text back through VoiceGateway.speak(), which is intentionally a no-op
+    // for a native provider.
+    for (const utterance of turn.inFlight.values()) {
+      if (utterance.generated) continue
+      utterance.text = turn.answer.text
+      utterance.pieces = turn.answer.text
+        ? [{ text: turn.answer.text, end: turn.answer.text.length, spokenEnd: turn.answer.text.length }]
+        : []
+    }
+    this.update()
+  }
+
+  private ensureNativeUtterance(id: number): Utterance | undefined {
+    const turn = this.turn
+    if (!turn || turn.discarded) return undefined
+    let utterance = turn.inFlight.get(id)
+    if (!utterance) {
+      const pieces = turn.answer.text ? [{ text: turn.answer.text, end: turn.answer.text.length, spokenEnd: turn.answer.text.length }] : []
+      utterance = { id, text: turn.answer.text, pieces, audioMs: 0, generated: false }
+      turn.inFlight.set(id, utterance)
+      turn.spoke = true
+    }
+    return utterance
+  }
+
+  private finishNativeTurn(cancelled: boolean): void {
+    const turn = this.turn
+    if (!turn) return
+    turn.ended = true
+    if (cancelled) {
+      this.silence()
+      turn.pending = []
+    }
+    this.update()
   }
 
   private enqueueSubmission(submit: () => Promise<void>): void {
@@ -412,6 +505,9 @@ export class VoiceSession {
     this.host.emit({ type: 'notice', sessionId: this.id, notice })
   }
 }
+
+/** @deprecated Use VoiceAgentSession. Kept for the existing 4.5 voice plumbing. */
+export { VoiceAgentSession as VoiceSession }
 
 /** Each Opus packet has a little-endian 16-bit length in front. */
 function countPackets(opus: Uint8Array): number {

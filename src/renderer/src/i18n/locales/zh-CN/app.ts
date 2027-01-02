@@ -1027,6 +1027,8 @@ export const app = {
     }
   },
   voiceSession: {
+    reply: '语音回答',
+    lookup: { searching: '正在查找对话…', reading: '正在读取对话…', completed: '已查询对话', failed: '查询对话失败，请重试。' },
     name: {
       assistant: '语音助手',
       conversation: '实时对话'

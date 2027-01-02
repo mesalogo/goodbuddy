@@ -153,6 +153,26 @@ describe('voice conversation', () => {
     window.goodbuddy = originalApi
   })
 
+  it('shows native text without a transcript and clears stale feedback on a new turn', async () => {
+    api.start.mockResolvedValue({ model: 'MiniCPM-o 5.5' })
+    render(<VoiceSessionBar onOpenConversation={vi.fn()} visibleConversationId="assistant" />)
+    await act(() => startVoiceSession(async () => 'assistant', notify, true))
+    const id = sessionId()
+    act(() => emit({ type: 'lookup', sessionId: id, state: 'reading' }))
+    expect(screen.getByText('正在读取对话…')).toBeVisible()
+    act(() => {
+      emit({ type: 'turn', sessionId: id, prompt: '' })
+      emit({ type: 'answer', sessionId: id, delta: '蓝色' })
+      emit({ type: 'answer', sessionId: id, delta: '海洋' })
+      emit({ type: 'lookup', sessionId: id, state: 'failed' })
+    })
+    expect(screen.getByRole('region', { name: '语音回答' })).toHaveTextContent('蓝色海洋')
+    expect(screen.getByRole('alert')).toHaveTextContent('查询对话失败')
+    act(() => emit({ type: 'turn', sessionId: id, prompt: '' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('蓝色海洋')).toBeNull()
+  })
+
   it('shows the state and controls of the session', async () => {
     const open = vi.fn()
     render(<VoiceSessionBar onOpenConversation={open} visibleConversationId="other" />)

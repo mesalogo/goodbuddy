@@ -18,17 +18,22 @@ import { saveVoiceSettings } from './voice-settings-store'
 type Api = NonNullable<typeof window.goodbuddy.realtimeVoice>
 
 /** Every change is saved at once; the address when its field loses focus and before a test. */
-export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSettings }): React.JSX.Element {
+export function VoiceServiceSection({ settings, active = true }: { settings: RealtimeVoiceSettings; active?: boolean }): React.JSX.Element {
   const { t } = useTranslation('settingsSections')
   const api = window.goodbuddy.realtimeVoice!
   const { provider } = settings
-  const { gatewayUrl, voice } = selectedVoiceProvider(settings)
-  const [draft, setDraft] = useState(gatewayUrl)
+  const selected = selectedVoiceProvider(settings)
+  const address = 'gatewayUrl' in selected ? selected.gatewayUrl : selected.realtimeUrl
+  const voice = selected.voice
+  const useNativeAgent = provider === 'minicpm-o-5.5' && 'useNativeAgent' in selected ? selected.useNativeAgent : false
+  const [draft, setDraft] = useState(address)
   const [error, setError] = useState('')
   const [changeError, setChangeError] = useState('')
   const [testing, setTesting] = useState(false)
   const [steps, setSteps] = useState<RealtimeVoiceTestStep[]>([])
   const [connections, setConnections] = useState(0)
+  const [switching, setSwitching] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
 
   const saveAddress = async (): Promise<boolean> => {
     const checked = realtimeVoiceGatewayUrlSchema.safeParse(draft)
@@ -36,10 +41,16 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
       setError(t('speech.realtime.invalidUrl'))
       return false
     }
+    if (provider === 'minicpm-o-5.5' && checked.data && !/\/v1\/realtime\/?$/u.test(new URL(checked.data).pathname)) {
+      setError(t('speech.realtime.invalidRealtimeUrl'))
+      return false
+    }
     setError('')
-    if (checked.data === gatewayUrl) return true
+    if (checked.data === address) return true
     try {
-      await saveVoiceSettings({ providers: { [provider]: { gatewayUrl: checked.data } } })
+      await saveVoiceSettings({ providers: { [provider]: provider === 'minicpm-o-4.5'
+        ? { gatewayUrl: checked.data }
+        : { realtimeUrl: checked.data } } })
       setDraft(checked.data)
       setSteps([])
       return true
@@ -82,7 +93,7 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
         </div>
         <button
           className="secondary-button"
-          disabled={testing || !draft.trim()}
+          disabled={testing || switching || previewing || !draft.trim()}
           onClick={() => void test()}
           type="button"
         >
@@ -92,34 +103,57 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
       <label className="field">
         <span>{t('speech.realtime.provider')}</span>
         <select
-          disabled={testing}
-          onChange={(event) => void change({ provider: event.target.value as RealtimeVoiceProvider })}
+          disabled={testing || switching}
+          onChange={(event) => {
+            setSwitching(true)
+            void change({ provider: event.target.value as RealtimeVoiceProvider }).finally(() => setSwitching(false))
+          }}
           value={provider}
         >
           {realtimeVoiceProviders.map((id) => (
             <option key={id} value={id}>
-              {t('speech.realtime.selfHosted', { model: realtimeVoiceProviderModels[id] })}
+              {realtimeVoiceProviderModels[id]}
             </option>
           ))}
         </select>
-        <small>{t('speech.realtime.selfHostedHelp')}</small>
       </label>
-      <label className="field">
-        <span>{t('speech.realtime.gatewayUrl')}</span>
+      {provider === 'minicpm-o-5.5' && (
+        <div>
+          <label className="toggle-row">
+            <span>{t('speech.realtime.nativeAgent')}</span>
+            <input
+              aria-describedby="voice-native-help"
+              checked={useNativeAgent}
+              disabled={testing || switching || useNativeAgent}
+              onChange={(event) => void change({ providers: { [provider]: { useNativeAgent: event.target.checked } } })}
+              role="switch"
+              type="checkbox"
+            />
+          </label>
+          <p className="settings-panel__description" id="voice-native-help">
+            {t(useNativeAgent ? 'speech.realtime.nativeAgentHelp' : 'speech.realtime.externalAgentHelp')}
+          </p>
+        </div>
+      )}
+      <div className="field">
+        <span><label htmlFor="voice-service-url">{t('speech.realtime.gatewayUrl')}</label></span>
         <input
+          id="voice-service-url"
+          aria-describedby={error ? 'voice-url-help voice-url-error' : 'voice-url-help'}
           aria-invalid={error ? true : undefined}
-          disabled={testing}
+          disabled={testing || switching}
           onBlur={() => void saveAddress()}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="ws://10.0.0.2:8765"
+          onChange={(event) => { setDraft(event.target.value); setError(''); setSteps([]) }}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
+          placeholder={provider === 'minicpm-o-4.5' ? 'ws://10.0.0.2:8765' : 'ws://10.0.0.2:8066/v1/realtime'}
           spellCheck={false}
           value={draft}
         />
-        <small>{t('speech.realtime.gatewayUrlHelp')}</small>
-      </label>
-      {error && <p className="settings-warning" role="alert">{error}</p>}
-      <div aria-live="polite">
-        {steps.length > 0 && (
+        <small id="voice-url-help">{t('speech.realtime.gatewayUrlHelp')}</small>
+      </div>
+      {error && <p className="settings-warning" id="voice-url-error" role="alert">{error}</p>}
+      {steps.length > 0 && (
+        <div role="status">
           <ul className="voice-test-steps">
             {steps.map((step) => (
               <li data-ok={step.ok} key={step.id}>
@@ -131,13 +165,15 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </div>
+      )}
       <VoiceSelect
+        active={active}
+        onPreview={setPreviewing}
         api={api}
-        disabled={testing}
-        gatewayUrl={gatewayUrl}
-        key={`${connections} ${gatewayUrl}`}
+        disabled={testing || switching || draft.trim() !== address}
+        gatewayUrl={address}
+        key={`${provider} ${connections} ${address}`}
         onChange={(name) => void change({ providers: { [provider]: { voice: name } } })}
         voice={voice}
       />
@@ -147,7 +183,9 @@ export function VoiceServiceSection({ settings }: { settings: RealtimeVoiceSetti
 }
 
 /** Mounted anew to read the voices of another gateway address, or after a test reached the service. */
-function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
+function VoiceSelect({ active, api, disabled, gatewayUrl, onChange, onPreview, voice }: {
+  active: boolean
+  onPreview: (playing: boolean) => void
   api: Api
   disabled: boolean
   gatewayUrl: string
@@ -162,16 +200,19 @@ function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
   const [previewError, setPreviewError] = useState('')
   const [preview, setPreview] = useState<'loading' | 'playing'>()
   const stopSample = useRef<() => void>(undefined)
-  const mounted = useRef(true)
+  const [loading, setLoading] = useState(Boolean(gatewayUrl))
+  const pendingPreview = useRef<AbortController>(undefined)
 
   // A sample that arrives after this page was closed must not start playing.
   useEffect(() => {
-    mounted.current = true
     return () => {
-      mounted.current = false
+      pendingPreview.current?.abort()
+      setPreview(undefined)
       stopSample.current?.()
+      stopSample.current = undefined
+      onPreview(false)
     }
-  }, [])
+  }, [active, onPreview])
   useEffect(() => {
     if (!gatewayUrl) return
     let current = true
@@ -181,26 +222,32 @@ function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
       setListError('')
     }).catch((reason: unknown) => {
       if (current) setListError(displayErrorMessage(reason, t('speech.realtime.voicesFailed')))
-    })
+    }).finally(() => { if (current) setLoading(false) })
     return () => { current = false }
   }, [api, attempt, gatewayUrl, t])
 
   const selected = voice || voices[0] || ''
   const missing = voices.length > 0 && !voices.includes(selected)
   const stop = (): void => {
+    onPreview(false)
     stopSample.current?.()
     stopSample.current = undefined
     setPreview(undefined)
   }
   const play = async (): Promise<void> => {
+    const request = new AbortController()
+    pendingPreview.current = request
+    onPreview(true)
     setPreviewError('')
     setPreview('loading')
     try {
       const pcm = await api.previewVoice(selected)
-      if (!mounted.current) return
+      if (request.signal.aborted) return
       stopSample.current = playPcm(pcm, stop)
       setPreview('playing')
     } catch (reason) {
+      if (request.signal.aborted) return
+      onPreview(false)
       setPreview(undefined)
       setPreviewError(displayErrorMessage(reason, t('speech.realtime.previewFailed')))
     }
@@ -211,7 +258,8 @@ function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
       <span><label htmlFor="realtime-voice-name">{t('speech.realtime.voice')}</label></span>
       <div className="voice-select">
         <select
-          disabled={disabled || voices.length === 0 || preview === 'loading'}
+          aria-describedby="voice-list-help"
+          disabled={disabled || loading || voices.length === 0 || preview === 'loading'}
           id="realtime-voice-name"
           onChange={(event) => {
             stop()
@@ -226,7 +274,7 @@ function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
         </select>
         <button
           className="secondary-button"
-          disabled={disabled || voices.length === 0 || missing || preview === 'loading'}
+          disabled={preview !== 'playing' && (disabled || loading || voices.length === 0 || missing || preview === 'loading')}
           onClick={() => preview === 'playing' ? stop() : void play()}
           type="button"
         >
@@ -240,11 +288,11 @@ function VoiceSelect({ api, disabled, gatewayUrl, onChange, voice }: {
             : preview === 'playing' ? 'speech.realtime.previewStop' : 'speech.realtime.preview')}
         </button>
       </div>
-      <small>{t(gatewayUrl ? 'speech.realtime.voiceHelp' : 'speech.realtime.voiceNeedsAddress')}</small>
-      {listError && (
-        <p className="settings-warning voice-select__error" role="alert">
-          <span>{listError}</span>
-          <button className="secondary-button" onClick={() => setAttempt((value) => value + 1)} type="button">
+      <small id="voice-list-help" role="status">{t(loading ? 'speech.realtime.voicesLoading' : gatewayUrl ? 'speech.realtime.voiceHelp' : 'speech.realtime.voiceNeedsAddress')}</small>
+      {!loading && gatewayUrl && (listError || voices.length === 0) && (
+        <p className={`${listError ? 'settings-warning' : 'settings-notice'} voice-select__error`} role={listError ? 'alert' : 'status'}>
+          <span>{listError || t('speech.realtime.voicesEmpty')}</span>
+          <button className="secondary-button" onClick={() => { setLoading(true); setAttempt(value => value + 1) }} type="button">
             {t('speech.realtime.reloadVoices')}
           </button>
         </p>

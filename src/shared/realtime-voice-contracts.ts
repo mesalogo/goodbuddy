@@ -6,11 +6,12 @@ export const realtimeVoiceOutputRate = 24_000
 /** Playback starts this late so that a slow chunk does not cause a pause. */
 export const realtimeVoiceStartDelayMs = 300
 
-export const realtimeVoiceProviders = ['minicpm-o-4.5'] as const
+export const realtimeVoiceProviders = ['minicpm-o-4.5', 'minicpm-o-5.5'] as const
 export type RealtimeVoiceProvider = (typeof realtimeVoiceProviders)[number]
 /** The model each provider listens and speaks with, as its service reports it. */
 export const realtimeVoiceProviderModels: Record<RealtimeVoiceProvider, string> = {
-  'minicpm-o-4.5': 'MiniCPM-o 4.5'
+  'minicpm-o-4.5': 'MiniCPM-o 4.5',
+  'minicpm-o-5.5': 'MiniCPM-o 5.5'
 }
 
 /** Shorter pauses answer sooner; longer ones let the user stop and think mid-sentence. */
@@ -47,26 +48,46 @@ const gatewaySettingsSchema = z.object({
   gatewayUrl: gatewayFields.gatewayUrl.default(''),
   voice: gatewayFields.voice.default('')
 }).strict()
+const realtimeSettingsSchema = z.object({
+  /** The MiniCPM-o 5.5 Realtime WebSocket endpoint. */
+  realtimeUrl: gatewayFields.gatewayUrl.default(''),
+  voice: gatewayFields.voice.default(''),
+  useNativeAgent: z.boolean().default(true)
+}).strict()
 export const realtimeVoiceSettingsSchema = z.object({
   provider: z.enum(realtimeVoiceProviders).default('minicpm-o-4.5'),
   /** Every provider keeps its own settings while another one is selected. */
-  providers: z.object({ 'minicpm-o-4.5': gatewaySettingsSchema.prefault({}) }).strict().prefault({}),
+  providers: z.object({
+    'minicpm-o-4.5': gatewaySettingsSchema.prefault({}),
+    'minicpm-o-5.5': realtimeSettingsSchema.prefault({})
+  }).strict().prefault({}),
   speakReplies: optionFields.speakReplies.default(true),
   bargeIn: optionFields.bargeIn.default(true),
   earlyTranscription: optionFields.earlyTranscription.default(true),
   turnEndSilenceMs: optionFields.turnEndSilenceMs.default(realtimeVoiceTurnEndSilenceMs.default)
 }).strict()
-export type RealtimeVoiceSettings = z.infer<typeof realtimeVoiceSettingsSchema>
+export type RealtimeVoiceProviderSettings = {
+  'minicpm-o-4.5': z.infer<typeof gatewaySettingsSchema>
+  /** Optional in hand-built IPC/test fixtures; the parsed store always supplies it. */
+  'minicpm-o-5.5'?: z.infer<typeof realtimeSettingsSchema>
+}
+export type RealtimeVoiceSettings = Omit<z.infer<typeof realtimeVoiceSettingsSchema>, 'providers'> & {
+  providers: RealtimeVoiceProviderSettings
+}
 
 /** The settings of the selected provider. */
 export const selectedVoiceProvider = (
   settings: Pick<RealtimeVoiceSettings, 'provider' | 'providers'>
-): RealtimeVoiceSettings['providers'][RealtimeVoiceProvider] => settings.providers[settings.provider]
+): NonNullable<RealtimeVoiceProviderSettings[RealtimeVoiceProvider]> =>
+  settings.providers[settings.provider] ?? { realtimeUrl: '', voice: '', useNativeAgent: true }
 
 /** Only the changed fields, so that independent controls cannot overwrite each other. */
 export const realtimeVoiceSettingsUpdateSchema = z.object({
   provider: z.enum(realtimeVoiceProviders),
-  providers: z.object({ 'minicpm-o-4.5': z.object(gatewayFields).strict().partial() }).strict().partial(),
+  providers: z.object({
+    'minicpm-o-4.5': z.object(gatewayFields).strict().partial(),
+    'minicpm-o-5.5': z.object({ realtimeUrl: gatewayFields.gatewayUrl, voice: gatewayFields.voice, useNativeAgent: z.boolean() }).strict().partial()
+  }).strict().partial(),
   ...optionFields
 }).strict().partial()
 export type RealtimeVoiceSettingsUpdate = z.infer<typeof realtimeVoiceSettingsUpdateSchema>
@@ -74,7 +95,8 @@ export type RealtimeVoiceSettingsUpdate = z.infer<typeof realtimeVoiceSettingsUp
 /** The renderer names the session, so it can also stop one that is still connecting. */
 export const realtimeVoiceStartSchema = z.object({
   sessionId: z.string().uuid(),
-  conversationId: conversationIdSchema
+  /** Omit to create a fresh conversation for this independent VoiceAgent. */
+  conversationId: conversationIdSchema.optional()
 }).strict()
 export type RealtimeVoiceStart = z.infer<typeof realtimeVoiceStartSchema>
 
@@ -102,6 +124,7 @@ export type RealtimeVoiceNotice =
 export type RealtimeVoiceEndReason = 'user' | 'hidden' | 'locked' | 'suspended' | 'failed'
 
 export type RealtimeVoiceEvent =
+  | { type: 'lookup'; sessionId: string; state: 'searching' | 'reading' | 'completed' | 'failed' }
   | { type: 'phase'; sessionId: string; phase: RealtimeVoicePhase }
   /** A new question went to the Agent: what the user said, or the task notices. */
   | { type: 'turn'; sessionId: string; prompt: string }
@@ -110,6 +133,8 @@ export type RealtimeVoiceEvent =
   | { type: 'notice'; sessionId: string; notice: RealtimeVoiceNotice }
   /** 24 kHz mono Opus packets, each with a little-endian 16-bit length in front. */
   | { type: 'audio'; sessionId: string; utteranceId: number; opus: Uint8Array }
+  /** 24 kHz mono float32 PCM emitted by a native realtime provider. */
+  | { type: 'audio-pcm'; sessionId: string; utteranceId: number; pcm: Uint8Array }
   /** All audio of the utterance was sent; report it once it finished playing. */
   | { type: 'utterance-end'; sessionId: string; utteranceId: number }
   /** Drop everything scheduled for playback. */
