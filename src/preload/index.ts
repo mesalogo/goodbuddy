@@ -311,6 +311,10 @@ const desktopApi: DesktopApi = {
     clearLocalData: async () => {
       await ipcRenderer.invoke(ipcChannels.appClearLocalData)
     },
+    exportData: (payload: string) =>
+      ipcRenderer.invoke(ipcChannels.appExportData, payload) as Promise<boolean>,
+    importData: () =>
+      ipcRenderer.invoke(ipcChannels.appImportData) as Promise<string | undefined>,
     onNewConversation: (listener) => {
       const handler = (): void => listener()
       ipcRenderer.on(ipcChannels.conversationNew, handler)

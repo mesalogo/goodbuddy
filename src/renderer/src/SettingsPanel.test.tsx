@@ -2861,6 +2861,7 @@ describe('SettingsPanel runtime files', () => {
     )
 
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
+    fireEvent.click(screen.getByRole('tab', { name: '数据安全' }))
     fireEvent.click(
       screen.getByRole('button', { name: '清除本地数据' })
     )
@@ -2920,7 +2921,7 @@ describe('SettingsPanel runtime files', () => {
     ).toHaveFocus()
   })
 
-  it('removes security settings and keeps confirmed data clearing under general settings', async () => {
+  it('keeps confirmed data clearing under the data security tab', async () => {
     const onClearLocalData = vi.fn(async () => {})
     render(
       <SettingsPanel
@@ -2935,6 +2936,7 @@ describe('SettingsPanel runtime files', () => {
     expect(screen.queryByRole('tab', { name: '安全与数据' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('直连模型工具安全策略')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: '平台功能' }))
+    fireEvent.click(screen.getByRole('tab', { name: '数据安全' }))
     const panel = screen.getByRole('tabpanel', { name: '平台功能' })
     expect(within(panel).getByText('本地数据与隐私')).toBeVisible()
     fireEvent.click(within(panel).getByRole('button', { name: '清除本地数据' }))

@@ -1974,6 +1974,8 @@ export type DesktopApi = {
     onPreviewEscape: (listener: () => void) => () => void
     onBeforeQuit: (listener: () => Promise<void>) => () => void
     clearLocalData: () => Promise<void>
+    exportData?: (payload: string) => Promise<boolean>
+    importData?: () => Promise<string | undefined>
     onNewConversation: (listener: () => void) => () => void
     onOpenSettings: (listener: (category?: 'model' | 'document-parsing') => void) => () => void
   }

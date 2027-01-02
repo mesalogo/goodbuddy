@@ -36,7 +36,7 @@ export const settings = {
     platformFeatures: {
       label: 'Platform features',
       navigationDescription: 'Workspace features and navigation',
-      description: 'Manage shortcuts, conversations, notifications, the default workspace, and remote projects'
+      description: 'Manage shortcuts, conversations, notifications, data security, the default workspace, and remote projects'
     },
     model: {
       label: 'Model connections',

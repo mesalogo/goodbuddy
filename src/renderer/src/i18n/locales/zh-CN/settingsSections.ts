@@ -632,7 +632,23 @@ export const settingsSections = {
     tabs: {
       ariaLabel: '平台功能设置',
       general: '通用设置',
-      shortcuts: '快捷键'
+      shortcuts: '快捷键',
+      dataSecurity: '数据安全'
+    },
+    dataSecurity: {
+      transferTitle: '数据导入与导出',
+      transferDescription: '选择要迁移的数据和平台配置。导出文件不包含 API Key、密码或其他凭据。导入默认以新增方式合并，不覆盖现有内容。',
+      sections: { projects: '项目', conversations: '会话与消息', platformSettings: '平台设置与快捷键' },
+      credentialNotice: '模型连接、SSH 主机和其他敏感凭据不会导出。导入平台设置只恢复非敏感的应用选项。',
+      import: '导入数据',
+      export: '导出数据',
+      importing: '正在导入…',
+      exporting: '正在导出…',
+      previewTitle: '确认导入',
+      previewSummary: '文件包含 {{projects}} 个项目和 {{conversations}} 个会话。导入后会创建副本，不会覆盖当前数据。',
+      confirmImport: '确认导入',
+      notifications: { exported: '数据已导出', imported: '已导入 {{projects}} 个项目和 {{conversations}} 个会话' },
+      errors: { exportFailed: '数据导出失败', importFailed: '数据导入失败' }
     },
     groups: {
       conversation: '会话与通知',

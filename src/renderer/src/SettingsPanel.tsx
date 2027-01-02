@@ -526,7 +526,6 @@ function SettingsPanelView({
       kind: EmbeddingModelSnapshot['operations'][number]['kind']
     }>()
   const [error, setError] = useState<string>()
-  const [confirmingClear, setConfirmingClear] = useState(false)
   const [clearingLocalData, setClearingLocalData] = useState(false)
   const [selectedTab, setActiveTab] =
     useState<SettingsCategoryId>(initialCategory ?? 'appearance')
@@ -787,7 +786,6 @@ function SettingsPanelView({
       .getRuntime()
       .then((value) => {
         setError(undefined)
-        setConfirmingClear(false)
         setClearingLocalData(false)
         setEmbeddingModelPendingOperation(undefined)
         setModelType('llm')
@@ -2093,8 +2091,9 @@ function SettingsPanelView({
               workspaceError={error}
               onSaveWorkspace={() => void save()}
               onNotify={onNotify}
-              onShortcutSettingsChanged={onShortcutSettingsChanged}
-            />
+               onShortcutSettingsChanged={onShortcutSettingsChanged}
+               onClearLocalData={onClearLocalData}
+             />
           )}
           {activeTab === 'model' && (
             <div className="settings-tab-panel" role="tabpanel" id={`settings-model-panel-${modelType}`}
@@ -3263,64 +3262,6 @@ function SettingsPanelView({
             />
           )}
 
-          {activeTab === 'platform-features' && (
-            <>
-          <div className="settings-section settings-section--danger">
-            <div>
-              <strong>{t('localData.title')}</strong>
-              <p>
-                {t('localData.description')}
-              </p>
-            </div>
-            {confirmingClear ? (
-              <div className="danger-actions">
-                <button
-                  className="secondary-button"
-                  disabled={clearingLocalData}
-                  onClick={() => setConfirmingClear(false)}
-                  type="button"
-                >
-                  {t('actions.cancel')}
-                </button>
-                <button
-                  className="danger-button"
-                  disabled={clearingLocalData}
-                  onClick={() => {
-                    setClearingLocalData(true)
-                    setError(undefined)
-                    void onClearLocalData()
-                      .then(() => {
-                        setConfirmingClear(false)
-                      })
-                      .catch((reason: unknown) => {
-                        setError(
-                          settingsErrorMessage(
-                            reason,
-                            t('errors.clearLocalData')
-                          )
-                        )
-                      })
-                      .finally(() => setClearingLocalData(false))
-                  }}
-                  type="button"
-                >
-                  {clearingLocalData
-                    ? t('actions.clearing')
-                    : t('actions.clearLocalData')}
-                </button>
-              </div>
-            ) : (
-              <button
-                className="danger-button"
-                onClick={() => setConfirmingClear(true)}
-                type="button"
-              >
-                {t('actions.clearLocalData')}
-              </button>
-            )}
-          </div>
-            </>
-          )}
           {activeTab === 'roles' && (
             <>
               <div className="settings-section subagent-routing-settings">

@@ -662,7 +662,23 @@ export const settingsSections = {
     tabs: {
       ariaLabel: 'Platform feature settings',
       general: 'General',
-      shortcuts: 'Shortcuts'
+      shortcuts: 'Shortcuts',
+      dataSecurity: 'Data security'
+    },
+    dataSecurity: {
+      transferTitle: 'Data import and export',
+      transferDescription: 'Choose the data and platform settings to migrate. Export files never include API keys, passwords, or other credentials. Imports are merged as new items and do not overwrite existing data.',
+      sections: { projects: 'Projects', conversations: 'Conversations and messages', platformSettings: 'Platform settings and shortcuts' },
+      credentialNotice: 'Model connections, SSH hosts, and other sensitive credentials are never exported. Importing platform settings restores non-sensitive application options only.',
+      import: 'Import data',
+      export: 'Export data',
+      importing: 'Importing…',
+      exporting: 'Exporting…',
+      previewTitle: 'Confirm import',
+      previewSummary: 'The file contains {{projects}} projects and {{conversations}} conversations. Import will create copies and will not overwrite current data.',
+      confirmImport: 'Confirm import',
+      notifications: { exported: 'Data exported', imported: 'Imported {{projects}} projects and {{conversations}} conversations' },
+      errors: { exportFailed: 'Data export failed', importFailed: 'Data import failed' }
     },
     groups: {
       conversation: 'Conversations & notifications',

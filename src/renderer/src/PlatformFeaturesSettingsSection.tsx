@@ -30,8 +30,9 @@ import {
 import { displayErrorMessage } from './error-message'
 import { ShortcutRecorderInput } from './ShortcutRecorderInput'
 import { PageTabs } from './WorkspacePrimitives'
+import { DataSecuritySettingsSection } from './DataSecuritySettingsSection'
 
-type PlatformFeaturesPanel = 'general' | 'shortcuts'
+type PlatformFeaturesPanel = 'general' | 'shortcuts' | 'data-security'
 
 type PlatformFeaturesSettingsSectionProps = {
   onConversationHtmlRenderingEnabledChange: (
@@ -48,6 +49,7 @@ type PlatformFeaturesSettingsSectionProps = {
   onShortcutSettingsChanged?: (
     snapshot: GlobalShortcutSettingsSnapshot
   ) => void
+  onClearLocalData: () => Promise<void>
 }
 
 const shortcutErrorTranslationKeys: Record<
@@ -89,7 +91,8 @@ export function PlatformFeaturesSettingsSection({
   onSaveWorkspace,
   onNotify,
   onDirtyChange,
-  onShortcutSettingsChanged
+  onShortcutSettingsChanged,
+  onClearLocalData
 }: PlatformFeaturesSettingsSectionProps): React.JSX.Element {
   const { t } = useTranslation('settingsSections')
   const { t: settingsT } = useTranslation('settings')
@@ -337,7 +340,8 @@ export function PlatformFeaturesSettingsSection({
               onChange={setPanel}
               tabs={[
                 { id: 'general', label: t('platformFeatures.tabs.general') },
-                { id: 'shortcuts', label: t('platformFeatures.tabs.shortcuts') }
+                { id: 'shortcuts', label: t('platformFeatures.tabs.shortcuts') },
+                { id: 'data-security', label: t('platformFeatures.tabs.dataSecurity') }
               ]}
               value={panel}
               variant="segmented"
@@ -540,6 +544,9 @@ export function PlatformFeaturesSettingsSection({
           )}
         </article>
       </section>
+      )}
+      {panel === 'data-security' && (
+        <DataSecuritySettingsSection onClearLocalData={onClearLocalData} onNotify={onNotify} />
       )}
       {panel === 'general' && (
       <section

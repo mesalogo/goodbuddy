@@ -22,12 +22,14 @@ import {
 } from 'electron'
 import {
   readFile,
+  writeFile,
   realpath,
   stat
 } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { documentResourceInputSchema } from '../shared/document-result-contracts'
 import { conversationMessageOutputHandles, conversationMessageResourceIds } from '../shared/conversation-output'
 import { readConversationOutput } from './agent/conversation-output'
@@ -3471,6 +3473,43 @@ export function registerIpcHandlers(
       }
     )
     return tracked
+  }, false)
+
+  registerHandler(ipcChannels.appExportData, async (event, input: unknown) => {
+    assertTrustedSender(event, window)
+    const payload = z.string().max(128 * 1024 * 1024).parse(input)
+    JSON.parse(payload)
+    const result = await dialog.showSaveDialog(window, {
+      title: '导出 GoodBuddy 数据',
+      defaultPath: 'goodbuddy-data-export.gbbdata',
+      filters: [{ name: 'GoodBuddy 数据包', extensions: ['gbbdata'] }]
+    })
+    if (result.canceled || !result.filePath) return false
+    await writeFile(result.filePath, Buffer.from(zipSync({ 'manifest.json': strToU8(JSON.stringify(JSON.parse(payload).manifest)), 'data.json': strToU8(payload) })))
+    return true
+  }, false)
+
+  registerHandler(ipcChannels.appImportData, async (event) => {
+    assertTrustedSender(event, window)
+    const result = await dialog.showOpenDialog(window, {
+      title: '导入 GoodBuddy 数据',
+      properties: ['openFile'],
+      filters: [{ name: 'GoodBuddy 数据包', extensions: ['gbbdata', 'zip', 'json'] }]
+    })
+    if (result.canceled || !result.filePaths[0]) return undefined
+    const bytes = new Uint8Array(await readFile(result.filePaths[0]))
+    let payload: string
+    if (extname(result.filePaths[0]).toLowerCase() === '.json') {
+      payload = strFromU8(bytes)
+    } else {
+      const archive = unzipSync(bytes)
+      const data = archive['data.json']
+      if (!data) throw new Error('导入文件缺少 data.json')
+      payload = strFromU8(data)
+    }
+    if (payload.length > 128 * 1024 * 1024) throw new Error('导入文件过大')
+    JSON.parse(payload)
+    return payload
   }, false)
 
   registerHandler(ipcChannels.agentStatus, async (event, input: unknown) => {

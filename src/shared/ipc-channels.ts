@@ -68,6 +68,8 @@ export const ipcChannels = {
   appRendererPersistenceRequest: 'app:renderer-persistence-request',
   appRendererPersistenceComplete: 'app:renderer-persistence-complete',
   appClearLocalData: 'app:clear-local-data',
+  appExportData: 'app:export-data',
+  appImportData: 'app:import-data',
   clipboardReadText: 'clipboard:read-text',
   clipboardWriteText: 'clipboard:write-text',
   conversationNew: 'conversation:new',

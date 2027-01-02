@@ -32,7 +32,7 @@ export const settings = {
     platformFeatures: {
       label: '平台功能',
       navigationDescription: '功能入口与工作区能力',
-      description: '管理快捷键、会话与通知、默认工作目录和远程项目'
+      description: '管理快捷键、会话与通知、数据安全、默认工作目录和远程项目'
     },
     model: {
       label: '模型连接',
