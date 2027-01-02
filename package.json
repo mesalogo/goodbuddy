@@ -1,6 +1,6 @@
 {
   "name": "goodbuddy",
-  "version": "0.20.0-rc.6",
+  "version": "0.20.0-rc.7",
   "private": true,
   "description": "Secure desktop AI workspace with controlled Agent Runtimes",
   "desktopName": "GoodBuddy",
