@@ -38,15 +38,40 @@ export function createComposerChecks(t) {
     return found
   }
 
-  async function aligned(tag) {
+  // The first cell can inherit an open sidebar from single-chat mode on entry.
+  async function showConversations() {
+    const tab = '.conversation-view-cell:has(.conversation-view-cell__body[inert]) .conversation-view-tab:first-child'
+    if (await shown(tab)) await click(tab)
+  }
+
+  async function aligned(tag, scaled = false) {
     const count = await js("document.querySelectorAll('.conversation-view-cell').length")
     for (const index of [...new Set([0, Math.floor(count / 2), count - 1])]) {
-      await click('.conversation-view-cell__title', { index: (index + 1) % count })
+      // Electron's native coordinates and DOM pixels differ under webContents zoom.
+      if (scaled) await js(`document.querySelectorAll('.conversation-view-cell__title')[${(index + 1) % count}].click()`)
+      else await click('.conversation-view-cell__title', { index: (index + 1) % count })
+      await settle(150)
+      await js(`(() => {
+        const cell = document.querySelectorAll('.conversation-view-cell')[${index}];
+        const nodes = [cell, ...['.conversation-view-cell__header', '.conversation-view-cell__title', '.conversation-view-cell__body', '.chat'].map(s => cell.querySelector(s)), [...cell.querySelectorAll('.message__body')].at(-1)];
+        const snapshot = () => nodes.map(e => { const r = e.getBoundingClientRect(); return [r.y, r.height] });
+        const frames = new Set();
+        let id;
+        const sample = () => { frames.add(JSON.stringify(snapshot())); id = requestAnimationFrame(sample) };
+        sample();
+        window.finishCellCheck = () => { cancelAnimationFrame(id); delete window.finishCellCheck; return [...frames].map(v => JSON.parse(v)) };
+      })()`)
       const before = await line(index)
-      await click(`.conversation-view-cell:nth-of-type(${index + 1}) .conversation-view-preview__input`).catch(async () => {
+      if (scaled) {
+        await js(`document.querySelectorAll('.conversation-view-cell')[${index}].querySelector('.conversation-view-preview__input').click()`)
+        await settle(250)
+      } else await click(`.conversation-view-cell:nth-of-type(${index + 1}) .conversation-view-preview__input`).catch(async () => {
         await click('.conversation-view-preview__input', { index: await js(`[...document.querySelectorAll('.conversation-view-preview__input')].findIndex(e => e.closest('.conversation-view-cell') === document.querySelectorAll('.conversation-view-cell')[${index}])`) })
       })
       const after = await line(index)
+      check(`${tag}: cell ${index + 1} input stays aligned`, Math.abs(before.frame[1] - after.frame[1]) <= 0.1, [before.frame, after.frame])
+      const frames = await js('window.finishCellCheck()')
+      check(`${tag}: cell ${index + 1} stays vertically stable through activation`, frames.length === 1, frames)
       check(`${tag}: cell ${index + 1} keeps every part in place when activated`, await activeIndex() === index && ['frame', 'more', 'text', 'send', 'body', 'last'].every(part => same(before[part], after[part])) && before.scrollTop === after.scrollTop, { before, after })
     }
   }
@@ -87,7 +112,22 @@ export function createComposerChecks(t) {
     await waitFor("!!document.querySelector('.conversation-view-canvas')")
     await click('.conversation-view-toolbar__presets button:nth-child(2)')
     await t.fillEmptyCells()
+    await showConversations()
     await aligned('2x2')
+    const zoom = t.win().webContents.getZoomFactor()
+    const originalSize = t.win().getContentSize()
+    try {
+      t.win().setContentSize(1920, 1080)
+      for (const factor of [1.25, 1.5]) {
+        t.win().webContents.setZoomFactor(factor)
+        await settle(400)
+        await aligned(`2x2 at ${factor * 100}%`, true)
+      }
+    } finally {
+      t.win().webContents.setZoomFactor(zoom)
+      t.win().setContentSize(...originalSize)
+      await settle(400)
+    }
     await menus('2x2', 0)
     await menus('2x2', 3)
 
@@ -173,6 +213,7 @@ export function createComposerChecks(t) {
     await key('G', ['control'])
     await waitFor("!!document.querySelector('.conversation-view-canvas')")
     await settle(500)
+    await showConversations()
     await menus('dark', 0)
     await shot('dark')
   }

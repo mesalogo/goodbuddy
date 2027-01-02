@@ -336,6 +336,7 @@ export const app = {
     status: {
       attention: 'Waiting for you',
       running: 'Running',
+      queued: 'Queued',
       failed: 'Failed, not viewed yet',
       completed: 'Completed, not viewed yet'
     },

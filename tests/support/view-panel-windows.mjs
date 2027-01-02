@@ -435,11 +435,18 @@ export function createWindowChecks(t) {
     await dragged('idle nine cells, dragging a divider')
     const count = await js("document.querySelectorAll('.conversation-view-cell').length")
     for (let n = 0; n < count; n += 1) {
-      await click('.conversation-view-cell__body', { index: n, at: [0.5, 0.3] })
+      await click('.conversation-view-tab:first-child', { index: n })
       await send('view-stream:75 nine')
     }
     await sleep(2_000)
-    const running = "document.querySelectorAll('.conversation-view-status--running').length"
+    const running = "document.querySelectorAll('.conversation-view-cell__title .conversation-view-status--running').length"
+    const dots = await js(`(() => {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const running = [...document.querySelectorAll('.conversation-view-cell__title .conversation-view-status--running')];
+      return { reduced, animations: running.map(dot => getComputedStyle(dot).animationName) };
+    })()`)
+    check('all nine cells show running status regardless of focus and respect motion preferences',
+      count === 9 && dots.animations.length === count && dots.animations.every(name => name === (dots.reduced ? 'none' : 'pulse')), dots)
     record('running cells', { cells: count, running: await js(running), statuses: await js("[...document.querySelectorAll('.conversation-view-status')].length") })
     record('nine streams', await measure(8_000))
     await shot('s1-nine')

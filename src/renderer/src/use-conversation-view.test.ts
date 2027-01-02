@@ -44,13 +44,13 @@ afterEach(() => {
 
 describe("conversation view items", () => {
   const statuses = {
-    attention: new Set(["a"]), running: new Set(["a", "b", "c"]), failed: new Set(["d"]), completed: new Set(["e"]),
+    attention: new Set(["a"]), running: new Set(["a", "b"]), queued: new Set(["a", "b", "c"]), failed: new Set(["d"]), completed: new Set(["e"]),
   };
 
   it("puts waiting, running, failed and finished work first, the most recent first within each", () => {
     const items = orderConversationViewItems(conversations.getState(), statuses, "New");
     expect(items.map(item => [item.id, item.status])).toEqual([
-      ["a", "attention"], ["c", "running"], ["b", "running"], ["d", "failed"], ["e", "completed"], ["f", undefined],
+      ["a", "attention"], ["c", "queued"], ["b", "running"], ["d", "failed"], ["e", "completed"], ["f", undefined],
     ]);
   });
 
@@ -197,7 +197,8 @@ describe("useConversationView", () => {
   it("counts waiting and failed conversations once each", () => {
     const { result } = setup();
     expect(result.current.alertCount).toBe(2);
-    expect([...result.current.statuses.running].sort()).toEqual(["b", "c"]);
+    expect([...result.current.statuses.running]).toEqual(["b"]);
+    expect([...result.current.statuses.queued]).toEqual(["c"]);
   });
 
   it("opens with the current conversation, then those that matter", () => {

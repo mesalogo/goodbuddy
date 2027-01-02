@@ -3,7 +3,7 @@ import { conversationViewBoundIds } from "./conversation-view-layout";
 import type { ConversationViewPanelState } from "./conversation-view-panel-store";
 import type { AssistantProject } from "../../shared/assistant-contracts";
 
-export type ConversationViewStatus = "attention" | "running" | "failed" | "completed";
+export type ConversationViewStatus = "attention" | "running" | "queued" | "failed" | "completed";
 
 export type ConversationViewStatuses = Readonly<Record<ConversationViewStatus, ReadonlySet<string>>>;
 
@@ -45,7 +45,7 @@ export function conversationViewScope<Project extends Pick<AssistantProject, "id
 }
 
 /** Waiting for the user, then running, then finished work nobody has looked at. */
-const statusOrder: readonly ConversationViewStatus[] = ["attention", "running", "failed", "completed"];
+const statusOrder: readonly ConversationViewStatus[] = ["attention", "running", "queued", "failed", "completed"];
 
 export function conversationViewStatus(
   statuses: ConversationViewStatuses,
@@ -64,7 +64,8 @@ export function orderConversationViewItems(
     .map(conversation => {
       const status = conversationViewStatus(statuses, conversation.id);
       return {
-        rank: status ? statusOrder.indexOf(status) : statusOrder.length,
+        // Queued and running share one recency group, but only running pulses.
+        rank: status ? statusOrder.indexOf(status === "queued" ? "running" : status) : statusOrder.length,
         updatedAt: conversation.updatedAt,
         item: {
           id: conversation.id,

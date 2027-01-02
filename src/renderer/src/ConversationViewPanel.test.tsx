@@ -43,14 +43,16 @@ function Body({ id }: { id: string }): React.JSX.Element {
   return <button type="button">{`Body ${id}`}</button>;
 }
 
-function Panel({ running = [], busy = running, projects = [{ id: "p", name: "Project", local: true }] }: {
+function Panel({ running = [], queued = [], completed = [], busy = running, projects = [{ id: "p", name: "Project", local: true }] }: {
   running?: string[];
+  queued?: string[];
+  completed?: string[];
   busy?: string[];
   projects?: ConversationViewProject[];
 }): React.JSX.Element {
   const [activeId, setActiveId] = useState("a");
   const statuses: ConversationViewStatuses = {
-    attention: new Set(), running: new Set(running), failed: new Set(), completed: new Set(),
+    attention: new Set(), running: new Set(running), queued: new Set(queued), failed: new Set(), completed: new Set(completed),
   };
   return (
     <div data-testid="viewport">
@@ -214,8 +216,23 @@ describe("ConversationViewPanel", () => {
     expect(within(cell(1)).getByRole("button", { name: "放大" })).toHaveAccessibleDescription(/^Title b/u);
   });
 
+  it("keeps status independent of focus and clears the completed dot on acknowledgement", () => {
+    const { rerender } = render(<Panel running={["b"]} queued={["a", "b"]} />);
+    const dot = (index: number) => cell(index).querySelector(".conversation-view-cell__title .conversation-view-status");
+    expect(dot(0)).toHaveAccessibleName("排队中");
+    expect(dot(1)).toHaveClass("conversation-view-status--running");
+    fireEvent.click(within(cell(1)).getByRole("button", { name: "输入消息" }));
+    expect(activeTitles()).toEqual(["Title b"]);
+    expect(dot(1)).toHaveAccessibleName("运行中");
+    rerender(<Panel completed={["a"]} queued={["b"]} />);
+    expect(dot(0)).toHaveClass("conversation-view-status--completed");
+    expect(dot(1)).toHaveClass("conversation-view-status--queued");
+    rerender(<Panel />);
+    expect(dot(0)).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("offers to stop a run, not messages that only wait", () => {
-    render(<Panel busy={[]} running={["b"]} />);
+    render(<Panel queued={["b"]} />);
     expect(within(cell(1)).queryByRole("button", { name: "停止生成" })).toBeNull();
   });
 

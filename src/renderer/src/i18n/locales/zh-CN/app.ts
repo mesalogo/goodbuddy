@@ -330,6 +330,7 @@ export const app = {
     status: {
       attention: '等待你处理',
       running: '运行中',
+      queued: '排队中',
       failed: '失败，尚未查看',
       completed: '已完成，尚未查看'
     },

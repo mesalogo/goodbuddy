@@ -22,6 +22,7 @@
 /* Cells carry their width class as attributes. A container query in each cell
    costs two more style and layout passes per frame while a divider moves. */
 .conversation-view-cell {
+  --cell-input-height: 48px;
   position: absolute;
   display: grid;
   box-sizing: border-box;
@@ -62,6 +63,7 @@
 
 .conversation-view-cell[data-focused='true'] > .conversation-view-cell__header {
   background: var(--accent-subtle);
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
 .conversation-view-cell__header > .icon-button {
@@ -271,7 +273,14 @@
 }
 
 .conversation-view-status--attention { background: var(--warning); }
+.conversation-view-status--queued,
 .conversation-view-status--running { background: var(--accent-solid); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .conversation-view-cell__title .conversation-view-status--running {
+    animation: pulse 1.1s ease-in-out infinite;
+  }
+}
 .conversation-view-status--failed { background: var(--danger); }
 .conversation-view-status--completed { background: var(--success); }
 
@@ -431,7 +440,8 @@
 }
 
 .conversation-view-cell[data-active='true'] > .conversation-view-cell__composer {
-  height: calc(var(--conversation-view-composer, 54px) - 6px);
+  /* Fractional borders at non-integer scale must not shrink the active row. */
+  height: max(var(--cell-input-height), calc(var(--conversation-view-composer, 54px) - 6px));
 }
 
 /* As high and as wide as the composer over the active cell: activating a cell moves nothing. */
@@ -439,7 +449,9 @@
   position: relative;
   z-index: 1;
   box-sizing: border-box;
-  height: 48px;
+  display: grid;
+  align-items: end;
+  height: var(--cell-input-height);
   padding: 2px calc(4px + max(var(--space-2), calc((100% - var(--content-reading)) / 2))) var(--space-2);
 }
 

@@ -205,14 +205,14 @@ export function ConversationViewPanel({
   useLayoutEffect(() => {
     const viewport = canvasRef.current?.parentElement;
     if (!viewport) return undefined;
-    const measure = (): void => {
-      // A page hidden behind another one measures zero; keep the last real size.
-      if (viewport.clientWidth && viewport.clientHeight) {
-        store.setSize({ width: viewport.clientWidth, height: viewport.clientHeight });
-      }
+    // Match the percentage-sized cells even at fractional display scales.
+    const measure = ({ width, height }: ConversationViewSize): void => {
+      if (width && height) store.setSize({ width, height });
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(viewport.getBoundingClientRect());
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) measure(entry.contentRect);
+    });
     observer.observe(viewport);
     const composer = viewport.querySelector<HTMLElement>(":scope > .composer-wrap");
     const composerObserver = new ResizeObserver(() => {

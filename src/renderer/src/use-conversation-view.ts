@@ -147,7 +147,8 @@ export function useConversationView({
     const active = [...activities];
     return {
       attention: only(active.filter(([, { status }]) => status !== "running").map(([id]) => id)),
-      running: only([...queuedIds, ...active.filter(([, { status }]) => status === "running").map(([id]) => id)]),
+      running: only(active.filter(([, { status }]) => status === "running").map(([id]) => id)),
+      queued: only(queuedIds),
       failed: only(failedIds),
       completed: only(completedIds),
     };
