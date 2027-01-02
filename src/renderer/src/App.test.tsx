@@ -2252,6 +2252,28 @@ describe("App", () => {
     expect(screen.queryByText("History body 99/15")).not.toBeInTheDocument();
   });
 
+  it("shows only the active history loader when switching between pending conversations", async () => {
+    const opened = { id: crypto.randomUUID(), projectId, title: "Opened", updatedAt: 3, messages: [] };
+    const first = { ...opened, id: crypto.randomUUID(), title: "Pending A", updatedAt: 2 };
+    const second = { ...opened, id: crypto.randomUUID(), title: "Pending B", updatedAt: 1 };
+    vi.mocked(api.conversations.listSummaries).mockResolvedValue([opened, ...[first, second].map(item => ({
+      ...item, messageSummary: { count: 1, firstRole: "user" as const },
+    }))]);
+    const a = deferred<ConversationSnapshot>();
+    const b = deferred<ConversationSnapshot>();
+    vi.mocked(api.conversations.get).mockImplementation(id => id === first.id ? a.promise : b.promise);
+    render(<App />);
+    fireEvent.click(await screen.findByText(first.title));
+    expect(await screen.findByText("正在加载对话记录…")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(second.title));
+    await waitFor(() => expect(api.conversations.get).toHaveBeenCalledWith(second.id));
+    expect(screen.getAllByText("正在加载对话记录…")).toHaveLength(1);
+    await act(async () => a.resolve(first));
+    expect(screen.getByText("正在加载对话记录…")).toBeInTheDocument();
+    await act(async () => b.resolve(second));
+    expect(screen.queryByText("正在加载对话记录…")).not.toBeInTheDocument();
+  });
+
   it("searches unloaded history and retries a failed detail load without losing the conversation", async () => {
     const first = { id: crypto.randomUUID(), projectId, title: "Opened", updatedAt: 2, messages: [
       { id: crypto.randomUUID(), role: "assistant" as const, state: "complete" as const, content: "Opened body", createdAt: 1 },

@@ -19,7 +19,7 @@ function ConversationHistoryLoader({ conversationId, active, load }: {
   conversationId: string;
   active: boolean;
   load: (id: string) => Promise<Conversation>;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { t } = useTranslation("app");
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -30,7 +30,8 @@ function ConversationHistoryLoader({ conversationId, active, load }: {
     });
     return () => { mounted = false; };
   }, [conversationId, load, attempt, t]);
-  return <section hidden={!active} className="empty-state" aria-busy={!error}>
+  if (!active) return null;
+  return <section className="empty-state" aria-busy={!error}>
     <p role={error ? "alert" : "status"}>{error ?? t("conversation.historyLoading")}</p>
     {error && <button type="button" className="secondary-button" onClick={() => {
       setError(undefined);
