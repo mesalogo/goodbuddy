@@ -177,6 +177,41 @@ describe('PiRuntime compaction', () => {
     expect(events[0]).not.toHaveProperty('excludeFromContext')
   })
 
+  it('uses the shared operation summary for file tools', async () => {
+    const host = fakeHost([
+      {
+        kind: 'tool',
+        callId: 'read-1',
+        name: 'read',
+        state: 'running',
+        input: JSON.stringify({ path: 'src/main.ts', line_start: 10, line_end: 20 })
+      },
+      {
+        kind: 'tool',
+        callId: 'read-1',
+        name: 'read',
+        state: 'completed',
+        input: JSON.stringify({ path: 'src/main.ts', line_start: 10, line_end: 20 }),
+        output: 'contents'
+      },
+      {
+        kind: 'tool',
+        callId: 'write-1',
+        name: 'write',
+        state: 'completed',
+        input: JSON.stringify({ path: 'docs/guide.md', content: '# Guide' }),
+        output: 'written'
+      }
+    ])
+
+    const tools = (await collect(await runtime(host))).filter((event) => event.type === 'tool')
+    expect(tools.map((event) => event.summary)).toEqual([
+      'src/main.ts',
+      'src/main.ts',
+      'docs/guide.md'
+    ])
+  })
+
   it('maps confirm questions to locale-independent yes/no options and forwards the chosen value', async () => {
     const commands: PiHostCommand[] = []
     const child = new EventEmitter() as EventEmitter & Partial<UtilityProcess>

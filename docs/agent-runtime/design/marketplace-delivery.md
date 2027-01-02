@@ -12,9 +12,10 @@
 用户可以在市场中按需下载，也可以手动导入本地运行资源。GoodBuddy 主安装包不默认携带
 这两个 Runtime 的完整运行资源，避免未使用它们的用户承担下载与磁盘开销。
 
-本文记录产品方向，市场、安装管理和两个 Runtime 的产品接入尚未完成。统一执行与能力
-验收仍以 [Agent Runtime 接入规范](../README.md)为准。本次不升级现有 OpenCode 1.x，
-也不改变其他 Runtime 的交付方式。
+OpenCode v2、Factory Droid、Codex、Claude Code 和 OMP 的后续市场范围仍按本文件的规划部分维护；已经交付的商店、Pi 升级、Skill 和 MCP 安装以[Runtime 商店交付](./runtime-store.md)为当前事实来源。
+
+本文中的“规划”仅指尚未实现或尚未纳入当前产品的范围。统一执行与能力验收仍以
+[Agent Runtime 接入规范](../README.md)为准；已实现的安装、升级和商店行为不应再按本文件早期评估段落理解。
 
 ## 用户流程
 

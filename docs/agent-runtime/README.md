@@ -42,6 +42,27 @@ OpenCode/Continue 的共享实现和历史验证见上述设计文档及
 [工作栏进度](../features/assistant-workbar/progress.md)。混合多个工作栏功能的历史记录保留
 原位置，不拆散或复制成第二份权威记录；后续独立 Runtime 验证可写入 validation/。
 
+## 阅读顺序与状态规则
+
+新接入或核对一个 Runtime 时，按以下顺序阅读：
+
+1. 本文件：确认接入要求、文档职责和验收范围。
+2. [能力矩阵](./capability-matrix.md)：确认当前产品范围，再进入对应 Provider 文档。
+3. `contracts/` 和适用的 `design/`：读取跨 Runtime 的当前合同，不在 Provider 文档中复制一份。
+4. `providers/<provider>/README.md`、需求/技术设计和 `progress.md`：读取该 Runtime 的专属事实与剩余工作。
+5. `validation/`：读取带平台、版本、日期、请求次数和清理结果的独立证据。
+
+文档状态只使用以下含义：
+
+- **规范**：当前必须遵守的产品或技术合同，优先于历史记录。
+- **已实现事实**：代码和生产路径已经存在；是否完成真实验收以验证文档为准。
+- **规划**：尚未实现或尚未纳入当前产品的方案，不能用于声明能力已支持。
+- **验证记录**：一次有边界的测试证据，不替代规范，也不自动扩大支持范围。
+
+发生冲突时，当前规范和最终验证后的代码优先；Provider 文档不能覆盖 `contracts/` 的跨 Runtime
+规则。商店当前事实以 [Runtime 商店交付](./design/runtime-store.md) 为准，旧的市场评估和未来范围
+保留在[应用市场交付方向](./design/marketplace-delivery.md)中，但必须按文中的规划标记理解。
+
 ## 相关权威文档
 
 | 范围 | 关联规则 |

@@ -1,6 +1,6 @@
-# Runtime 商店交付：Codex、Claude Code、OMP
+# Runtime 商店交付
 
-本文定义 GoodBuddy 端的商店页、下载安装和三种 Runtime 的适配范围。
+本文定义 GoodBuddy 端的商店页、下载安装、Pi 升级以及后续 Runtime 制品的适配范围。
 
 2026-12-30 状态：商店页、下载安装、打包工具、Pi 升级（阶段 1、2）、Skill 和 MCP 安装已实现，在 Windows x64
 开发构建上跑通，见 [Pi 验证进度](../providers/pi/progress.md)和下文“Skill 安装”“MCP 安装”。阶段 3 已接入三协议协商，三种新 Runtime（阶段 4 至 6）未开始。

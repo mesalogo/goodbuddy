@@ -1425,7 +1425,7 @@ Runtime 句柄积累，但不构成整个 App 无泄漏证明。
 ## 2026-09-14 多 Runtime 工具操作摘要
 
 显示与事件合并规则见[工具操作摘要](../../agent-runtime/contracts/interactions.md#工具操作摘要)。Continue、
-DeepSeek Harness 和直连模型已接入共享摘要函数，完成事件缺少输入时保留已有摘要。
+DeepSeek Harness、Pi 和直连模型已接入共享摘要函数，完成事件缺少输入时保留已有摘要。
 
 Windows 完整 App 使用当前生产 Main、Preload、Renderer 和隔离配置，模型为
 `deepseek-v4-flash`。从真实输入区输入并点击发送读取测试文件的请求，校验码只存于

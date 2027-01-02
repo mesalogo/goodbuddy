@@ -25,6 +25,7 @@ import {
 } from './pi-host-protocol'
 import { PI_NATIVE_TOOLS } from './pi-host-constants'
 import { PiModelForwarder } from './pi-model-forwarder'
+import { toolOperationSummary } from './tool-operation-summary'
 import { promptWithUntrustedConversationHistory } from './runtime-conversation-history'
 import type { AgentExecutionRequest, AgentRuntime, RuntimeEvent } from './runtime'
 
@@ -394,7 +395,7 @@ export class PiRuntime implements AgentRuntime {
           callId: event.callId,
           name: event.name,
           state: event.state,
-          summary: `Pi 工具：${event.name}`,
+          summary: toolOperationSummary(event.input) ?? `Pi 工具：${event.name}`,
           ...(event.input ? { input: event.input } : {}),
           ...(event.output ? { output: event.output } : {}),
           ...(event.state === 'failed' && event.output ? { error: event.output.slice(0, 2_000) } : {})
