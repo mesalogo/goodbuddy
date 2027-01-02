@@ -469,7 +469,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, unchanged for Desktop `0.20.0-rc.8`; formal
+  `0.15.18`, unchanged for Desktop `0.27.0-rc.0`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -542,11 +542,17 @@ records are listed separately and do not introduce another feature status.
   Disabling the marketplace hides only the catalog and management interface;
   it does not change the enabled state of installed plugins, and third-party
   code runs with the current user's permissions during initialization.
+- [x] **Selective data transfer**: In Settings → Platform features → Data security,
+  export projects, active conversations and messages, or platform settings and
+  shortcuts to a `.gbbdata` file. Preview the counts and select what to import.
+  Conversations are added as copies; importing settings changes local preferences.
+  This is not a full backup of notes, knowledge bases or attachments.
+  See [scope and limitations](./docs/features/data-security/README.md).
 - [x] **Unified execution source path**: Ask/Execute, the Safety category, and
   `toolApproval` are removed. Requests use the selected Runtime, enabled
-  capabilities, and local or SSH account permissions. Clear local data is under
-  General / Platform Features and retains confirmation. Database schema 60 and
-  Runtime settings 22 remove legacy fields; remote execution now requires
+  capabilities, and local or SSH account permissions. Clear local data remains
+  under Platform features → Data security and requires confirmation. Schema 60
+  and Runtime settings 22 removed legacy fields; remote execution now requires
   runtime/acp 7 and local Harness uses control protocol 2. Native inventories
   do not provide uniform per-tool switches. Targeted Electron and real Linux
   Host checks are recorded in [progress](./docs/features/unified-execution/progress.md);
@@ -1111,13 +1117,18 @@ records are listed separately and do not introduce another feature status.
 
 ### Browser, communication, voice, and application maintenance
 
-- [x] **Realtime voice and Voice Assistant**: Talk and interrupt spoken replies
-  in a conversation or open the standalone assistant. A voice gateway is
-  required. In Voice Assistant settings, choose how much silence ends a turn
-  (200–5,000 ms, default 1,000 ms). Changes apply to subsequent sessions.
-- [x] **GoodBuddy Control**: The Voice Assistant can find, open, message and
-  stop other conversations. Ordinary conversations can opt in through MCP;
+- [x] **Realtime voice and Voice Assistant**: Talk in a conversation or start
+  the standalone assistant. Both require a compatible voice service. With
+  MiniCPM-o 4.5, you can interrupt spoken replies and set the silence that ends
+  a turn (200–5,000 ms, default 1,000 ms) for subsequent sessions.
+- [x] **GoodBuddy Control**: The MiniCPM-o 4.5 assistant can find, open, message
+  and stop other conversations. Ordinary conversations can opt in through MCP;
   delegated tasks do not inherit these tools.
+- [x] **MiniCPM-o 5.5 native voice**: The standalone assistant can only find
+  and read conversations. Results go to the voice service. Ordinary 5.5 voice
+  sessions have no tools. Only completed assistant replies are saved to the
+  original conversation, after playback if speech is enabled. User speech
+  is not saved as a transcript. See [voice modes](./docs/features/full-duplex-voice/modes.md).
 
 - [x] **Shared built-in browser for runtimes**: The right workbar retains its
   ordinary address bar, native page rendering and direct interaction. Playwright
@@ -1241,7 +1252,7 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.20.0-rc.8` is a test release based on stable `0.19.0`.
+- Desktop `0.27.0-rc.0` is a test release based on stable `0.19.0`.
   Desktop and DeepSeek Harness share `node-pty` `1.2.0-beta.15` for Linux
   prebuilds and macOS helper setup. Native packaging and public release
   verification are still required. This release adds realtime voice
@@ -1256,7 +1267,8 @@ records are listed separately and do not introduce another feature status.
   The current candidate also adds ShareServer tasks for approved devices,
   conversation view-panel layouts with isolated per-cell workspaces, cross-
   Runtime reasoning effort, complete direct-model tool results, configurable
-  local tool environment variables, and realtime voice turn-end silence.
+  local tool environment variables, selective data transfer, MiniCPM-o 5.5
+  native voice and configurable turn-end silence for MiniCPM-o 4.5.
   The RC does not replace GitHub Latest or the website's stable download index.
   Voice requires a configured voice gateway, and voice weights are not bundled;
   the persona additions require a compatible ShareServer. The database schema

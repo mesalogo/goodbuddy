@@ -1,3 +1,5 @@
+import console from 'node:console'
+import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 import sherpa from 'sherpa-onnx'
 const { readWave, createOfflineRecognizer } = sherpa

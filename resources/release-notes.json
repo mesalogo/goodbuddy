@@ -2,123 +2,131 @@
   "formatVersion": 1,
   "releases": [
     {
-      "version": "0.20.0",
-      "releasedAt": "2026-12-27",
+      "version": "0.27.0",
+      "releasedAt": "2027-01-02",
       "notes": {
         "zh-CN": {
           "highlights": [
-            "**实时语音对话与语音助手**：可以在当前对话中持续说话、听取朗读回答并随时插话；窗口右上角、托盘或全局快捷键还可以启动独立的语音助手。独立语音助手拥有自己的对话，可以查找、打开、发送消息、停止其他对话，并播报已分派任务的结果。",
-            "**按需安装 Pi 和 DeepSeek Harness**：全新安装后可在“应用中心 → Runtime”离线安装、导入、导出或卸载 Pi 和 DeepSeek Harness（含 DS Web）；升级用户保持原有安装状态。",
-            "**原始附件交给 AI**：附件原件会放入当前会话工作区并告诉 AI 文件路径；远程项目会上传到对应 Host。即使模型不支持图片输入，也可以继续发送原件，并明确提示模型没有看到图片内容。"
+            "**实时语音对话与语音助手**：在当前会话中直接说话，或从标题栏、托盘、全局快捷键启动独立语音助手。可选择 MiniCPM-o 4.5 或 5.5，两个版本支持的工具和历史记录方式不同。",
+            "**按需安装 Pi 和 DeepSeek Harness**：全新安装后，在“商店”里从“本地”切换到“商店”页，即可离线安装随包提供的 Pi 或 DeepSeek Harness（含 DS Web）。在“本地 → Runtime”管理已安装项，从 0.19.0 升级时默认保留两者。",
+            "**将原始附件交给 AI**：附件原件会放入会话工作区，远程项目则会上传到对应主机。AI 会收到文件路径；即使模型不支持图片输入，也能继续发送原件，并提示模型未看到图片内容。"
           ],
           "features": [
-            "**长对话自动压缩**：在“设置 → 上下文控制”中为本地 Runtime 使用统一压缩阈值。直连模型和 Continue 由 GoodBuddy 生成摘要，OpenCode、Pi 和 DeepSeek Harness 使用各自的压缩能力，原始聊天记录不会被删除。",
-            "**输入框底部更紧凑**：上下文圆环显示当前用量相对于压缩阈值或模型窗口的比例；悬停或聚焦可以查看详情，并可通过图标按钮压缩上下文、打开终端或打开 DS Web。",
-            "**监督者搜索消息原文**：Story Graph 可以检索用户和助手消息的原文，并按消息 ID 读取命中内容和前后文，不再要求先完成一次监督回顾。",
-            "**浏览器页签保持与失败恢复**：页签在工作栏隐藏期间继续保留，失败、超时或取消的导航会恢复原页签和会话数据；仍会关闭通过地址检查但实际不允许打开的页面。",
-            "**画布 PDF 按需加载**：笔记中的画布 PDF 只在画布、缩略图、截图或导出需要时读取，多个 PDF 同时打开时更快；缺失 PDF 不再阻塞笔记编辑。",
-            "**图片输入能力提示**：图片附件卡片显示当前模型是否支持图像输入，提示不再以会导致输入框跳动的整块警告显示。",
-            "**数字分身支持多个 Skill 和外部知识库**：发布数字分身时可以按顺序选择多个说明型 Skill，并配置服务器端外部知识库。回答会显示本次加载的 Skill、引用片段和知识库检索失败信息。",
-            "**远程请求的流式稳定性更明确**：聊天请求在持续收到数据时可以运行更长时间，长时间没有任何响应或新数据时会明确超时。图片生成仍使用总时限，不会把流式空闲时限误用于图片生成。",
-            "**HTTP 413 提供压缩提示**：工具轮次因请求过大收到 HTTP 413 时，GoodBuddy 会保留当前状态并提示压缩上下文，而不是只显示笼统的请求失败。"
-            ,"**更完整的会话侧栏**：全部项目视图可以分步加载更多历史会话，项目活动改为紧凑计数，同时继续保留运行中、待处理和当前会话的可见性。",
-            "**语音助手交互改进**：恢复桌面语音助手的浮动入口，并缩短暂停后的转写和首次播报等待，使连续语音对话更快开始响应。语音助手设置还可以调整用户停止说话后结束一轮实时输入前的静音时长，保存值会在后续会话中使用并限制在有界范围内。",
-            "**独立会话窗口使用完整输入框**：在独立会话窗口中也可以使用附件、@ 提及，以及助手、模型和运行时选择；主窗口与独立窗口共享相同的会话输入行为。菜单和文件选择对话框会在发起它们的窗口中打开，并保持在较小窗口内可用。",
-            "**笔记和画布工具栏适配主题**：笔记和画布编辑器工具栏的悬停、聚焦、选中状态和展开下拉列表现在使用当前主题颜色，深色主题下图标不再偏暗，浅色主题下文字也保持可读。",
-            "**工具按钮和菜单边框更轻**：Runtime、知识库、终端、任务、画布等工具按钮以及菜单、浮层和提示框使用更轻的默认边框，悬停或打开时使用浅色强调边框，减少突兀的深色边框。",
-            "**视图面板与独立窗口工作流**：视图面板的每个格子现在都有单行输入框，支持 2x3 布局和 Runtime 信息；附件、语音、知识来源、助手、模型和 Runtime 选项收进“+”菜单，每个格子保留自己的终端、浏览器和文件状态。独立窗口可以直接编辑消息、加入笔记、查看图片和引用，切换、关闭或重新打开格子不会迁移工作区，已完成或失败但未查看的标记在重启后保留。",
-            "**ShareServer 商店**：应用中心改为商店，可从兼容 ShareServer 读取目录，在同一处安装、更新或移除 Skills 和 MCP，并安装或更新 Pi；启用设备共享时默认先打开本地库，在线商店保留为独立入口，导入和 ShareServer 设置也集中在这里。Pi 包下载支持取消后继续，安装包会按目录提供的 SHA-512 校验；已批准设备还可领取刷新模型配置、收集诊断、安装或更新兼容包以及添加 MCP 的任务，任务路径不执行 Shell 命令、脚本或文件路径。",
-            "**Gemini 模型连接**：支持将 Gemini 模型连接用于直连模型以及支持的 OpenCode、Continue、Pi 和 DeepSeek Harness 路径，并统一各 Runtime 的端点、认证和请求转发。",
-            "**模型思考程度控制**：模型连接可以设置默认思考程度，当前会话也可以在输入框覆写为自动、关闭或适用的不同级别，默认值会正确沿用到会话。GoodBuddy 会按直连模型、OpenCode、Continue、Pi 和 DeepSeek Harness 的协议映射请求参数，并只显示当前模型支持的选项。",
-            "**普通会话的 GoodBuddy Control**：普通对话可以按需启用内置 GoodBuddy Control MCP，以查找、打开、发送消息或停止其他会话；语音助手继续默认提供这些能力，委派任务不会获得该能力，避免对话之间无限触发。",
-            "**本机工具环境变量**：在工具执行环境设置中可以为新启动的本机 Runtime 和 stdio MCP 配置显式环境变量及继承排除项。普通终端、系统环境和远程 Host 不受影响。"
+            "**长对话自动压缩**：在“设置 → 上下文控制”中为本地 Runtime 设置统一的压缩阈值。直连模型和 Continue 由 GoodBuddy 生成摘要，OpenCode、Pi 和 DeepSeek Harness 使用各自的压缩能力，原始聊天记录不会删除。",
+            "**输入框底部的上下文圆环**：想知道对话还能容纳多少内容时，可悬停或聚焦圆环，查看当前用量与压缩阈值或模型窗口的关系。旁边的按钮可以压缩上下文、打开终端或打开 DS Web。",
+            "**监督者搜索消息原文**：查找旧对话时，Story Graph 可以直接搜索用户和助手的消息原文。无需先完成监督回顾，即可按消息 ID 读取命中内容和前后文。",
+            "**浏览器页签保留与恢复**：隐藏工作栏后再打开，原先的浏览器页签仍然保留。导航失败、超时或取消时会恢复原页签和会话数据，实际不允许打开的页面仍会关闭。",
+            "**画布 PDF 按需加载**：编辑包含多份 PDF 的笔记时，无需先读取全部 PDF。画布、缩略图、截图或导出用到文件时才加载，缺失文件也不会挡住笔记编辑。",
+            "**图片输入能力提示**：发送图片前，可在附件卡片上确认当前模型能否接收图片。提示不再单独占据一整块输入区域，输入框不会因此跳动。",
+            "**数字分身的多个 Skill 和外部知识库**：发布数字分身时，可按优先顺序选择多个说明型 Skill，并配置服务端外部知识库。回答会显示本次加载的 Skill、引用片段和检索失败信息。",
+            "**长时间请求与超时提示**：聊天持续收到数据时可以运行更久；长时间没有新数据时会提示超时，图片生成仍使用总时限。工具请求过大而收到 HTTP 413 时，GoodBuddy 会保留当前状态并提示压缩上下文。",
+            "**会话侧栏与活动状态**：在“全部项目”中可以分批加载更多历史会话，并查看各项目的活动计数。当前、运行中和待处理的会话保持可见，排队中的会话与正在运行的会话分开标示。",
+            "**MiniCPM-o 4.5 对话停顿**：说话时常被过早截断，可以在语音助手设置中调整结束一轮输入前的静音时长。可选 200 至 5,000 毫秒，默认 1,000 毫秒，修改在后续会话生效。播放回答时也可以插话。",
+            "**MiniCPM-o 5.5 原生语音**：配置以 `/v1/realtime` 结尾的服务地址后，可以让 5.5 直接生成语音回答。独立语音助手只能查找和读取会话，查询结果会发给语音服务。普通会话中的 5.5 语音不使用工具。",
+            "**视图面板与独立窗口**：可用包括 2 × 3 在内的布局同时处理多个会话，每个格子保留自己的输入框、终端、浏览器和文件状态。独立窗口也支持附件、提及、选择助手和模型、编辑消息、加入笔记及打开引用。切换格子不会把工作区带到另一个会话。",
+            "**主题与工具栏**：切换深浅主题时，笔记和画布工具栏的悬停、聚焦、选中状态和下拉列表随主题变化。工具按钮、菜单和浮层使用较浅的边框，多个页面的页签和分段选择器也采用一致的样式。",
+            "**ShareServer 商店**：打开商店时默认显示“本地”，可切换到“商店”页按类别查找可安装项。连接兼容的 ShareServer 后，可安装或更新 Skills 和 Pi，也可安装 MCP 服务。Pi 下载可取消后继续，并按目录提供的 SHA-512 校验。",
+            "**已批准设备的远程任务**：设备注册并获批准后，可在同步时领取刷新模型配置、收集诊断、安装或更新兼容包以及添加 MCP 服务的任务。已有连接和降级请求会跳过，这些任务不会执行任意命令或脚本。",
+            "**Gemini 模型连接**：需要使用 Gemini 时，可为直连模型以及支持的 OpenCode、Continue、Pi 和 DeepSeek Harness 配置 Gemini 连接。各 Runtime 统一处理服务地址、认证和请求转发。",
+            "**模型思考程度**：为模型连接设置默认思考程度，也可以只为当前会话在输入框中调整。GoodBuddy 只显示当前模型支持的选项，并按模型协议发送相应参数。",
+            "**普通会话中的 GoodBuddy Control**：可在 MCP 中为普通会话开启查找、打开、发送消息或停止其他会话的能力。使用 MiniCPM-o 4.5 的独立语音助手默认可用这些工具，委派任务不继承这些权限。",
+            "**本机工具环境变量**：在工具执行环境设置中指定变量或排除不想继承的值。修改对新启动的本机 Runtime 和 stdio MCP 进程生效，不改变普通终端、系统环境或远程主机。",
+            "**选择性导入和导出**：在“设置 → 平台功能 → 数据安全”中选择项目、活动会话与消息或平台设置与快捷键，导出为 `.gbbdata`。导入前可预览数量并选择范围，导入的会话会创建副本。原有的“清除本地数据”也移到了这里，仍需确认。"
           ],
           "fixes": [
             "**修正当前上下文用量偏低的问题**：Pi 和 DeepSeek Harness 现在会计入缓存读取和写入的 Token。Pi 调用报错或中止时，不再用这次调用的用量更新当前上下文。",
             "**Windows“重启并更新”不再被任务或草稿拦住**：NSIS 安装版会按正常流程退出并启动安装器，打开的 Office 文档仍保留保存选择。运行中的任务可能中断，未保存的编辑可能丢失，请先保存重要内容。",
-            "**主机管理默认显示在导航栏**：使用默认导航布局时，无需先到应用中心固定“主机管理”。显示入口不会自动开启远程能力。",
+            "**主机管理默认出现在导航栏**：使用默认导航布局时，无需再到商店固定“主机管理”。显示入口不会自动开启远程能力。",
             "**远程旧请求失效后可以继续发送**：如果远端 Agent 明确拒绝恢复旧请求，该请求不再一直挡住同一对话的新消息。临时断网时仍保留原请求，不会自动重发任务。",
             "**减少模型对可用工具的误判并移除直连工具目录上限**：聊天和消息通道不再额外列出可能被误认为全部工具的部分清单；直连模型也不再由 GoodBuddy 强制限制工具数量或工具定义总大小，实际限制交由模型服务商处理。运行时原有工具和权限不变。",
-            "**窄小 Office 面板仍可完成关闭确认**：窗口高度或宽度较小时，关闭文档的确认操作仍保持在可见且可操作区域，不会被面板布局遮住。"
-            ,"**OpenCode 工具输出截断恢复**：模型在写工具调用时达到输出上限后，GoodBuddy 会在原会话中要求模型分段重试，最多继续两次；仍无法完成时会明确显示输出限制，而不是报告工具执行失败或误报成功。",
+            "**窄小 Office 面板仍可完成关闭确认**：窗口高度或宽度较小时，关闭文档的确认操作仍保持在可见且可操作区域，不会被面板布局遮住。",
+            "**OpenCode 工具输出截断恢复**：模型在写工具调用时达到输出上限后，GoodBuddy 会在原会话中要求模型分段重试，最多继续两次；仍无法完成时会明确显示输出限制，而不是报告工具执行失败或误报成功。",
             "**跨进程国际化**：OCR 无文字提示和 Pi 确认选项现在跟随当前界面语言，Pi Host 不再依赖中文按钮文本判断结果。",
             "**确认框和辅助文字**：断开消息通道凭据改为应用内确认框，残留的 9px/10px 辅助文字统一提升到 11px。",
             "**界面细节**：项目选择器、项目菜单和次要按钮不再在点击或悬停时出现突兀的深色边框，工作台设置分隔线也保持在正确层级。",
             "**减少多会话流式输出时的输入卡顿**：多个会话同时持续输出长内容时，流式活动计算和会话刷新不再反复扫描无关的完整历史和任务数据。输入框和会话活动状态因此减少不必要的刷新工作。",
             "**修复附件解析和监督来源校验**：附件解析不再因数据库刷新顺序而被错误阻塞，监督者保存来源时也会正确校验跨批次的来源集合。",
             "**修复最小化后的语音助手浮窗**：主窗口最小化后，桌面语音助手浮窗仍保持可见；主窗口尚未恢复时不会被错误隐藏。",
-            "**修复队列状态刷新**：会话中的待答问题和审批状态变化后，侧栏和当前会话会重新读取最新摘要与标题，不会继续显示旧状态。",
+            "**会话状态及时刷新**：待答问题、审批和任务状态变化后，侧栏和当前会话会更新摘要与标题。早先的流式消息不再让已完成的会话一直显示为运行中。切换会话时，只显示当前会话的历史加载提示或重试按钮，后台加载不会再让提示叠在一起。",
             "**直连模型完整工具输出**：文件、搜索、命令、远程 Agent 和 Subagent 工具现在直接返回完整结果，不再要求模型额外调用 `output_read` 续读。取消、超时和工具生命周期边界保持不变。",
             "**DeepSeek Harness 图片附件**：发送图片附件到 DeepSeek Harness 时，不再因附件投影未实现而被拒绝。图片会按模型请求需要投影，并保留原有有界附件和 Host 路径规则。",
-            "**模型连接测试取消**：设置中的连接测试现在可以可靠停止，包括无响应的流式请求。停止竞态仍保留真实连接错误，关闭设置面板也会清理未完成测试。"
+            "**模型连接测试取消**：设置中的连接测试现在可以可靠停止，包括无响应的流式请求。停止竞态仍保留真实连接错误，关闭设置面板也会清理未完成测试。",
+            "**MiniCPM-o 5.5 回答保存在原会话**：开启朗读时，整条回答播放完毕后才写入历史；关闭朗读时，文字生成完毕就保存。切换页面不会改变保存位置。打断或断开时，未完成的回答不会写入。",
+            "**输入和阅读更稳定**：终端使用中文输入法时不再横向偏移，视图面板切换会话时焦点更稳定。对话缩略图中的短用户消息也更容易辨认。",
+            "**浏览器断开后的新页签**：浏览器自动化连接中断后，新建页签会重新连接，不再继续使用已断开的连接。"
           ],
           "notices": [
-            "升级会将 Runtime 设置从版本 22 升至 23，GoodBuddy 0.19.0 无法读取新版设置。如需回退，请在升级前备份用户数据。",
+            "从 0.19.0 升级会将数据库从版本 67 升至 68，Runtime 设置从 22 升至 23。0.19.0 无法读取新版设置。如需回退，请先完整备份用户数据。",
             "即使此前关闭了自动压缩或自定义了阈值，升级也会开启自动压缩并将阈值重设为 200,000 Token。模型窗口较小时会提前压缩，生成摘要会增加模型用量，可在“设置 → 上下文控制”中调整或关闭。",
             "Pi 和 DS Web 分别随包提供压缩包和清单，安装或首次使用时解压，压缩包不变时可跨升级复用。Windows x64 测试机上，DS Web 首次准备约需 30 至 40 秒，解压后约占 494 MiB；完整安装与升级耗时、macOS 解压后原生模块启动尚未验证。",
-            "实时语音对话和语音助手需要配置可访问的语音网关，应用不内置语音模型权重；提供方、地址和音色按提供方保存。物理麦克风、完整安装包和全部平台的语音验收仍有未覆盖范围。",
+            "实时语音需要兼容的语音服务，应用不内置语音模型权重。MiniCPM-o 5.5 目前仅支持原生语音，不保存用户语音转写。物理麦克风和各平台安装包的语音验证尚未全部完成。",
             "数字分身的多个 Skill 和外部知识库需要兼容的 ShareServer 版本；知识库查询在服务器端执行，当前验证使用本地桩服务，未覆盖真实外部知识库和真实模型组合。",
-            "旧版 Pi 离线包不能直接导入，请用本版重新导出；导入包须与随附版本和内容一致。"
-            ,"OpenCode 截断后的自动继续会产生额外模型调用；远程项目需要包含对应修复的 GoodBuddy Agent。",
-            "视图面板在九个会话同时高速流式输出时，拖拽分隔线可能出现丢帧。"
+            "旧版 Pi 离线包不能直接导入，请用本版重新导出；导入包须与随附版本和内容一致。",
+            "OpenCode 截断后的自动继续会产生额外模型调用；远程项目需要包含对应修复的 GoodBuddy Agent。",
+            "视图面板在九个会话同时高速流式输出时，拖拽分隔线可能出现丢帧。",
+            "选择性导出不是完整备份，不包含已归档的会话，也不能完整迁移笔记、知识库和附件资源。导入平台设置会修改本机选项和快捷键。导出包未加密，可能含有会话中的敏感内容，请妥善保管。"
           ]
         },
         "en-US": {
           "highlights": [
-            "**Realtime voice conversations and Voice Assistant**: Talk continuously in the current conversation, hear spoken replies, and interrupt at any time. Start a separate Voice Assistant from the title bar, tray, or a global shortcut; it has its own conversation and can find, open, message, and stop other conversations while reporting dispatched task results.",
-            "**Install Pi and DeepSeek Harness on demand**: On a fresh installation, open Application Center → Runtime to install, import, export, or uninstall Pi and DeepSeek Harness (including DS Web) offline. Upgrades preserve the runtimes that were already installed.",
-            "**Deliver original attachments to the AI**: Original files are placed in the conversation workspace and their paths are provided to the AI; remote projects upload them to the selected Host. When a model does not support image input, GoodBuddy still sends the original file and clearly states that the model did not see the image."
+            "**Realtime conversations and Voice Assistant**: Talk in your current conversation or launch the standalone Voice Assistant from the title bar, tray, or a global shortcut. Choose MiniCPM-o 4.5 or 5.5; their tools and conversation history work differently.",
+            "**Install Pi and DeepSeek Harness on demand**: On a fresh installation, switch from Local to the Store tab to install the bundled Pi or DeepSeek Harness (including DS Web) offline. Manage installed Runtimes under Local → Runtimes. Upgrades from 0.19.0 keep both installed by default.",
+            "**Give the AI original attachments**: Files go to the conversation workspace or, for remote projects, to the selected Host. The AI receives the file paths. Even when a model cannot accept images, you can still send the original file and the model is told it has not seen the image."
           ],
           "features": [
-            "**Automatic compression for long conversations**: Set one compression threshold for local runtimes in Settings → Context Control. GoodBuddy summarizes earlier messages for direct models and Continue, while OpenCode, Pi, and DeepSeek Harness use their own compression features; original chat history is not deleted.",
-            "**A more compact composer**: The context ring shows usage relative to the compression threshold or the known model window. Hover or focus it for details, and use icon buttons to compact context, open a terminal, or open DS Web.",
-            "**Search original messages in Supervisor**: Story Graph can search the full text of user and assistant messages and read matches with surrounding context by message ID, without requiring a completed supervision review first.",
-            "**Keep browser tabs and recover failed navigation**: Tabs remain available while the workbar is hidden, and failed, timed-out, or canceled navigations restore the tab and its session data. Pages that pass the address check but cannot actually be opened are still closed.",
-            "**Load canvas PDFs on demand**: Canvas PDFs are read only when a canvas, thumbnail, capture, or export needs them, improving notes with several open PDFs. A missing PDF no longer blocks note editing.",
-            "**Show image-input capability on attachment cards**: Each image attachment reports whether the current model supports image input, instead of using a large warning that shifts the composer layout.",
-            "**Personas can use multiple Skills and external knowledge bases**: Configure several instruction-only Skills in priority order and server-side external knowledge bases for a published persona. Answers show the loaded Skills, cited snippets, and knowledge-base retrieval failures.",
-            "**Clearer streaming limits for remote requests**: Chat requests can run longer while data continues to arrive, and explicitly time out when no response or new data arrives for too long. Image generation keeps its total time limit instead of using the streaming idle limit.",
-            "**Helpful guidance for HTTP 413**: When a tool round receives HTTP 413 because the request is too large, GoodBuddy keeps the current status and suggests compacting the context instead of showing only a generic request failure."
-            ,"**A more complete conversation sidebar**: The All Projects view can load more historical conversations in steps and uses compact project-activity counts while keeping running, attention-needed, and current conversations visible.",
-            "**Improved Voice Assistant interaction**: Restored the desktop Voice Assistant’s floating entry point and shortened the pause-to-transcription and first-speech wait so realtime voice conversations respond sooner. Voice Assistant settings can also adjust how long silence must continue after the user stops speaking before a realtime turn ends; the saved value applies to later sessions and stays within a bounded range.",
-            "**Full composer in separate conversation windows**: Separate conversation windows now support attachments, @ mentions, and assistant, model, and Runtime choices just like the main window. Menus and file dialogs open in the window where they were invoked and remain usable in smaller windows.",
-            "**Theme-aware note and canvas toolbars**: Hover, focus, selected, and open-dropdown states in note and canvas editor toolbars now use the active theme colors, keeping dark-theme icons and light-theme labels readable.",
-            "**Lighter borders for tool buttons and menus**: Runtime, knowledge, terminal, task, canvas, and other tool buttons, along with menus, popovers, and tooltips, now use lighter default borders and a light accent border on hover or while open.",
-            "**View-panel and detached-window workflows**: Every view-panel cell now has a one-line composer, supports a 2x3 layout and Runtime metadata, and keeps its own terminal, browser, and file state while attachments, voice, knowledge sources, assistant, model, and Runtime options stay under the “+” menu. Detached windows can edit messages, add them to notes, and open images and references directly; switching, closing, or reopening a cell no longer moves its workspace, and finished-or-failed unread markers survive restart.",
-            "**ShareServer Store**: The Application Center is now a Store that reads compatible ShareServer catalogs and can install, update, or remove Skills and MCP servers, as well as install or update Pi; with Device Sharing enabled it opens the local library first while the online store remains a separate entry, and Import and ShareServer settings are available together. Pi downloads can be canceled and resumed, packages are checked against the catalog SHA-512, and approved devices can receive tasks to refresh model configurations, collect diagnostics, install or update compatible packages, and add MCP services; these tasks do not execute shell commands, scripts, or file paths.",
-            "**Gemini model connections**: Gemini connections can now be used by direct models and supported OpenCode, Continue, Pi, and DeepSeek Harness paths, with endpoint, authentication, and request forwarding normalized across Runtimes.",
-            "**Model thinking-level control**: Set a default thinking level for a model connection and override it for the current conversation from the composer with automatic, disabled, or applicable levels; the default now follows the conversation correctly. GoodBuddy maps the request across direct models, OpenCode, Continue, Pi, and DeepSeek Harness and shows only options supported by the selected model.",
-            "**GoodBuddy Control for ordinary conversations**: Ordinary conversations can opt into the built-in GoodBuddy Control MCP to find, open, message, or stop other conversations. The Voice Assistant continues to have these tools by default, while delegated tasks do not receive them to prevent endless conversation-to-conversation triggering.",
-            "**Local tool environment variables**: Tool Environment settings can define explicit variables and inheritance exclusions for newly started local Runtime and stdio MCP processes. Ordinary terminals, the system environment, and remote Hosts are unaffected."
+            "**Automatic compression for long conversations**: Set a shared threshold for local Runtimes in Settings → Context Control. GoodBuddy summarizes earlier messages for direct models and Continue, while OpenCode, Pi and DeepSeek Harness use their own compression. Original messages are kept.",
+            "**Context ring in the composer**: Hover over or focus the ring to see current usage relative to the compression threshold or model window. Nearby buttons let you compact the conversation, open a terminal or open DS Web.",
+            "**Search original messages in Supervisor**: Use Story Graph to search the text of user and assistant messages. Read a match and its surrounding messages by ID without first completing a review.",
+            "**Keep browser tabs and recover failed navigation**: Hide and reopen the workbar without losing your tabs. Failed, timed-out or canceled navigation restores the previous tab and its session data. Pages that are not allowed still close.",
+            "**Load canvas PDFs on demand**: Start editing a note without waiting for all its PDFs to load. GoodBuddy reads files when the canvas, a thumbnail, a capture or an export needs them. A missing PDF no longer blocks editing.",
+            "**Check image support before sending**: Look at the attachment card to see whether the current model accepts images. The notice stays on the card instead of shifting the composer.",
+            "**Multiple Skills and external knowledge bases for personas**: Choose several instruction-only Skills in priority order and configure server-side knowledge bases when publishing a persona. Answers show the Skills loaded, cited passages and any retrieval failures.",
+            "**Long requests and timeouts**: Chat can run longer while data keeps arriving and reports a timeout after prolonged inactivity. Image generation keeps its total time limit. If a tool request receives HTTP 413, GoodBuddy preserves the current state and suggests compacting the conversation.",
+            "**Conversation sidebar and activity**: Load older conversations in batches in All Projects and check activity counts per project. Current, running and attention-needed conversations stay visible. Queued work is distinguished from work already running.",
+            "**Adjust pauses in MiniCPM-o 4.5**: If pauses cut your speech short, set how much silence ends a turn in Voice Assistant settings. Choose 200 to 5,000 ms, with a default of 1,000 ms, for subsequent sessions. You can also interrupt a spoken reply.",
+            "**MiniCPM-o 5.5 native voice**: Configure a service address ending in `/v1/realtime` for spoken answers generated directly by 5.5. The standalone assistant can only find and read conversations, and sends the results to the voice service. Ordinary 5.5 voice sessions have no tools.",
+            "**View panel and separate windows**: Work in layouts including 2 × 3, with separate composers, terminals, browsers and file state for each cell. Detached windows support attachments, mentions, assistant and model selection, message editing, adding to notes and opening references. Switching cells does not transfer a workspace to another conversation.",
+            "**Themes and toolbars**: Note and canvas toolbar controls now follow the theme on hover, focus and selection, including open menus. Tool buttons and popovers use lighter borders, and tabs and segmented controls look consistent across pages.",
+            "**ShareServer Store**: The Store opens on Local. Switch to the Store tab to browse by category and install or update Skills and Pi, or install MCP servers from a compatible ShareServer. Pi downloads support resuming after cancellation and are checked against the catalog SHA-512.",
+            "**Remote tasks for approved devices**: Once registered and approved, a device can pick up tasks to refresh model configurations, collect diagnostics, install or update compatible packages and add MCP services. It skips existing connections and downgrades. These tasks do not execute arbitrary commands or scripts.",
+            "**Gemini model connections**: Configure a Gemini connection for direct models and supported OpenCode, Continue, Pi and DeepSeek Harness setups. GoodBuddy handles service addresses, authentication and request forwarding consistently across Runtimes.",
+            "**Model reasoning effort**: Set the default effort per model connection or override it for one conversation from the composer. GoodBuddy shows only supported options and maps the selection to the model’s protocol.",
+            "**GoodBuddy Control for ordinary conversations**: Enable the MCP tools to find, open, message or stop other conversations. The standalone MiniCPM-o 4.5 assistant has these tools by default. Delegated tasks do not inherit them.",
+            "**Local tool environment variables**: Set variables or exclude inherited values in the tool environment settings. Changes apply to newly started local Runtimes and stdio MCP processes, not ordinary terminals, the system environment or remote Hosts.",
+            "**Selective import and export**: In Settings → Platform features → Data security, choose projects, active conversations and messages, or platform settings and shortcuts to export to `.gbbdata`. Preview counts and select what to import; imported conversations are added as copies. Clear local data has moved here and still requires confirmation."
           ],
           "fixes": [
             "**Correct underreported context usage**: Pi and DeepSeek Harness now count cache reads and writes toward the current context. Failed or aborted Pi calls no longer update the current context figure.",
             "**Tasks and drafts no longer block Restart and update on Windows**: NSIS installations now quit normally and start the installer, while open Office documents retain their save options. Running tasks may be interrupted and unsaved edits may be lost, so save important work first.",
-            "**Host management appears in the default navigation**: You no longer need to pin it from the Application Center when using the default layout. Showing the entry does not automatically enable remote access.",
+            "**Host management appears in the default navigation**: You no longer need to pin Host management from the Store when using the default layout. Showing this entry does not automatically enable remote access.",
             "**Continue a remote conversation after a request becomes unavailable**: If the remote Agent explicitly rejects an attempt to resume an old request, that request no longer blocks new messages in the same conversation. A temporary disconnect still preserves the original request without automatically resending the task.",
             "**Reduce confusion about available tools and remove direct-model catalog limits**: Chats and messaging channels no longer repeat a partial tool list that models could mistake for the full set. Direct-model requests are no longer rejected by GoodBuddy because of a tool-count or tool-definition-size limit; provider limits still apply. The runtime’s tools and permissions are unchanged.",
-            "**Keep Office close confirmation reachable in narrow panels**: When the panel is narrow or short, the close confirmation remains visible and operable instead of being hidden by the layout."
-            ,"**Recover from OpenCode tool-output truncation**: When a model reaches its output limit while writing a tool call, GoodBuddy asks it to continue in smaller steps in the original session, at most twice. If it still cannot finish, GoodBuddy reports the output limit instead of showing a tool failure or false success.",
+            "**Keep Office close confirmation reachable in narrow panels**: When the panel is narrow or short, the close confirmation remains visible and operable instead of being hidden by the layout.",
+            "**Recover from OpenCode tool-output truncation**: When a model reaches its output limit while writing a tool call, GoodBuddy asks it to continue in smaller steps in the original session, at most twice. If it still cannot finish, GoodBuddy reports the output limit instead of showing a tool failure or false success.",
             "**Cross-process localization**: OCR no-text warnings and Pi confirmation choices now follow the active interface language, and the Pi Host no longer depends on Chinese button text.",
             "**Confirmation dialogs and auxiliary text**: Disconnecting channel credentials now uses an in-app confirmation dialog, and remaining 9px/10px auxiliary text has been raised to 11px.",
             "**UI details**: Project selectors, project menus, and secondary buttons no longer gain abrupt dark borders on hover or click, and the workbench settings separator stays at the correct layer.",
             "**Reduce composer stalls during multi-conversation streaming**: When several conversations stream long replies at once, streaming activity and conversation refreshes no longer rescan unrelated full histories and task data. The composer and conversation activity state now avoid that unnecessary refresh work.",
             "**Fix attachment parsing and supervision-source validation**: Attachment parsing is no longer incorrectly blocked by database refresh ordering, and saved Supervisor sources are validated correctly across batches.",
             "**Keep the Voice Assistant floating window after minimize**: The desktop Voice Assistant remains visible when the main window is minimized and is not hidden incorrectly while the main window stays minimized.",
-            "**Refresh queued conversation state**: When a conversation’s pending question or approval changes, the sidebar and current conversation now reload the latest summary and title instead of showing the old state.",
+            "**Refresh conversation activity**: Changes to pending questions, approvals and tasks refresh the sidebar and current conversation. Older streaming messages no longer keep a finished conversation marked as running. When switching conversations, only the current history loader or retry button appears, even while other conversations are still loading.",
             "**Complete direct-model tool output**: File, search, command, remote-Agent, and Subagent tools now return complete results directly instead of requiring an additional `output_read` call. Cancellation, timeout, and tool-lifecycle boundaries remain unchanged.",
             "**DeepSeek Harness image attachments**: Sending an image attachment to DeepSeek Harness no longer fails because request-image projection is unavailable. Images are projected for the model request while the existing bounded attachment and Host-path rules remain in place.",
-            "**Cancelable model connection tests**: Connection tests in Settings can now stop reliably, including streams that stop responding. Real connection failures remain visible during stop races, and closing Settings also cleans up unfinished tests."
+            "**Cancelable model connection tests**: Connection tests in Settings can now stop reliably, including streams that stop responding. Real connection failures remain visible during stop races, and closing Settings also cleans up unfinished tests.",
+            "**Save MiniCPM-o 5.5 replies to the original conversation**: Replies are saved after playback finishes or, when speech is off, after the text is complete. Changing pages does not change where a reply is saved. Interruptions and disconnections leave unfinished replies out of history.",
+            "**Steadier input and navigation**: Using a Chinese input method no longer shifts the terminal sideways, and switching conversations in the view panel keeps focus more stable. Short user messages are easier to spot in the conversation minimap.",
+            "**New browser tabs after a disconnect**: After a browser automation disconnect, new tabs reconnect instead of reusing the disconnected session."
           ],
           "notices": [
-            "Upgrading migrates Runtime settings from version 22 to 23, which GoodBuddy 0.19.0 cannot read. Back up your user data before upgrading if you may need to roll back.",
+            "Upgrading from 0.19.0 moves the database from schema 67 to 68 and Runtime settings from 22 to 23. GoodBuddy 0.19.0 cannot read the new settings. Back up your full user data before upgrading if you may need to roll back.",
             "Upgrading enables automatic compression and resets the threshold to 200,000 tokens, even if you previously turned it off or chose another threshold. Smaller model windows can trigger compression earlier, and generating summaries uses additional model tokens. Adjust or disable it in Settings → Context Control.",
             "Pi and DS Web each ship as an archive and a manifest. GoodBuddy extracts them on installation or first use and reuses them across upgrades while the archives stay unchanged. On the Windows x64 test machine, first preparation took about 30 to 40 seconds and the extracted DS Web used about 494 MiB; full installation and upgrade timing and macOS startup with extracted native modules remain unverified.",
-            "Realtime voice conversations and Voice Assistant require a reachable configured voice gateway; voice model weights are not bundled. Provider, address, and voice are stored per provider. Physical microphone behavior, full installers, and complete cross-platform voice validation remain partially unverified.",
+            "Realtime voice needs a compatible service. Voice model weights are not bundled. MiniCPM-o 5.5 currently supports only native voice and does not save a transcript of your speech. Testing with physical microphones and installers on all platforms is incomplete.",
             "Multiple persona Skills and external knowledge bases require a compatible ShareServer version. Knowledge-base queries run on the server; current validation used local stub services and did not cover real external knowledge-base and real-model combinations.",
-            "Older Pi offline packages cannot be imported directly. Export a new package with this version; imports must match the bundled version and contents."
-            ,"Automatic continuation after OpenCode truncation uses additional model calls; remote projects need a GoodBuddy Agent containing the corresponding fix.",
-            "Dragging view-panel dividers may drop frames while nine conversations stream at high speed."
+            "Older Pi offline packages cannot be imported directly. Export a new package with this version; imports must match the bundled version and contents.",
+            "Automatic continuation after OpenCode truncation uses additional model calls; remote projects need a GoodBuddy Agent containing the corresponding fix.",
+            "Dragging view-panel dividers may drop frames while nine conversations stream at high speed.",
+            "Selective export is not a full backup. It excludes archived conversations and does not fully transfer notes, knowledge bases or attachments. Importing platform settings changes local preferences and shortcuts. Keep the unencrypted export file private, as messages may contain sensitive information."
           ]
         }
       }
