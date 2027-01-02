@@ -2238,6 +2238,7 @@ describe("App", () => {
     vi.mocked(api.conversations.get).mockImplementation(async id => snapshots.find(snapshot => snapshot.id === id)!);
     render(<App />);
     expect(await screen.findByText("History body 0/15")).toBeInTheDocument();
+    await waitFor(() => expect(api.conversations.onChanged).toHaveBeenCalled());
     expect(api.conversations.get).toHaveBeenCalledExactlyOnceWith(snapshots[0]!.id);
     expect(api.conversations.list).not.toHaveBeenCalled();
     vi.mocked(api.conversations.saveLocal).mockClear();
@@ -6030,6 +6031,7 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("向 GoodBuddy 提问"), {
       target: { value: "只更新当前会话" },
     });
+    await waitFor(() => expect(screen.getByLabelText("发送")).toBeEnabled());
     fireEvent.click(screen.getByLabelText("发送"));
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     const request = run.mock.calls[0]?.[0];
@@ -12830,10 +12832,11 @@ describe("App", () => {
     vi.mocked(api.conversations.list).mockResolvedValueOnce(rows);
     render(<App />);
     const picker = await screen.findByRole("button", { name: /sonnet-5/u });
+    await waitFor(() => expect(picker).toBeEnabled());
     const pending = deferred<Awaited<ReturnType<typeof api.agent.getStatus>>>();
     vi.mocked(api.agent.getStatus).mockReturnValueOnce(pending.promise);
     fireEvent.click(picker);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^OpenCode/u }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^OpenCode/u }));
     fireEvent.click(screen.getByText(rows[1]!.title).closest("button")!);
     if (outcome === "returned") {
       fireEvent.click(screen.getByText(rows[0]!.title).closest("button")!);
