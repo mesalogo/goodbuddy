@@ -93,8 +93,18 @@ response.tool_call.begin / delta / done
 input.tool_result
 ```
 
-工具执行不能放在 GPU 网关中。Main 为每个会话保存 `generationId` 和 `unitId`，迟到的
-文本、音频、工具结果与旧会话不匹配时直接丢弃。
+Main 只执行已收到 `begin` 且 `done.call` 通过校验的工具请求，不执行增量里的代码。
+同一会话按 `tool_call_id` 去重。Renderer 按 `sessionId` 排除旧会话事件。
+
+### 5.5 原生回答保存
+
+`turn_eos` 和 `response.unit.committed` 都可能早于末包 PCM。客户端按 `unit_index` 等待
+末包；下一个语音槽开始时，若上一轮最后的文字仍没有对应音频，则放弃保存该轮。空末槽
+允许前一槽的音频结束回答。已经结束的 Unit 不再接受迟到的文字或音频。
+
+`VoiceAgentSession` 根据 `utteranceId` 把播放确认归还给对应回答。各轮按生成顺序提交，
+每轮只发一次 `native-answer-complete`。关闭朗读时无需等音频。Renderer 通过
+`appendAssistantReply` 载入原对话详情，把完整回答交给已有的增量保存队列写入 SQLite。
 
 ## 3. 接入 Agent
 
@@ -200,6 +210,7 @@ PCM 流和 `transcribe-early` 命令。当前已核对的事件为：
 
 | 方向 | 事件 | 用途 |
 | --- | --- | --- |
+| 下行 | `session.queue_done` | 排队结束，可以发送 `session.init` |
 | 上行 | `session.init` | 创建 Realtime 会话，内容放在 `payload` 中 |
 | 上行 | `input.append` | 提交一个完整 Unit，包含音频和可选视觉帧 |
 | 上行 | `input.tool_result` | 回传 Main 执行后的工具结果 |

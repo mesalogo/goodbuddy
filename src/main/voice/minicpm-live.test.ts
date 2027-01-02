@@ -63,6 +63,7 @@ it.skipIf(!url || !wav)('streams capture frames through the native service, MCP 
   const calls: string[] = []
   const lookups: string[] = []
   let answer = ''
+  const history: string[] = []
   let samples = 0
   let phase = ''
   let failed = ''
@@ -80,6 +81,7 @@ it.skipIf(!url || !wav)('streams capture frames through the native service, MCP 
     send(event) {
       if (event.type === 'lookup') lookups.push(event.state)
       if (event.type === 'answer') answer += event.delta
+      if (event.type === 'native-answer-complete') history.push(event.text)
       if (event.type === 'phase') phase = event.phase
       if (event.type === 'ended') failed = event.message ?? event.reason
       if (event.type === 'audio-pcm') {
@@ -105,6 +107,7 @@ it.skipIf(!url || !wav)('streams capture frames through the native service, MCP 
     expect(lookups).toContain('searching')
     expect(lookups).toContain('completed')
     expect(answer).toContain('蓝色海洋')
+    expect(history.join('').replace(/\s/g, '')).toEqual(answer.replace(/\s/g, ''))
     expect(samples).toBeGreaterThan(0)
     expect(phase).toBe('listening')
   } finally {

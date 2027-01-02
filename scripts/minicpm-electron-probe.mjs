@@ -20,35 +20,33 @@ try {
     b.onResolve({ filter: /voice-capture-worklet\.js\?/ }, () => ({ path: 'worklet', namespace: 'url' }))
     b.onLoad({ filter: /.*/, namespace: 'url' }, () => ({ contents: 'export default "./worklet.js"' }))
   } }], stdin: { resolveDir: process.cwd(), contents: `
-    import { openVoiceAudio } from './src/renderer/src/voice-audio'
+    import { startVoiceSession, endVoiceSession, voiceSessionStore } from './src/renderer/src/voice-session-store'
+    import { createConversationPersistence } from './src/renderer/src/conversation-persistence'
+    import { createConversationStore } from './src/renderer/src/conversation-store'
+    import { createLiveMessageStore } from './src/renderer/src/live-message-store'
     window.run = async () => {
-      const api = window.goodbuddy.realtimeVoice, sessionId = crypto.randomUUID()
+      const { realtimeVoice: api, conversations } = window.goodbuddy
+      const id = crypto.randomUUID()
+      const store = createConversationStore([{ id, title: 'Voice probe', updatedAt: 1, messages: [] }], createLiveMessageStore())
+      const persistence = createConversationPersistence({ store, api: conversations, intervalMs: 500 })
       const connection = await api.test()
       if (!connection.every(s => s.ok)) throw Error(JSON.stringify(connection))
       await new Promise(resolve => setTimeout(resolve, 1200))
-      await api.start({ sessionId })
-      const stats = { frames: 0, packets: 0, played: 0, answer: '', phase: '', failed: '' }
-      const audio = await openVoiceAudio({
-        onAudio(pcm) { stats.frames++; api.sendAudio(sessionId, pcm) },
-        onPlayed(id) { stats.played++; api.reportPlayed(sessionId, id) },
-        onMicrophoneLost() { stats.failed = 'capture lost' },
-        onPlaybackFailed() { stats.failed = 'playback failed' }
-      })
+      const stats = { packets: 0, answer: '', phase: '', failed: '' }
       const unsubscribe = api.onEvent(e => {
         if (e.type === 'answer') stats.answer += e.delta
-        if (e.type === 'phase') stats.phase = e.phase
         if (e.type === 'ended') stats.failed = e.message || e.reason
-        if (e.type === 'audio-pcm') { stats.packets++; audio.player.playFloat32(e.utteranceId, e.pcm) }
-        if (e.type === 'utterance-end') audio.player.finish(e.utteranceId)
-        if (e.type === 'flush') audio.player.flush()
+        if (e.type === 'audio-pcm') stats.packets++
       })
-      audio.startCapture()
+      await startVoiceSession(async () => id, n => { stats.failed = n.message }, false, persistence.appendAssistantReply)
       for (let i = 0; i < 75 && !stats.failed; i++) {
         await new Promise(resolve => setTimeout(resolve, 1000))
-        if (stats.answer && stats.played && stats.played === stats.packets && stats.phase === 'listening') break
+        stats.phase = voiceSessionStore.getSnapshot()?.phase
+        if (stats.answer && stats.packets && stats.phase === 'listening') break
       }
-      unsubscribe(); audio.close(); await api.stop(sessionId, true)
-      return { connection, ...stats }
+      unsubscribe(); endVoiceSession(true)
+      await persistence.idle()
+      return { connection, id, ...stats }
     }` } })
   const main = join(dir, 'main.cjs')
   await build({ ...bundle, outfile: main, stdin: { resolveDir: process.cwd(), contents: `
@@ -57,6 +55,7 @@ try {
     import { RealtimeVoiceService } from './src/main/voice/realtime-voice-service'
     import { registerRealtimeVoiceIpc } from './src/main/voice/realtime-voice-ipc'
     import { ipcChannels } from './src/shared/ipc-channels'
+    import { AssistantDatabase } from './src/main/assistant/assistant-database'
     app.setPath('userData', join(__dirname, 'profile'))
     app.commandLine.appendSwitch('use-fake-device-for-media-stream')
     app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
@@ -70,12 +69,26 @@ try {
       service.bind({ createConversation: async () => 'fixture', isExecuting: () => false, canUseVoiceTools: async () => false,
         send: event => win.webContents.send(ipcChannels.realtimeVoiceEvent, event) })
       const dispose = registerRealtimeVoiceIpc(ipcMain.handle.bind(ipcMain), win, service)
+      const path = join(__dirname, 'assistant.sqlite')
+      let db = new AssistantDatabase(path)
+      let frames = 0, played = 0
+      ipcMain.on(ipcChannels.realtimeVoiceAudio, () => frames++)
+      ipcMain.on(ipcChannels.realtimeVoicePlayed, () => played++)
+      ipcMain.handle(ipcChannels.conversationsSaveLocal, (_, batch) => db.saveLocalConversations(batch))
       try {
+        await db.initialize(__dirname)
         await win.loadFile(join(__dirname, 'index.html'))
         const s = await win.webContents.executeJavaScript('window.run()')
+        db.close()
+        db = new AssistantDatabase(path)
+        await db.initialize(__dirname)
+        s.frames = frames
+        s.played = played
+        s.history = db.getConversation(s.id)?.messages.map(m => m.content) ?? []
         console.log(JSON.stringify(s))
+        if (s.history.join('') !== s.answer.trim()) throw Error('Missing or duplicated reply in history')
         if (s.failed || !s.frames || !s.answer || !s.played || s.played !== s.packets || s.phase !== 'listening') throw Error('Incomplete audio roundtrip')
-      } finally { dispose() }
+      } finally { db.close(); dispose() }
     }).then(() => app.exit(0), error => { console.error(error); app.exit(1) })` } })
   const result = spawnSync(electron, [main], { encoding: 'utf8', timeout: 240000,
     env: { ...process.env, PROBE_URL: url, PROBE_WAV: resolve(wav) } })

@@ -36,6 +36,7 @@ describe('useVoiceAssistant', () => {
     notify: vi.fn(),
     onProject: vi.fn(() => { steps.push('project') }),
     loadConversation: vi.fn(async () => { steps.push('conversation') }),
+    saveReply: vi.fn(async () => undefined),
     openConversation: vi.fn(),
     openPage: vi.fn()
   }

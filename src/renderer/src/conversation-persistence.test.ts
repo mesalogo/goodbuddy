@@ -49,6 +49,21 @@ afterEach(() => {
 });
 
 describe("conversation persistence", () => {
+  it("loads off-screen history and appends consecutive native answers without inventing user messages", async () => {
+    const summary = conversation("voice", [], { messageSummary: { count: 1, firstRole: "assistant" } });
+    const { persistence, get, saveLocal } = setup([summary]);
+    persistence.replaceAcknowledged(new Map([[summary.id, summary]]));
+    await Promise.all(["一", "二"].map(text => persistence.appendAssistantReply(summary.id, text)));
+    await persistence.idle();
+    expect(get).toHaveBeenCalledOnce();
+    const saved = saveLocal.mock.calls.at(-1)![0][0]!;
+    expect(saved.header.id).toBe("voice");
+    expect(saved.messages.map(item => [item.role, item.content])).toEqual([
+      ["assistant", "一"], ["assistant", "二"],
+    ]);
+    expect(persistence.acknowledged().get(summary.id)?.messageSummary?.count).toBe(3);
+  });
+
   it("persists the conversation thinking override", () => {
     const saved = toLocalConversationHeader(conversation("thinking", undefined, {
       reasoningEffort: "high",

@@ -417,6 +417,20 @@ export function createConversationPersistence(options: ConversationPersistenceOp
   };
 
   return {
+    /** A native reply has no renderer Agent run. Append to the original conversation, even off-screen. */
+    async appendAssistantReply(conversationId: string, content: string): Promise<void> {
+      await ensureHistory(conversationId);
+      const current = store.getConversation(conversationId);
+      if (!current || deleting.has(conversationId)) return;
+      if (current.messageSummary || current.remote) throw host.historyUnavailableError();
+      const createdAt = Date.now();
+      const reply: Message = { id: crypto.randomUUID(), role: "assistant", content, state: "complete", createdAt };
+      store.set(items => items.map(item => item.id === conversationId
+        ? { ...item, updatedAt: createdAt, messages: [...item.messages, reply] }
+        : item));
+      // The shared save queue reports write failures via onSaveFailed.
+      void persist();
+    },
     connect(next: ConversationPersistenceHost): void {
       host = next;
     },

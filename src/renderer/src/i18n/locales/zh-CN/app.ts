@@ -1042,6 +1042,7 @@ export const app = {
     running: '{{name}}进行中',
     conversationRunning: '实时对话进行中，请先结束再开始语音助手',
     startFailed: '无法开始{{name}}',
+    saveFailed: '无法打开原对话，语音回答未保存',
     openConversation: '返回对话',
     openAssistant: '打开助手对话',
     openTarget: '打开“{{title}}”',

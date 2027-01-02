@@ -57,12 +57,14 @@ it('initializes a 5.5 session and maps realtime events to the voice gateway', as
   expect(socket.send).toHaveBeenCalledTimes(2)
   socket.message({ type: 'response.spoken.delta', unit_index: 7, steps: [{ kind: 'text', text: '你好' }] })
   socket.message({ type: 'response.spoken.end', unit_index: 7, reason: 'turn_eos' })
+  socket.message({ type: 'response.unit.committed', unit_index: 7 })
+  expect(events).toEqual([{ type: 'answer', delta: '你好' }])
   socket.message({ type: 'response.spoken.delta', unit_index: 7, audio: 'AAAAPw==', sample_rate: 24000 })
   expect(events).toEqual([
     { type: 'answer', delta: '你好' },
-    { type: 'agent-done', cancelled: false },
     { type: 'audio-pcm', id: 1, data: new Uint8Array([0, 0, 0, 63]) },
-    { type: 'speak-done', id: 1, cancelled: false }
+    { type: 'speak-done', id: 1, cancelled: false },
+    { type: 'agent-done', cancelled: false }
   ])
   gateway.close()
   expect(socket.send).toHaveBeenLastCalledWith('{"type":"session.close"}')
@@ -96,11 +98,36 @@ it('drops cancelled audio after EOS without muting the next response', async () 
   const text = { type: 'response.spoken.delta', steps: [{ kind: 'text', text: '你好' }] }
   socket.message({ ...text, unit_index: 1 })
   socket.message({ type: 'response.spoken.end', unit_index: 1, reason: 'turn_eos' })
+  socket.message({ type: 'session.metrics' })
   gateway.cancel()
   onEvent.mockClear()
   socket.message({ type: 'response.spoken.delta', unit_index: 1, audio: 'AAAAPw==', sample_rate: 24000 })
   socket.message({ ...text, unit_index: 2 })
   expect(onEvent.mock.calls).toEqual([[{ type: 'answer', delta: '你好' }]])
+  gateway.close()
+})
+
+it('distinguishes an empty final slot from lost speech and isolates late PCM', async () => {
+  const events: { type: string }[] = []
+  const connecting = connectMiniCpmRealtime('ws://test/v1/realtime', '', {
+    onEvent: e => events.push(e), onLost: vi.fn()
+  })
+  const socket = FakeSocket.current!
+  socket.message({ type: 'session.queue_done' })
+  socket.message({ type: 'session.created' })
+  const gateway = await connecting
+  const text = (unit_index: number) => socket.message({ type: 'response.spoken.delta', unit_index, steps: [{ kind: 'text', text: '好' }] })
+  const pcm = (unit_index: number) => socket.message({ type: 'response.spoken.delta', unit_index, audio: 'AAAAPw==', sample_rate: 24000 })
+  const end = (unit_index: number) => socket.message({ type: 'response.spoken.end', unit_index, reason: 'turn_eos' })
+  text(1); pcm(1); end(2)
+  text(3); pcm(3); text(4); end(4)
+  text(5); pcm(4); end(4); pcm(5); end(5)
+  expect(events.filter(e => e.type === 'agent-done')).toEqual([
+    { type: 'agent-done', cancelled: false },
+    { type: 'agent-done', cancelled: true },
+    { type: 'agent-done', cancelled: false }
+  ])
+  expect(events.filter(e => e.type === 'audio-pcm')).toHaveLength(3)
   gateway.close()
 })
 

@@ -1083,6 +1083,7 @@ export const app = {
     running: '{{name}} in progress',
     conversationRunning: 'A voice conversation is in progress. End it before starting the voice assistant.',
     startFailed: '{{name}} could not start',
+    saveFailed: 'Could not open the original conversation. The voice reply was not saved.',
     openConversation: 'Back to conversation',
     openAssistant: 'Open assistant conversation',
     openTarget: 'Open “{{title}}”',

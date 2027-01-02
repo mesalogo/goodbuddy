@@ -20,6 +20,7 @@ type VoiceAssistantOptions = {
   notify: (notification: AppNotificationInput) => void
   onProject: (project: AssistantProject) => void
   loadConversation: (conversationId: string) => Promise<void>
+  saveReply: (conversationId: string, text: string) => Promise<void>
   openConversation: (conversationId: string, settled: Settled) => void
   openPage: (page: VoiceAssistantPage, settled: Settled) => void
 }
@@ -31,6 +32,7 @@ export function useVoiceAssistant({
   notify,
   onProject,
   loadConversation,
+  saveReply,
   openConversation,
   openPage
 }: VoiceAssistantOptions): () => void {
@@ -59,7 +61,7 @@ export function useVoiceAssistant({
       onProject(prepared.project)
       await loadConversation(prepared.conversationId)
       return prepared.conversationId
-    }, notify, true)
+    }, notify, true, saveReply)
   }
 
   const onCommand = useEffectEvent((command: Parameters<Parameters<NonNullable<typeof api>['onCommand']>[0]>[0]): void => {

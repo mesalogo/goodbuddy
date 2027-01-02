@@ -4475,6 +4475,7 @@ function App(): React.JSX.Element {
     conversationId: !localInferenceOpen && !settingsOpen && view === "chat" ? activeId || undefined : undefined,
     notify,
     onProject: putVoiceAssistantProject,
+    saveReply: conversationPersistence.appendAssistantReply,
     loadConversation,
     openConversation: (conversationId, settled) => {
       closeApplicationLayers();
@@ -5282,7 +5283,7 @@ function App(): React.JSX.Element {
       setNativeTerminals((current) => [...current, { terminal, focus }]);
       if (focus) setAssistantSidebarOpen(true);
     },
-    startVoiceSession: (prepareConversation) => void startVoiceSession(prepareConversation, notify),
+    startVoiceSession: (prepareConversation) => void startVoiceSession(prepareConversation, notify, false, conversationPersistence.appendAssistantReply),
   };
   const composerProps = useConversationComposer({
     host: composerHost, conversationId: activeId, conversation: activeConversation, project: activeProject,

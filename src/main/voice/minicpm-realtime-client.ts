@@ -63,6 +63,17 @@ function openSession(
     let ignoreThrough = -1
     let lastUnit = -1
     let answering = false
+    let tailUnit: number | undefined
+    let lastText = -1
+    let lastAudio = -1
+    const finishAnswer = (endUnit: number): void => {
+      // An empty final slot is valid, but text beyond the last PCM is unconfirmed.
+      const missingAudio = options.speakReplies !== false && lastText > lastAudio
+      ignoreThrough = Math.max(ignoreThrough, endUnit)
+      tailUnit = undefined
+      answering = false
+      handlers.onEvent({ type: 'agent-done', cancelled: missingAudio })
+    }
     const pending = new Set<string>()
     const completed = new Set<string>()
     const callTimes: number[] = []
@@ -94,7 +105,8 @@ function openSession(
       cancel: () => {
         // After turn_eos only trailing audio remains. Don't mute the next reply.
         ignoreThrough = lastUnit
-        cancelled = answering
+        cancelled ||= answering && tailUnit === undefined
+        tailUnit = undefined
         answering = false
         pending.clear()
       },
@@ -153,18 +165,26 @@ function openSession(
         return resolve(gateway)
       }
       if (state !== 'open') return fail('MiniCPM-o 5.5 会话未就绪')
-      const index = typeof data.unit_index === 'number' ? data.unit_index : lastUnit + 1
+      // Session-level events without a unit must not advance the cancellation watermark.
+      const index = typeof data.unit_index === 'number' ? data.unit_index : lastUnit
       lastUnit = Math.max(lastUnit, index)
+      // The final PCM can arrive after both turn_eos and unit.committed.
+      // An empty final slot has no PCM; the next spoken slot closes it.
+      if (tailUnit !== undefined && index > tailUnit && type.startsWith('response.spoken.')) finishAnswer(tailUnit)
       if (type === 'response.spoken.end' && (data.reason === 'turn_eos' || data.reason === 'listen')) {
+        if (!cancelled && index <= ignoreThrough) return
         if (cancelled) ignoreThrough = index
         cancelled = false
-        if (answering) handlers.onEvent({ type: 'agent-done', cancelled: false })
-        answering = false
+        if (answering) {
+          if (options.speakReplies !== false && data.reason === 'turn_eos' && lastAudio < index) tailUnit = index
+          else finishAnswer(index)
+        }
       } else if (type === 'response.spoken.delta' && !cancelled && index > ignoreThrough) {
         const steps = textSteps.safeParse(data.steps)
         if (steps.success) for (const step of steps.data) {
           if (step.kind === 'text' && step.text) {
             answering = true
+            lastText = index
             handlers.onEvent({ type: 'answer', delta: step.text })
           }
         }
@@ -172,8 +192,10 @@ function openSession(
         if (typeof data.audio === 'string' && options.speakReplies !== false) {
           const pcm = Uint8Array.from(Buffer.from(data.audio, 'base64'))
           if (data.sample_rate !== 24000 || !pcm.length || pcm.length % 4 || !new Float32Array(pcm.buffer).every(Number.isFinite)) return fail('语音服务返回了无效音频')
+          lastAudio = Math.max(lastAudio, index)
           handlers.onEvent({ type: 'audio-pcm', id: ++output, data: pcm })
           handlers.onEvent({ type: 'speak-done', id: output, cancelled: false })
+          if (tailUnit === index) finishAnswer(index)
         }
       } else if (typeof data.tool_call_id === 'string' && data.tool_call_id) {
         const callId = data.tool_call_id

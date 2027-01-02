@@ -73,16 +73,11 @@ const MAX_GENERATING = 2
 const MERGED_LENGTH = 60
 const OPUS_PACKET_MS = 20
 
-/**
- * A live voice Agent session.
- *
- * This is deliberately named VoiceAgent rather than VoiceSession: the object
- * owns the listening, turn-taking, answer playback and Agent-run lifecycle.
- * `VoiceSession` remains an export alias below while the rest of the voice
- * plumbing is migrated to the clearer name.
- */
+/** Owns turn-taking and playback for one continuous voice conversation. */
 export class VoiceAgentSession {
   private turn?: VoiceTurn
+  // The next native reply can start before playback of the previous one ends.
+  private readonly nativeReplies: VoiceTurn[] = []
   private phase?: RealtimeVoicePhase
   private closed = false
   private nextUtteranceId = 1
@@ -187,12 +182,20 @@ export class VoiceAgentSession {
 
   /** The renderer finished playing an utterance. */
   onPlayed(utteranceId: number): void {
+    if (this.closed) return
+    if (this.gateway.agentDriven) {
+      const owner = this.nativeReplies.find(reply => reply.inFlight.has(utteranceId))
+      if (!owner?.inFlight.delete(utteranceId)) return
+      this.commitNativeReplies()
+      this.update()
+      return
+    }
     const turn = this.turn
-    if (this.closed || !turn) return
+    if (!turn) return
     // The report can arrive just after an interruption put the sentences back.
     const pieces = turn.inFlight.get(utteranceId)?.pieces ??
       turn.pending.filter((piece) => piece.id === utteranceId)
-    if (pieces.length === 0 && !this.gateway.agentDriven) return
+    if (pieces.length === 0) return
     if (pieces.length) turn.heardEnd = Math.max(turn.heardEnd, pieces.at(-1)!.end)
     turn.inFlight.delete(utteranceId)
     turn.pending = turn.pending.filter((piece) => piece.id !== utteranceId)
@@ -206,6 +209,7 @@ export class VoiceAgentSession {
     if (this.gateway.agentDriven) {
       this.gateway.cancel()
       this.host.emit({ type: 'flush', sessionId: this.id })
+      this.nativeReplies.length = 0
       this.turn = undefined
       this.playbackEnd = 0
       this.update()
@@ -311,6 +315,7 @@ export class VoiceAgentSession {
   private beginNativeTurn(text: string): void {
     if (this.closed) return
     this.turn = new VoiceTurn(text)
+    this.nativeReplies.push(this.turn)
     this.host.emit({ type: 'turn', sessionId: this.id, prompt: text })
     this.update()
   }
@@ -320,16 +325,6 @@ export class VoiceAgentSession {
     if (this.closed || !turn || turn.discarded || !delta) return
     this.host.emit({ type: 'answer', sessionId: this.id, delta })
     turn.answer.push(delta)
-    // 5.5 already generates and streams the matching audio. Do not send the
-    // text back through VoiceGateway.speak(), which is intentionally a no-op
-    // for a native provider.
-    for (const utterance of turn.inFlight.values()) {
-      if (utterance.generated) continue
-      utterance.text = turn.answer.text
-      utterance.pieces = turn.answer.text
-        ? [{ text: turn.answer.text, end: turn.answer.text.length, spokenEnd: turn.answer.text.length }]
-        : []
-    }
     this.update()
   }
 
@@ -338,8 +333,8 @@ export class VoiceAgentSession {
     if (!turn || turn.discarded) return undefined
     let utterance = turn.inFlight.get(id)
     if (!utterance) {
-      const pieces = turn.answer.text ? [{ text: turn.answer.text, end: turn.answer.text.length, spokenEnd: turn.answer.text.length }] : []
-      utterance = { id, text: turn.answer.text, pieces, audioMs: 0, generated: false }
+      // Native PCM has no reliable word offsets; acknowledge the whole reply.
+      utterance = { id, text: '', pieces: [], audioMs: 0, generated: false }
       turn.inFlight.set(id, utterance)
       turn.spoke = true
     }
@@ -348,13 +343,24 @@ export class VoiceAgentSession {
 
   private finishNativeTurn(cancelled: boolean): void {
     const turn = this.turn
-    if (!turn) return
+    if (!turn || turn.ended) return
     turn.ended = true
-    if (cancelled) {
-      this.silence()
-      turn.pending = []
-    }
+    // The provider already ended this reply. Cancelling again could mute its successor.
+    turn.discarded = cancelled
+    this.commitNativeReplies()
     this.update()
+  }
+
+  private commitNativeReplies(): void {
+    while (this.nativeReplies.length) {
+      const reply = this.nativeReplies[0]!
+      if (!reply.ended || reply.inFlight.size) return
+      this.nativeReplies.shift()
+      const text = reply.answer.text.trim()
+      if (!reply.discarded && text && (!this.settings.speakReplies || reply.spoke)) {
+        this.host.emit({ type: 'native-answer-complete', sessionId: this.id, text })
+      }
+    }
   }
 
   private enqueueSubmission(submit: () => Promise<void>): void {
@@ -496,6 +502,7 @@ export class VoiceAgentSession {
     if (this.speakingTurn !== undefined) return 'hearing'
     if (this.openTurns.size > 0) return 'transcribing'
     if (!turn) return 'listening'
+    if (this.nativeReplies.some(reply => reply.inFlight.size > 0)) return 'speaking'
     if ([...turn.inFlight.values()].some((utterance) => utterance.startsAt !== undefined)) return 'speaking'
     if (turn.questions.size > 0) return 'waiting-answer'
     return turn.unheard ? 'thinking' : 'listening'

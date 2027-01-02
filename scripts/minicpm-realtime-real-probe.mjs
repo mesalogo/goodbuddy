@@ -1,4 +1,9 @@
 import WebSocket from 'ws'
+import { Buffer } from 'node:buffer'
+import console from 'node:console'
+import process from 'node:process'
+import { clearTimeout, setTimeout } from 'node:timers'
+import { URL } from 'node:url'
 
 const url = process.argv[2] ?? 'ws://10.7.0.152:8066/v1/realtime'
 const resultField = process.argv[3] ?? 'content'
@@ -23,7 +28,7 @@ const result = await new Promise((resolve, reject) => {
   const socket = new WebSocket(url, ['map.realtime'])
   let sent = false
   let toolResultSent = false
-  let toolCallId
+  let closing = false
   const timer = setTimeout(() => {
     socket.close()
     resolve({ url, eventTypes: [...new Set(events.map((event) => event.type))], events, timedOut: true })
@@ -33,13 +38,14 @@ const result = await new Promise((resolve, reject) => {
     socket.close()
     resolve(value)
   }
-  socket.on('open', () => {
+  const initialize = () => {
     const payload = {
       type: 'session.init',
       payload: { voice: '', fc_duplex: true, generate_audio: true, input_mode: 'audio', ...(system ? { system } : {}) }
     }
     socket.send(JSON.stringify(payload))
-  })
+  }
+  if (new URL(url).pathname === '/backend') socket.once('open', initialize)
   socket.on('message', (raw, isBinary) => {
     if (isBinary) {
       events.push({ type: 'binary', bytes: raw.length })
@@ -47,13 +53,17 @@ const result = await new Promise((resolve, reject) => {
     }
     let event
     try { event = JSON.parse(raw.toString()) } catch { events.push({ type: 'invalid-json', text: raw.toString().slice(0, 200) }); return }
-    events.push(event)
-    if (event.type === 'response.tool_call.begin') toolCallId = event.tool_call_id
-    if (event.type === 'response.non_spoken.end' && toolCallId && !toolResultSent) {
+    events.push({ type: event.type, unit: event.unit_index, reason: event.reason, audioBytes: event.audio ? Buffer.byteLength(event.audio, 'base64') : undefined })
+    if (event.type === 'session.queue_done') initialize()
+    if (event.type === 'response.tool_call.done' && event.tool_call_id && !event.error && !toolResultSent) {
       toolResultSent = true
-      const body = { type: 'input.tool_result', tool_call_id: toolCallId }
-      body[resultField] = resultField === 'content' ? { status: 'real-service-probe', message: 'Tool execution intentionally skipped by probe.' } : 'Tool execution intentionally skipped by probe.'
+      const body = { type: 'input.tool_result', tool_call_id: event.tool_call_id }
+      body[resultField] = 'Tool execution intentionally skipped by probe.'
       socket.send(JSON.stringify(body))
+    }
+    if (event.type === 'response.unit.committed' && !closing) {
+      closing = true
+      socket.send(JSON.stringify({ type: 'session.close' }))
     }
     if ((event.type === 'session.created' || event.type === 'session.ready') && !sent) {
       sent = true
@@ -62,6 +72,8 @@ const result = await new Promise((resolve, reject) => {
     if (event.type === 'session.closed') finish({ url, eventTypes: [...new Set(events.map((item) => item.type))], events, timedOut: false })
   })
   socket.on('error', (error) => { clearTimeout(timer); reject(error) })
+  socket.on('close', code => { clearTimeout(timer); reject(new Error(`Closed before session.closed: ${code}`)) })
 })
 
 console.log(JSON.stringify(result, null, 2))
+if (result.timedOut || !result.eventTypes.includes('response.unit.committed')) process.exitCode = 1

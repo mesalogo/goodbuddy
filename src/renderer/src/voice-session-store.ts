@@ -79,7 +79,8 @@ function whenUserIsBack(action: () => void): void {
 export async function startVoiceSession(
   prepareConversation: () => Promise<string>,
   notify: (notification: AppNotificationInput) => void,
-  assistant = false
+  assistant = false,
+  saveReply?: (conversationId: string, text: string) => Promise<void>
 ): Promise<void> {
   const api = window.goodbuddy.realtimeVoice
   if (!api || session) return
@@ -110,6 +111,12 @@ export async function startVoiceSession(
         break
       case 'answer':
         update({ answer: (snapshot?.answer ?? '') + event.delta })
+        break
+      case 'native-answer-complete':
+        if (snapshot?.conversationId && saveReply) {
+          void saveReply(snapshot.conversationId, event.text).catch(() =>
+            report('error', i18n.t('app:voiceSession.saveFailed')))
+        }
         break
       case 'notice':
         update({ notice: event.notice })

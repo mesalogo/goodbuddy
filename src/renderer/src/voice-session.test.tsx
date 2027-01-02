@@ -173,6 +173,21 @@ describe('voice conversation', () => {
     expect(screen.queryByText('蓝色海洋')).toBeNull()
   })
 
+  it('saves only completed native replies to the prepared conversation and ignores stale sessions', async () => {
+    const save = vi.fn(async () => undefined)
+    await act(() => startVoiceSession(async () => 'assistant', notify, true, save))
+    const id = sessionId()
+    const reply = { type: 'native-answer-complete' as const, sessionId: id, text: '七。' }
+    act(() => {
+      emit({ type: 'answer', sessionId: id, delta: '七' })
+      emit({ ...reply, sessionId: 'stale' })
+      emit(reply)
+      endVoiceSession(true)
+      emit(reply)
+    })
+    expect(save).toHaveBeenCalledExactlyOnceWith('assistant', '七。')
+  })
+
   it('shows the state and controls of the session', async () => {
     const open = vi.fn()
     render(<VoiceSessionBar onOpenConversation={open} visibleConversationId="other" />)
