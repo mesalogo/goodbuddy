@@ -4,15 +4,17 @@ GoodBuddy is a local-first desktop app and does not require a GoodBuddy account.
 
 ## Data flow
 
-Local conversations, notes, tasks, settings, and knowledge indexes are stored in the application-data directory. Direct models send requests to the selected service; OpenCode, Continue, and Harness call models according to their Runtime configuration. Installing GoodBuddy or opening an empty conversation does not upload history.
+Local conversations, projects, workspace state, notes, task records, tool and MCP activity, settings, attachments, outputs, credentials, and knowledge indexes are stored in the application-data directory or in the project and workspace locations you choose. Direct models send the selected request context to the configured service; OpenCode, Continue, and Harness call models according to their Runtime configuration. GoodBuddy does not upload conversation history merely because you install the app or open an empty conversation.
 
 With a local knowledge base, sources and indexes stay local and the Runtime receives bounded evidence and citations selected for the request. With Dify, FastGPT, or RAGFlow, the query goes to the configured instance. GoodBuddy does not upload the full conversation or local attachments or write to the external base. Returned bounded chunks and citations are stored with the local conversation.
+
+When you use a configured model, connector, MCP server, browser, or remote project, GoodBuddy sends the selected prompts, context, files, tool inputs, or tool results required for that operation to that service. Remote projects send bounded model configuration and the selected task context to an authenticated Agent, where requests run with SSH account permissions. Each external service applies its own privacy and retention policy.
 
 ## Credentials and boundaries
 
 API keys, SSH credentials, and authentication data are managed by Main and protected storage; the Renderer does not read them directly. Custom headers and bodies are ordinary settings, not a place for secrets. Tools, MCP, terminals, and plugins use current-user permissions and enabled capabilities. Ask / Execute is not a separate privacy boundary.
 
-Remote projects send bounded model configuration to an authenticated Agent, where requests run with SSH account permissions. The Agent is not bundled with the desktop package. Reconnect restores confirmed Agent output; uncertain model calls are not replayed automatically.
+The Agent is not bundled with the desktop package. Reconnect restores confirmed Agent output; uncertain model calls are not replayed automatically.
 
 ## Preview and clearing data
 
