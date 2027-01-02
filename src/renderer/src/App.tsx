@@ -2491,9 +2491,26 @@ function App(): React.JSX.Element {
           dedupeKey: "remote-channel-message",
         });
       },
-      onRunSettled: (_requestId, run, state) => {
+      onRunSettled: (requestId, run, state) => {
         if (state === "complete") markConversationCompleted(run.conversationId);
         setConversationActivity(run.conversationId, false);
+        // A persisted terminal message can settle a run during conversation
+        // refresh when the execution-status notification was missed. Reconcile
+        // the local task projection here as well; otherwise the sidebar can
+        // keep deriving "running" from a stale task row.
+        setAssistantTasks((current) => {
+          const status: AssistantTask["status"] = state === "complete" ? "completed" : "failed";
+          const completedAt = new Date().toISOString();
+          let changed = false;
+          const next = current.map((task) => {
+            if (task.id !== requestId || (task.status !== "running" && task.status !== "waiting_approval")) {
+              return task;
+            }
+            changed = true;
+            return { ...task, status, completedAt };
+          });
+          return changed ? next : current;
+        });
         releaseConversationQueueAfterRun(run);
       },
       onError: (kind) => {

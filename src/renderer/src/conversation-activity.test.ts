@@ -67,6 +67,14 @@ describe('deriveConversationActivity', () => {
     expect(summary).toEqual({ activities: [], byProjectId: {}, running: 0, attention: 0, completed: 0 })
   })
 
+  it('does not let an older streaming message keep a completed conversation running', () => {
+    const summary = deriveConversationActivity([
+      { id: 'stale', title: 'Stale', projectId: 'local', messages: [
+        { state: 'streaming' }, { state: 'complete' }
+      ] }
+    ], [], new Set(), projects, 'Unknown')
+    expect(summary.activities).toEqual([])
+  })
   it('retains only unviewed completions and gives live work precedence', () => {
     const summary = deriveConversationActivity([
       { id: 'done', title: 'Done', projectId: 'local', messages: [] },

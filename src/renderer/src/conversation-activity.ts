@@ -33,9 +33,9 @@ function highestMessageStatus(messages: readonly ActivityMessage[]): MessageStat
     return 'running'
   }
   let status: MessageStatus
-  // Streaming updates replace the message array while keeping the newest
-  // message at the end.  Check from the tail so a long conversation does not
-  // rescan its entire history every 250 ms just to find the active reply.
+  // Only messages after the latest terminal message belong to the current
+  // execution. A stale streaming message from an older run must not keep the
+  // conversation marked as running after a later reply has completed.
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!
     const candidate = message.pendingQuestions?.length
@@ -45,10 +45,11 @@ function highestMessageStatus(messages: readonly ActivityMessage[]): MessageStat
         : message.state === 'streaming'
           ? 'running'
           : undefined
-    if (candidate && (!status || statusPriority[candidate] > statusPriority[status])) {
+    if (candidate) {
       status = candidate
-      if (status === 'question') break
+      break
     }
+    if (message.state === 'complete' || message.state === 'error') break
   }
   messageStatuses.set(messages, status)
   return status
