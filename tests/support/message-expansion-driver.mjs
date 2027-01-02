@@ -23,7 +23,7 @@ app.whenReady().then(async () => {
         return await win.webContents.executeJavaScript(source)
       } catch (error) {
         if (!String(error).includes('WebFrame was removed') || attempt === 2) throw error
-        await new Promise(resolve => setTimeout(resolve, 50))
+        await new Promise(resolve => globalThis.setTimeout(resolve, 50))
       }
     }
   }
