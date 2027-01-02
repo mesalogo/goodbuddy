@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { chromium } from 'playwright'
 import { createServer } from 'node:http'
 import { readFile, mkdir, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -16,6 +18,8 @@ app.setPath('userData', join(root, `profile-${scale}`))
 app.commandLine.appendSwitch('force-device-scale-factor', scale)
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 configureNativeBrowserAutomation()
+// Let main() report failures after cleanup, even when it destroys the last window.
+app.on('window-all-closed', () => {})
 
 async function main(): Promise<void> {
   await app.whenReady()
@@ -62,7 +66,15 @@ async function main(): Promise<void> {
   }
   try {
     const signal = AbortSignal.timeout(90_000)
+    const connect = mock.method(chromium, 'connectOverCDP')
+    await browser.createTab('before-disconnect', window.webContents.id, signal)
+    const original = await connect.mock.calls[0]!.result!
+    connect.mock.restore()
+    await original.close()
+    assert.equal(original.isConnected(), false)
     const tab = await browser.createTab('browser-ui-e2e', window.webContents.id, signal)
+    await browser.releaseConversation('before-disconnect')
+    console.log('PASS new tab reconnects after CDP disconnect with the old tab still open')
     const tools = new BrowserModelTools({ service: browser, conversationId: 'browser-ui-e2e', browserTabId: tab.tabId })
     await window.loadURL(`${origin}/?tab=${tab.tabId}`)
     window.focus(); window.webContents.focus()

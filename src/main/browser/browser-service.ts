@@ -370,7 +370,7 @@ export class BrowserService {
       ...((tab.workbarInstanceId ?? current?.workbarInstanceId ?? previous?.workbarInstanceId)
         ? { workbarInstanceId: tab.workbarInstanceId ?? current?.workbarInstanceId ?? previous?.workbarInstanceId }
         : {}),
-      ...(current
+      ...(this.conversations.has(tab.conversationId)
         ? this.conversations.get(tab.conversationId)?.ownerWindowId !== undefined
           ? { ownerWindowId: this.conversations.get(tab.conversationId)!.ownerWindowId }
           : {}
@@ -389,7 +389,6 @@ export class BrowserService {
       ...update,
       updatedAt: Date.now()
     }
-    if (status !== 'failed') delete state.error
     if (status === 'stopped') this.liveStates.delete(key)
     else this.liveStates.set(key, state)
     for (const listener of this.stateListeners) {
@@ -579,10 +578,10 @@ export class BrowserService {
       const remove = (): void => {
         if (this.creations.get(conversationId) === current) this.creations.delete(conversationId)
       }
-      void promise.then(remove, () => {
+      void promise.then(remove, (error: unknown) => {
         remove()
-        if (this.liveStates.get(stateKey(conversationId, tabId))?.status === 'creating') {
-          this.emitState({ conversationId, tabId, workbarInstanceId: instanceId }, 'stopped')
+        if (this.creations.get(conversationId)?.tabId !== tabId) {
+          this.stopCreatingTab(conversationId, tabId, controller.signal, error)
         }
       })
     }
@@ -734,7 +733,13 @@ export class BrowserService {
       }
       const tabId = requestTabId ?? createTabId()
       this.emitState({ conversationId, tabId, workbarInstanceId }, 'creating')
-      const tab = await this.createTabSlot(conversation, conversationId, session, tabId, workbarInstanceId)
+      let tab: BrowserTabSlot
+      try {
+        tab = await this.createTabSlot(conversation, conversationId, session, tabId, workbarInstanceId)
+      } catch (error) {
+        this.stopCreatingTab(conversationId, tabId, effectiveSignal, error)
+        throw error
+      }
       if (effectiveSignal.aborted || conversation.released) {
         await this.releaseTab(conversation, tab)
         throw effectiveSignal.reason ?? new Error('浏览器会话已关闭')
@@ -1002,6 +1007,13 @@ export class BrowserService {
       if (conversation) await this.releaseTab(conversation, tab).catch(() => undefined)
       throw error
     }
+  }
+
+  private stopCreatingTab(conversationId: string, tabId: BrowserTabId, signal: AbortSignal, error: unknown): void {
+    if (this.liveStates.get(stateKey(conversationId, tabId))?.status !== 'creating') return
+    const detail = error instanceof Error ? error.message.slice(0, 180) : '未知错误'
+    this.emitState({ conversationId, tabId }, 'stopped', this.shouldEmitFailure(conversationId, signal, error)
+      ? { error: `启动浏览器失败：${detail}` } : {})
   }
 
   private shouldEmitFailure(conversationId: string, signal: AbortSignal, error: unknown): boolean {

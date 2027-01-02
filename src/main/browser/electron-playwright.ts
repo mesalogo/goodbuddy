@@ -15,8 +15,19 @@ export function configureNativeBrowserAutomation(): void {
   }
 }
 
-let connection: Promise<Browser> | undefined
-let users = 0
+let connection: { browser: Promise<Browser>; users: number } | undefined
+
+function openConnection() {
+  const entry = { browser: connect(), users: 0 }
+  const invalidate = (): void => {
+    if (connection === entry) connection = undefined
+  }
+  void entry.browser.then((browser) => {
+    if (browser.isConnected()) browser.once('disconnected', invalidate)
+    else invalidate()
+  }, invalidate)
+  return entry
+}
 async function connect(): Promise<Browser> {
   const { chromium } = await import('playwright')
   const configuredPort = app.commandLine.getSwitchValue('remote-debugging-port')
@@ -32,22 +43,23 @@ export async function attachNativeBrowser(
 ): Promise<PlaywrightBrowserDriver> {
   const targetId = contents.getOrCreateDevToolsTargetId?.()
   if (!targetId) throw new Error('当前浏览器视图不支持 Playwright 连接')
-  users += 1
+  // Old tabs may outlive their CDP connection. Release only their own generation.
+  const entry = connection ??= openConnection()
+  entry.users += 1
   let released = false
   const release = (): void => {
     if (released) return
     released = true
-    users -= 1
-    if (!users) {
-      const previous = connection
-      connection = undefined
-      void previous?.then((browser) => browser.close()).catch(() => undefined)
+    if (--entry.users === 0) {
+      if (connection === entry) connection = undefined
+      void entry.browser.then((browser) => browser.close()).catch(() => undefined)
     }
   }
   try {
-    const browser = await (connection ??= connect())
+    const browser = await entry.browser
     const deadline = Date.now() + 15_000
     while (!contents.isDestroyed() && Date.now() < deadline) {
+      if (!browser.isConnected()) throw new Error('浏览器自动化连接已断开，请重试')
       for (const context of browser.contexts()) {
         for (const page of context.pages()) {
           const session = await context.newCDPSession(page).catch(() => undefined)

@@ -1470,6 +1470,7 @@ function RightAssistantSidebarView({
 
   useEffect(() => window.goodbuddy.browser?.onState?.((state) => {
     if (state.status !== 'stopped') return
+    if (state.error && state.workbarInstanceId === activeWorkbarInstanceId) setActionError(state.error)
     if (state.openerTabId && state.workbarInstanceId) {
       setWorkbarInstances((current) => current.filter((instance) => instance.id !== state.workbarInstanceId))
       const openerInstanceId = Object.entries(browserTabIdsRef.current)
@@ -1488,7 +1489,7 @@ function RightAssistantSidebarView({
       browserTabIdsRef.current = next
       setBrowserTabIds(next)
     }
-  }), [])
+  }), [activeWorkbarInstanceId, setActionError])
 
   useEffect(() => {
     const liveTabs = Object.values(browserStates ?? {}).flatMap((states) =>

@@ -347,6 +347,25 @@ describe('BrowserService', () => {
     expect(() => harness.service.reserveRequestTab('fourth', 'fourth', 21)).toThrow('已关闭')
   })
 
+  it.each([false, true])('clears a failed attachment and allows retry (existing session: %s)', async (existing) => {
+    const { service, createSession } = createHarness()
+    if (existing) await service.createTab('conversation', 21)
+    const states: BrowserLiveState[] = []
+    service.onState((state) => states.push(state))
+    const session = await createSession()
+    session.getDriver = async () => { throw new Error('CDP disconnected') }
+    createSession.mockResolvedValueOnce(session)
+    await expect(service.createTab('conversation', 21)).rejects.toThrow('CDP disconnected')
+    const creating = states.at(-2)!
+    expect(creating).toMatchObject({ status: 'creating', ownerWindowId: 21 })
+    expect(states.at(-1)).toMatchObject({ status: 'stopped', ownerWindowId: 21, tabId: creating.tabId,
+      isLoading: false, error: expect.stringContaining('CDP disconnected') })
+    expect(session.dispose).toHaveBeenCalledOnce()
+    await service.createTab('conversation', 21)
+    expect(states.at(-1)?.status).toBe('ready')
+    await service.dispose()
+  })
+
   it('abandons materialization when the final request lease is released', async () => {
     const gate = deferred<void>()
     const harness = createHarness({ sessionGate: gate.promise })
