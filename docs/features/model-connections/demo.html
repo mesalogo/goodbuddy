@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型中心 Demo</title>
+  <style>
+    :root { color-scheme: light; --bg: #f5f7fb; --surface: #fff; --line: #e4e8f0; --text: #172033; --muted: #697386; --brand: #4f6df5; --brand-soft: #eef1ff; --success: #16835b; --warning: #a76b08; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    button, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+    .nav { padding: 24px 16px; background: #10182b; color: #dbe3ff; }
+    .brand { margin: 0 12px 28px; color: #fff; font-size: 19px; font-weight: 700; }
+    .nav button { width: 100%; margin: 3px 0; padding: 10px 12px; border: 0; border-radius: 9px; color: inherit; background: transparent; text-align: left; }
+    .nav button.active, .nav button:hover { color: #fff; background: #263862; }
+    main { min-width: 0; padding: 32px 38px 56px; }
+    .page-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 24px; }
+    .eyebrow { margin: 0 0 4px; color: var(--brand); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 6px; font-size: 28px; }
+    h2 { margin-bottom: 4px; font-size: 17px; }
+    .description, .muted, .meta { color: var(--muted); }
+    .description { margin-bottom: 0; }
+    .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--surface); }
+    .button.primary { border-color: var(--brand); color: #fff; background: var(--brand); }
+    .button:hover { border-color: var(--brand); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tab { padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; }
+    .tab.active { border-color: var(--brand); color: var(--brand); font-weight: 700; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .card { padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 18px #17203308; }
+    .card.wide { grid-column: 1 / -1; }
+    .card-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 14px; }
+    .badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; color: var(--brand); background: var(--brand-soft); font-size: 12px; white-space: nowrap; }
+    .badge.success { color: var(--success); background: #e9f7f0; }
+    .badge.warning { color: var(--warning); background: #fff5dc; }
+    .row { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 13px 0; border-top: 1px solid var(--line); }
+    .row:first-child { border-top: 0; padding-top: 0; }
+    .row strong, .row small { display: block; }
+    .row small { margin-top: 2px; color: var(--muted); }
+    .row-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .value { color: var(--muted); white-space: nowrap; }
+    .service { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 15px 0; border-top: 1px solid var(--line); }
+    .service:first-of-type { border-top: 0; padding-top: 0; }
+    .dot { width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: var(--success); }
+    .dot.offline { background: #b6becb; }
+    .dot.busy { background: #d68b19; }
+    .service-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .empty-note { padding: 14px; border-radius: 10px; color: var(--muted); background: #f7f8fb; }
+    .hidden { display: none; }
+    @media (max-width: 760px) { .shell { display: block; } .nav { display: flex; gap: 6px; overflow-x: auto; padding: 10px; } .brand { display: none; } .nav button { min-width: 120px; } main { padding: 22px 16px 40px; } .page-head { display: block; } .page-head .button { margin-top: 14px; } .row { align-items: flex-start; flex-direction: column; } .row-actions { width: 100%; justify-content: flex-start; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav class="nav" aria-label="模型中心导航">
+      <div class="brand">GoodBuddy<br><small style="font-size:11px;font-weight:400;color:#aebce8">设置 · 模型中心</small></div>
+      <button class="active" data-view="connections">模型中心</button>
+    </nav>
+    <main>
+      <header class="page-head">
+        <div><p class="eyebrow">设置 · 模型中心</p><h1 id="pageTitle">模型连接</h1><p class="description" id="pageDescription">统一管理本机、内网和外部模型连接，供聊天、语音助手和会议助手复用。</p></div>
+        <button class="button primary" id="newButton">新建模型连接</button>
+      </header>
+      <div class="toolbar model-tabs" role="tablist" aria-label="模型中心页签"><button class="tab active" role="tab" aria-selected="true" data-view="connections">模型连接</button><button class="tab" role="tab" aria-selected="false" data-view="assets">本地模型</button><button class="tab" role="tab" aria-selected="false" data-view="inference">本地推理</button><button class="tab" role="tab" aria-selected="false" data-view="usage">使用情况</button></div>
+
+      <section id="connections" class="view">
+        <div class="toolbar"><button class="tab active">全部</button><button class="tab">文本</button><button class="tab">语音</button><button class="tab">视觉</button><button class="tab">向量</button></div>
+        <div class="grid">
+          <section class="card wide"><div class="card-head"><div><h2>已配置的模型连接</h2><p class="muted">功能页面只从这里选择模型，不重复维护地址、凭据或下载设置。</p></div><span class="badge success">3 个可用</span></div>
+            <div class="service"><span class="dot"></span><div><strong>MiniCPM-o 5.5 · DGX Spark</strong><div class="service-meta"><span>语音输入</span><span>语音输出</span><span>视觉</span><span>Realtime</span><span>内网连接</span></div><small>ws://10.7.0.152:8066/v1/realtime · 被语音助手使用</small></div><button class="button">管理</button></div>
+            <div class="service"><span class="dot"></span><div><strong>GoodBuddy 本机文本服务</strong><div class="service-meta"><span>文本生成</span><span>工具调用</span><span>本机服务</span></div><small>http://127.0.0.1:8000/v1 · 被聊天和会议纪要使用</small></div><button class="button">管理</button></div>
+            <div class="service"><span class="dot busy"></span><div><strong>公司 OpenAI Gateway</strong><div class="service-meta"><span>文本生成</span><span>外部服务</span></div><small>连接已保存 · 最近一次测试 2 分钟前</small></div><button class="button">管理</button></div>
+          </section>
+          <section class="card"><div class="card-head"><div><h2>按能力查找</h2><p class="muted">功能选择器只显示兼容的连接。</p></div></div><div class="row"><div><strong>语音识别</strong><small>会议实时转写、语音输入</small></div><span class="value">2 个</span></div><div class="row"><div><strong>语音生成</strong><small>实时语音助手、会议回放</small></div><span class="value">1 个</span></div><div class="row"><div><strong>纪要生成</strong><small>使用已有文本模型连接</small></div><span class="value">2 个</span></div></section>
+          <section class="card"><div class="card-head"><div><h2>待处理</h2><p class="muted">模型资源和服务状态提醒。</p></div></div><div class="row"><div><strong>Fun-ASR-Nano</strong><small>会议会后精修候选，尚未下载</small></div><span class="badge warning">待准备</span></div><div class="row"><div><strong>本机推理服务</strong><small>1 个服务正在运行</small></div><span class="badge success">正常</span></div></section>
+        </div>
+      </section>
+
+      <section id="assets" class="view hidden"><div class="grid"><section class="card wide"><div class="card-head"><div><h2>本地模型</h2><p class="muted">这里只管理模型文件，不负责决定哪个功能使用它。</p></div><button class="button primary">下载模型</button></div><div class="row"><div><strong>Paraformer 中英双语 INT8</strong><small>语音识别 · 227 MB · ModelScope · 已下载</small></div><div class="row-actions"><span class="badge success">可用</span><button class="button">详情</button></div></div><div class="row"><div><strong>SenseVoiceSmall INT8</strong><small>语音识别 · 239 MB · portable 内置 · 已下载</small></div><div class="row-actions"><span class="badge success">可用</span><button class="button">详情</button></div></div><div class="row"><div><strong>sherpa-onnx speaker diarization</strong><small>说话人分离 · segmentation + 3D-Speaker · 已下载</small></div><div class="row-actions"><span class="badge success">可用</span><button class="button">详情</button></div></div><div class="row"><div><strong>Fun-ASR-Nano</strong><small>会后精修 · 预计需要额外下载 · 未安装</small></div><div class="row-actions"><span class="badge warning">未安装</span><button class="button">准备</button></div></div></section></div></section>
+
+      <section id="inference" class="view hidden"><div class="grid"><section class="card wide"><div class="card-head"><div><h2>本地推理</h2><p class="muted">模型中心内部页签，控制本机模型服务的运行状态；服务启动后会出现在模型连接中。</p></div><button class="button primary">启动服务</button></div><div class="row"><div><strong>GoodBuddy 本机文本服务</strong><small>Qwen3 8B · http://127.0.0.1:8000/v1 · CPU/GPU 自动</small></div><div class="row-actions"><span class="badge success">运行中</span><button class="button">日志</button><button class="button">停止</button></div></div><div class="row"><div><strong>本机语音处理服务</strong><small>Paraformer + SenseVoice + sherpa-onnx · 仅供会议助手使用</small></div><div class="row-actions"><span class="badge success">运行中</span><button class="button">详情</button></div></div><div class="empty-note">本地推理只负责进程、端口、资源和日志；模型选择仍在模型连接及各功能设置中完成。应用中心不单独提供本地推理入口。</div></section></div></section>
+
+      <section id="usage" class="view hidden"><div class="grid"><section class="card wide"><div class="card-head"><div><h2>模型使用情况</h2><p class="muted">查看哪些功能引用了每个模型连接，避免删除正在使用的模型。</p></div></div><div class="row"><div><strong>MiniCPM-o 5.5 · DGX Spark</strong><small>语音助手 · 实时语音独立 Agent</small></div><button class="button">查看设置</button></div><div class="row"><div><strong>Paraformer 中英双语 INT8</strong><small>会议助手 · 会中实时转写</small></div><button class="button">查看设置</button></div><div class="row"><div><strong>SenseVoiceSmall INT8</strong><small>会议助手 · 会后文字复核</small></div><button class="button">查看设置</button></div><div class="row"><div><strong>GoodBuddy 本机文本服务</strong><small>聊天 · 会议助手纪要生成 · 其他文本功能</small></div><button class="button">查看设置</button></div></section></div></section>
+    </main>
+  </div>
+  <script>
+    const titles = { connections: ['模型连接', '统一管理本机、内网和外部模型连接，供聊天、语音助手和会议助手复用。'], assets: ['本地模型资源', '管理已下载的模型文件、来源、版本和完整性。'], inference: ['本地推理服务', '模型中心内部的本地服务管理，不在应用中心单独展示。'], usage: ['使用情况', '查看模型被哪些功能引用，避免误删正在使用的连接。'] };
+    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => { const view = button.dataset.view; document.querySelectorAll('[data-view]').forEach(item => { item.classList.toggle('active', item.dataset.view === view); if (item.getAttribute('role') === 'tab') item.setAttribute('aria-selected', item.dataset.view === view ? 'true' : 'false'); }); document.querySelectorAll('.view').forEach(item => item.classList.toggle('hidden', item.id !== view)); document.querySelector('#pageTitle').textContent = titles[view][0]; document.querySelector('#pageDescription').textContent = titles[view][1]; document.querySelector('#newButton').textContent = view === 'connections' ? '新建模型连接' : view === 'assets' ? '下载模型' : view === 'inference' ? '启动服务' : '刷新使用情况'; }));
+  </script>
+</body>
+</html>
