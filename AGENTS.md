@@ -134,7 +134,12 @@ additional hardening beyond the actual internal-network threat model:
   feature documents.
 
 - Preserve released user-owned data, migrations required by released data, and
-  supported external contracts.
+  supported external contracts. Only break compatibility for released features
+  when the task explicitly calls for a migration or breaking change.
+- For features not yet formally released, you may change public and persistent
+  parameters, IPC contracts, schemas, and UI controls directly. Update the
+  implementation, tests, and documentation together. Do not add compatibility
+  aliases, migrations, or legacy storage handling solely for unreleased behavior.
 - Compatibility does not apply to unshipped, branch-local, or safely disposable
   internal operation records. Replace or discard those records instead of
   adding migrations, legacy readers, versioned receipts, or recovery machinery.
@@ -291,6 +296,9 @@ Repository-wide release invariants:
   identify the user situation, the available action, and the resulting
   behavior or important boundary. Do not impose an arbitrary per-item
   character limit; use the detail needed to make the user scenario clear.
+- For a Desktop release candidate, update `package.json` and both root
+  `package-lock.json` version fields in the candidate commit. Verify the
+  bilingual release notes and push that exact commit to `main` on both remotes.
 - Before approving the exact release commit and bilingual release notes,
   inspect the English `FEATURES.md` and Simplified Chinese
   `FEATURES.zh-CN.md` against the verified changes since the previous stable
@@ -300,7 +308,9 @@ Repository-wide release invariants:
   candidate; if no change is needed, explicitly confirm that both feature lists
   were reviewed and remain accurate.
 - Never create or push a release tag before the user approves the exact release
-  commit and bilingual release notes.
+  commit and bilingual release notes. For a Desktop release candidate, use a
+  new annotated `v<version>` tag after main-branch CI source validation and
+  the production bundle pass.
 - Before preparing a Desktop release, ask the user these two questions for that
   release, even if an earlier release used the same choice:
   1. Is this a release candidate (`RC`) or a stable release?
