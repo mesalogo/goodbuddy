@@ -107,6 +107,26 @@ describe("ChatMinimap", () => {
     for (const gap of gaps) expect(gap / pitch).toBeCloseTo(Math.round(gap / pitch), 5);
   });
 
+  it("keeps short user input visible on the right side of the expanded rail", () => {
+    const view = render(<ChatMinimap
+      controls="list"
+      messages={[message("assistant", "agent", { content: "a longer agent line" }), message("user", "u", { content: "ok" })]}
+      rowHeights={new MessageRowHeights()}
+      scrollContainerRef={{ current: scroller() }}
+    />);
+    const rail = view.getByRole("scrollbar");
+    fillRect.mockClear();
+    fireEvent.pointerEnter(rail);
+
+    const userStroke = fillRect.mock.calls.at(-1)!;
+    const left = userStroke[0] as number;
+    const width = userStroke[2] as number;
+    // Expanded fallback width is 80px: the short user stroke remains visibly
+    // right-aligned instead of collapsing to the old two-pixel minimum.
+    expect(left + width).toBeCloseTo(74, 5);
+    expect(width).toBeGreaterThanOrEqual(10);
+  });
+
   it("spans the scroller height and moves the slider synchronously on scroll", () => {
     const scroll = scroller();
     const view = render(<ChatMinimap controls="list" messages={messages} rowHeights={new MessageRowHeights()} scrollContainerRef={{ current: scroll }} />);
