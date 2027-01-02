@@ -11,7 +11,7 @@ type Script = { stdout?: string; stderr?: string; exitCode?: number; hold?: bool
 
 function fakeSpawn(scripts: (args: string[]) => Script) {
   const calls: { binary: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string }[] = []
-  const children: (EventEmitter & { kill: () => void })[] = []
+  const children: (EventEmitter & { stdout: PassThrough; kill: () => void })[] = []
   const spawnProcess = vi.fn((binary: string, args: readonly string[], options: { env: NodeJS.ProcessEnv; cwd: string }) => {
     calls.push({ binary, args: [...args], env: options.env, cwd: options.cwd })
     const script = scripts([...args])
@@ -78,17 +78,29 @@ describe('wecomCommandCategory', () => {
 describe('WecomCliService', () => {
   it('automatically reauthorizes concurrent expired reads once and retries each read', async () => {
     let renewed = false
-    const { instance, calls } = service((args) => {
+    const { instance, calls, children } = service((args) => {
       if (args[0] === 'auth') {
-        if (args[1] === 'init') renewed = true
-        return { stdout: 'Status: authorized' }
+        return args[1] === 'init' ? { hold: true } : { stdout: 'Status: authorized' }
       }
-      return renewed ? { stdout: '{"files":[]}' } : { exitCode: 1, stdout: '{"errcode":850003,"errmsg":"authorization expired"}' }
+      return renewed ? { stdout: '{"files":[]}' } : { hold: true }
     }, { resolveAppEnabled: async () => true, resolveChannelCredentials: async () => ({ botId: 'saved-bot', secret: 'saved-secret' }) })
+    const diskCalls = () => calls.filter(call => call.args[0] === 'disk')
+    const authInit = () => calls.findIndex(call => call.args[0] === 'auth' && call.args[1] === 'init')
     await instance.getSnapshot()
-    await expect(Promise.all([instance.listView('disk'), instance.listView('disk')])).resolves.toEqual([[], []])
+    const reads = Promise.all([instance.listView('disk'), instance.listView('disk')])
+    await vi.waitFor(() => expect(diskCalls()).toHaveLength(2))
+    for (const [index, call] of calls.entries()) {
+      if (call.args[0] !== 'disk') continue
+      children[index]!.stdout.write('{"errcode":850003,"errmsg":"authorization expired"}')
+      children[index]!.emit('close', 1)
+    }
+    await vi.waitFor(() => expect(authInit()).toBeGreaterThanOrEqual(0))
+    expect(diskCalls()).toHaveLength(2)
+    renewed = true
+    children[authInit()]!.emit('close', 0)
+    await expect(reads).resolves.toEqual([[], []])
     expect(calls.filter(call => call.args[0] === 'auth' && call.args[1] === 'init')).toHaveLength(1)
-    expect(calls.filter(call => call.args[0] === 'disk')).toHaveLength(4)
+    expect(diskCalls()).toHaveLength(4)
     expect((await instance.getSnapshot()).authorization.state).toBe('authorized')
   })
 

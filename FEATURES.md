@@ -112,7 +112,7 @@ records are listed separately and do not introduce another feature status.
   document images into a named conversation draft before sending. Ordinary chat
   images use image input by default. When the effective model or Runtime does not
   support it, the message is still sent with only the original file and its path.
-  This adds no Application Center entry; Local Inference Monitor manages local
+  This adds no Store entry; Local Inference Monitor manages local
   services only. Real validation covers Windows, direct visual input, and managed
   OpenCode on the shared Linux Host. Deployment-specific advanced OCR models and
   other Runtime combinations need separate verification. See
@@ -165,10 +165,10 @@ records are listed separately and do not introduce another feature status.
   resizing. The AI pane remembers its visibility and width, and stacks below
   the editor at narrow widths.
 - [x] **Conversation view panel and detached windows**: Open several conversations
-  in a 1x1, 1x2, 2x1, or 2x3 panel, with per-cell composer controls and stable
-  terminal, browser, and file state. Each cell keeps its own workspace while
-  switching, closing, and reopening cells; detached windows retain their own
-  conversation actions without moving the main window's active workspace.
+  in a 1 × 1, 1 × 2, 2 × 1, or 2 × 3 panel. Each cell has its own composer
+  and retains its terminal, browser and file state when switching, closing or
+  reopening cells. Detached windows support attachments, mentions, editing
+  messages and opening references without changing the main window's workspace.
 - [ ] **Project Agent Space** (planned): Unifies roles, knowledge, Skills/MCP,
   models, capability assignments, budgets, and timeouts in a Project, with reusable
   templates.
@@ -178,14 +178,14 @@ records are listed separately and do not introduce another feature status.
   on the chat page only. Settings > Appearance > Interface layout preserves an
   explicit choice, including Classic. Page insets, narrow layouts, composer
   corners and branch-source links follow the shared page standard.
-- [x] **Application center and navigation**: Applications, Connectors, Skills
-  and MCP have separate tabs. The Obsidian card under Connectors has an enable
+- [x] **Store and navigation**: The Store opens on Local, with tabs for
+  built-in apps, connectors, Skills, MCP and Runtimes. Obsidian has an enable
   switch and a settings button for vault scope, connection tests and Runtime assignments. Skills and MCP
   moved out of Settings and preserve drafts when switching visited tabs within
   the same dialog. Application order is fixed, not user-reorderable. Knowledge
   is always enabled but can be unpinned; other page apps have their supported
   enable/pin controls. Local Inference Monitor is a dialog opened from Apps or
-  Application Center, never a pinned navigation page; its historical saved pin
+  Store, never a pinned navigation page; its historical saved pin
   remains stored but has no effect. Device Sharing is on by default and never registers the device by itself.
   Supervisor keeps explicit enablement choices, retains plans/history when
   disabled and does not create automatic plans when enabled.
@@ -195,8 +195,8 @@ records are listed separately and do not introduce another feature status.
   See the [UI rules](./docs/features/application-tool-navigation/ui-design.md)
   and [development evidence](./docs/features/application-tool-navigation/progress.md).
 - [x] **Device registration and knowledge sharing** (implemented in source): Device Sharing is
-  on by default and can be turned off in Application Center; a saved choice is preserved. Disabling leaves the page without deleting shared files.
-  Open it from Apps or Application Center, save a service URL and device name, register the
+  on by default and can be turned off in Store; a saved choice is preserved. Disabling leaves the page without deleting shared files.
+  Open it from Apps or Store, save a service URL and device name, register the
   device anonymously or with a member account, and browse registered devices. The default service is
   `http://127.0.0.1:8787`. A compatible ShareServer uses dedicated device credentials retained across
   restarts and reports pending, rejected, disabled, and approved registration states. Devices registered
@@ -226,11 +226,11 @@ records are listed separately and do not introduce another feature status.
   one question; the persona answers directly without the selected Runtime and
   the answer stays in that conversation's history. A persona question cannot
   include documents or attachments. See [scope and evidence](./docs/features/device-sharing/README.md).
-- [ ] **Privately deployable application marketplace** (planned): Extends
-  application management with an organization-owned catalog and application
-  distribution. Current management covers built-in apps only, not marketplace
-  browsing or installation. See
-  [FR-15](./docs/features/application-tool-navigation/prd.md#fr-15-私有化市场与-yaml-交换后续).
+- [x] **ShareServer Store**: Browse a compatible catalog to install or update
+  Skills and Pi, or install MCP servers.
+- [ ] **General application distribution**: Store support does not extend to
+  installing arbitrary desktop applications. See the
+  [Store scope](./docs/features/application-tool-navigation/prd.md).
 - [ ] **Additional assistant workbar and execution-space capabilities**
   (planned): Builds on the current workbar and multiple terminals with
   broader execution supervision, unified Runtime monitoring, managed processes,
@@ -259,12 +259,12 @@ records are listed separately and do not introduce another feature status.
 
 ### Agent Runtimes and model connections
 
-- [x] **Default Runtime**: Choose a default under Application Center → Runtime;
+- [x] **Default Runtime**: Choose a default under Local → Runtimes in the Store;
   the choice is saved immediately, and system settings no longer have an Agent
   Runtime category. Fresh or restored settings use OpenCode. Explicit
   project and conversation selections take priority. Configure credentials
   in the model connection settings. OpenCode, Continue, DeepSeek Harness, and Pi each have a settings
-  page in the Application Center that selects the model connection they use
+  page in the Store that selects the model connection they use
   (the first three also show their version and source), and the composer's
   Runtime picker
   shows each Runtime's official icon and the GoodBuddy mark.
@@ -374,8 +374,9 @@ records are listed separately and do not introduce another feature status.
   first; invalid paths fail at actual launch. On managed Linux ARM Hosts,
   Runtime activation reuses the registry and manifest verified during setup
   instead of rehashing or rechecking the complete OpenCode binary.
-- [x] **Optional local Runtimes**: Install Pi or DeepSeek Harness (including DS Web)
-  offline under Application Center → Runtime. Fresh installations start with
+- [x] **Optional local Runtimes**: Switch from Local to the Store tab to
+  install the bundled Pi or DeepSeek Harness (including DS Web) offline.
+  Manage them under Local → Runtimes. Fresh installations start with
   neither installed; upgrades from `0.19.0` keep both installed by default.
   Uninstalling hides the Runtime from pickers and falls back to an available
   choice without removing conversations. Exported packages must match the bundled
@@ -468,7 +469,7 @@ records are listed separately and do not introduce another feature status.
   failure, Agent `SIGKILL`/restart, and recovery from a reopened Desktop SQLite
   database. Successful tool START/END events appear exactly once, with no
   Prompt, provider, or tool replay observed. The current Agent source lock is
-  `0.15.18`, unchanged for Desktop `0.20.0-rc.0`; formal
+  `0.15.18`, unchanged for Desktop `0.20.0-rc.8`; formal
   publication status follows the separate Agent and Desktop
   release channels. Previous macOS validation covered native package installation,
   detached lifecycle, Attach, real Ask/Execute, and cancellation of tools in
@@ -520,9 +521,9 @@ records are listed separately and do not introduce another feature status.
   Linux x64/arm64, cancellation, and offline GoodBuddy transfer remains.
   Candidate CI/native packaging and system sleep/wake are not yet verified;
   this partial development evidence does not imply publication.
-- [x] **DeepSeek Harness (preview)**: Uses the fixed GoodBuddy Host (`0.3.0-rc.2`,
-  Cordis `4.2.0`, still an upstream RC) and an OpenAI Chat Completions, OpenAI
-  Responses, or Anthropic Messages model connection. It prefers an administrator-provided
+- [x] **DeepSeek Harness (preview)**: Uses the pinned GoodBuddy Host (`0.4.0-rc.2`,
+  Cordis `4.3.0`, still an upstream RC) and an OpenAI Chat Completions,
+  OpenAI Responses, Anthropic Messages or Gemini model connection. It prefers an administrator-provided
   connection, otherwise follows the compatible default model or first
   compatible connection without requiring a duplicate selection. Settings
   displays the actual administrator or fallback model source. Registered
@@ -572,17 +573,14 @@ records are listed separately and do not introduce another feature status.
   [0.15.0 preparation record](./docs/development/release-preparation-0.15.0.md).
 - [x] **Efficient direct-model workspace tools**: Direct models use bundled
   ripgrep with native arguments for file discovery and content search, read large
-    UTF-8 files by line, and apply multi-file patches. Searches use current-account
-    permissions; file read and patch APIs retain their workspace-relative contracts.
-    No system ripgrep install is required. Search preserves native output and exit
-    codes, and complete file, search, command, and Subagent results are returned
-    directly; actionable argument errors let the model correct its request and
-    continue.
-- [x] **Long context and complete tool output**: Message history, long replies,
+  UTF-8 files by line, and apply multi-file patches. Searches use current-account
+  permissions and preserve native output and exit codes. No system ripgrep
+  installation is required. Actionable argument errors let the model correct
+  its request and continue.
+- [x] **Long context and complete tool output**: Message history, long replies
   and parsed document text no longer use the previous fixed truncation limits.
-  Direct-model tools return complete results without an extra `output_read`
-  pagination step; the selected model's context window and bounded transports
-  still apply.
+  Direct models receive file, search, command and Subagent results without
+  `output_read` calls. The model context window and transport limits still apply.
 - [x] **Native Runtime interaction routing**: OpenCode and Continue questions
   support choices, yes/no, free-text answers, and skipping through the existing
   question card. Local and managed SSH OpenCode also route questions from
@@ -641,9 +639,10 @@ records are listed separately and do not introduce another feature status.
 - [x] **Role-bound model connections**: Each role can inherit the default model
   or select an independent text-model connection. Invalid connections safely
   fall back to the default; the synthesis role always inherits the default.
-- [x] **Multiple model protocols**: Supports Anthropic Messages, OpenAI
-  Responses, OpenAI Chat Completions, OpenAI Images, and unauthenticated local
-  models. New users receive a local Ollama-compatible default and no
+- [x] **Model connection tests**: Stop an ongoing test from Settings.
+- [x] **Multiple model protocols**: Supports Gemini GenerateContent, Anthropic
+  Messages, OpenAI Responses, OpenAI Chat Completions, OpenAI Images and
+  unauthenticated local models. New users receive a local Ollama-compatible default and no
   preconfigured third-party cloud provider. During upgrades, GoodBuddy
   replaces a historical default only when it has never received credentials
   and still exactly matches the old built-in value; explicitly saved
@@ -759,10 +758,10 @@ records are listed separately and do not introduce another feature status.
   on-demand managed Python, or a genuinely validated custom interpreter for
   local Skills and stdio MCP. The page provides an independent Native/OSS
   source choice, diagnostics, installation progress, cancellation, and
-  removal. New local Runtimes and stdio MCP processes receive immutable PATH
-  snapshots without changing ordinary terminals, the system environment, or
-  remote Hosts. Users can also set explicit variables and inheritance
-  exclusions for newly started local Runtime and stdio MCP processes. Managed Node and native-source Python have passed real
+  removal. Set variables and exclude inherited values for newly started local
+  Runtimes and stdio MCP processes. They receive an immutable PATH snapshot
+  without changing ordinary terminals, the system environment or remote Hosts.
+  Managed Node and native-source Python have passed real
   installation validation on Windows x64. Managed Python archive validation
   follows the target filesystem: Linux preserves valid case-distinct paths,
   while every target still rejects exact duplicates and unsafe entries.
@@ -798,7 +797,7 @@ records are listed separately and do not introduce another feature status.
   Harness and remote execution remain unavailable. See the
   [feature docs and validation record](./docs/features/obsidian/README.md);
   this is not a release claim.
-- [x] **Tool run locations**: MCP and connector cards in the Application Center
+- [x] **Tool run locations**: MCP and connector cards in the Store
   label each source This computer, Remote-ready, or Project host, with an
   explanation beside every MCP section heading. This computer uses the desktop's
   apps, browser, desktop, or files and is not provided in remote projects;
@@ -1112,6 +1111,14 @@ records are listed separately and do not introduce another feature status.
 
 ### Browser, communication, voice, and application maintenance
 
+- [x] **Realtime voice and Voice Assistant**: Talk and interrupt spoken replies
+  in a conversation or open the standalone assistant. A voice gateway is
+  required. In Voice Assistant settings, choose how much silence ends a turn
+  (200–5,000 ms, default 1,000 ms). Changes apply to subsequent sessions.
+- [x] **GoodBuddy Control**: The Voice Assistant can find, open, message and
+  stop other conversations. Ordinary conversations can opt in through MCP;
+  delegated tasks do not inherit these tools.
+
 - [x] **Shared built-in browser for runtimes**: The right workbar retains its
   ordinary address bar, native page rendering and direct interaction. Playwright
   operates that same bundled Chromium page. AI runs automatically; users click
@@ -1138,9 +1145,9 @@ records are listed separately and do not introduce another feature status.
   action errors.
 - [x] **Client-computer control tools**: Managed separately from the built-in
   browser with scope, cancellation, timeout, output, and activity boundaries.
-  The built-in Computer Use MCP runs the bundled Cua Driver `0.73.7` (Windows,
+  The built-in Computer Use MCP runs the bundled Cua Driver `0.92.1` (Windows,
   macOS, and Linux on x64 and arm64), is off by default, and is enabled under
-  Application Center → MCP → Computer control. It can be assigned to direct
+  Store → Local → MCP → Computer control. It can be assigned to direct
   models, OpenCode, Continue, and Pi, but not to DeepSeek Harness or remote
   projects. Policy blocks `install_extension`, `get_accessibility_tree`,
   `replay_trajectory`, and `install_ffmpeg`, and MCP image results are limited
@@ -1184,10 +1191,6 @@ records are listed separately and do not introduce another feature status.
   Local recognition remains the default. Audio goes to the configured service;
   final text does not send a message automatically. Real Qwen3 ASR validation
   used file-backed Chromium audio, not a physical microphone or all platforms.
-- [x] **Realtime voice turn-end silence**: Voice Assistant settings can adjust
-  how long silence must continue after the user stops speaking before a realtime
-  turn ends. The saved value applies to later sessions and stays within a
-  bounded range.
 - [x] **Optional local speech-model management**: Model weights are not bundled.
   Provides verified downloads, progress and cancellation, source links, ZIP or
   local-directory import, switching, and removal.
@@ -1238,8 +1241,10 @@ records are listed separately and do not introduce another feature status.
 
 ### Open source, builds, and releases
 
-- Desktop `0.20.0-rc.7` is a candidate based on stable `0.19.0`, using the
-  cumulative range through the current commit. It adds realtime voice
+- Desktop `0.20.0-rc.8` is a test release based on stable `0.19.0`.
+  Desktop and DeepSeek Harness share `node-pty` `1.2.0-beta.15` for Linux
+  prebuilds and macOS helper setup. Native packaging and public release
+  verification are still required. This release adds realtime voice
   conversations, a separate Voice Assistant, original-file delivery for every
   attachment, original-message search in Story Graph, browser-tab recovery,
   on-demand canvas PDF loading, and multiple instruction Skills and external
@@ -1255,7 +1260,9 @@ records are listed separately and do not introduce another feature status.
   The RC does not replace GitHub Latest or the website's stable download index.
   Voice requires a configured voice gateway, and voice weights are not bundled;
   the persona additions require a compatible ShareServer. The database schema
-  moves from 67 to 68, Agent `0.15.18` remains unchanged, and LoongArch is not
+  moves from 67 to 68 and Runtime settings from 22 to 23. Back up user data
+  before upgrading if you may need to roll back. Desktop uses OpenCode
+  `1.19.6`; Agent `0.15.18` is not being republished. LoongArch is not
   part of this candidate. Full installer, upgrade, physical-microphone,
   cross-platform voice, and real external knowledge-base validation remain
   partially unverified.
