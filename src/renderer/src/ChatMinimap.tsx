@@ -11,7 +11,6 @@ export const minimapExpandedWidth = 80;
 /** User turns stay right-aligned, but keep a readable minimum stroke when the
  * input is short.  A two-pixel stroke disappears easily in the translucent
  * expanded rail. */
-const minimapUserLineSpan = 0.82;
 const minimapUserMinimumLineSpan = 0.18;
 
 /** Only two colors: user turns are blue, every agent turn is gray. */
@@ -301,7 +300,7 @@ export function ChatMinimap({ controls, locale = "zh-CN", messages, rowHeights, 
       }
       // User turns are right-aligned and narrower, echoing the chat layout.
       const user = message.role === "user";
-      const span = user ? lineSpan * minimapUserLineSpan : lineSpan;
+      const span = user ? lineSpan * 0.7 : lineSpan;
       const base = user ? width - inset - span : inset;
       const minimumWidth = user ? span * minimapUserMinimumLineSpan : 2;
       const lineWidth = Math.max(minimumWidth, Math.min(1, line.width) * span);

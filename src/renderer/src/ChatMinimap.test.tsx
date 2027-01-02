@@ -121,10 +121,10 @@ describe("ChatMinimap", () => {
     const userStroke = fillRect.mock.calls.at(-1)!;
     const left = userStroke[0] as number;
     const width = userStroke[2] as number;
-    // Expanded fallback width is 80px: the short user stroke remains visibly
-    // right-aligned instead of collapsing to the old two-pixel minimum.
+    // The user region remains at its original 70% width, while the short
+    // stroke remains visibly right-aligned instead of collapsing to 2px.
     expect(left + width).toBeCloseTo(74, 5);
-    expect(width).toBeGreaterThanOrEqual(10);
+    expect(width).toBeGreaterThanOrEqual(8);
   });
 
   it("spans the scroller height and moves the slider synchronously on scroll", () => {
