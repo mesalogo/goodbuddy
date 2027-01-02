@@ -1,42 +1,42 @@
 {
   "description": "Pinned Cua Driver (trycua/cua, MIT) release archives bundled for the built-in Computer Use MCP. Size and SHA-256 come from the release SHA256SUMS and release-manifest.json. Regenerate all targets together when the version changes.",
-  "version": "0.73.7",
-  "source": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.7",
+  "version": "0.92.1",
+  "source": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.92.1",
   "targets": {
     "win32-x64": {
-      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-windows-x86_64.zip",
-      "size": 33205887,
-      "sha256": "d8a984cfad3207abab60fdf80e14b9aeefb81f7676d6f71941611efa264abf7c",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.92.1/cua-driver-rs-0.92.1-windows-x86_64.zip",
+      "size": 27972666,
+      "sha256": "7964817aea59c88f605a8b206ec35340f7250da7f17c3487be986e4077bf7546",
       "format": "zip"
     },
     "win32-arm64": {
-      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-windows-arm64.zip",
-      "size": 30935547,
-      "sha256": "7f69ba4c47dfbd23951e7fb568b865aad355e9235172a1557a8b703a0319dfe0",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.92.1/cua-driver-rs-0.92.1-windows-arm64.zip",
+      "size": 26434878,
+      "sha256": "4fc57b74856e9653147c1a42d3055c3f0e5b9124d8a1c8b1a372344a86e11e8c",
       "format": "zip"
     },
     "darwin-x64": {
-      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-darwin-universal.tar.gz",
-      "size": 72058280,
-      "sha256": "fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.92.1/cua-driver-rs-0.92.1-darwin-universal.tar.gz",
+      "size": 63786181,
+      "sha256": "7ab5f2ea92c97eeb394d26658eef88eafcf6ddbbf8a5a320fb7ead1533bed253",
       "format": "tar.gz"
     },
     "darwin-arm64": {
-      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-darwin-universal.tar.gz",
-      "size": 72058280,
-      "sha256": "fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.92.1/cua-driver-rs-0.92.1-darwin-universal.tar.gz",
+      "size": 63786181,
+      "sha256": "7ab5f2ea92c97eeb394d26658eef88eafcf6ddbbf8a5a320fb7ead1533bed253",
       "format": "tar.gz"
     },
     "linux-x64": {
-      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-linux-x86_64.tar.gz",
-      "size": 30949076,
-      "sha256": "9c230aceef1a27315c631ff93f22dfabf74ba2c063a64df6306bf0d037d35c34",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.92.1/cua-driver-rs-0.92.1-linux-x86_64.tar.gz",
+      "size": 26998690,
+      "sha256": "4f4bbd1a074183c01a293f45f98cc48e253539a32c853d1c4ef84ec4782c1d04",
       "format": "tar.gz"
     },
     "linux-arm64": {
-      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-linux-arm64.tar.gz",
-      "size": 28844471,
-      "sha256": "69f97bf0417e0582787928892cdae0ceeda098bf2dd12b77992c04bf12e93c9b",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.92.1/cua-driver-rs-0.92.1-linux-arm64.tar.gz",
+      "size": 25484636,
+      "sha256": "d5a8dd316cab14bb19200a2b8a4c871106552e1665f3c21711f617111b5a4d09",
       "format": "tar.gz"
     }
   }

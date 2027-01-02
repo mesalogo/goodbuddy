@@ -4,7 +4,7 @@ import type { RuntimeTarget } from '../../shared/capability-contracts'
 import type { ResolvedMcpServer } from '../capabilities/capability-service'
 
 /** Version pinned in resources/cua-driver-artifacts.lock.json. */
-export const CUA_DRIVER_VERSION = '0.73.7'
+export const CUA_DRIVER_VERSION = '0.92.1'
 
 /** Stable identity of the built-in Computer Use MCP server (tool names derive from it). */
 export const COMPUTER_USE_MCP_SERVER_ID = '7c1f3e2a-5b8d-4c6e-9a1f-2d3b4c5e6f70'

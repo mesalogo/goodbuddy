@@ -2,7 +2,7 @@
  * Tools exposed by the bundled Cua Driver (see resources/cua-driver-artifacts.lock.json)
  * through the built-in Computer Use MCP. The driver serves the authoritative
  * schemas at runtime; this list only describes them in settings. It matches
- * `cua-driver mcp` 0.73.7 on Windows under GoodBuddy's policy, which withholds
+ * `cua-driver mcp` 0.92.1 on Windows under GoodBuddy's policy, which withholds
  * `install_extension` and the tools upstream deprecated for removal. Platform-specific
  * tools may differ slightly on macOS and Linux.
  */

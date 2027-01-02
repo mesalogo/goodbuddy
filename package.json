@@ -411,7 +411,7 @@
     }
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "0.25.1",
+    "@agentclientprotocol/sdk": "2.16.1",
     "@deepseek-ai/cordis": "4.3.0",
     "@deepseek-ai/dsh-agent": "0.4.0-rc.2",
     "@deepseek-ai/dsh-agent-loop": "0.4.0-rc.2",

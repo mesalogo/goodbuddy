@@ -221,7 +221,13 @@ Conversation 串行队列和有界状态，不引入恢复、版本化或第二�
 - Linux X11 与 Wayland、Windows arm64 实机。
 - OpenCode、Continue、Pi 对 MCP 图片结果的实际呈现。
 
-## 下一步顺序
+### Cua Driver 0.92.1 升级记录（2027-01-02）
+
+已将内置 Cua Driver 从 `0.73.7` 更新到上游 `0.92.1` prerelease。该版本的发布变更为非 breaking 修复：转义无障碍输出中的应用控制文本，以及修复 macOS 页面输入误入地址栏的问题。六个平台锁定文件已改用新发布归档，并重新写入字节数和 SHA-256；Windows x64 归档实际解包成功，`cua-driver.exe --version` 返回 `0.92.1`。
+
+当前验证：`tests/cua-driver-resources.test.ts` 与 `src/main/computer-use/cua-driver.test.ts` 共 12 项通过。尚未完成 macOS、Linux、Windows arm64 的真实驱动验证、内置 MCP E2E、工具清单快照复核和打包验收，因此该 prerelease 不能视为全平台发布验收完成。
+
+
 
 1. 在便携版真实模型流程中继续验证 OpenCode、Continue 的导航、返回、取消和右侧画面刷新。
 2. 再设计命名隔离 Profile 的持久登录态、引用和清理策略。
