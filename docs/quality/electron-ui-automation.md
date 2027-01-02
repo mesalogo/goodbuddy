@@ -104,6 +104,18 @@ Portal 必须真的挂在生产位置。检查它是否在工作区外、主题�
 
 PNG 必须实际打开审阅，并写明审阅方式、具体文件及发现。拼图用于找异常，小尺寸、焦点、字段和异常截图还要按原尺寸检查；确认字体、对比度、密度、层级、遮挡和控件是否像共享设计。截图文件存在或自动像素相同都不能替代审阅。只读了 JSON 时应写“PNG 未审阅”。
 
+### 圆角与接缝回归
+
+修改贴边背景、分栏顺序或抽屉时，在对应 Electron 用例中检查[外轮廓规则](../../UI-DESIGN.md#拼接面板的外轮廓)。用真实容器宽度覆盖断点及相邻宽度，分别检查浅色、深色和受影响的布局。复用同一窗口，等布局稳定后再读数。
+
+`tests/support/rounded-surface.mjs` 的 `checkCorners(selector)` 适用于四角等大、半径至少 8px 的可命中矩形。在 Vite 加载的页面中调用，断言返回值为空。它将上下边依次滚入视口，在四角弧线外检查是否仍能命中子元素，弧线内检查容器是否存在，最后恢复滚动位置。报错要带上主题、宽度、状态和命中元素。阴影、伪元素和 `pointer-events: none` 装饰层不能靠命中测试判断，另查实际几何或原尺寸 PNG。
+
+相邻面板还要比较边沿坐标和两侧边框宽度之和，单独检查首尾是否重复画外框。不要仅凭 CSS 中出现 `border-radius` 或整页无横向滚动判定通过。新增场景先在旧样式上复现，再验证修复。
+
+- 快速复验：`npm test -- tests/supervisor-layout.electron.test.ts -t "rounded graph"`。默认 Electron 项目也执行。需要留图时把 `GOODBUDDY_SUPERVISOR_ARTIFACTS` 指向仓库 `temp/` 下本次验收目录。
+- 分段控件：`npm test -- tests/shared-controls.electron.test.ts`，覆盖设置区与 Portal 内选中项和非选中项的悬停，同时比较滑动背景与选中按钮的四条边和圆角。
+- 时间螺旋：设置 `GOODBUDDY_SUPERVISOR_SPIRAL=1` 后运行 `npm test -- tests/supervisor-layout.electron.test.ts`，包含详情抽屉展开场景。
+
 ## 5. 保存、真实生成与故障
 
 涉及保存时，从实际 UI 修改、提交、重新打开，核对生产读取值；涉及重启持久化时关闭本次 App，用同一隔离 profile 重启，再验证状态。fixture 返回保存成功只证明前端反馈；数据库有记录也不等于已经完成重启验证。空列表、无搜索结果、加载、失败、取消和重试按改动范围检查，明确故障是 fixture 注入、传输注入还是真实服务返回。

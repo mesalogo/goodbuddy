@@ -30,8 +30,18 @@ export async function validateSupervisorSelection(win, js, wait, url) {
     await wait(`document.querySelector('${panel}')?.id.endsWith('-${kind}')`)
     // Select a middle record so selection/focus pins cannot accidentally keep either endpoint.
     await js(`(() => {const p=document.querySelector('${panel}'); p.scrollTop=(p.scrollHeight-p.clientHeight)/2;p.dispatchEvent(new Event('scroll'))})()`)
-    await wait(`(() => {const button=document.querySelector('[data-list-window-row="${kind}-300"] button');if(!button)return false;button.click();return true})()`)
-    await wait(`document.querySelector('[data-list-window-row="${kind}-300"] button')?.getAttribute('aria-pressed') === 'true'`)
+    // Wrapped rows have different heights. The middle pixel need not fall on record 300.
+    const middle = `(() => {
+      const p = document.querySelector('${panel}'), bounds = p.getBoundingClientRect();
+      return [...p.querySelectorAll('[data-list-window-row]')].find(row => {
+        const r = row.getBoundingClientRect(), index = Number(row.dataset.listWindowRow.split('-').at(-1));
+        return index >= 200 && index < 400 && r.top >= bounds.top && r.bottom <= bounds.bottom;
+      })?.dataset.listWindowRow;
+    })()`
+    await wait(middle)
+    const selected = await js(middle)
+    await click(`[data-list-window-row="${selected}"] button`)
+    await wait(`document.querySelector('[data-list-window-row="${selected}"] button')?.getAttribute('aria-pressed') === 'true'`)
     await frames()
     await js(`(() => {
       const p=document.querySelector('${panel}');

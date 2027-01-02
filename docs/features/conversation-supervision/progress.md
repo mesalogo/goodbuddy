@@ -4,6 +4,12 @@
 
 当前记录以已验证生产行为为准。监督者尚未覆盖全部 user stories。
 
+## 2027-01-02 图谱边界与窄窗切页
+
+旧样式在 860px 容器下，四角外侧分别命中了画布标题和列表，还检测到重复上边框和列表接缝圆角。按[图谱布局](./ui-design.md#故事线图谱)修复后，经典、工作台两种布局 × 浅深主题 × 390、860、861、1190、1191px 共 20 组通过，另在 390、1190px 打开并关闭详情。390px 窗口切换回顾与图谱时，页签横向滚动条曾使回顾栏移动 15px；收紧窄栏间距后位置一致。
+
+验证使用真实 Electron 和生产组件、模拟数据。`npm test -- tests/supervisor-layout.electron.test.ts tests/shared-controls.electron.test.ts src/renderer/src/SupervisorWorkspace.test.tsx` 通过 62 项；另按[时间螺旋复验步骤](../../quality/electron-ui-automation.md#圆角与接缝回归)运行 3D 场景通过。原尺寸查看 `edges-workbench-dark-390.png`、`spiral-dark-390.png`，标题背景贴合上角；`edges-workbench-light-1191.png` 中固定详情栏不再显示抽屉按钮。未使用真实用户数据。
+
 ## 2026-12-26 消息原文全文检索
 
 `story_graph_search` 同时检索消息原文，`story_graph_read_source` 可按 `message_id` 读取原文和前后文，两者都不依赖回顾是否完成。规则见 [MCP 设计 · 消息原文命中](./story-graph-mcp-design.md#消息原文命中)，索引与同步见[技术设计](./technical-design.md#消息原文全文索引)。schema 升至 68，只建表、索引和触发器，内容在首次搜索时补建。远程用户需 Desktop 与 Agent 一起升级以获得新参数和工具说明。

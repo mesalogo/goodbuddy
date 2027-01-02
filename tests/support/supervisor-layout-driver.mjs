@@ -80,6 +80,38 @@ app
       await settle()
     }
     const reports = []
+    const checkFrame = async () => {
+      const result = await js(`import('/tests/support/rounded-surface.mjs').then(m => ({
+        theme: document.documentElement.dataset.theme, layout: document.documentElement.dataset.layout,
+        width: document.querySelector('.supervisor-workspace').clientWidth,
+        mode: document.querySelector('.supervisor-workspace__graph-layout').dataset.mode, issues: m.checkGraphFrame()
+      }))`)
+      assert.deepEqual(result.issues, [], JSON.stringify(result))
+    }
+    if (process.env.GOODBUDDY_SUPERVISOR_EDGES) {
+      await open(false)
+      for (const layout of ['classic', 'workbench']) for (const theme of ['light', 'dark']) {
+        await js(`document.documentElement.dataset.layout = '${layout}'`)
+        for (const width of [390, 860, 861, 1190, 1191]) {
+          await js(`document.documentElement.dataset.theme = '${theme}'; document.querySelector('.supervisor-workspace').style.width = '${width}px'`)
+          await wait(`document.querySelector('.supervisor-workspace').clientWidth === ${width}`)
+          await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+          await checkFrame()
+          if (process.env.GOODBUDDY_SUPERVISOR_ARTIFACTS) {
+            await writeFile(join(artifacts, `edges-${layout}-${theme}-${width}.png`), (await win.webContents.capturePage()).toPNG())
+          }
+          if (width === 390 || width === 1190) {
+            await js(`document.querySelector('.supervisor-workspace__graph-canvas .supervisor-workspace__detail-toggle').click()`)
+            await wait(`document.activeElement === document.querySelector('.supervisor-workspace__detail')`)
+            await checkFrame()
+            await js(`document.querySelector('.supervisor-workspace__detail .supervisor-workspace__detail-toggle').click()`)
+            await wait(`!document.querySelector('.supervisor-workspace__detail').getClientRects().length`)
+          }
+        }
+      }
+      assert.deepEqual(errors, [])
+      win.destroy(); app.quit(); return
+    }
     if (process.env.GOODBUDDY_STORY_GRAPH_FOCUS) {
       await validateStoryGraphFocus(win, js, wait, process.env.GOODBUDDY_SUPERVISOR_URL)
       assert.deepEqual(errors, [])
@@ -346,6 +378,10 @@ app
             selectors: document.querySelectorAll('.supervisor-workspace__result-navigation button').length,
             width: innerWidth, canvasWidth: gl.width, canvasHeight: gl.height, pageWidth: document.documentElement.scrollWidth };
         })()`)
+        await checkFrame()
+        if (process.env.GOODBUDDY_SUPERVISOR_ARTIFACTS) {
+          await writeFile(join(artifacts, `spiral-${theme}-${width}.png`), (await win.webContents.capturePage()).toPNG())
+        }
         assert.equal(boxes.value, 'fixture-result')
         assert.equal(boxes.selectors, 1)
         assert.equal(boxes.headingSelectors, 0)
@@ -370,7 +406,7 @@ app
         await settle()
         const overview = await js(`(() => { const r = document.querySelector('.supervisor-workspace__review-context').getBoundingClientRect();
           return {top:r.top,bottom:r.bottom,forms:document.querySelectorAll('.supervisor-workspace__toolbar').length}; })()`)
-        assert.equal(overview.top, boxes.context.top, 'Review bar keeps its top across tabs')
+        assert.equal(overview.top, boxes.context.top, `Review bar keeps its top across tabs: ${width} ${theme}`)
         assert.equal(overview.bottom, boxes.context.bottom, 'Review bar keeps its height across tabs')
         assert.equal(overview.forms, 0, 'New review inputs collapsed by default')
         await js('document.querySelector("#supervisor-tab-graph").click()')
@@ -403,6 +439,7 @@ app
       assert(await js('!document.querySelector(".supervisor-workspace__detail").getClientRects().length'), 'Medium details closed by default')
       await js('document.querySelector(".supervisor-workspace__list-panel button").click()')
       await wait('document.activeElement === document.querySelector(".supervisor-workspace__detail")')
+      await checkFrame()
       assert(await js(`(() => { const panel = document.querySelector('.supervisor-workspace__detail').getBoundingClientRect();
         const graph = document.querySelector('.supervisor-workspace__graph-layout').getBoundingClientRect();
         return panel.top >= graph.top && panel.bottom <= graph.bottom + 1; })()`), 'Medium details stay inside graph row')
@@ -1108,6 +1145,11 @@ app
           join(artifacts, `${theme}-${width}.png`),
           (await win.webContents.capturePage()).toPNG()
         )
+        await checkFrame()
+        if (width === 390) {
+          assert(await js(`(() => { const tabs = document.querySelector('#supervisor-tab-graph').parentElement;
+            return !tabs.matches('.page-tabs--underline') || tabs.scrollWidth <= tabs.clientWidth })()`), `Chinese underline tabs overflow at ${width} ${theme}`)
+        }
         assert(report.page.scrollWidth <= width, JSON.stringify(report))
         if (width >= 1024) {
           assert(Math.abs(report.list.top - report.canvas.top) < 1, 'Sidebar top alignment')

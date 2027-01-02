@@ -11,17 +11,21 @@ import { AssistantDatabase } from '../src/main/assistant/assistant-database'
 import { SupervisionStoryStore } from '../src/main/assistant/supervision-stories'
 import { SupervisionExperienceStore } from '../src/main/assistant/supervision-experiences'
 
+it('keeps rounded graph edges and single dividers across container breakpoints', () => runSupervisor(true), 120000)
+
 it(process.env.GOODBUDDY_STORY_GRAPH_FOCUS
   ? 'focuses the production 3D story camera through canvas and sidebar selection'
   : process.env.GOODBUDDY_SUPERVISOR_SIDEBAR
   ? 'renders the production supervision card at narrow widths in both themes'
-  : 'renders the production supervisor at desktop, narrow, and mobile widths', async () => {
+  : 'renders the production supervisor at desktop, narrow, and mobile widths', () => runSupervisor(false), 120000)
+
+async function runSupervisor(edgesOnly: boolean) {
   const temporaryRoot = resolve('temp/story-graph-focus')
   await mkdir(temporaryRoot, { recursive: true })
   const directory = await mkdtemp(join(temporaryRoot, 'supervisor-'))
   // Optional local acceptance run against an online backup. Never initialize/migrate or run models.
   let portable: string | undefined
-  if (process.env.GOODBUDDY_SUPERVISOR_BACKUP) {
+  if (!edgesOnly && process.env.GOODBUDDY_SUPERVISOR_BACKUP) {
     const connection = new DatabaseSync(process.env.GOODBUDDY_SUPERVISOR_BACKUP, { readOnly: true })
     try {
       const database = new AssistantDatabase(process.env.GOODBUDDY_SUPERVISOR_BACKUP)
@@ -91,7 +95,8 @@ it(process.env.GOODBUDDY_STORY_GRAPH_FOCUS
       ...process.env,
       TEMP: directory, TMP: directory, TMPDIR: directory,
       GOODBUDDY_SUPERVISOR_URL:
-        server.resolvedUrls!.local[0] + 'supervisor.html' + (process.env.GOODBUDDY_SUPERVISOR_SIDEBAR ? '?sidebar=1' : ''),
+        server.resolvedUrls!.local[0] + 'supervisor.html' + (!edgesOnly && process.env.GOODBUDDY_SUPERVISOR_SIDEBAR ? '?sidebar=1' : ''),
+      GOODBUDDY_SUPERVISOR_EDGES: edgesOnly ? '1' : '',
       GOODBUDDY_SUPERVISOR_DIRECTORY: directory,
       GOODBUDDY_SUPERVISOR_TOKENS: JSON.stringify([
         ...new Set(
@@ -136,4 +141,4 @@ it(process.env.GOODBUDDY_STORY_GRAPH_FOCUS
     await server.close()
     await rm(directory, { recursive: true, force: true })
   }
-}, 120000)
+}

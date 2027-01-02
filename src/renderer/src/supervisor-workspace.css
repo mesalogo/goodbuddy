@@ -9,6 +9,11 @@
   min-width: 0;
   flex: 0 0 auto;
 }
+@container heartbeat-center (max-width: 460px) {
+  .heartbeat-center > .page-tabs--underline {
+    gap: var(--space-3);
+  }
+}
 .supervisor-workspace > .empty-state {
   width: 100%;
   box-sizing: border-box;
@@ -404,6 +409,8 @@
 }
 .supervisor-workspace__graph-layout {
   display: grid;
+  /* The canvas and list swap edges when stacked. Only the frame owns outer corners. */
+  overflow: clip;
   grid-template-columns: 216px minmax(0, 1fr) 280px;
   margin-top: var(--space-4);
   border: 1px solid var(--border-default);
@@ -752,7 +759,6 @@
   gap: var(--space-1);
   padding: var(--space-4);
   background: var(--surface-subtle);
-  border-radius: var(--radius-card) 0 0 var(--radius-card);
   overflow: hidden;
 }
 .supervisor-workspace__graph-list > .page-tabs,
@@ -844,7 +850,11 @@
   margin-top: 0;
   padding: var(--space-6);
   border: 0;
+  border-radius: 0;
   overflow-wrap: anywhere;
+}
+.supervisor-workspace__detail:focus-visible {
+  outline-offset: -2px;
 }
 .supervisor-workspace__detail h2 {
   margin: 0 0 var(--space-6);
@@ -949,15 +959,12 @@
   }
   .supervisor-workspace__graph-canvas {
     grid-row: 1;
+    border-inline: 0;
+    border-bottom: 1px solid var(--border-default);
   }
   .supervisor-workspace__graph-list {
     contain: none;
     max-height: 320px;
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
-  }
-  .supervisor-workspace__graph-canvas {
-    border-inline: 0;
-    border-block: 1px solid var(--border-default);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1386,7 +1393,9 @@
   }
 }
 .supervisor-workspace__graph-layout { position: relative; }
-.supervisor-workspace__detail-toggle { display: none; }
+@container supervisor (width > 1190px) {
+  .supervisor-workspace__graph-layout .supervisor-workspace__detail-toggle { display: none; }
+}
 @container supervisor (max-width: 1190px) {
   .supervisor-workspace__detail-toggle { display: inline-flex; }
   .supervisor-workspace__graph-layout > .supervisor-workspace__detail {
@@ -1400,6 +1409,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     border-left: 1px solid var(--border-default);
+    border-radius: var(--radius-card) 0 0 var(--radius-card);
     box-shadow: var(--shadow-card);
   }
   .supervisor-workspace__graph-layout[data-detail-open='true'] > .supervisor-workspace__detail { display: block; }

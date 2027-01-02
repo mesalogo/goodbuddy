@@ -141,6 +141,11 @@ app.whenReady().then(async () => {
         }
         for (const suffix of ['--active', ':not(.segmented-control__option--active)']) {
           const selector = `${base} .segmented-control__option${suffix}`
+          await hover(selector, true)
+          await settle()
+          const issues = await js(`import('/tests/support/rounded-surface.mjs').then(m => m.checkSegmentedControl('${base} .segmented-control'))`)
+          assert.deepEqual(issues, [], `${theme} ${selector} hover: ${issues}`)
+          await hover(selector, false)
           await disabled(selector, true)
           const s = await measure(selector, 'disabled-segment')
           assert.equal(s.cursor, 'not-allowed')
