@@ -43,6 +43,11 @@ import type { TimeFormatLocale } from "./time-format";
  */
 export const messageRenderBatchSize = 80;
 const chatBottomProximity = 96;
+
+function reachedPreviousBottom(scrollTop: number, previousBottom: number): boolean {
+  return previousBottom > 0 && Math.abs(scrollTop - previousBottom) < 1;
+}
+
 /** Rows kept mounted because the user changed their local state. */
 const maxInteractedRows = 8;
 
@@ -215,6 +220,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   const contextRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(scrollSnapshot?.pinnedToBottom ?? true);
+  const lastBottomRef = useRef(0);
   const restorePendingRef = useRef(true);
   const wasActiveRef = useRef(false);
   const followFrameRef = useRef<number | undefined>(undefined);
@@ -384,7 +390,9 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   });
 
   const scrollToBottomNow = useCallback((container: HTMLElement): void => {
-    container.scrollTo({ top: container.scrollHeight, behavior: "auto" });
+    const height = container.scrollHeight;
+    lastBottomRef.current = height - container.clientHeight;
+    container.scrollTo({ top: height, behavior: "auto" });
   }, []);
 
   /** Content top padding, cached until the next layout change. */
@@ -525,11 +533,14 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
         setMeasureVersion((version) => version + 1);
       }
       if (restorePendingRef.current || smoothScrollRef.current) return;
-      if (pinnedToBottomRef.current) {
+      // ResizeObserver can run before the queued scroll event, too (e.g.
+      // minimap End during a frame). Don't replace its destination first.
+      if (pinnedToBottomRef.current || reachedPreviousBottom(scrollContainer.scrollTop, lastBottomRef.current)) {
         scrollToBottomNow(scrollContainer);
         return;
       }
       // A row above the reader changed height (image, Mermaid, KaTeX).
+      lastBottomRef.current = scrollContainer.scrollHeight - scrollContainer.clientHeight;
       syncAnchor();
     });
     observer.observe(context);
@@ -689,12 +700,10 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
   );
 
   const saveScrollPosition = useCallback(
-    (scrollContainer: HTMLElement): boolean => {
-      const distanceFromBottom =
-        scrollContainer.scrollHeight -
-        scrollContainer.scrollTop -
-        scrollContainer.clientHeight;
-      const pinnedToBottom = distanceFromBottom <= chatBottomProximity;
+    (
+      scrollContainer: HTMLElement,
+      pinnedToBottom = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight <= chatBottomProximity,
+    ): void => {
       const anchor = anchorRef.current;
       const scrollTop = scrollContainer.scrollTop;
       // A hidden pane has no layout and would report the bottom.
@@ -705,7 +714,6 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
           ? { anchorMessageId: anchor.id, anchorOffset: anchor.top - (scrollTop - anchor.scrollTop) }
           : {}),
       });
-      return pinnedToBottom;
     },
     [heights],
   );
@@ -800,9 +808,14 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       scrollFrameRef.current ??= requestAnimationFrame(processScroll);
       return;
     }
-    const distanceFromBottom =
-      scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight;
-    if (distanceFromBottom <= chatBottomProximity) {
+    const bottom = scrollContainer.scrollHeight - scrollContainer.clientHeight;
+    const top = scrollContainer.scrollTop;
+    // Scroll events are queued. A streaming burst can move the bottom after
+    // the reader reached it but before this event, ahead of ResizeObserver.
+    const previousBottom = lastBottomRef.current;
+    lastBottomRef.current = bottom;
+    const atBottom = bottom - top <= chatBottomProximity || reachedPreviousBottom(top, previousBottom);
+    if (atBottom) {
       // Content keeps moving under a pinned reader; an old anchor is stale.
       anchorRef.current = undefined;
     } else if (pinnedToBottomRef.current || !anchorRef.current) {
@@ -811,7 +824,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       anchorRef.current = undefined;
       captureAnchor();
     }
-    const atBottom = saveScrollPosition(scrollContainer);
+    saveScrollPosition(scrollContainer, atBottom);
     pinnedToBottomRef.current = atBottom;
     if (showScrollToBottomRef.current === atBottom) {
       showScrollToBottomRef.current = !atBottom;
@@ -1002,7 +1015,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     if (reduceMotion) {
       pinnedToBottomRef.current = true;
       setView(bottomView);
-      scrollContainer.scrollTo({ top: scrollContainer.scrollHeight, behavior: "auto" });
+      scrollToBottomNow(scrollContainer);
       return;
     }
     // The glide (UX): rows keep re-windowing around the moving viewport, but
@@ -1026,11 +1039,13 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
       // Re-evaluate the pin and the button from where the glide stopped.
       container.dispatchEvent(new Event("scroll"));
     };
-    // A `scrollend` of an earlier scroll can arrive just after the glide
-    // starts; only one at (or stalled near) the bottom ends it.
+    // The browser clamps the glide to the bottom at launch. Output may
+    // grow meanwhile; ignore earlier scrollends short of both destinations.
+    const height = scrollContainer.scrollHeight;
+    const destination = height - scrollContainer.clientHeight;
     const onEnd = (): void => {
       const remaining = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight;
-      if (remaining <= chatBottomProximity) finish(true);
+      if (remaining <= chatBottomProximity || scrollContainer.scrollTop >= destination - 1) finish(true);
     };
     // The reader takes over: keep wherever they stop.
     const onInterrupt = (): void => finish(false);
@@ -1057,7 +1072,7 @@ export const ChatHistoryPane = memo(function ChatHistoryPane({
     // No `scrollend` (already at the target, or unsupported): end anyway.
     const timer = window.setTimeout(() => finish(true), 1_500);
     scrollContainer.scrollTo({
-      top: scrollContainer.scrollHeight,
+      top: height,
       behavior: "smooth",
     });
   };

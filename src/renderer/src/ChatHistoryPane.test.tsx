@@ -544,6 +544,43 @@ describe('ChatHistoryPane windowing', () => {
     document.getSelection()?.removeAllRanges()
   })
 
+  it('follows a moving bottom when output grows before the queued scroll event', async () => {
+    const { chat, container } = setup(makeMessages(6))
+    measure()
+    act(() => { chat.scrollTop = 0; fireEvent.scroll(chat) })
+    await frame()
+    expect(container.querySelector('.chat-scroll-to-bottom')).not.toBeNull()
+    chat.scrollTop = chat.scrollHeight
+    for (const height of [350, 600]) {
+      rowHeights.set('m5', height)
+      fireEvent.scroll(chat)
+      measure()
+      await frame()
+      expect(chat.scrollTop + viewport).toBe(chat.scrollHeight)
+      expect(container.querySelector('.chat-scroll-to-bottom')).toBeNull()
+    }
+    chat.scrollTop -= 200
+    const reading = chat.scrollTop
+    rowHeights.set('m5', 900)
+    fireEvent.scroll(chat)
+    measure()
+    await frame()
+    expect(chat.scrollTop).toBe(reading)
+  })
+
+  it('pins when a glide reaches its original destination after output grows', () => {
+    const { chat, container } = setup(makeMessages(6))
+    measure()
+    chat.scrollTop = 0
+    fireEvent.scroll(chat)
+    fireEvent.click(container.querySelector('.chat-scroll-to-bottom')!)
+    rowHeights.set('m5', 500)
+    measure()
+    fireEvent.scroll(chat)
+    fireEvent(chat, new Event('scrollend'))
+    expect(chat.scrollTop + viewport).toBe(chat.scrollHeight)
+  })
+
   it('glides to the bottom without instant scroll writes, then pins', async () => {
     const messages = makeMessages(500)
     const { chat, container } = setup(messages)

@@ -191,6 +191,28 @@ app.whenReady().then(async () => {
       console.log(`FrostedGlass ${theme}/${enabled}: initial clearance, real message overlap=${overlap}, native click and jump-to-bottom passed`)
     }
   }
+  const burst = await evaluate(`(async () => {
+    const pane = document.querySelector('.chat-history-pane[data-active="true"]');
+    const chat = pane.querySelector('.chat');
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const gap = () => chat.scrollHeight - chat.clientHeight - chat.scrollTop;
+    chat.scrollTop -= 300;
+    await frame(); await frame();
+    const last = pane.querySelector('[data-message-id="a-99"]');
+    last.style.paddingBottom = '254px';
+    await frame(); await frame();
+    const reading = gap();
+    pane.querySelector('.chat-minimap').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    // Grow the reply in the same task, before Chromium delivers scroll.
+    last.style.paddingBottom = '504px';
+    const queued = gap();
+    await frame(); await frame(); await frame();
+    const settled = gap();
+    last.style.removeProperty('padding-bottom');
+    return { reading, queued, settled };
+  })()`)
+  assert.ok(burst.reading >= 500 && burst.queued >= 200 && Math.abs(burst.settled) < 1, JSON.stringify(burst))
+  console.log('FrostedGlass minimap End during output growth:', burst)
   await evaluate(`for (const e of [document.documentElement, document.querySelector('.app-shell')]) e.dataset.frostedGlass = 'true';
     document.querySelector('.chat-history-pane[data-active="true"] .chat').scrollTop = 400;`)
   await waitFor("document.querySelector('.chat-scroll-to-bottom') !== null")
